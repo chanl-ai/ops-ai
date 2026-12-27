@@ -43,7 +43,8 @@ export interface Decision {
   holdId: string;
 }
 
-export type StepState = 'pending' | 'running' | 'done' | 'failed';
+/** `waiting`: a person has to act before the step goes on (an approval, an answer); its title says who. */
+export type StepState = 'pending' | 'running' | 'waiting' | 'done' | 'failed';
 /** `runIds`: the workflow runs the step started; while they go on, the step's state is theirs (lib/chat-run.ts). */
 export type Steps = { title: string; state: StepState; runIds?: string[] }[];
 
@@ -98,7 +99,7 @@ export type LayoutNode =
 // ops_agent_kernel.kinds (copied to lib/widgets/kinds.schema.json and compared in the kernel's tests). ──
 
 /** `unknown`: the step waits on a run the reader may not open, so nothing here says how it stands. */
-export type StepStateKind = 'pending' | 'active' | 'done' | 'failed' | 'unknown';
+export type StepStateKind = 'pending' | 'active' | 'waiting' | 'done' | 'failed' | 'unknown';
 /** A button's message back to the agent; the only thing a kind can do. */
 export interface KindAction {
   label: string;

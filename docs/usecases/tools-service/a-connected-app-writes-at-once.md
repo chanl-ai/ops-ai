@@ -27,7 +27,7 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 | 5 | (api) Priya, a team admin, turns asking on; the same run is made again | It is saved (200) and the write now needs an approval token |
 | 6 | (api) Priya turns Close a record off; a run calls it | Refused TOOL_NOT_ADDED with the app, the tool's title and the app id |
 | 7 | (sdk) James reads the desk's page through the SDK | The same tools, all added, as the API answers |
-| 8 | (ui) James (member) and Priya (admin) ask the agent to close a record, at 1440 and 390 | An Allow / Deny card; Allow runs it; Allow for this chat runs the next one unasked; Deny runs nothing |
+| 8 | (ui) James (member) and Priya (admin) ask the agent to close a record, at 1440 and 390 | An Allow / Deny card; Allow runs it; Allow for this chat runs the next one unasked; Deny runs nothing. While it waits, the plan's step is Waiting and ends "waiting for your approval", and the call's own row says "Waiting for your approval"; after Allow the step ends "approved", after Deny "not approved". With a reviewer chosen instead, the step ends "waiting for a reviewer to approve" |
 
 ## Layers
 
@@ -35,4 +35,4 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 |---|---|---|
 | api | `tools-service/scripts/test-uc-721-api.py` | see the latest run |
 | sdk | `tools-service/scripts/test-uc-721-sdk.py` | see the latest run |
-| ui | not written: the chat card is proven through the real routes in `services/agents-service/tests/api/test_ask_first_chat.py` | gap |
+| ui | `tools-service/scripts/test-uc-721-ui.mjs` | see the latest run |

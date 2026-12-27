@@ -193,6 +193,8 @@ class _TurnState:
     # Set when the runs the carried plan's step waited on ended before this turn: the plan stands as they left it
     # until this turn reads something, so an answer that made no call closes nothing.
     plan_settled: bool = False
+    # A call asked the person who asked to act first, on a card (ToolOutcome.asks_person).
+    asks_person: bool = False
     # Cleared when the plan changed outside a model step's start (a call named its run): drawn again at the next one.
     plan_drawn: bool = True
     # Each call still out, as its tool's owner sees it (`ports.Calling`): what it started is known before it answers.
@@ -877,8 +879,13 @@ def _tick_plan(state: _TurnState) -> ToolOutput | None:
     if state.plan is None or state.plan_call not in state.records:
         return None
     rec = state.records[state.plan_call]
-    # A step whose run did not finish before this turn stays failed in it: another read does not make it done.
-    stays = state.waits() or (state.plan_settled and planner.run_did_not_finish(state.plan))
+    # A step whose run did not finish before this turn, or whose call a person refused, stays failed in it: another
+    # read does not make it done.
+    stays = (
+        state.waits()
+        or planner.not_approved(state.plan)
+        or (state.plan_settled and planner.run_did_not_finish(state.plan))
+    )
     if planner.finished(state.plan) or state.step not in state.read_steps or stays:
         if state.plan_drawn:
             return None
@@ -893,23 +900,26 @@ def _tick_plan(state: _TurnState) -> ToolOutput | None:
     return ToolOutput(rec)
 
 
-def _plan_left(state: _TurnState, why: str, *, answered: bool = False) -> ToolOutput | None:
-    """A plan the turn stops before finishing, redrawn on its part. Stopped for the person (an approval, a sign-in a
-    failed call asked for): its current step is blocked with why. Answered with nothing waiting: the answer finishes
-    the step being worked, and steps never started are skipped. A failed call leaves the plan open. While a run of
-    the step being worked is not known to have ended, the step stays being worked however the reply stops (with why,
-    when it stops for an approval), and so does a plan whose runs ended before a reply that read nothing."""
+def _plan_left(state: _TurnState, waits: str | None, *, answered: bool = False) -> ToolOutput | None:
+    """A plan the turn stops before finishing, redrawn on its part. Stopped for a person (`waits`, one of
+    planner.WAITS: an approval, a question, a sign-in a call asked for): its current step waits. Answered with nothing
+    waiting: the answer finishes the step being worked, and steps never started are skipped. A failed call leaves the
+    plan open, its step not finished; one a person refused stays not approved. While a run of the step being worked is
+    not known to have ended, the step stays being worked however the reply stops (with what it waits for), and so does
+    a plan whose runs ended before a reply that read nothing."""
     if state.plan is None or planner.finished(state.plan) or state.plan_call not in state.records:
         return None
     calls = [r for r in state.records.values() if r.tool not in KERNEL_TOOLS]
     if state.waits():
-        state.plan = planner.held(state.plan, why if why == planner.FOR_APPROVAL else None)
-    elif state.plan_settled and (not state.read_steps or planner.run_did_not_finish(state.plan)):
+        state.plan = planner.held(state.plan, waits)
+    elif (state.plan_settled and planner.run_did_not_finish(state.plan)) or (
+        waits is None and (planner.not_approved(state.plan) or (state.plan_settled and not state.read_steps))
+    ):
         pass
     elif answered and not any(r.status == "error" or r.not_ended for r in calls):
         state.plan = planner.closed(state.plan)
     else:
-        state.plan = planner.paused(state.plan, why)
+        state.plan = planner.paused(state.plan, waits)
     rec = state.records[state.plan_call]
     rec.view = {"part": planner.part(state.plan)}
     state.plan_drawn = True
@@ -1219,6 +1229,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 raise contract.LoopPause(outcome.needs_review, outcome.nested)
             rec.duration_ms = int((time.monotonic() - started) * 1000)
             rec.status, rec.not_ended = "ok" if outcome.ok else "error", outcome.not_ended
+            state.asks_person = state.asks_person or outcome.asks_person
             # A run that goes on has no result yet: the call neither ticks the plan nor passes the skill's step. The
             # run remembers its conversation and its step, so a later reply reads it again.
             state.ran(outcome)
@@ -2057,6 +2068,9 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     # Whether that plan's step waited on a run when the turn began, as the prompt then says.
     waited = state.waits()
     if state.plan is not None and state.plan_call is None:
+        # The person has acted, so the step that waited for them is worked again, or ends when they refused it.
+        refused = req.resume is not None and req.resume.decision == "rejected" and not state.waits()
+        state.plan = planner.ended(state.plan, planner.NOT_APPROVED) if refused else planner.taken_up(state.plan)
         # A plan this turn goes on with: drawn at once, and ticked like one made here.
         rec = state.record(f"plan_{req.turn_id}", planner.NAME, {"title": state.plan["title"]})
         rec.status, rec.output, rec.view = "ok", planner.answer(state.plan), {"part": planner.part(state.plan)}
@@ -2173,6 +2187,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         # The call ends the turn inside its body, so its card is sent here rather than with the loop's tool result.
         for rec in [r for r in state.records.values() if r.tool == asking.NAME and r.status == "ok"]:
             yield ToolOutput(rec)
+        if (held := _plan_left(state, planner.ANSWER)) is not None:
+            yield held
         yield finish("completed", "final", error=None)
         return
     except contract.TurnStopped:
@@ -2275,7 +2291,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     if isinstance(output, contract.LoopPaused):
         if (cleared := _withhold(state, guarded)) is not None:
             yield cleared
-        if (held := _plan_left(state, planner.FOR_APPROVAL)) is not None:
+        if (held := _plan_left(state, planner.APPROVAL)) is not None:
             yield held
         interrupt = _paused(
             state,
@@ -2291,8 +2307,9 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         yield finish("interrupted", "interrupt", interrupt=interrupt)
         return
 
-    if (held := _plan_left(state, planner.FOR_YOU, answered=bool(state.text.strip()))) is not None:
-        # The turn ends with steps left (a Connect card, a question): the next turn goes on from this step.
+    asks = planner.ANSWER if state.asks_person else None
+    if (held := _plan_left(state, asks, answered=bool(state.text.strip()))) is not None:
+        # The turn ends with steps left (a Connect card, a failed call): the next turn goes on from this step.
         yield held
     bar_met: bool | None = None
     if req.loop.rubric and req.output_schema is None and state.text.strip():

@@ -107,6 +107,16 @@ await withUiStack(
         await shot(page, `person-card-${tag}`);
         const buttons = shown ? await card.getByRole('button').allInnerTexts() : [];
         check(`2 ${tag}: the asker sees an Allow / Deny card and nothing has run`, shown && (await ran()).length === expected && buttons.some((b) => /^Deny$/.test(b)) && buttons.some((b) => /^Allow$/.test(b)), { shown, buttons, runs: (await ran()).length });
+        // The plan's step and the tool row wait for the same person as the card.
+        const planOf = async (nth) => page.locator('[data-testid="widget"][data-shape="steps"]').nth(nth).locator('li').evaluateAll((steps) => steps.map((li) => `${li.querySelector('svg[aria-label]')?.getAttribute('aria-label') ?? ''} | ${li.textContent.trim()}`)).catch(() => []);
+        const waits = await planOf(0);
+        const folded = page.getByTestId('folded-calls').last();
+        if (await folded.count()) await folded.click();
+        const row = page.getByTestId('chat-tool-call').last();
+        await row.getByRole('button').first().click().catch(() => undefined);
+        const rowText = FLAT(await row.innerText().catch(() => ''));
+        await shot(page, `person-step-${tag}`);
+        check(`2 ${tag}: the plan step and the tool row say they wait for the asker's approval, and nothing reads failed`, waits.some((s) => /^Waiting \| .*: waiting for your approval$/.test(s)) && !waits.some((s) => s.startsWith('Failed')) && /Waiting for your approval/.test(rowText), { waits, rowText });
         const box = await card.boundingBox();
         check(`2 ${tag}: the card fits the screen`, !!box && box.x >= 0 && box.x + box.width <= step.size.width + 1, box);
 
@@ -130,11 +140,17 @@ await withUiStack(
           if (rows?.length > expected) expected = rows.length;
           await page.getByTestId('approval-waiting-on').last().waitFor({ timeout: 30_000 }).catch(() => undefined);
           await shot(page, `person-allowed-${tag}`);
+          await page.reload({ waitUntil: 'domcontentloaded' });
+          const went = await until(async () => { const [first, next] = [await planOf(0), await planOf(1)]; return first.some((s) => /^Done \| .*: approved$/.test(s)) && next.length && next.every((s) => s.startsWith('Done')) ? { first, next } : undefined; }, 20);
+          check(`4 ${tag}: the step says approved and the next reply's plan goes on`, !!went, went ?? { first: await planOf(0), next: await planOf(1) });
           check(`4 ${tag}: Allow runs the write once, shown in the executions list`, !!rows && rows.length === expected, { runs: rows?.length, all: (await rowsOf()).map((r) => `${r.status}/${r.outcome}/${r.denyReason ?? ''}/${r.effect}`) });
         } else {
           await card.getByTestId('ask-first-deny').click();
           await page.waitForTimeout(8_000);
           await shot(page, `person-denied-${tag}`);
+          await page.reload({ waitUntil: 'domcontentloaded' });
+          const refused = await until(async () => { const last = await planOf(1); return last.some((s) => /^Failed \| .*: not approved$/.test(s)) ? last : undefined; }, 20);
+          check(`5 ${tag}: the step says not approved`, !!refused, refused ?? { first: await planOf(0), next: await planOf(1) });
           check(`5 ${tag}: Deny stops it, nothing more ran`, (await ran()).length === expected, { runs: (await ran()).length });
           check(`5 ${tag}: the card no longer offers Allow / Deny`, (await page.getByTestId('ask-first-allow').count()) === 0, FLAT(await card.innerText().catch(() => '')));
         }
@@ -152,6 +168,8 @@ await withUiStack(
         const { page, thread } = await ask(JAMES, 'member', size);
         const waiting = await page.getByTestId('approval-waiting-on').last().waitFor({ timeout: 90_000 }).then(() => true, () => false);
         await shot(page, `reviewer-asker-${size.name}`);
+        const step = await page.locator('[data-testid="widget"][data-shape="steps"] li').evaluateAll((steps) => steps.map((li) => li.textContent.trim()));
+        check(`7 ${size.name}: with a role chosen the plan step says a reviewer, and the role is not named`, step.some((s) => s.endsWith(': waiting for a reviewer to approve')), step);
         const own = await page.getByTestId('ask-first-card').count();
         const buttons = await page.getByRole('button', { name: /^(Allow|Deny|Approve|Reject|Allow for this chat)$/ }).count();
         check(`7 ${size.name}: the asker is told it waits and gets no decision`, waiting && own === 0 && buttons === 0 && (await ran()).length === expected, { waiting, ownCard: own, buttons, runs: (await ran()).length });
@@ -163,7 +181,7 @@ await withUiStack(
           if (form) {
             await shot(priya, 'reviewer-human-tasks-1440');
             const sent = priya.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 90_000 }).catch(() => undefined);
-            await form.getByRole('button', { name: /^Approve/ }).click();
+            await priya.getByTestId('review-approve').click();
             const reauth = priya.getByRole('dialog').filter({ hasText: /Confirm it|password/i });
             if (await reauth.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
               await reauth.getByLabel(/password/i).first().fill(PASSWORD);
