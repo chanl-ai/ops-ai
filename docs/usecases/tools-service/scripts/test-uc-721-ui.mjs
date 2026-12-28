@@ -7,10 +7,10 @@ import { AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, check, chromium, consoleSignIn,
 import { JAMES, MAYA, PASSWORD, PRIYA, as, openHeldChatWrite, until } from '../../lib/workflow_ui.mjs';
 import { specBody } from '../../lib/agent_save.mjs';
 
-// UC721_OLD_CARDS=1: step 9 alone (the old cards), without the walk of steps 2 to 8. UC721_OLD_CARDS=chat: its chat
-// cards alone, as the member at 1440.
+// UC721_OLD_CARDS=1: step 9 alone (the old cards), without the walk of steps 2 to 8. UC721_OLD_CARDS=answer: only the
+// question card whose answer the service refuses, as the member at 1440; it holds no approval.
 const ONLY_OLD = !!process.env.UC721_OLD_CARDS;
-const ONE_CHAT = process.env.UC721_OLD_CARDS === 'chat';
+const ONLY_ANSWER = process.env.UC721_OLD_CARDS === 'answer';
 const SHOTS = evidenceDir('721', 'screens');
 mkdirSync(SHOTS, { recursive: true });
 const SAM = 's.adeyemi@harborpine.example';
@@ -142,6 +142,27 @@ await withUiStack(
       return card;
     };
 
+    /** The service refuses the answer because nothing waits any more (the browser answers for it), then takes it. */
+    async function refusedAnswer(page, H, thread, tag) {
+      const actions = /\/widgets\/[^/]+\/actions$|\/reviews\/[^/]+\/decision$/;
+      await page.route(actions, (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'run_not_waiting', message: 'This run is not waiting for a decision.' } }) }));
+      await sendAnswer(page, LATER);
+      const said = await told(page, 'This run no longer waits.');
+      await shot(page, `no-longer-waits-${tag}`);
+      check(`10 ${tag}: a refused answer says in plain words that the run no longer waits`, said.shown, { toasts: said.toasts });
+      await page.unroute(actions);
+      await toastsGone(page);
+      const answered = await sendAnswer(page, LATER).then(() => until(async () => (await widgetsOf(H, thread)).filter((w) => w.kind === 'form').at(-1)?.state === 'submitted', 30));
+      check(`10 ${tag}: Send answer on the card that is still open answers the question`, !!answered, { toasts: await page.locator('[data-sonner-toast]').allInnerTexts() });
+    }
+
+    async function oldAnswer() {
+      const { page, thread } = await ask(JAMES, 'member', SIZES[0], askQuestion(LATER), oldErrors);
+      await page.locator('section').filter({ hasText: LATER.question }).last().getByRole('button', { name: 'Send answer' }).waitFor({ timeout: 90_000 });
+      await refusedAnswer(page, await signedIn(JAMES), thread, 'member-1440');
+      await page.context().close();
+    }
+
     async function oldChatCards(email, who, size) {
       const tag = `${who}-${size.name}`;
       const H = await signedIn(email);
@@ -178,16 +199,7 @@ await withUiStack(
       await decideElsewhere(H, thread, 'rejected');
       await sendElsewhere(H, thread, askQuestion(LATER));
       await page.reload({ waitUntil: 'domcontentloaded' });
-      const actions = /\/widgets\/[^/]+\/actions$|\/reviews\/[^/]+\/decision$/;
-      await page.route(actions, (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'run_not_waiting', message: 'This run is not waiting for a decision.' } }) }));
-      await sendAnswer(page, LATER);
-      said = await told(page, 'This run no longer waits.');
-      await shot(page, `no-longer-waits-${tag}`);
-      check(`10 ${tag}: a refused answer says in plain words that the run no longer waits`, said.shown, { toasts: said.toasts });
-      await page.unroute(actions);
-      await toastsGone(page);
-      const answered = await sendAnswer(page, LATER).then(() => until(async () => (await widgetsOf(H, thread)).filter((w) => w.kind === 'form').at(-1)?.state === 'submitted', 30));
-      check(`10 ${tag}: Send answer on the card that is still open answers the question`, !!answered, { toasts: await page.locator('[data-sonner-toast]').allInnerTexts() });
+      await refusedAnswer(page, H, thread, tag);
       await page.context().close();
     }
 
@@ -300,11 +312,12 @@ await withUiStack(
 
       expectedRuns = (await ran()).length;
       // A member and an admin side by side, one width after the other.
-      for (const size of ONE_CHAT ? [SIZES[0]] : SIZES) await Promise.all((ONE_CHAT ? [[JAMES, 'member']] : [[JAMES, 'member'], [PRIYA, 'admin']]).map(([email, who]) => oldChatCards(email, who, size)));
+      if (ONLY_ANSWER) await oldAnswer();
+      else for (const size of SIZES) await Promise.all([[JAMES, 'member'], [PRIYA, 'admin']].map(([email, who]) => oldChatCards(email, who, size)));
       await until(async () => (await ran()).length >= expectedRuns, 60);
       check('9 no write ran from any old chat card: only those the other window approved', (await ran()).length === expectedRuns, { runs: (await ran()).length, expectedRuns });
 
-      if (!ONE_CHAT) {
+      if (!ONLY_ANSWER) {
         // Ask a reviewer: the asker gets no decision; the reviewer decides in Human Tasks.
         const roles = (await call('GET', `${platform}/v1/roles`, P)).data;
         const list = Array.isArray(roles) ? roles : roles?.data ?? [];

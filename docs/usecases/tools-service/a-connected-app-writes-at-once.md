@@ -37,4 +37,4 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 |---|---|---|
 | api | `tools-service/scripts/test-uc-721-api.py` | see the latest run |
 | sdk | `tools-service/scripts/test-uc-721-sdk.py` | see the latest run |
-| ui | `tools-service/scripts/test-uc-721-ui.mjs`; `UC721_OLD_CARDS=1` runs step 9 alone, `=chat` its chat cards for one person | step 8 is red: it looks for Approve inside the decision form, Human Tasks has it in the task bar |
+| ui | `tools-service/scripts/test-uc-721-ui.mjs`; `UC721_OLD_CARDS=1` runs step 9 alone, `=answer` only the refused answer | step 8 is red: it looks for Approve inside the decision form, Human Tasks has it in the task bar |
