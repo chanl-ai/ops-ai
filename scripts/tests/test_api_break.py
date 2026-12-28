@@ -264,3 +264,66 @@ def test_a_branch_of_an_older_line_is_compared_with_that_lines_release(tmp_path:
             with pytest.raises(SystemExit) as none:
                 api_break.release_tag(tmp_path)
             assert "1.2" in str(none.value)
+
+
+def _taking(value: Doc | None, *, required: bool = False) -> Doc:
+    """The document with a query parameter `page` of that shape, or none."""
+    doc = _document()
+    if value is not None:
+        parameter = {"name": "page", "in": "query", "required": required, "schema": value}
+        doc["paths"]["/things"]["post"]["parameters"] = [parameter]
+    return doc
+
+
+def _field(side: Callable[[Doc], Doc], value: Doc) -> Doc:
+    doc = _document()
+    side(doc)["properties"]["note"] = value
+    return doc
+
+
+_TEXT: Doc = {"type": "string"}
+_NUMBER: Doc = {"type": "integer"}
+_OR_NULL: Doc = {"anyOf": [_TEXT, {"type": "null"}]}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (_field(_answer, _TEXT), _field(_answer, _NUMBER)),
+        (_field(_request, _TEXT), _field(_request, _NUMBER)),
+        (_field(_request, _OR_NULL), _field(_request, _TEXT)),
+        (_taking(_TEXT), _taking(None)),
+        (_taking(_TEXT), _taking(_TEXT, required=True)),
+        (_taking(None), _taking(_TEXT, required=True)),
+        (_taking(_TEXT), _taking(_NUMBER)),
+    ],
+    ids=[
+        "answer field changes type",
+        "request field changes type",
+        "request stops taking null",
+        "parameter goes away",
+        "parameter becomes required",
+        "new required parameter",
+        "parameter changes type",
+    ],
+)
+def test_a_changed_shape_breaks(before: Doc, after: Doc) -> None:
+    assert api_break.compare("thing-service", before, after)[0]
+
+
+@pytest.mark.parametrize(
+    "empty", ["", "{}", '{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "paths": {}}']
+)
+def test_a_document_that_is_empty_does_not_pass(tmp_path: Path, empty: str) -> None:
+    _git(tmp_path, "init", "-q")
+    _tree(tmp_path, {"thing-service": _document()})
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "release")
+    _git(tmp_path, "tag", "v1.0.0")
+    (tmp_path / "services/thing-service/openapi.json").write_text(empty)
+
+    try:
+        code = api_break.main(tmp_path)
+    except (SystemExit, ValueError) as stopped:
+        code = stopped
+    assert code != 0

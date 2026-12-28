@@ -84,7 +84,7 @@ def release_tag(repo: Path) -> str:
     line: tuple[int, ...] = _number(f"v{version.read_text().strip()}")[:2] if version.is_file() else ()
     ours = [(number, tag) for number, tag in found if not line or number[:2] <= line]
     if not ours:
-        raise SystemExit(f"api-breaks: no release tag up to {line[0]}.{line[1]}, the line {VERSION_FILE} names")
+        raise SystemExit(f"api-breaks: no release tag up to {'.'.join(map(str, line))}, the line {VERSION_FILE} names")
     return max(ours)[1]
 
 
