@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 
 import { ProposedRead } from '@/components/files/proposed-read';
 import { DocumentReadSection, hasCorrections, markOf, ReadsLine, ROW_INDENT, type ReadEdits } from '@/components/reviews/document-read';
+import { DisabledReason } from '@/components/shared/disabled-reason';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FieldRow } from '@/components/shared/field-row';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -15,7 +16,7 @@ import { Button } from '@/components/ui/button';
 import { useCorrectFields } from '@/hooks/extraction-queries';
 import { plural } from '@/lib/format';
 import { asDocumentRead, fieldsToCheck, type ReadRow, readRows } from '@/lib/read-rows';
-import { citationSource, correctedRecords, FORM_FIELD } from '@/lib/read-state';
+import { amountsBlock, citationSource, correctedRecords, FORM_FIELD } from '@/lib/read-state';
 import type { Extraction } from '@/lib/types/extractions';
 import { cn } from '@/lib/utils';
 
@@ -70,6 +71,7 @@ export function FileFields({ latest, fileName, onExtract, canExtract, canEdit = 
   if (latest.status === 'done' && !latest.schema?.length) return <NoFieldsRead onExtract={onExtract} canExtract={canExtract} />;
   const read = asDocumentRead(latest, fileName, editing);
   const changed = editing && hasCorrections(read, edits);
+  const unread = editing ? amountsBlock(read, edits) : undefined;
   const submit = async () => {
     const next = correctedRecords(read, edits);
     const many = !!latest.records;
@@ -92,9 +94,11 @@ export function FileFields({ latest, fileName, onExtract, canExtract, canEdit = 
               <Button variant="outline" size="sm" onClick={() => (setEdits({}), setEditing(false))} disabled={save.isPending}>
                 Cancel
               </Button>
-              <LoadingButton size="sm" onClick={submit} isLoading={save.isPending} loadingText="Saving…" disabled={!changed} data-testid="fields-save">
-                Save corrections
-              </LoadingButton>
+              <DisabledReason reason={unread}>
+                <LoadingButton size="sm" onClick={submit} isLoading={save.isPending} loadingText="Saving…" disabled={!changed || !!unread} data-testid="fields-save">
+                  Save corrections
+                </LoadingButton>
+              </DisabledReason>
             </>
           ) : (
             <Button variant="outline" size="sm" onClick={() => setEditing(true)} data-testid="fields-edit">

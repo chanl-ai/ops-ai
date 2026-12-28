@@ -1,3 +1,4 @@
+import { amountOf } from './amounts.ts';
 import type { DocumentRead, FieldRead, ReadField } from './types/domain';
 import type { Extraction } from './types/extractions';
 import type { FileData } from './types/files';
@@ -25,6 +26,15 @@ export function requiredFieldsBlock(read: DocumentRead | null | undefined, edits
   return labels.length ? `Fill ${labels.length === 1 ? '1 required field' : `${labels.length} required fields`} first: ${labels.join(', ')}.` : undefined;
 }
 
+/** Whether a text typed into a money field is an amount the server reads the same way; an emptied field is fine. */
+export const amountTyped = (field: ReadField | undefined, text: string) => field?.type !== 'money' || !text.trim() || amountOf(text) !== null;
+
+/** What a save waits for while a money field holds a text that is no amount: "Type Total as an amount first, such as 1250.50." */
+export function amountsBlock(read: DocumentRead | null | undefined, edits: Record<number, Record<string, string>>): string | undefined {
+  const labels = (read?.schema ?? []).filter((f) => Object.values(edits).some((e) => !amountTyped(f, e[f.key] ?? ''))).map((f) => f.label);
+  return labels.length ? `Type ${labels.join(' and ')} as ${labels.length === 1 ? 'an amount' : 'amounts'} first, such as 1250.50.` : undefined;
+}
+
 /** The `kind` of a citation whose value was typed into a fillable form, not read from a page (documents-service's `forms_map`). */
 export const FORM_FIELD = 'form_field';
 
@@ -45,7 +55,8 @@ const FALSE_WORDS = ['false', 'no'];
 /** What a typed correction sends: numbers, money and rates as numbers (a rate keeps the percentage typed, never 0.214 for 21.4%), a true-or-false field as a real true or false, an emptied field as null, everything else as text. */
 export function typed(field: ReadField | undefined, text: string): unknown {
   if (!text.trim()) return null;
-  if (field && (field.type === 'number' || field.type === 'money' || field.type === 'rate')) {
+  if (field?.type === 'money') return amountOf(text) ?? text;
+  if (field && (field.type === 'number' || field.type === 'rate')) {
     const n = Number(text.replace(/[^\d.-]/g, ''));
     return Number.isFinite(n) ? n : text;
   }

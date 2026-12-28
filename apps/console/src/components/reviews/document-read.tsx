@@ -17,7 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { pct } from '@/lib/format';
 import { fieldsToCheck, type ReadRow, readRows } from '@/lib/read-rows';
-import { citationSource, FORM_FIELD, requiredFieldsBlock } from '@/lib/read-state';
+import { amountsBlock, amountTyped, citationSource, FORM_FIELD, requiredFieldsBlock } from '@/lib/read-state';
 import type { DocumentRead, FieldRead, FieldReads, ReadField, ReplyPreview } from '@/lib/types/domain';
 import { cn } from '@/lib/utils';
 
@@ -68,9 +68,9 @@ function asText(field: ReadField | undefined, v: unknown): string {
   return shown(v);
 }
 
-/** Everything Approve waits for: the required fields, then the key fields. */
+/** Everything Approve waits for: the required fields, amounts that are amounts, then the key fields. */
 export function approveBlock(read: DocumentRead | null | undefined, confirmed: ReadConfirmed, edits: ReadEdits): string | undefined {
-  return requiredFieldsBlock(read, edits) ?? keyFieldsBlock(read, confirmed);
+  return requiredFieldsBlock(read, edits) ?? amountsBlock(read, edits) ?? keyFieldsBlock(read, confirmed);
 }
 
 /** True when any typed value differs from what was read. */
@@ -180,6 +180,7 @@ function RecordTable({
     const asRead = asText(f, top ? record.values[row.key] : scored?.value);
     const text = top ? (edits[row.key] ?? asRead) : asRead;
     const editable = editing && top;
+    const badAmount = editable && text !== asRead && !amountTyped(f, text);
     const fixed = top && (editing ? text !== asRead : corrected !== undefined && asText(f, corrected[row.key]) !== asRead);
     // Nothing read means nothing to be confident about: the row says so and shows no confidence.
     const missing = asRead === '';
@@ -239,16 +240,21 @@ function RecordTable({
             isMoney(f) && currency ? (
               // An amount with its currency after it, as money() writes it; with none read, the bare amount.
               <InputGroup className="h-8 min-w-36">
-                <InputGroupInput value={text} onChange={(e) => onEdit(f.key, e.target.value)} inputMode="decimal" aria-label={`${f.label} for ${title}`} className="tabular-nums" data-testid={`read-input-${index}-${f.key}`} />
+                <InputGroupInput value={text} onChange={(e) => onEdit(f.key, e.target.value)} inputMode="decimal" aria-invalid={badAmount || undefined} aria-label={`${f.label} for ${title}`} className="tabular-nums" data-testid={`read-input-${index}-${f.key}`} />
                 <InputGroupAddon align="inline-end">
                   <InputGroupText>{currency}</InputGroupText>
                 </InputGroupAddon>
               </InputGroup>
             ) : (
-              <Input value={text} onChange={(e) => onEdit(f.key, e.target.value)} inputMode={isMoney(f) ? 'decimal' : undefined} aria-label={`${f.label} for ${title}`} className={cn('h-8 min-w-36', isMoney(f) && 'tabular-nums')} data-testid={`read-input-${index}-${f.key}`} />
+              <Input value={text} onChange={(e) => onEdit(f.key, e.target.value)} inputMode={isMoney(f) ? 'decimal' : undefined} aria-invalid={badAmount || undefined} aria-label={`${f.label} for ${title}`} className={cn('h-8 min-w-36', isMoney(f) && 'tabular-nums')} data-testid={`read-input-${index}-${f.key}`} />
             )
           ) : (
             <span className="text-sm break-words">{fixed ? asText(f, corrected?.[row.key]) : asRead || <span className="text-muted-foreground">{scored?.rejected ? `Read but rejected: ${shown(scored.extractedValue)}` : read.reason ? 'Not read' : 'Not on the page'}</span>}</span>
+          )}
+          {badAmount && (
+            <span className="mt-1 block text-xs text-destructive-text" role="alert" data-testid={`read-amount-${index}-${id}`}>
+              This is not an amount that can be read. Type it in figures, such as 1250.50.
+            </span>
           )}
           {fixed && (
             <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid={`read-corrected-${index}-${id}`}>

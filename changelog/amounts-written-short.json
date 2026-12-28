@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Short amounts are read in full",
+  "description": "1.2m is read as 1,200,000; unclear texts go to a person. \"USD 500 only\" was read as 500 and now goes to a person.",
+  "tag": "fix"
+}

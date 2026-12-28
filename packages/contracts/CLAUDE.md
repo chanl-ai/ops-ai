@@ -5,7 +5,8 @@ Status: current.
 `ops_contracts`: hand-written Pydantic models shared across the language boundary and between services. `chat.py`
 mirrors `apps/console/src/lib/types/chat.ts` (camelCase on the wire, unknown fields refused); `field_values.py` holds
 the field value types a document type and a case type share, with each type's canonical form and how much a value had
-to change to reach it; `data_class.py` holds the four data classes and their order, lowest first; `templates.py`
+to change to reach it; `amounts.py` reads an amount of money from a text, by the lists and cases in
+`amount-cases.json`, which the console's `lib/amounts.ts` is held to as well; `data_class.py` holds the four data classes and their order, lowest first; `templates.py`
 holds the shapes services send each other (`ServiceShape`: `TemplateRequires`, `Installed` and `CopyRef`, a team's
 copy of a template), which the sender builds and the reader reads; `people.py` holds another, `TeamPeople`, a team's
 people as platform-service answers a service; `agent_settings.py` says which of a stored agent version's settings are
