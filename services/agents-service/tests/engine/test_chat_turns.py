@@ -1,7 +1,7 @@
 """A chat reply as an engine_work turn, by failure mode: a reply whose process died is never finished, or finished by
 paying for its model call again; a resumed reply's writes go out under new keys, so the gateway sends them again; a
-team at its cap still starts a reply ahead of another team; two workers run one turn; and a turn past its time limit
-is never ended.
+team at its cap still starts a reply ahead of another team; two workers run one turn; a turn that waited too long for
+another save is given up; and a turn past its time limit is never ended.
 
 Two app instances on one PostgreSQL database stand in for two processes, as tests/api/test_leases.py does; the queue's
 own failure modes run on SQL Server too."""
@@ -14,6 +14,7 @@ import os
 import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -21,6 +22,7 @@ import sqlalchemy as sa
 from fastapi import FastAPI
 from httpx import AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agent_kernel.testing import Answer
@@ -307,6 +309,18 @@ async def test_two_workers_never_run_one_turn(engine: AsyncEngine) -> None:
 
     await asyncio.gather(*(one(w) for w in workers))
     assert ran.ran == [thread], ran.ran
+
+
+async def test_a_turn_that_let_another_save_go_first_is_taken_again(engine: AsyncEngine) -> None:
+    tenant, ran, said = f"t-{uuid4().hex[:8]}", Runs(), "[SQL Server]Lock request time out. (1222) (SQLExecDirectW)"
+    thread = await queue_turn(engine, tenant, "team_a")
+    w = turn_worker(engine, ran)
+    (work,) = await claim_ours(w, {thread})
+    w.host.turn = AsyncMock(side_effect=[DBAPIError("UPDATE", {}, Exception("42000", said)), None])
+    await w.process(work)
+    assert await _status(engine, thread) == "queued"
+    await w.process(work)
+    assert w.host.turn.await_count == 2
 
 
 async def test_a_turn_past_its_time_limit_is_ended_not_continued(procs: tuple[Proc, Proc]) -> None:

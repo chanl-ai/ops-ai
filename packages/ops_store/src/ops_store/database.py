@@ -16,6 +16,11 @@ On a host running several builders' suites and Docker, an asyncpg connect has wa
 reply to its first message and failed a test that had nothing to do with the database (three QA reds on 2026-10-19).
 A second attempt connects at once, so a bounded retry turns the stall into a short delay. The hook is installed on the
 Engine class, so engines made anywhere (services, tests, scripts) get it without passing anything.
+
+The SQL Server driver blocks a thread for as long as a statement waits. A database opened here has threads of its own
+for it, one for each connection its pool may open and one more, so the save that holds a row always has one to go on
+with while others wait for the row. A statement waits at most OPS_DB__LOCK_WAIT_S for a lock; then its save is refused
+and may be tried again (`retry.try_again`). An engine made elsewhere (a migration, a script) waits as long as it must.
 """
 
 from __future__ import annotations
@@ -23,25 +28,31 @@ from __future__ import annotations
 import asyncio
 import time
 import weakref
+from collections.abc import Callable
+from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy import event
 from sqlalchemy.engine import make_url
-from sqlalchemy.engine.interfaces import ExecutionContext
+from sqlalchemy.engine.interfaces import ExceptionContext, ExecutionContext
 from sqlalchemy.exc import DisconnectionError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import AsyncAdaptedQueuePool, ConnectionPoolEntry, NullPool
 from sqlalchemy.util import await_
 
+from ops_service_kit import http
 from ops_service_kit.logging import get_logger
 from ops_service_kit.request_timing import RequestTiming
 from ops_service_kit.request_timing import current as current_request
 from ops_service_kit.settings import PoolSettings, Settings, per_scope
 
 from .dialect import ISOLATION_STATEMENT
+from .retry import refusal, try_again
 
 log = get_logger(__name__)
+# A request that ends in a database error that passes by itself is answered so, in every service that opens one.
+http.REFUSALS.add(refusal)
 # The handle routes, workers and entry points hold. It is the engine today; code outside a store only passes it to a
 # store, so a pool or driver change stays inside ops_store and the stores.
 Database = AsyncEngine
@@ -73,18 +84,68 @@ class _TimedPool(AsyncAdaptedQueuePool):
                 )
 
 
+class _DriverThreads(Executor):
+    """The threads one database's SQL Server driver runs on. A database may be used again after it was closed, and a
+    connection still out when it closed is closed later, so threads come back when work does."""
+
+    def __init__(self, limit: int) -> None:
+        self.limit = limit
+        self._running: ThreadPoolExecutor | None = None
+
+    def submit[**P, T](self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> Future[T]:
+        if self._running is None:
+            self._running = ThreadPoolExecutor(self.limit, thread_name_prefix="sql-server")
+        return self._running.submit(fn, *args, **kwargs)
+
+    def shutdown(self, wait: bool = False, *, cancel_futures: bool = False) -> None:
+        running, self._running = self._running, None
+        if running is not None:
+            running.shutdown(wait, cancel_futures=cancel_futures)
+
+
+def _own_threads(engine: AsyncEngine, threads: _DriverThreads, lock_wait_s: float) -> None:
+    """SQL Server's driver on `threads` until the database closes, each new connection with its lock limit."""
+
+    def limit_waits(dbapi_connection: Any, _record: Any) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute(f"SET LOCK_TIMEOUT {round(lock_wait_s * 1000)}")
+        cursor.close()
+
+    def keep_connection(context: ExceptionContext) -> None:
+        # The driver may report a lock wait that ran out under the state it also gives a lost connection (HYT00),
+        # which would close every connection of the pool. This one is fine: only its statement was refused.
+        if try_again(context.sqlalchemy_exception):
+            context.is_disconnect = False
+
+    def closed(_engine: sa.Engine) -> None:
+        threads.shutdown()
+
+    event.listen(engine.sync_engine, "connect", limit_waits)
+    event.listen(engine.sync_engine, "handle_error", keep_connection)
+    event.listen(engine.sync_engine, "engine_disposed", closed)
+
+
 def open_database(url: str, *, pool: PoolSettings | None = None, **options: Any) -> Database:
     """The service's database handle: every checkout of a pooled connection tests it first, and
     connects through the policy below. `pool` is the process's `Settings.db` unless one is passed; an engine option
     given by name (the checkpointer's own pool size) wins over it."""
-    if make_url(url).get_backend_name() != "sqlite":
+    backend, threads = make_url(url).get_backend_name(), None
+    if backend != "sqlite":
         pool = pool or Settings().db
         options.setdefault("poolclass", _TimedPool)
         options.setdefault("pool_size", pool.size)
         options.setdefault("max_overflow", pool.overflow)
         options.setdefault("pool_timeout", pool.wait_s)
+    if backend == "mssql":
+        size, overflow = options["pool_size"], options["max_overflow"]
+        if size < 1 or overflow < 0:
+            raise ValueError("a pool on SQL Server needs a limit: its driver takes a thread per connection")
+        threads = _DriverThreads(size + overflow + 1)
+        options["connect_args"] = {"executor": threads, **options.get("connect_args", {})}
     engine = create_async_engine(url, **options)
     dialect = engine.dialect
+    if threads is not None and pool is not None:
+        _own_threads(engine, threads, pool.lock_wait_s)
 
     def checked_in(_dbapi_connection: Any, record: Any) -> None:
         record.info[_CHECKED_IN] = True

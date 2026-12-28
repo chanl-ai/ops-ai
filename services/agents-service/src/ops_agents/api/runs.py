@@ -19,6 +19,7 @@ from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
 from ops_store import isolation
 from ops_store.isolation import Isolation
+from ops_store.retry import refusal
 
 from ..store.events import EventLog
 from ..store.graphs import GraphStore, ThreadRow
@@ -356,7 +357,12 @@ async def _execute(
         yield event("error", data={"message": str(e)})
     except Exception as e:  # The run's error is the stream's last event; the checkpoint keeps the last good step.
         status = "error"
-        yield event("error", data={"message": f"{type(e).__name__}: {e}"})
+        if (passing := refusal(e)) is not None:
+            # The code lets the person retry the reply, and the message holds no SQL.
+            log.warning("run_let_another_save_go_first", thread=thread_id, run=run_id, error=type(e).__name__)
+            yield event("error", data={"message": passing.message, "errorCode": passing.code})
+        else:
+            yield event("error", data={"message": f"{type(e).__name__}: {e}"})
     finally:
         await heartbeat.stop()
         await store.finish_run(run_id, status, events, now_iso(), generation=generation)

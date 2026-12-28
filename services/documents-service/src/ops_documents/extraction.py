@@ -82,6 +82,7 @@ from ops_store import isolation
 from ops_store.documents import stored
 from ops_store.jobs import DONE, FAILED, Job, LeaseLost
 from ops_store.listing import ListPage
+from ops_store.retry import try_again
 
 log = get_logger("ops_documents.extraction")
 
@@ -1781,12 +1782,12 @@ class Extractor:
             if row is not None and row.status in ("queued", "running"):
                 # Every write of the read is fenced on the job: a worker that lost it saves nothing (LeaseLost).
                 with holding(Held(self.jobs.jobs, job)):
-                    await self._read(row)
+                    await self._read(row, job.attempts)
                 row = await self.store.get(job.key)
             ended = row is not None and row.status not in ("failed", "queued", "running")
             await self.jobs.jobs.finish(job, DONE if ended else FAILED, None if ended else "the extraction failed")
 
-    async def _read(self, row: ExtractionRow) -> None:
+    async def _read(self, row: ExtractionRow, tries: int) -> None:
         try:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
@@ -1802,6 +1803,8 @@ class Extractor:
         except (Busy, LeaseLost):
             raise  # the runner makes the job wait, or drops a job another worker holds
         except Exception as e:
+            if try_again(e) and tries < MAX_TRIES:
+                raise  # another save went first: the runner takes the job again, its try used
             log.warning("extraction failed", extra={"extraction": row.id, "error": type(e).__name__})
             code, words = _failure_of(e)
             await self.store.finish(row.id, status="failed", at=self.clock(), error_code=code, error=words)

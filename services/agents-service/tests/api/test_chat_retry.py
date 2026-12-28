@@ -21,6 +21,7 @@ import sqlalchemy as sa
 from httpx import ASGITransport, AsyncClient, Response
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import SecretStr
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agent_kernel.types import TurnRequest
@@ -186,10 +187,15 @@ async def _messages(client: AsyncClient, thread: str, who: dict[str, str] | None
 
 
 async def _failed(
-    client: AsyncClient, models: BusyModels, who: dict[str, str] | None = None, *, code: str = "rate_limited"
+    client: AsyncClient,
+    models: BusyModels,
+    who: dict[str, str] | None = None,
+    *,
+    code: str = "rate_limited",
+    busy: int = 1,
 ) -> tuple[str, dict[str, Any]]:
     """A conversation whose one reply failed on its second model call, and that reply as a reload shows it."""
-    models.busy = 1
+    models.busy = busy
     thread = await _ask(client, who)
     reply = (await _messages(client, thread, who))[-1]
     assert (reply["role"], reply["errorCode"]) == ("assistant", code), reply
@@ -249,9 +255,23 @@ async def test_a_retry_sends_its_writes_under_the_keys_the_first_attempt_had(
     assert asked and set(asked) == before, (asked, before)
 
 
-async def test_a_reload_shows_the_question_once_and_the_retrys_reply_where_the_failed_one_was(stack: Stack) -> None:
+@pytest.mark.parametrize("code", ["rate_limited", "unavailable"], ids=["busy_model", "another_save_went_first"])
+async def test_a_reload_shows_the_question_once_and_the_retrys_reply_where_the_failed_one_was(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, code: str
+) -> None:
     client, _, models = stack
-    thread, failed = await _failed(client, models)
+    save, waited = InMemorySaver.aput, code == "unavailable"
+
+    async def aput(self: InMemorySaver, *args: Any) -> Any:
+        nonlocal waited
+        if waited and len(models.reply_calls()) == 2:
+            waited = False
+            raise DBAPIError("UPDATE", {}, Exception("42000", "Lock request time out. (1222) (SQLExecDirectW)"))
+        return await save(self, *args)
+
+    monkeypatch.setattr(InMemorySaver, "aput", aput)
+    thread, failed = await _failed(client, models, code=code, busy=0 if waited else 1)
+    assert failed["canRetry"] and "SQL" not in failed["error"], failed
     assert (await _retry(client, thread, failed["id"])).status_code == 200
     shown = await _messages(client, thread)
     assert [(m["role"], m["content"]) for m in shown[:-1]] == [("user", QUESTION)], shown

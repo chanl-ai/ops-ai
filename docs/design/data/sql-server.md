@@ -200,7 +200,7 @@ embeddings yet.
 | Risk | Detail | Handling |
 |---|---|---|
 | Silent lock loss | `with_for_update` renders nothing on SQL Server | The portability check fails a new raw lock; conformance suites prove each lock with contenders |
-| Throughput | aioodbc runs calls in a thread pool; lock escalation at about 5,000 row locks; deadlocks are error 1205 instead of PostgreSQL's 40P01 | Pool sizing, deadlock retry in the port, load targets measured on SQL Server |
+| Throughput | aioodbc runs calls in a thread pool; lock escalation at about 5,000 row locks; deadlocks are error 1205 instead of PostgreSQL's 40P01 | A database has a driver thread for each connection of its pool and one more, so a save that holds a row goes on while others wait. A lock is waited for at most `OPS_DB__LOCK_WAIT_S` (10 s); a wait that runs out (1222) and a deadlock (1205) are answered 503, retryable, and taken again by the workflow worker (`ops_store.retry`); a service whose callers wait no longer than that (`timeout_s`, 10 s) sets it lower if they are to read the answer. Load targets measured on SQL Server |
 | Readers blocking writers | Locking `READ COMMITTED` by default on SQL Server | The migrate job refuses a database without `READ_COMMITTED_SNAPSHOT` |
 | Gaps in the security policy | Session context outlives the transaction; schema-bound predicate functions block altering the columns they reference; predicates can leak row existence through error side channels | The port clears context and the pool resets connections; a migration helper drops and recreates the policy around tenant-column changes; the store filter stays the first control |
 | JSON indexing | A JSON path cannot be indexed portably | A filtered field is a column |

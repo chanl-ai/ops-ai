@@ -593,7 +593,10 @@ class AssistantBuilder:
                 self.ended = True
                 return []
             case "failed":
-                m.error = m.error or str(json_object(data).get("message") or "The reply failed.")
+                d = json_object(data)
+                if not m.error:
+                    m.error_code = cast(str | None, d.get("errorCode"))
+                m.error = m.error or str(d.get("message") or "The reply failed.")
                 self.ended = True
                 return []
             case _:
