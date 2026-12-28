@@ -44,6 +44,7 @@ from ..auth import (
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..review_sla import sla_hours
+from ..run_kind import kind_of
 from ..runs import config, graph_store, pending, resolve
 from ..schemas import Approval, BulkResult, Review, ReviewList
 from ..tool_access import one_read_per_tool, policy_of
@@ -129,6 +130,7 @@ async def record_approval(
             digest,
             tuple(approvers),
             asker=asker,
+            environment=await kind_of(store, row),
             team=str(row["team_id"]),
         )
         token = await rt.approvals.approval(ask)

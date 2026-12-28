@@ -101,6 +101,7 @@ class ApprovalMinter:
             run=True,
             workflow=workflow,
             system=system,
+            environment=current_run_context().environment,
         )
         return await self.gateway.approval(ask)
 

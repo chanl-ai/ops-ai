@@ -68,6 +68,7 @@ from ..envelope import ok
 from ..event_log import REVIEW_KINDS
 from ..publish_policy import decide
 from ..review_text import describe_call, operations
+from ..run_kind import KIND
 from ..run_person import asker_of_thread
 from ..runs import config, definition, execute, graph_store, pending, require_graphs, resolve
 from ..schemas import (
@@ -759,6 +760,7 @@ SERVER_META = frozenset(
         "chat",
         "children",
         "deploymentId",
+        KIND,
         "hidden",
         "kbIds",
         "kbNames",

@@ -45,6 +45,7 @@ from .auth import caller_of
 from .chat_threads import CHAT_GRAPH
 from .child_runs import TURN_PERSON, ChildRuns, refused_with_no_person, run_child, turn_email
 from .deps import Runtime
+from .run_kind import handed_on
 from .runs import config, graph_store, pending, resolve
 
 QUESTION_SCHEMA: Json = {
@@ -292,6 +293,7 @@ class AgentCalls:
             "parentRunId": parent_run_id,
             # Kept on the thread, so a turn resumed after an approval is on the same chain.
             "chain": chain.wire(),
+            **await handed_on(store, parent.model_dump()),
         }
         row, created = await store.open_thread(
             new_id("th"),

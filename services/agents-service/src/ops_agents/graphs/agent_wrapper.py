@@ -130,8 +130,8 @@ def _with_turn_skills(settings: AgentSettings, turn: Json | None) -> AgentSettin
 
 
 def turn_environment(state: Mapping[str, Any]) -> str:
-    """The kind of run a turn's tool calls are made in: a test chat's test, a live chat's live,
-    unless the run it serves is a test run."""
+    """The kind of run a turn's tool calls are made in: its thread's (api/run_kind.py), else live. An agent tried
+    without a thread is a test."""
     if state.get("test_agent") is not None:
         return TEST
     return current_run_context().environment or LIVE
