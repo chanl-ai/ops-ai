@@ -29,6 +29,8 @@ const folder = (name, files) => {
   }
   return root;
 };
+// Not the setting's default, so a console that counts by a number of its own is caught.
+const MAX = 40;
 const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 
 await withUiStack(async (consoleUrl) => {
@@ -66,7 +68,8 @@ await withUiStack(async (consoleUrl) => {
         await body();
       } catch (e) {
         check(name, false, String(e).slice(0, 400));
-        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.screenshot({ path: join(evidenceDir('673', 'screens'), `red-${name.slice(0, 1)}.png`) });
+        await fresh();
       }
     };
     const dialog = page.getByRole('dialog');
@@ -74,6 +77,15 @@ await withUiStack(async (consoleUrl) => {
     const attach = async () => {
       await page.getByTestId('chat-attach').click();
       await dialog.locator('input[type="file"]:not([disabled])').first().waitFor({ state: 'attached', timeout: 30_000 });
+    };
+    const closed = async () => {
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached', timeout: 10_000 });
+    };
+    // A message with nothing attached: the box forgets its files with the page.
+    const fresh = async () => {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await box.waitFor({ timeout: 60_000 });
     };
     const choose = (dir) => dialog.getByTestId('add-documents-upload-folder').setInputFiles(dir, { timeout: 10_000 });
     const rows = (phase) => dialog.locator(phase ? `[data-phase="${phase}"]` : '[data-phase]');
@@ -92,7 +104,7 @@ await withUiStack(async (consoleUrl) => {
       await choose(loans);
       await settled(14);
       await choose(loans);
-      await dialog.getByText('Every file of this folder that can be added is already in the list.').waitFor({ timeout: 10_000 });
+      await dialog.getByText('Every file of this folder that can be added is already here.').waitFor({ timeout: 10_000 });
       const line = await leftOut.innerText();
       await leftOut.getByRole('button').click();
       const names = await leftOut.getByRole('listitem').allInnerTexts();
@@ -101,7 +113,23 @@ await withUiStack(async (consoleUrl) => {
       await attached(14);
     });
 
-    const NOTHING = '3 a folder with nothing to take, and an empty one, say so and add nothing';
+    const AGAIN = '3 the box has the focus after Add, and the same folder chosen for the same message adds nothing';
+    await step(AGAIN, async () => {
+      await fresh();
+      await attach();
+      await choose(loans);
+      await settled(14);
+      await add.click();
+      await attached(14);
+      const focused = await box.evaluate((el) => el === document.activeElement);
+      await attach();
+      await choose(loans);
+      const said = await note();
+      check(AGAIN, focused && said === 'Every file of this folder that can be added is already here.' && (await rows().count()) === 0 && (await add.isDisabled()), { focused, said });
+      await closed();
+    });
+
+    const NOTHING = '4 a folder with nothing to take, and an empty one, say so and add nothing';
     await step(NOTHING, async () => {
       await attach();
       await choose(folder('Pictures', ['a.gif', 'b.heic']));
@@ -110,33 +138,47 @@ await withUiStack(async (consoleUrl) => {
       await dialog.getByTestId('add-documents-upload-folder').evaluate((el) => el.dispatchEvent(new Event('cancel')));
       const empty = await note();
       check(NOTHING, pictures === 'This folder has no file that can be added here.' && /has no files in it/.test(empty) && (await add.isDisabled()), { pictures, empty });
-      await page.keyboard.press('Escape');
+      await closed();
     });
 
-    const LIMIT = "4 a folder past the server's number adds its first files by name, names the rest, and one more by hand holds Add back";
+    const LIMIT = "5 a folder past the server's number adds its first files by name and names the rest, and one more by hand holds Add back";
     await step(LIMIT, async () => {
-      const max = (await api('/v1/chat-targets/limits')).data.filesPerMessage;
-      const held = await page.getByTestId('chat-attached-files').count() ? 14 : 0;
+      await fresh();
       await attach();
-      await choose(folder('Archive', papers(max + 3, '')));
-      const fits = max - held;
+      await choose(folder('First', papers(4, '')));
+      await settled(4);
+      await add.click();
+      await attached(4);
+      await attach();
+      const byHand = (name) => dialog.locator('input[type="file"]').first().setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(`By hand: ${name}`) });
+      // A file the chat never takes has no place among the ones that count.
+      await byHand('by-hand.gif');
+      await settled(1, 'error');
+      await choose(folder('Archive', papers(MAX + 3, '')));
+      const fits = MAX - 4;
       await settled(fits);
       const said = await note();
       const line = await leftOut.innerText();
       await leftOut.getByRole('button').click();
       const names = (await leftOut.getByRole('listitem').allInnerTexts()).map((t) => t.split(' ')[0]);
-      await dialog.locator('input[type="file"]').first().setInputFiles({ name: 'one-more.txt', mimeType: 'text/plain', buffer: Buffer.from('One more.') });
+      await byHand('one-more.txt');
       await settled(fits + 1);
       const off = await add.isDisabled();
       const alert = await dialog.getByRole('alert').innerText({ timeout: 5000 });
-      await dialog.getByRole('button', { name: 'Remove one-more.txt' }).click();
-      check(LIMIT, held === 14 && said === `This folder has ${max + 3} files to add and a message takes ${max}. The first ${fits} by name were added.` && line.startsWith(`${17} files left out`) && names[0] === `paper-${fits + 1}.txt` && names.at(-1) === `paper-${max + 3}.txt` && off && alert === `A message takes ${max} files, and 14 are attached. Remove 1 to continue.`, { max, held, said, line, names, off, alert });
+      for (const name of ['one-more.txt', 'by-hand.gif']) await dialog.getByRole('button', { name: `Remove ${name}` }).click();
+      check(LIMIT, said === `Found ${MAX + 3} files to add, and a message takes ${MAX}. The first ${fits} by name were added.` && line === '7 files left out: more than a message takes' && names[0] === `paper-${fits + 1}.txt` && names.at(-1) === `paper-${MAX + 3}.txt` && off && alert === `A message takes ${MAX} files, and 4 are attached. Remove 1 to continue.`, { said, line, names, off, alert });
       await add.click();
-      await attached(max);
+      await attached(MAX);
     });
 
-    const PHONE = '5 at 390 wide a full message keeps Send on the screen, opens to its names, and goes out whole';
+    const PHONE = '6 at 390 wide a full message keeps Send on the screen, opens to its names, and goes out whole';
     await step(PHONE, async () => {
+      await fresh();
+      await attach();
+      await choose(folder('Phone', papers(MAX, '')));
+      await settled(MAX);
+      await add.click();
+      await attached(MAX);
       await page.setViewportSize({ width: 390, height: 844 });
       const count = page.getByTestId('chat-attached-files');
       const send = page.getByRole('button', { name: 'Send', exact: true });
@@ -155,11 +197,11 @@ await withUiStack(async (consoleUrl) => {
       const answer = await going;
       const files = JSON.parse(answer.request().postData()).message.attachments.length;
       await replyDone(answer, 120_000);
-      check(PHONE, said === `${before} files` && at.y + at.height <= 844 && after === before - 1 && answer.status() === 200 && files === after, { said, at, before, after, status: answer.status(), files });
+      check(PHONE, said === `${MAX} files` && before === MAX && at.y + at.height <= 844 && after === before - 1 && answer.status() === 200 && files === after, { said, at, before, after, status: answer.status(), files });
       await page.setViewportSize({ width: 1440, height: 1000 });
     });
 
-    const LOST = '6 after a lost connection the files that arrived stay and the others are tried again together';
+    const LOST = '7 after a lost connection the files that arrived stay and the others are tried again together';
     await step(LOST, async () => {
       let cut = true;
       let n = 0;
@@ -172,12 +214,42 @@ await withUiStack(async (consoleUrl) => {
       await dialog.getByTestId('add-documents-upload-retry-all').click();
       await settled(9);
       check(LOST, (await rows().count()) === 9 && (await add.innerText()) === 'Add 9 files', { rows: await rows().count() });
+      await closed();
+    });
+
+    const UNREAD = "8 while the server's number can't be read two dropped folders wait, and Try again adds both";
+    await step(UNREAD, async () => {
+      // A browser that has read nothing yet: this one keeps the number it read before.
+      const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+      const first = await context.newPage();
+      await first.addInitScript(() => sessionStorage.setItem('ops-team', 'team_ops'));
+      const limits = '**/v1/chat-targets/limits';
+      await first.route(limits, (route) => route.abort());
+      await first.goto(`${consoleUrl}/chat/${tid}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await first.getByTestId('chat-attach').click({ timeout: 60_000 });
+      const opened = first.getByRole('dialog');
+      const retry = opened.getByTestId('add-documents-upload-room-retry');
+      await retry.waitFor({ timeout: 60_000 });
+      const button = opened.locator('button', { hasText: 'Choose a folder' });
+      const waited = await button.isDisabled();
+      const zone = await opened.locator('[role="button"][aria-label^="Drop files"]').boundingBox();
+      const cdp = await context.newCDPSession(first);
+      for (const dir of [folder('Early', papers(3, '')), folder('Late', papers(2, ''))])
+        for (const type of ['dragEnter', 'dragOver', 'drop'])
+          await cdp.send('Input.dispatchDragEvent', { type, x: zone.x + zone.width / 2, y: zone.y + zone.height / 2, data: { items: [], files: [dir], dragOperationsMask: 1 } });
+      const held = await opened.getByText('are added as soon as it is known').waitFor({ timeout: 10_000 }).then(() => true, () => false);
+      await first.unroute(limits);
+      await retry.click();
+      await opened.locator('[data-testid="add-documents-upload-folder"]:not([disabled])').waitFor({ state: 'attached', timeout: 30_000 });
+      const both = await opened.locator('[data-phase="ready"]').nth(4).waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      check(UNREAD, waited && held && both && (await retry.count()) === 0 && (await button.isEnabled()), { waited, held, rows: await opened.locator('[data-phase]').count() });
+      await context.close();
     });
     check('no page errors', errors.length === 0, errors);
   } finally {
     rmSync(disk, { recursive: true, force: true });
     await browser.close();
   }
-});
+}, { agentsEnv: { OPS_CHAT_FILES_PER_MESSAGE: String(MAX) } });
 
 finish();
