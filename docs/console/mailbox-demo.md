@@ -47,8 +47,8 @@ already there`.
 | The mailbox and its secret | by its address | connected; moved when its servers changed; the secret replaced when the server refuses it and a password is given; read again when the platform had stopped reading it |
 
 The walk then prints PASS, FAIL or SKIP for each step: notice sent, intake started, document read, bank lookup, case per
-debtor, human task, bank hold, hold at the bank, reply. It stops at the first FAIL, and the exit status is the number
-of failures. Every wait has a limit (`DEMO_WAIT_SECONDS`, 180). The hold is read from the bank, not from the run, and
+debtor, human task, bank hold, hold at the bank, reply. It stops at the first FAIL, and `make` then
+ends with status 2. Every wait has a limit (`DEMO_WAIT_SECONDS`, 180). The hold is read from the bank, not from the run, and
 the answers from the sender's INBOX, not from what the platform says it sent.
 
 ## By email
