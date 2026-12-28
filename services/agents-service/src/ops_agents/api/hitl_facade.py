@@ -911,6 +911,7 @@ def _decider_fields(row: Json, payload: Json) -> Json:
 def _decided(d: DecisionOut) -> Json:
     review: Json = dict(d.review)
     review.pop(DECIDED_STEP, None)
+    review.setdefault("id", d.thread_id)
     # A decision stored without a name is named by the step it was recorded for.
     review["approvalId"] = review.pop(HELPER_APPROVAL, None) or review.get("approvalId") or d.decision_id
     # A decision recorded before reviews named their origin was a workflow's: chat approvals were not listed then.
@@ -1057,9 +1058,11 @@ async def _thread_reviews(
     resolved = await resolve_rows(rt, [t for t in capped if t.id in listed])
     for row in threads:
         d = decisions.get(row["id"])
+        # A decision stored with no view of its step has nothing a list row can show.
+        shown = d if d is not None and "title" in d.review else None
         if row["status"] == "idle":
-            if d is not None:
-                out.append((row, None, d))
+            if shown is not None:
+                out.append((row, None, shown))
             continue
         graph = resolved.graphs[row["id"]]
         if isinstance(graph, ApiError):
@@ -1070,8 +1073,8 @@ async def _thread_reviews(
         waiting = pending(await graph.aget_state(config(row["id"])))
         if waiting and not (d and d.decision_id == waiting[0]["id"]):
             out.append((row, waiting[0], d))
-        elif d is not None:
-            out.append((row, None, d))
+        elif shown is not None:
+            out.append((row, None, shown))
     return out, resolved.versions
 
 
@@ -1736,12 +1739,29 @@ async def _carry_up(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
     if pending(await (await resolve(rt, thread_id))[1].aget_state(config(thread_id))):
         return  # the helper paused again: the asking turn waits on that pause now
     reviews = ReviewStore(store.engine)
+    parent = await store.thread_row(parent_id)
+    assert parent is not None
+    try:
+        view: Json = cast(Json, await review_view(rt, parent.model_dump(), waiting[0], datetime.now(UTC)))
+    except ApiError as e:
+        # The helper has answered, so the turn goes on; the list leaves out a record with no view.
+        log.warning("review_view_skipped", thread=parent_id, error=e.code)
+        view = {}
+    kept: Json = {
+        "resume": {"decision": "approved"},
+        "helperThreadId": thread_id,
+        # The name the card drew: the step of the deepest helper.
+        HELPER_APPROVAL: recorded.review.get(HELPER_APPROVAL) or recorded.decision_id,
+    }
+    if (step := recorded.review.get(DECIDED_STEP)) is not None:
+        kept[DECIDED_STEP] = step
     await reviews.record_decision(
         parent_id,
         cast(str, waiting[0]["id"]),
-        decision="approved",
+        # What the person answered; the resume lets the asking call read the helper's answer either way.
+        decision=recorded.decision,
         reason=None,
         by=recorded.decided_by,
-        review={"resume": {"decision": "approved"}, "helperThreadId": thread_id, HELPER_APPROVAL: recorded.decision_id},
+        review=view | kept,
     )
     await _resume(rt, parent_id, (await _decisions(rt, [parent_id]))[parent_id])
