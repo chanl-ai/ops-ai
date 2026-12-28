@@ -212,7 +212,7 @@ When the machine reaches only your own registry, mirror the images there and poi
 | Setting | What it moves | Default |
 |---|---|---|
 | `OPS_IMAGE_REGISTRY`, in the shell that runs the script | Where the Ops AI images are pulled from | `ghcr.io/chanl-ai/ops-ai` |
-| `OPS_BASE_IMAGE_PREFIX`, in `ops-ai.env` | A registry prefix ending in `/` for third-party images such as the trial PostgreSQL | Docker Hub |
+| `OPS_BASE_IMAGE_PREFIX`, in the shell for the first run, then in `ops-ai.env` | A registry prefix ending in `/` for third-party images such as the trial PostgreSQL | Docker Hub |
 
 A machine with no registry at all uses `--offline` with a release package's image file.
 

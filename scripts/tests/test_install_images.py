@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -126,7 +127,13 @@ class Machine:
         for d in (self.clone, self.state, self.bin):
             d.mkdir()
         copied = ["install.sh", "deploy/compose", "deploy/release", "deploy/install", "deploy/fly/Dockerfile"]
-        subprocess.run(["cp", "-R", "--parents", *copied, str(self.clone)], cwd=ROOT, check=True)
+        for name in copied:
+            source, to = ROOT / name, self.clone / name
+            to.parent.mkdir(parents=True, exist_ok=True)
+            if source.is_dir():
+                shutil.copytree(source, to, symlinks=True)
+            else:
+                shutil.copy2(source, to)
         (tmp / "docker.py").write_text(FAKE_DOCKER)
         (self.bin / "docker").write_text(f'#!/bin/sh\nexec {sys.executable} {tmp / "docker.py"} "$@"\n')
         (self.bin / "curl").write_text(FAKE_CURL)

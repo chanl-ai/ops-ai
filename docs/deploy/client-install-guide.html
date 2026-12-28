@@ -1982,7 +1982,7 @@ stored knowledge again, without reading any source again.</p>
 <thead><tr><th>Setting</th><th>What it moves</th><th>Default</th></tr></thead>
 <tbody>
 <tr><td><code>OPS_IMAGE_REGISTRY</code>, in the shell that runs the script</td><td>Where the Ops AI images are pulled from</td><td><code>ghcr.io/chanl-ai/ops-ai</code></td></tr>
-<tr><td><code>OPS_BASE_IMAGE_PREFIX</code>, in <code>ops-ai.env</code></td><td>A registry prefix ending in <code>/</code> for third-party images such as the trial PostgreSQL</td><td>Docker Hub</td></tr>
+<tr><td><code>OPS_BASE_IMAGE_PREFIX</code>, in the shell for the first run, then in <code>ops-ai.env</code></td><td>A registry prefix ending in <code>/</code> for third-party images such as the trial PostgreSQL</td><td>Docker Hub</td></tr>
 </tbody></table></div>
 <p>A machine with no registry at all uses <code>--offline</code> with a release package&#39;s image file.</p>
 <h3 id="install-limits">Limits</h3>
