@@ -26,6 +26,7 @@ from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, Unpr
 from ops_service_kit.http import Json
 from ops_store import isolation
 
+from ..activities.tool_directory import LoadingTool
 from ..store.agent_registry import PublishRequestRow
 from ..store.engine import EngineTransactions
 from ..store.mailboxes import MailboxStore
@@ -143,8 +144,9 @@ def _on_trigger(definition: Json) -> str | None:
 
 
 async def _missing_tools(rt: Runtime, definition: Json) -> list[Blocker]:
-    """A tool step whose operation the team's tool list does not offer, read as a skill save reads it
-    (`known_tools`, asked again fresh before refusing), so a workflow never publishes a step that cannot run."""
+    """A tool step whose operation the team's tool list does not offer, read as a skill save reads it (`known_tools`,
+    asked again fresh before refusing), unless it only loads knowledge and the team's calls of it run. So a workflow
+    never publishes a step that cannot run."""
     steps = [
         (nid, str(cast(Json, n.get("parameters") or {}).get("operation") or ""))
         for nid, n in nodes_of(definition).items()
@@ -159,17 +161,22 @@ async def _missing_tools(rt: Runtime, definition: Json) -> list[Blocker]:
     offered = {t["id"] for t in listed}
     if any(op not in offered for _, op in steps):
         offered = {t["id"] for t in await known_tools(rt, listed=listed)}
+    loading: dict[str, LoadingTool] = {}
     if any(op not in offered for _, op in steps):
         offered = {t["id"] for t in await known_tools(rt, fresh=True)}
-        # A step that loads knowledge names its source itself, so it runs though no agent is offered the tool.
-        offered |= set(await held_loading(rt, [op for _, op in steps if op], offered))
+        # A step that loads knowledge names its source itself, so it runs though no agent is offered the tool, while
+        # the team's calls of it are not refused.
+        loading = await held_loading(rt, [op for _, op in steps if op], offered)
+        offered |= {op for op, held in loading.items() if held.unavailable is None}
     out: list[Blocker] = []
     for nid, op in steps:
         if op and op not in offered:
             # Without a gateway the list is the in-process catalogue, which holds none of the platform's tools
             # (send_reply among them) and no app's, and the runner calls no tool at all; naming the gateway says why.
             message = (
-                f"Step {nid} calls {op}, which this team does not have; add the tool or change the step."
+                f"Step {nid} calls {op}, which would be refused. {loading[op].unavailable}"
+                if op in loading
+                else f"Step {nid} calls {op}, which this team does not have; add the tool or change the step."
                 if rt.gateway
                 else f"Step {nid} calls {op}, but this install has no tool gateway (OPS_GATEWAY_URL is not set), so "
                 "it cannot run tool steps; set the gateway or change the step."

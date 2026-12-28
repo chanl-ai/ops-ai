@@ -76,6 +76,15 @@ class OperationRef:
         )
 
 
+@dataclass(frozen=True)
+class LoadingTool:
+    """A tool that only loads knowledge, as tools-service answers for the current team."""
+
+    access: str
+    # Why the gateway refuses the team's calls of it; None when it runs.
+    unavailable: str | None = None
+
+
 class ToolDirectory(Protocol):
     async def operations(self) -> list[OperationRef]:
         """The grantable operations of the current tenant (store/tenancy.py)."""
@@ -107,8 +116,8 @@ async def off_operations(directory: ToolDirectory) -> list[OperationRef]:
     return list(await listed()) if listed is not None else []
 
 
-async def loading_tools(directory: ToolDirectory, names: Iterable[str]) -> dict[str, str]:
-    """The access of each of `names` that only loads knowledge. No agent is offered one, yet an agent, a skill or a
+async def loading_tools(directory: ToolDirectory, names: Iterable[str]) -> dict[str, LoadingTool]:
+    """Each of `names` that only loads knowledge. No agent is offered one, yet an agent, a skill or a
     workflow may hold one: what is missing from the offer is asked here before it is refused. None for a directory that
     cannot tell."""
     asked = getattr(directory, "loading", None)
@@ -134,9 +143,9 @@ class ToolsOperations:
         one, so its call is refused with the fix."""
         return [o for o in await self._listed() if not o.added]
 
-    async def loading(self, names: list[str]) -> dict[str, str]:
-        """The access of each of `names` tools-service says only loads knowledge, for the current team."""
-        out: dict[str, str] = {}
+    async def loading(self, names: list[str]) -> dict[str, LoadingTool]:
+        """Each of `names` tools-service says only loads knowledge, for the current team."""
+        out: dict[str, LoadingTool] = {}
         for name in names:
             try:
                 found = cast(Json, await self.tools.get(f"/v1/tools/{segment(name)}"))
@@ -147,7 +156,8 @@ class ToolsOperations:
                     continue
                 raise ToolsUnavailable("The tools service cannot be reached. Try again shortly.") from e
             if found.get("loadsKnowledge"):
-                out[name] = str(found["access"])
+                why = cast(Json, found.get("unavailable") or {}).get("message")
+                out[name] = LoadingTool(str(found["access"]), str(why) if why else None)
         return out
 
     async def _listed(self) -> list[OperationRef]:

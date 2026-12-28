@@ -19,7 +19,7 @@ from ops_service_kit.errors import NotFound
 from ops_service_kit.http import Envelope, Json, options_page, options_window, page_window, pagination
 from ops_store import isolation
 
-from ...activities.tool_directory import ToolsUnavailable, loading_tools
+from ...activities.tool_directory import LoadingTool, ToolsUnavailable, loading_tools
 from ...store.tenancy import current_team
 from ..agent_registry import registry
 from ..auth import Principal, principal, reader_of
@@ -135,8 +135,8 @@ async def directory_if_read(rt: Runtime) -> ToolRows | None:
         return None
 
 
-async def held_loading(rt: Runtime, names: Iterable[str], offered: Container[str]) -> dict[str, str]:
-    """The access of each held tool of `names` that `offered` lacks because it only loads knowledge (`loading_tools`):
+async def held_loading(rt: Runtime, names: Iterable[str], offered: Container[str]) -> dict[str, LoadingTool]:
+    """Each held tool of `names` that `offered` lacks because it only loads knowledge (`loading_tools`):
     saving and publishing what holds one goes on, and no run is handed it."""
     return await loading_tools(rt.directory(), [n for n in names if n not in offered])
 

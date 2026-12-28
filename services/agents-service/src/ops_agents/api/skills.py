@@ -166,11 +166,11 @@ async def check_content(rt: Runtime, fields: Json, *, skill_id: str | None = Non
         # A tool offered moments ago is not in the list kept for 30 s: ask once more before refusing it.
         offered = {t["id"]: t for t in await known_tools(rt, fresh=True)}
     held = {str(t["toolId"]): t for t in cast(list[Json], fields.get("tools") or [])} if skill_id else {}
-    for t, access in (await held_loading(rt, [t for t in tool_ids if t in held], offered)).items():
+    for t, loads in (await held_loading(rt, [t for t in tool_ids if t in held], offered)).items():
         # Kept with the name and module it was saved under, as the offer no longer names them.
         kept = held[t]
         offered[t] = cast(
-            ToolEntry, {"id": t, "name": str(kept["name"]), "server": str(kept["module"]), "access": access}
+            ToolEntry, {"id": t, "name": str(kept["name"]), "server": str(kept["module"]), "access": loads.access}
         )
     if isinstance(source, str):
         # A mention of a tool that is gone stays in the text and its step, where the publish check finds it; it
@@ -742,7 +742,7 @@ async def _directory(
         kept = await held_loading(rt, held, {str(t["id"]) for t in rows})
     except ToolsUnavailable:
         return None, {}
-    offered = {str(t["id"]): str(t["access"]) for t in rows} | kept
+    offered = {str(t["id"]): str(t["access"]) for t in rows} | {t: k.access for t, k in kept.items()}
     return offered, {f"@tool:{t['id']}": str(t.get("title") or t["name"]) for t in rows if ":" not in str(t["id"])}
 
 
@@ -1154,7 +1154,8 @@ async def pin(
     runs = program is not None and bool(program.targets())
     # An unreachable tools directory fails the attach as it fails a save, rather than reading every tool as a write.
     access = {str(t["id"]): str(t["access"]) for t in await known_tools(rt, fresh=fresh)} if runs else {}
-    access |= await held_loading(rt, tool_ids(content_of(v.content)), access) if runs else {}
+    if runs:
+        access |= {t: k.access for t, k in (await held_loading(rt, tool_ids(content_of(v.content)), access)).items()}
     text = v.content.get("source") is not None
     if program is not None and (broken := skill_content.unrunnable(program, access, text=text)[0]):
         raise Unprocessable(
