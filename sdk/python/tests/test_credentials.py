@@ -146,6 +146,10 @@ LOGINS = {
     "a slash in the password": "https://ana:pa55/x@ops.test",
     "no host to read": "https://ana:pa55@[ops.test",
     "a slash missing": "https:/ana:pa55@ops.test",
+    "an encoded at sign": "https://ana:pa55%40ops.test",
+    "a wide at sign": "https://ana:pa55\uff20ops.test",
+    "cut off after the password": "https://ana:pa55",
+    "brackets": "https://ana:[pa55]@ops.test",
 }
 
 
@@ -174,7 +178,8 @@ def test_an_address_that_holds_a_login_is_refused_with_where_the_key_goes_and_ne
                 door()
             assert refused.value.__context__ is None, "the reader's own error, which quotes the address, is kept"
             said.append(str(refused.value))
-    for command in (["agents", "list"], ["logout"], ["login", "--email", "ana@bank.example"]):
+    as_a_dev_person = ["agents", "list", "--as", "admin", "--base-url", address]
+    for command in (["agents", "list"], ["logout"], ["login", "--email", "ana@bank.example"], as_a_dev_person):
         assert main(command) == 1
         said.append(capsys.readouterr().err)
     for text in said:

@@ -98,31 +98,31 @@ def _session_id(refresh_token: str) -> str | None:
 
 
 class LoginInAddress(ValueError):
-    """An address holds a user name or a password. Its text repeats no part of the address."""
+    """An address holds a user name or a password, or cannot be read. Its text repeats no part of the address."""
 
     def __init__(self) -> None:
         super().__init__(
-            "The address of Ops AI holds a user name or a password. Take them out where it is set (base_url= or "
-            "services=; for opsai --base-url, OPS_BASE_URL or the saved profile) and pass the key as api_key= "
-            "(OPS_API_KEY for opsai), or sign in."
+            "The address of Ops AI holds a user name or a password, or cannot be read. Correct it where it is set "
+            "(base_url= or services=; for opsai --base-url, OPS_BASE_URL or the saved profile) and pass the key as "
+            "api_key= (OPS_API_KEY for opsai), or sign in."
         )
 
 
 def _holds_login(address: str) -> bool:
     try:
         parts = urlsplit(address)
-        _ = parts.port  # raises when it is no number, as a password cut at a slash is
+        _ = parts.port  # raises when it is no number, as a password without its @ is
         if parts.scheme in ("http", "https") and parts.netloc:
             return bool(parts.username or parts.password)
     except ValueError:
-        pass
-    # Not readable as an address: what stands before an @ may be a password.
+        return True  # what cannot be read may be a password, and the error of the reader would quote it
+    # No web address: what stands before an @ may be a password.
     return "@" in address
 
 
 def refuse_login_in(*addresses: str | None) -> None:
     """Raises `LoginInAddress` when one of them holds a user name or a password, which every request and log would carry
-    beside the key."""
+    beside the key, or cannot be read."""
     if any(address and _holds_login(address) for address in addresses):
         raise LoginInAddress
 
