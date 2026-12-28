@@ -6196,6 +6196,7 @@ export interface components {
             outputSchema: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
+            unavailable: components["schemas"]["ToolUnavailable"] | null;
         };
         /** ToolApproval */
         ToolApproval: {
@@ -6795,6 +6796,13 @@ export interface components {
             request?: components["schemas"]["TestRequestOut"] | null;
             /** Status */
             status?: number | null;
+        };
+        /** ToolUnavailable */
+        ToolUnavailable: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
         };
         /** ToolUsedBy */
         ToolUsedBy: {

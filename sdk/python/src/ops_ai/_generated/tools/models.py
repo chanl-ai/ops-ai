@@ -1344,6 +1344,11 @@ class ToolTryIn(TypedDict, closed=True):
     tool: str
 
 
+class ToolUnavailable(TypedDict, closed=True):
+    code: str
+    message: str
+
+
 class ToolUser(TypedDict, closed=True):
     id: str
     name: str
@@ -2142,6 +2147,7 @@ class ToolAccess(TypedDict, closed=True):
     loadsKnowledge: bool
     name: str
     outputSchema: dict[str, JsonValue] | None
+    unavailable: ToolUnavailable | None
 
 
 class ToolModuleDetail(TypedDict, closed=True):

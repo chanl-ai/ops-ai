@@ -308,10 +308,10 @@ class ToolRegistry:
 
     async def described(
         self, tool: str, tenant_id: str, team_id: str | None = None, sees: Sees | None = None
-    ) -> tuple[str, ApprovalPolicy | None, Json | None, float | None, bool]:
-        """access_for, policy_for, output_schema_for, the deadline of `tool` and whether it only loads knowledge, from
-        one resolve: a review list asks this once per tool, and resolving three times read the tool's module three
-        times."""
+    ) -> tuple[str, ApprovalPolicy | None, Json | None, float | None, bool, Resolved | None]:
+        """access_for, policy_for, output_schema_for, the deadline of `tool`, whether it only loads knowledge and what
+        it resolved to, from one resolve: a review list asks this once per tool, and resolving three times read the
+        tool's module three times."""
         resolved = await self.resolve(tool, tenant_id=tenant_id, team_id=team_id, sees=sees)
         return (
             self._access(tool, resolved),
@@ -319,6 +319,7 @@ class ToolRegistry:
             self._output(resolved),
             self.deadline(resolved),
             self.loads_knowledge(resolved),
+            resolved,
         )
 
     def loads_knowledge(self, resolved: Resolved | None) -> bool:

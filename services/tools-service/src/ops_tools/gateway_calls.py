@@ -35,7 +35,7 @@ from .registry import Resolved, ToolRegistry
 from .secrets import scrub
 from .send_check import NEEDS_REVIEW, SendCheck
 from .store import CallAbandonedError, CallLog, LeaseSupersededError
-from .store.modules import Module
+from .store.modules import Module, Operation
 from .store.rate_windows import RateWindows
 from .tokens import claims_of
 from .tools import ToolCaller
@@ -209,30 +209,80 @@ def chosen_accounts(value: object) -> dict[str, str]:
 SOURCE_READERS = frozenset({"service:kb", "service:files"})
 
 
+# A refusal as the gateway answers it: status, code, reason and what it adds for the caller.
+Refusal = tuple[int, str, str, dict[str, Any]]
+
+
+def _not_added(module: Module, op: Operation, *, loads_knowledge: bool) -> Refusal | None:
+    """The team has not added the tool from its app's catalog."""
+    # A tool the team's plugin version lacks is refused as that (`_hidden`, naming the update): adding it from the
+    # catalog cannot help until the team takes the update.
+    version_hidden = not op["enabled"] and bool(op.get("hidden_reason"))
+    tools_on = module.get("tools_on")
+    if tools_on is None or op["name"] in tools_on or version_hidden:
+        return None
+    app = str(module.get("app_title") or module["display_name"])
+    title = str(module.get("tool_titles", {}).get(op["name"]) or op["name"])
+    who = "someone who manages the team's apps"
+    # What the chat's card offers in place: Turn on <tool> on the app's Tools tab, or Ask an admin.
+    template = str(module.get("template_id") or "")
+    app_id = template if template.startswith("plugin:") else f"module:{module['id']}"
+    said = f"{app}'s {title} is not added to this team; {who} adds it "
+    if loads_knowledge:
+        # The app's page lists tools for agents only, so the command line is where this one is added.
+        said += f"with `opsai apps add-tool {app_id} {op['name']}`. {app}'s page does not list it: it loads knowledge."
+    else:
+        said += f"from {app}'s Tools tab."
+    return 403, "TOOL_NOT_ADDED", said, {"app": app, "appId": app_id, "tool": op["name"], "toolTitle": title}
+
+
+def _app_off(module: Module) -> Refusal | None:
+    """The app is off for the caller's team, or the install does not load it: refused before approval, so no write waits
+    for a person. Off for the team names the app and team as CONNECTION_NOT_LINKED names its account, so the caller can
+    show who turns it on."""
+    if off := module.get("app_off"):
+        return 403, "APP_OFF_FOR_TEAM", str(module.get("plugin_off")), dict(off)
+    if module.get("plugin_off"):
+        return 403, "PLUGIN_DISABLED", str(module.get("plugin_off")), {}
+    return None
+
+
+def _hidden(module: Module, op: Operation) -> Refusal | None:
+    """The operation is hidden, its module is not published, or the module drifted from what was reviewed."""
+    if not op["enabled"]:
+        why = op.get("hidden_reason") or f"{op['name']} is hidden in {module['display_name']}"
+        return 403, "operation_hidden", str(why), {}
+    if module["status"] != "published":
+        return 403, "module_not_published", f"{module['display_name']} is not published", {}
+    if module["drift"]:
+        # The server's tools no longer match what was reviewed; nothing runs until the module is reviewed again.
+        return 403, "module_drifted", f"{module['display_name']} has drifted from its reviewed tool list", {}
+    return None
+
+
+def team_refusal(resolved: Resolved | None, *, loads_knowledge: bool) -> Refusal | None:
+    """Why every call of the tool is refused as the team set its app up, or None: what `GET /v1/tools/{name}` says
+    before a call is made. A sign-in that is missing is not one: it is asked for when the call is made."""
+    if resolved is None or resolved.module is None or resolved.operation is None:
+        return None
+    module, op = resolved.module, resolved.operation
+    return _not_added(module, op, loads_knowledge=loads_knowledge) or _app_off(module) or _hidden(module, op)
+
+
 def _before_policy(
-    resolved: Resolved | None, args: Json, *, loads_a_source: bool = False
-) -> tuple[int, str, str, dict[str, Any]] | None:
+    resolved: Resolved | None, args: Json, *, loads_knowledge: bool = False, reads_sources: bool = False
+) -> Refusal | None:
     """Registry checks that need no decision from OPA: a hidden operation, an unpublished or drifted module, or input
     that fails the operation's schema, or an amount over its limit, is refused before the policy is asked and before
-    anything leaves the gateway. `loads_a_source`: a service that reads sources calls a tool that only loads knowledge,
-    which runs while its app is on; the app's page has no place to add it."""
+    anything leaves the gateway. `loads_knowledge`: the tool only loads knowledge; `reads_sources`: a service that reads
+    sources calls it, and then it runs while its app is on."""
     if resolved is None or resolved.operation is None or resolved.module is None:
         return None
     op, module = resolved.operation, resolved.module
-    # A tool the team's plugin version lacks is refused as that (operation_hidden, naming the update below): adding it
-    # from the catalog cannot help until the team takes the update.
-    version_hidden = not op["enabled"] and bool(op.get("hidden_reason"))
-    tools_on = module.get("tools_on")
-    if tools_on is not None and op["name"] not in tools_on and not version_hidden and not loads_a_source:
-        # The team has not added this tool from its app's catalog: refused before any sign-in is asked for.
-        app = str(module.get("app_title") or module["display_name"])
-        title = str(module.get("tool_titles", {}).get(op["name"]) or op["name"])
-        who = "someone who manages the team's apps"
-        said = f"{app}'s {title} is not added to this team; {who} adds it from {app}'s Tools tab."
-        # What the chat's card offers in place: Turn on <tool> on the app's Tools tab, or Ask an admin.
-        template = str(module.get("template_id") or "")
-        app_id = template if template.startswith("plugin:") else f"module:{module['id']}"
-        return 403, "TOOL_NOT_ADDED", said, {"app": app, "appId": app_id, "tool": op["name"], "toolTitle": title}
+    # Refused before any sign-in is asked for. A service that reads sources needs no adding: the app's page has none.
+    reads = loads_knowledge and reads_sources
+    if not reads and (refusal := _not_added(module, op, loads_knowledge=loads_knowledge)):
+        return refusal
     if module.get("sign_in_needed"):
         # Each person signs in, and the account has no instance yet: the plugin is on. Refused as a
         # missing sign-in, not as the plugin being off, so the tool page does not say the team admin must sign in.
@@ -240,18 +290,13 @@ def _before_policy(
     if module.get("instance_missing"):
         # The team account has not signed in yet. The plugin is on.
         return 403, "NOT_SIGNED_IN", str(module.get("instance_missing")), dict(module.get("team_sign_in") or {})
-    if module.get("app_off"):
-        # Installed and off for the caller's team: refused before approval, naming the app and team as
-        # CONNECTION_NOT_LINKED names its account, so the caller can show who turns it on.
-        return 403, "APP_OFF_FOR_TEAM", str(module.get("plugin_off")), dict(module.get("app_off") or {})
+    if refusal := _app_off(module):
+        return refusal
     if choice := module.get("account_choice"):
         # The person holds two accounts of the app and chose no default: refused before any sign-in is used, naming the
         # accounts, so chat asks which and the person may save it as their default.
         said = f"You have {len(choice['accounts'])} {choice['app']} accounts connected; choose which this uses."
         return 403, "ACCOUNT_CHOICE_NEEDED", said, dict(choice)
-    if module.get("plugin_off"):
-        # A plugin the install does not load: refused before approval, so no write waits for a person.
-        return 403, "PLUGIN_DISABLED", str(module.get("plugin_off")), {}
     if module.get("account_missing"):
         # The account a call named is not one of the team's accounts of the app: refused, never defaulted.
         return 404, "ACCOUNT_NOT_FOUND", str(module.get("account_missing")), {}
@@ -265,14 +310,8 @@ def _before_policy(
         # A package app on an account whose last Test found the package's objects missing: refused before the call
         # reaches the system, which would answer with an error naming an object nobody chose.
         return 409, "PACKAGE_MISSING", str(module.get("package_missing")), {}
-    if not op["enabled"]:
-        why = op.get("hidden_reason") or f"{op['name']} is hidden in {module['display_name']}"
-        return 403, "operation_hidden", str(why), {}
-    if module["status"] != "published":
-        return 403, "module_not_published", f"{module['display_name']} is not published", {}
-    if module["drift"]:
-        # The server's tools no longer match what was reviewed; nothing runs until the module is reviewed again.
-        return 403, "module_drifted", f"{module['display_name']} has drifted from its reviewed tool list", {}
+    if refusal := _hidden(module, op):
+        return refusal
     problems = invalid_fields(op["input"], args)
     if problems:
         fields = ", ".join(f"{p['field']} ({p['message']})" for p in problems)
@@ -575,10 +614,12 @@ class GatewayCalls:
                 error = {"code": e.code, "message": e.message}
                 await record(**row, outcome="refused", latency_ms=elapsed(), error=error)
                 return Refused(call_id, e.status, e.code, [e.message])
-        loads_a_source = (
-            caller.kind == "service" and caller.sub in SOURCE_READERS and self.registry.loads_knowledge(resolved)
+        early = _before_policy(
+            resolved,
+            args,
+            loads_knowledge=self.registry.loads_knowledge(resolved),
+            reads_sources=caller.kind == "service" and caller.sub in SOURCE_READERS,
         )
-        early = _before_policy(resolved, args, loads_a_source=loads_a_source)
         if early is not None:
             status, code, reason, details = early
             if code == NOT_LINKED:

@@ -1,7 +1,8 @@
 """Tools that only load knowledge, by failure mode: an agent is offered a website's page tools, which need a source's
 settings no agent has; Salesforce's article tools, which an agent can call, are kept from it; the app's page and card
 count loading tools as tools to add; a sync, a preview, a picker or a watched folder is refused a loading tool its team
-took out of the app; and an agent's, a workflow's or a person's call of it is let through."""
+took out of the app; an agent's, a workflow's or a person's call of it is let through; and the refusal of a workflow's
+call names a place that does not put the tool back, or the tool's own reply hides that a call is refused."""
 
 from __future__ import annotations
 
@@ -149,3 +150,59 @@ async def test_only_the_services_that_read_sources_call_a_loading_tool_the_team_
     # The app's page has no place to put such a tool back, so it offers no way to take one out.
     gone = await client.delete(f"{page}/tools/web_list_pages", headers=admin(tenant))
     assert (gone.status_code, gone.json()["error"]["code"]) == (400, "loads_knowledge"), gone.text
+
+
+async def test_the_refusal_of_a_loading_tool_taken_out_names_the_command_that_puts_it_back(
+    client: httpx.AsyncClient, host: PluginHost, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys, "path", [str(BUILTIN), *sys.path])
+    app, tool = f"plugin:{WEB}", "web_get_page"
+    signer = dev_service_signer()
+
+    def workflow() -> dict[str, str]:
+        signed = service_token(
+            signer,
+            service="agents",
+            audience="tools",
+            tenant_id=tenant,
+            team_id=TEAM,
+            scopes=["tools:view"],
+            ttl_s=TEST_TOKEN_TTL_S,
+        )
+        return {"Authorization": f"Bearer {signed}"}
+
+    async def refused() -> str | None:
+        """The tool's reply says why a call of it is refused, and a workflow's call is refused with the same words."""
+        r = await client.get(f"/v1/tools/{tool}", headers=workflow())
+        assert r.status_code == 200, r.text
+        about = r.json()["data"]
+        assert about["loadsKnowledge"] is True
+        body = {
+            "tool": tool,
+            "input": {"source": {"start": ["https://example.test/fees"]}, "id": "https://example.test/fees"},
+            "key": new_id("call"),
+            "runContext": {"act": "graph", "environment": "live"},
+        }
+        call = await client.post("/v1/calls", json=body, headers=workflow())
+        if about["unavailable"] is None:
+            assert call.status_code == 200, call.text
+            return None
+        error = call.json()["error"]
+        assert call.status_code == 403 and error["code"] == about["unavailable"]["code"], call.text
+        assert about["unavailable"]["message"] in error["message"], error
+        return f"{error['code']}: {error['message']}"
+
+    async def turned(on: bool) -> None:
+        r = await client.put(f"/v1/apps/{app}/team", json={"enabled": on, "sandbox": False}, headers=admin(tenant))
+        assert r.status_code == 200, r.text
+
+    await turned(True)
+    assert await refused() is None
+    await host.bindings.set_tools(tenant, TEAM, WEB, [])
+    said = await refused() or ""
+    assert "TOOL_NOT_ADDED" in said and f"`opsai apps add-tool {app} {tool}`" in said and "Tools tab" not in said, said
+    added = await client.post(f"/v1/apps/{app}/tools", json={"tools": [tool]}, headers=admin(tenant))
+    assert added.status_code == 200, added.text
+    assert await refused() is None
+    await turned(False)
+    assert "APP_OFF_FOR_TEAM" in (await refused() or "")

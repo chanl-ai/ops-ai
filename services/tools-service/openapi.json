@@ -13377,6 +13377,16 @@
               }
             ],
             "title": "Outputschema"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolUnavailable"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -13385,7 +13395,8 @@
           "approval",
           "outputSchema",
           "deadlineSeconds",
-          "loadsKnowledge"
+          "loadsKnowledge",
+          "unavailable"
         ],
         "title": "ToolAccess",
         "type": "object"
@@ -15311,6 +15322,25 @@
           "live"
         ],
         "title": "ToolTryResult",
+        "type": "object"
+      },
+      "ToolUnavailable": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ToolUnavailable",
         "type": "object"
       },
       "ToolUsedBy": {
