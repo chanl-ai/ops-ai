@@ -47,7 +47,7 @@ export const LOADS_KNOWLEDGE = 'It loads knowledge. Add it as a source in a know
 
 /** How many tools an app gives agents, in words, or that it loads knowledge instead. */
 export const toolsWords = (app: { knowledgeOnly?: boolean; toolsCount: number }, count = app.toolsCount) =>
-  app.knowledgeOnly ? 'Loads knowledge, no tools for agents' : plural(count, 'tool');
+  app.knowledgeOnly ? 'Loads knowledge' : plural(count, 'tool');
 
 /** The reason GET /v1/me/connections gives on an app whose sign-in an admin ended from Connected apps › People. */
 export const ENDED_BY_AN_ADMIN = 'Ended by an admin';

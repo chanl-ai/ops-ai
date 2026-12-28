@@ -22,6 +22,9 @@ import { addAuthConfigFirst, appStateFor, toolsWords } from '@/lib/app-state';
 import { plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
+/** What stops when a team turns off or deletes an app that only loads knowledge. */
+const NO_LONGER_UPDATED = 'Knowledge loaded from it is no longer updated.';
+
 /**
  * The app's Settings tab: who signs in (the team's login or each person's), how the app signs in, whether it is on for the
  * team, and deleting it. Turning it off keeps its accounts and tools, so it is a setting, not in the danger zone. Auth
@@ -53,7 +56,7 @@ export function SettingsTab({
     return app.card.pluginId && app.card.mayManage && app.card.plugin ? (
       <div className="flex flex-col gap-4" data-testid="app-settings">
         <OnForTeam app={app} onTurnOn={onTurnOn} onTurnOff={() => setOff(true)} />
-        {off && <TurnOffDialog name={app.card.name} appId={app.card.id} onClose={() => setOff(false)} />}
+        {off && <TurnOffDialog card={app.card} onClose={() => setOff(false)} />}
       </div>
     ) : null;
   // An app the system no longer has installed changes nothing here; an admin may still delete what it left.
@@ -105,7 +108,9 @@ export function SettingsTab({
           items={[
             {
               title: 'Delete app',
-              description: `Removes ${app.card.name}, its accounts and its tools from this team. ${app.card.knowledgeOnly ? 'Knowledge loaded from it is no longer updated.' : 'Agents using its tools stop.'}`,
+              description: app.card.knowledgeOnly
+                ? `Removes ${app.card.name} and its accounts from this team. ${NO_LONGER_UPDATED}`
+                : `Removes ${app.card.name}, its accounts and its tools from this team. Agents using its tools stop.`,
               action: 'Delete app',
               onClick: () => setDeleting(true),
               destructive: true,
@@ -115,7 +120,7 @@ export function SettingsTab({
         />
       )}
       {changing && kinds && <ChangeKindDialog app={app} kinds={kinds.kinds} current={conn.authKind} onClose={() => setChanging(false)} onChanged={onSetUp} />}
-      {off && <TurnOffDialog name={app.card.name} appId={app.card.id} onClose={() => setOff(false)} />}
+      {off && <TurnOffDialog card={app.card} onClose={() => setOff(false)} />}
       {deleting && <DeleteAppDialog app={app} onClose={() => setDeleting(false)} onDeleted={onDeleted} />}
     </div>
   );
@@ -197,7 +202,7 @@ function DeleteAppDialog({ app, onClose, onDeleted }: { app: AppPage; onClose: (
       open
       onOpenChange={(o) => !o && onClose()}
       title={`Delete ${app.card.name}?`}
-      consequence={`${app.card.name} leaves this team with ${plural(accounts.length, 'account')} and their secrets. ${app.card.knowledgeOnly ? 'Knowledge loaded from it is no longer updated.' : `Agents and workflows using its ${toolsWords(app.card)} stop.`}`}
+      consequence={`${app.card.name} leaves this team with ${plural(accounts.length, 'account')} and their secrets. ${app.card.knowledgeOnly ? NO_LONGER_UPDATED : `Agents and workflows using its ${toolsWords(app.card)} stop.`}`}
       details={[
         { label: 'Accounts', value: accounts.join(', ') || 'None' },
         { label: 'Tools', value: toolsWords(app.card) },
@@ -270,10 +275,12 @@ function OnForTeam({ app, onTurnOn, onTurnOff }: { app: AppPage; onTurnOn: () =>
 }
 
 /**
- * Turn off: stops the app's tools for this team, keeping its accounts and what the team added. The window names every
- * agent and workflow using its tools first, read when it opens; when the service cannot tell, it says so.
+ * Turn off: stops the app's tools, or its loading of knowledge, for this team, keeping its accounts and what the team
+ * added. The window names every agent and workflow using its tools first, read when it opens; when the service cannot
+ * tell, it says so.
  */
-function TurnOffDialog({ name, appId, onClose }: { name: string; appId: string; onClose: () => void }) {
+function TurnOffDialog({ card, onClose }: { card: AppPage['card']; onClose: () => void }) {
+  const { name, id: appId } = card;
   const users = useAppUsers(appId);
   const setTeamApp = useSetTeamApp();
   const listed = [...(users.data?.agents ?? []).map((a) => ({ ...a, what: 'agent' as const })), ...(users.data?.workflows ?? []).map((w) => ({ ...w, what: 'workflow' as const }))];
@@ -283,7 +290,7 @@ function TurnOffDialog({ name, appId, onClose }: { name: string; appId: string; 
       onOpenChange={(o) => !o && onClose()}
       size="sm"
       title={`Turn off ${name}?`}
-      description="These use its tools and stop working until it is turned on again."
+      description={card.knowledgeOnly ? NO_LONGER_UPDATED : 'These use its tools and stop working until it is turned on again.'}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
@@ -327,7 +334,7 @@ function TurnOffDialog({ name, appId, onClose }: { name: string; appId: string; 
           </Rows>
         ) : (
           <p className="text-sm text-muted-foreground" data-testid="app-off-none">
-            No agent or workflow uses its tools.
+            {card.knowledgeOnly ? 'No agent or workflow is affected.' : 'No agent or workflow uses its tools.'}
           </p>
         )}
       </div>
