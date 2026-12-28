@@ -1,6 +1,7 @@
 """A decision names the approval it is for (`approvalId`, the paused step), through the real routes, by failure mode:
 
 - a decision naming a step that was decided is refused, and a repeat of the same decision still answers 200;
+- a decision that names no step decides the one that waits;
 - a step that declares no inputs takes none;
 - a bulk decision skips the row whose step has changed and decides the others;
 - a helper that stops a second time is decided under the step it waits on now;
@@ -98,6 +99,17 @@ async def test_a_decision_naming_a_decided_step_is_refused(chat: AsyncClient) ->
     # 409 comes before 403: someone who may not answer this card hears that it changed, not who may answer.
     nadia = person("usr_nadia", ["team_ops"], role="approver")
     assert (await _decide(chat, nadia, thread, "0" * 32)).status_code == 409
+
+
+async def test_a_decision_without_a_name_decides_the_step_that_waits(chat: AsyncClient) -> None:  # noqa: F811
+    thread, card, _ = await _ask(chat, JAMES)
+    assert card is not None
+    assert (await _decide(chat, JAMES, thread, None)).status_code == 200
+    _, second, _ = await _ask(chat, JAMES, thread)
+    assert second is not None
+    sent = await _decide(chat, JAMES, thread, None, decision="rejected")
+    assert sent.status_code == 200, sent.text
+    assert await _states(chat, JAMES, thread) == ["approved", "rejected"]
 
 
 async def test_inputs_on_a_step_that_declares_none_are_refused(chat: AsyncClient) -> None:  # noqa: F811

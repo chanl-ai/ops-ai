@@ -1437,7 +1437,11 @@ async def decide(
         )
     recorded = (await _decisions(rt, [thread_id])).get(thread_id)
     # A step that was decided is named by its own id, and a turn that went on after its helper also by the helper's.
-    repeated = recorded is not None and approval_id in (recorded.decision_id, recorded.review.get(HELPER_APPROVAL))
+    repeated = (
+        approval_id is not None
+        and recorded is not None
+        and approval_id in (recorded.decision_id, recorded.review.get(HELPER_APPROVAL))
+    )
     if approval_id and not repeated and (not waiting or approval_id != waiting[0]["id"]):
         raise _changed()
     if not waiting or repeated or (recorded and recorded.decision_id == waiting[0]["id"]):
