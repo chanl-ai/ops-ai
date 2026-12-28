@@ -289,6 +289,55 @@ await withUiStack(
           { cut, seen });
       }, ravi);
 
+      // The switch and the By app list show what a call does now: the app's own answer, else the team's, which is not to ask.
+      await step('12 Ask before changes shows what a call does now, and an app added to By app starts at the team’s answer', async () => {
+        const policy = async (key) => (await (await fetch(`${platform}/v1/policies`, { headers: priya })).json()).data.find((p) => p.key === key)?.value?.team_ops ?? {};
+        const save = async (key, value) => {
+          const r = await fetch(`${platform}/v1/policies/${key}`, { method: 'PUT', headers: priya, body: JSON.stringify({ value }) });
+          if (r.status !== 200) throw new Error(`${key} was not saved: ${r.status} ${(await r.text()).slice(0, 200)}`);
+        };
+        const toggleOf = async (id) => {
+          await open(priyaPage, consoleUrl, id);
+          await priyaPage.getByTestId('app-tab-tools').click();
+          const toggle = priyaPage.getByRole('switch', { name: 'Ask before changes' });
+          await toggle.waitFor({ timeout: 30_000 });
+          return toggle;
+        };
+        const press = async (id) => {
+          const toggle = await toggleOf(id);
+          const saved = priyaPage.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/v1/policies/'), { timeout: 30_000 });
+          await toggle.click();
+          await saved;
+        };
+        const shown = async (id) => (await toggleOf(id)).getAttribute('aria-checked');
+        const before = { team: await policy('appChanges'), apps: await policy('appChangesByApp') };
+        try {
+          const unset = await shown(SF);
+          await priyaPage.screenshot({ path: join(SHOTS, 'ask-before-changes-unset.png') });
+          await press(SF);
+          const on = { saved: (await policy('appChangesByApp'))[SF]?.answer, shown: await shown(SF) };
+          await press(SF);
+          const off = { saved: (await policy('appChangesByApp'))[SF]?.answer, shown: await shown(SF) };
+          // The team asks from here: an app with no answer of its own follows it, and starts there on By app.
+          await save('appChanges', { ...before.team, ask: true, answer: 'person', reviewerRole: null });
+          const follows = await shown(GH);
+          await priyaPage.goto(`${consoleUrl}/settings/approvals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await priyaPage.getByTestId('approvals-advanced').click({ timeout: 60_000 });
+          await priyaPage.getByTestId('approvals-app-picker').getByRole('button', { name: 'Add app' }).click();
+          await priyaPage.getByPlaceholder('Search apps').fill('GitHub');
+          await priyaPage.getByRole('option', { name: /GitHub/ }).first().click({ timeout: 30_000 });
+          await priyaPage.keyboard.press('Escape');
+          const added = (await priyaPage.getByTestId(`approvals-app-${GH}`).getByRole('combobox').innerText()).trim();
+          await priyaPage.screenshot({ path: join(SHOTS, 'by-app-added.png') });
+          check('12 Ask before changes shows what a call does now, and an app added to By app starts at the team’s answer',
+            unset === 'false' && on.saved === 'person' && on.shown === 'true' && off.saved === 'none' && off.shown === 'false' && follows === 'true' && added === 'Ask the person',
+            { unset, on, off, follows, added });
+        } finally {
+          await save('appChangesByApp', before.apps);
+          await save('appChanges', before.team);
+        }
+      }, priyaPage);
+
       // Auth configs are a builder's and an admin's: a viewer's page has no Auth configs tab and no Auth config column.
       // An admin's Accounts tab shows the column only when opened from a config's account count (the drilldown), so
       // the plain list keeps its room for the state and the row's actions.
