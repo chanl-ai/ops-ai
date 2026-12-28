@@ -104,14 +104,15 @@ including the typed values in a form's fields. Scans are read by OCR, so a long 
 assistant answers. If a file is longer than the limit, or could not be read, the reply tells you so in plain words.
 
 To attach a whole folder, press **Attach** in the chat box and then **Choose a folder**, or drop the folder on the
-**Attach files** window. Every file the chat takes goes in, those in subfolders too. One line says how many files were
-left out and why, and it opens to their names. Choosing the same folder again adds nothing twice. If the connection
-drops during the upload, **Retry** sends the files that did not arrive.
+dashed box above that button. Every file the chat takes goes in, those in subfolders too. One line says how many files
+were left out and why, and it opens to their names. Choosing the same folder again adds nothing twice. If the
+connection drops during the upload, **Retry** sends the files that did not arrive.
 
 A message takes up to 50 files unless your administrator set another number. Files already attached count. From a
-bigger folder the first files by name are added and the others are named, so you can send them with your next message.
-The limit of 24,000 characters is for all files of the turn together: with many or long files, the assistant receives
-the text of the first ones and only the names of the rest, and the reply names the files it could not read in full.
+bigger folder the first files by name are added and the others are named, so you can choose those files for your next
+message. The limit of 24,000 characters is for all files of the turn together: with many or long files, the assistant
+receives the text of the first ones and only the names of the rest, and the reply names the files it could not read in
+full.
 
 You can attach a file you uploaded or one a teammate shared in the team's files. You cannot attach a file that
 belongs to a knowledge base unless your role holds **knowledge.view**, the permission a knowledge search needs. The
