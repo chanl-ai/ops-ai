@@ -1,6 +1,6 @@
 """Trying a source's settings on one document before saving them, by failure mode: chunks shown that the save does not
-make, a preview that changes something, removed text with no reason or the wrong one, and a document that cannot be
-previewed answering anything but why."""
+make, a chunk that differs shown as the same, a preview that changes something, removed text with no reason or the
+wrong one or not said to be new, and a document that cannot be previewed answering anything but why."""
 
 from __future__ import annotations
 
@@ -76,6 +76,11 @@ async def test_a_preview_shows_the_chunks_the_save_then_makes_and_changes_nothin
 
     assert shown(seen["now"]) == before and seen["now"]["count"] == len(before), seen["now"]
     assert seen["same"] is False and seen["notApplied"] == []
+    for side in (seen["now"], seen["then"]):
+        assert side["averageTokens"] == round(sum(c["tokens"] for c in side["chunks"]) / side["count"]), side
+    was = {c["text"] for c in seen["now"]["chunks"]}
+    marks = [c["change"] for c in seen["then"]["chunks"]]
+    assert [m is None for m in marks] == [c["text"] in was for c in seen["then"]["chunks"]] and any(marks), marks
     assert await stored(client, item) == before
     assert data(await client.get(f"/v1/sources/{source}")) == settings
     assert data(await client.get(f"/v1/sources/{source}/runs"))["data"] == runs
@@ -87,6 +92,25 @@ async def test_a_preview_shows_the_chunks_the_save_then_makes_and_changes_nothin
     assert after != before and shown(seen["then"]) == after, (seen["then"], after)
     again = data(await client.post(f"/v1/sources/{source}/preview-split", json={"itemId": item, **change}))
     assert again["same"] is True, again
+    assert all(c["change"] is None for c in again["then"]["chunks"]) and again["removed"]["added"] == 0, again
+
+
+async def test_a_section_cut_in_two_is_one_shorter_chunk_and_one_new_one(
+    site: tuple[httpx.AsyncClient, LocalReadings, str, str],
+) -> None:
+    client, _, source, _ = site
+    first = " ".join(f"Photograph side {n} of the parcel before it is moved." for n in range(12))
+    second = " ".join(f"Report hidden damage {n} to the carrier in writing." for n in range(12))
+    page = f"<html><body><main><h1>Damage</h1><p>{first}</p><p>{second}</p><h2>Send</h2><p>Send it.</p></main></body>"
+    await html_file(client, source, "damage.html", f"{page}</html>".encode())
+    await sync_run(client, source)
+    items = data(await client.get(f"/v1/sources/{source}/items"))["data"]
+    item = next(i["id"] for i in items if i["title"] == "Damage")
+
+    ingest = {"strategies": ["structure"], "size": 210, "overlap": 0}
+    seen = data(await client.post(f"/v1/sources/{source}/preview-split", json={"itemId": item, "ingest": ingest}))
+
+    assert [c["change"] for c in seen["then"]["chunks"]] == ["shorter", "new", None], (seen["now"], seen["then"])
 
 
 async def test_every_removed_line_is_named_with_its_rule_in_the_preview_and_in_the_document(
@@ -102,7 +126,10 @@ async def test_every_removed_line_is_named_with_its_rule_in_the_preview_and_in_t
         ("repeated_line", REGULATED),
         ("boilerplate", "Subscribe to our newsletter"),
     ], removed
-    assert seen["removed"]["count"] == 5
+    assert (seen["removed"]["count"], seen["removed"]["added"]) == (5, 5)
+    tried = [b for s in seen["text"]["sections"] for b in s["blocks"]]
+    assert [(b["rule"], b["text"].removeprefix("- ")) for b in tried if b.get("removed")] == removed
+    assert all(b["added"] for b in tried if b.get("removed")), tried
 
     saved = data(await client.patch(f"/v1/sources/{source}", json={"cleaning": ON}))
     await finished(client, saved["rebuild"]["id"])
@@ -114,6 +141,11 @@ async def test_every_removed_line_is_named_with_its_rule_in_the_preview_and_in_t
     assert [(b["rule"], b["text"].removeprefix("- ")) for b in blocks if b.get("removed")] == removed
     assert [b["text"] for b in blocks if not b.get("removed")] == kept
     assert len({b["id"] for b in blocks}) == len(blocks), "every block has its own id"
+
+    # Saved now, so one more step off leaves nothing that only the settings tried remove.
+    less = {**ON, "siteRepeats": False}
+    seen = data(await client.post(f"/v1/sources/{source}/preview-split", json={"itemId": item, "cleaning": less}))
+    assert (seen["removed"]["count"], seen["removed"]["added"]) == (3, 0), seen["removed"]
 
 
 async def test_a_document_with_nothing_to_preview_says_why(

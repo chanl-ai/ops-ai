@@ -43,7 +43,7 @@ from ops_ingest.strategies.clean import clean_document
 from ops_ingest.strategies.faq import piece_digest
 from ops_ingest.text import approx_tokens
 from ops_kb import stages
-from ops_kb.item_text import RemovalRule, cleaner, item_text
+from ops_kb.item_text import ChunkChange, RemovalRule, cleaner, item_text
 from ops_service_kit import narrow
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailed
 from ops_service_kit.http import Json, JsonValue, OptionsJSON, PageJSON, options_page, options_window
@@ -4498,9 +4498,12 @@ class KnowledgeService:
         except InvalidSettings as e:
             raise ValidationFailed(str(e), code="invalid_settings") from e
 
-    async def preview_split(self, who: Who, source_id: str, item_id: str, given: Json) -> SplitPreviewView:
+    async def preview_split(
+        self, who: Who, source_id: str, item_id: str, given: Json, *, page: int | None = None
+    ) -> SplitPreviewView:
         """One document split as its source is saved and as it would be with `given` (its cleaning and its split)
-        saved, from its kept reading and with no model asked. Nothing is stored or queued."""
+        saved, from its kept reading and with no model asked, with its text cleaned that way (`page` of a paged file).
+        Nothing is stored or queued."""
         async with isolation.request_transaction():
             s = await self._changeable_source(who, source_id)
             i = next(iter(await self.store.items(who.tenant_id, item_id=item_id)), None)
@@ -4526,7 +4529,7 @@ class KnowledgeService:
         # A long document takes seconds to split, and other requests are answered meanwhile.
         try:
             return await asyncio.to_thread(
-                compare_splits, raw, (before, repeats_of(s)), (after, repeats), title=i.title, fields=fields
+                compare_splits, raw, (before, repeats_of(s)), (after, repeats), item=i, fields=fields, page=page
             )
         except ValidationError as e:
             _log_unusable(i.answering_file_id, e)
@@ -5643,17 +5646,29 @@ def compare_splits(
     now: tuple[SourceSettings, list[str]],
     then: tuple[SourceSettings, list[str]],
     *,
-    title: str,
+    item: ItemRow,
     fields: dict[str, str] | None,
+    page: int | None = None,
 ) -> SplitPreviewView:
     """A stored reading cleaned and split as indexing does it, under each of two settings (with the lines repeated
     across the site), and what cleaning removes under the second. A step that asks a model is left out of both."""
     answer = ReadingAnswer.model_validate(raw)
+    pages = [json_object(p) for p in json_list(raw.get("pages"))]
 
     def chunks(settings: SourceSettings, repeats: list[str]) -> list[PieceWrite]:
         doc, _ = cleaned_reading(answer, settings.cleaning, repeats, fields=fields)
         unasked = split_settings(settings).model_copy(update={"approval": IngestApproval()})
-        return pieces("", "", 0, title, split(doc, unasked), {})
+        return pieces("", "", 0, item.title, split(doc, unasked), {})
+
+    def taken(settings: SourceSettings, repeats: list[str]) -> list[RemovedText]:
+        cleans = "clean" in split_settings(settings).strategies
+        clean = cleaner(settings.cleaning, pages, repeats=repeats, boilerplate=cleans)
+        return [
+            {"page": narrow.field(p, "number", int, 0), "text": text, "rule": rule}
+            for p in pages
+            for b in json_list(p.get("blocks"))
+            for rule, text in clean(json_object(b)).removed
+        ]
 
     def compared(rows: list[PieceWrite]) -> list[tuple[object, ...]]:
         units = [[(u["kind"], u["heading"], u["text"]) for u in r["units"]] for r in rows]
@@ -5662,26 +5677,67 @@ def compare_splits(
     before, after = chunks(*now), chunks(*then)
     settings, repeats = then
     strategies = split_settings(settings).strategies
-    pages = [json_object(p) for p in json_list(raw.get("pages"))]
-    clean = cleaner(settings.cleaning, pages, repeats=repeats, boilerplate="clean" in strategies)
-    removed: list[RemovedText] = [
-        {"page": narrow.field(p, "number", int, 0), "text": text, "rule": rule}
-        for p in pages
-        for b in json_list(p.get("blocks"))
-        for rule, text in clean(json_object(b)).removed
-    ]
+    removed = taken(*then)
+    # By line: neighbouring lines are one part, so a part may hold one that is removed already and one that is not.
+    gone = {line for r in taken(*now) for line in r["text"].split("\n")}
+
+    def added(text: str) -> bool:
+        return any(line not in gone for line in text.split("\n"))
+
+    text = item_text(
+        item.id,
+        item.answering_file_id or None,
+        item.mime or None,
+        raw,
+        settings.cleaning,
+        page=page,
+        repeats=repeats,
+        boilerplate="clean" in strategies,
+        removed=True,
+    )
+    for section in json_list(text["sections"]):
+        for block in (json_object(b) for b in json_list(json_object(section).get("blocks"))):
+            if block.get("removed"):
+                block["added"] = added(str(block.get("text") or ""))
     return {
         "now": _previewed(before),
-        "then": _previewed(after),
+        "then": _previewed(after, _changes(before, after[:PREVIEW_SHOWN])),
         "same": compared(before) == compared(after),
-        "removed": {"count": len(removed), "blocks": removed[:PREVIEW_SHOWN]},
+        "removed": {
+            "count": len(removed),
+            "added": sum(added(r["text"]) for r in removed),
+            "blocks": removed[:PREVIEW_SHOWN],
+        },
+        "text": text,
         "notApplied": [step for step in strategies if step in SPLIT_AI_STEPS],
     }
 
 
-def _previewed(rows: list[PieceWrite]) -> PreviewedChunks:
+def _changes(before: list[PieceWrite], after: list[PieceWrite]) -> list[ChunkChange | None]:
+    """How each of `after` differs from `before`. A chunk whose text is not among them is measured against the one it
+    shares most words with (half of its own at least), and each of `before` answers for one chunk only, so a chunk
+    cut in two is one shorter chunk and one new one."""
+    kept = {r["text"] for r in before} & {r["text"] for r in after}
+    left = {n: (set(r["text"].split()), r["tokens"]) for n, r in enumerate(before) if r["text"] not in kept}
+    out: list[ChunkChange | None] = []
+    for r in after:
+        if r["text"] in kept:
+            out.append(None)
+            continue
+        words = set(r["text"].split())
+        shared, nearest = max(((len(words & theirs), -n) for n, (theirs, _) in left.items()), default=(0, 0))
+        if not shared or 2 * shared < len(words):
+            out.append("new")
+            continue
+        _, tokens = left.pop(-nearest)
+        out.append("shorter" if r["tokens"] < tokens else "changed")
+    return out
+
+
+def _previewed(rows: list[PieceWrite], changes: Sequence[ChunkChange | None] = ()) -> PreviewedChunks:
     return {
         "count": len(rows),
+        "averageTokens": round(sum(r["tokens"] for r in rows) / len(rows)) if rows else 0,
         "chunks": [
             {
                 "position": r["position"],
@@ -5691,8 +5747,9 @@ def _previewed(rows: list[PieceWrite]) -> PreviewedChunks:
                 "pageEnd": r["page_end"],
                 "text": r["text"],
                 "tokens": r["tokens"],
+                "change": changes[n] if changes else None,
             }
-            for r in rows[:PREVIEW_SHOWN]
+            for n, r in enumerate(rows[:PREVIEW_SHOWN])
         ],
     }
 
@@ -6915,10 +6972,12 @@ class PreviewedChunk(TypedDict):
     pageEnd: int | None
     text: str
     tokens: int
+    change: ChunkChange | None
 
 
 class PreviewedChunks(TypedDict):
     count: int
+    averageTokens: int
     chunks: list[PreviewedChunk]
 
 
@@ -6930,6 +6989,7 @@ class RemovedText(TypedDict):
 
 class RemovedTexts(TypedDict):
     count: int
+    added: int
     blocks: list[RemovedText]
 
 
@@ -6938,6 +6998,7 @@ class SplitPreviewView(TypedDict):
     then: PreviewedChunks
     same: bool
     removed: RemovedTexts
+    text: Json
     notApplied: list[IngestStrategy]
 
 

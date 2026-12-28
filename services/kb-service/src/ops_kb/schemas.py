@@ -13,7 +13,7 @@ from ops_service_kit.errors import ValidationFailed
 from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
 from ops_service_kit.names import Name
 
-from .item_text import RemovalRule
+from .item_text import ChunkChange, RemovalRule
 from .query_steps import RERANK_MAX
 from .retrieval import POOL_PER_ITEM
 
@@ -899,6 +899,8 @@ class TextBlock(Out):
     # Text cleaning removed, answered only when asked for, with why.
     removed: bool | None = None
     rule: RemovalRule | None = None
+    # In a preview: whether only the settings tried remove it.
+    added: bool | None = None
 
 
 class TextSection(Out):
@@ -1454,6 +1456,8 @@ class PreviewSplitIn(In):
     item_id: str
     cleaning: Json | None = None
     ingest: Json | None = None
+    # The page of a paged file whose text is answered; the first when left out.
+    page: int | None = Field(default=None, ge=1)
 
 
 class PreviewedChunk(Out):
@@ -1464,12 +1468,16 @@ class PreviewedChunk(Out):
     page_end: int | None
     text: str
     tokens: int
+    # How a chunk under the settings tried differs from the ones the document has: none of them holds its text, it is
+    # a shorter part of one, or it reads otherwise. Null for the same text, and for every chunk of `now`.
+    change: ChunkChange | None = None
 
 
 class PreviewedChunks(Out):
-    """How many chunks the document has, and the first 50 of them in reading order."""
+    """How many chunks the document has, their average size, and the first 50 of them in reading order."""
 
     count: int
+    average_tokens: int
     chunks: list[PreviewedChunk]
 
 
@@ -1480,9 +1488,10 @@ class RemovedText(Out):
 
 
 class RemovedTexts(Out):
-    """How many parts of the text cleaning removes, and the first 50 of them."""
+    """How many parts of the text cleaning removes, how many of them only the settings tried remove, and the first 50"""
 
     count: int
+    added: int
     blocks: list[RemovedText]
 
 
@@ -1495,6 +1504,8 @@ class SplitPreview(Out):
     same: bool
     # What cleaning removes under the settings tried.
     removed: RemovedTexts
+    # The document's text under the settings tried, with each removed part in its place, a page at a time.
+    text: ItemText
     # Steps among the settings that ask a model, which a preview leaves out of both sides.
     not_applied: list[str]
 

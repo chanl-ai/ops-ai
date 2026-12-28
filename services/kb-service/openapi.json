@@ -7400,6 +7400,18 @@
           "itemId": {
             "title": "Itemid",
             "type": "string"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
           }
         },
         "required": [
@@ -7411,6 +7423,22 @@
       "PreviewedChunk": {
         "additionalProperties": false,
         "properties": {
+          "change": {
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "shorter",
+                  "changed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change"
+          },
           "page": {
             "anyOf": [
               {
@@ -7468,8 +7496,12 @@
       },
       "PreviewedChunks": {
         "additionalProperties": false,
-        "description": "How many chunks the document has, and the first 50 of them in reading order.",
+        "description": "How many chunks the document has, their average size, and the first 50 of them in reading order.",
         "properties": {
+          "averageTokens": {
+            "title": "Averagetokens",
+            "type": "integer"
+          },
           "chunks": {
             "items": {
               "$ref": "#/components/schemas/PreviewedChunk"
@@ -7484,6 +7516,7 @@
         },
         "required": [
           "count",
+          "averageTokens",
           "chunks"
         ],
         "title": "PreviewedChunks",
@@ -7996,8 +8029,12 @@
       },
       "RemovedTexts": {
         "additionalProperties": false,
-        "description": "How many parts of the text cleaning removes, and the first 50 of them.",
+        "description": "How many parts of the text cleaning removes, how many of them only the settings tried remove, and the first 50",
         "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
           "blocks": {
             "items": {
               "$ref": "#/components/schemas/RemovedText"
@@ -8012,6 +8049,7 @@
         },
         "required": [
           "count",
+          "added",
           "blocks"
         ],
         "title": "RemovedTexts",
@@ -10887,6 +10925,9 @@
             "title": "Same",
             "type": "boolean"
           },
+          "text": {
+            "$ref": "#/components/schemas/ItemText"
+          },
           "then": {
             "$ref": "#/components/schemas/PreviewedChunks"
           }
@@ -10896,6 +10937,7 @@
           "then",
           "same",
           "removed",
+          "text",
           "notApplied"
         ],
         "title": "SplitPreview",
@@ -11228,6 +11270,17 @@
       "TextBlock": {
         "additionalProperties": false,
         "properties": {
+          "added": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Added"
+          },
           "boxes": {
             "items": {
               "$ref": "#/components/schemas/TextBox"

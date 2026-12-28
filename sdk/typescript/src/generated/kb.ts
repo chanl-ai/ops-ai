@@ -3691,9 +3691,13 @@ export interface components {
             } | null;
             /** Itemid */
             itemId: string;
+            /** Page */
+            page?: number | null;
         };
         /** PreviewedChunk */
         PreviewedChunk: {
+            /** Change */
+            change?: ("new" | "shorter" | "changed") | null;
             /** Page */
             page: number | null;
             /** Pageend */
@@ -3711,9 +3715,11 @@ export interface components {
         };
         /**
          * PreviewedChunks
-         * @description How many chunks the document has, and the first 50 of them in reading order.
+         * @description How many chunks the document has, their average size, and the first 50 of them in reading order.
          */
         PreviewedChunks: {
+            /** Averagetokens */
+            averageTokens: number;
             /** Chunks */
             chunks: components["schemas"]["PreviewedChunk"][];
             /** Count */
@@ -3894,9 +3900,11 @@ export interface components {
         };
         /**
          * RemovedTexts
-         * @description How many parts of the text cleaning removes, and the first 50 of them.
+         * @description How many parts of the text cleaning removes, how many of them only the settings tried remove, and the first 50
          */
         RemovedTexts: {
+            /** Added */
+            added: number;
             /** Blocks */
             blocks: components["schemas"]["RemovedText"][];
             /** Count */
@@ -4850,6 +4858,7 @@ export interface components {
             removed: components["schemas"]["RemovedTexts"];
             /** Same */
             same: boolean;
+            text: components["schemas"]["ItemText"];
             then: components["schemas"]["PreviewedChunks"];
         };
         /**
@@ -4967,6 +4976,8 @@ export interface components {
         };
         /** TextBlock */
         TextBlock: {
+            /** Added */
+            added?: boolean | null;
             /** Boxes */
             boxes: components["schemas"]["TextBox"][];
             /** Id */

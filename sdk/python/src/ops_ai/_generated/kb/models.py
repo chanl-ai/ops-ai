@@ -529,9 +529,11 @@ class PreviewSplitIn(TypedDict, closed=True):
     cleaning: NotRequired[dict[str, JsonValue] | None]
     ingest: NotRequired[dict[str, JsonValue] | None]
     itemId: str
+    page: NotRequired[int | None]
 
 
 class PreviewedChunk(TypedDict, closed=True):
+    change: NotRequired[Literal["new", "shorter", "changed"] | None]
     page: int | None
     pageEnd: int | None
     position: int
@@ -542,6 +544,7 @@ class PreviewedChunk(TypedDict, closed=True):
 
 
 class PreviewedChunks(TypedDict, closed=True):
+    averageTokens: int
     chunks: list[PreviewedChunk]
     count: int
 
@@ -601,6 +604,7 @@ class RemovedText(TypedDict, closed=True):
 
 
 class RemovedTexts(TypedDict, closed=True):
+    added: int
     blocks: list[RemovedText]
     count: int
 
@@ -868,14 +872,6 @@ class SourceRule(TypedDict, closed=True):
     id: str
     kind: Literal["include", "exclude"]
     value: str
-
-
-class SplitPreview(TypedDict, closed=True):
-    notApplied: list[str]
-    now: PreviewedChunks
-    removed: RemovedTexts
-    same: bool
-    then: PreviewedChunks
 
 
 class StepUsage(TypedDict, closed=True):
@@ -1181,11 +1177,6 @@ class EnvelopeScopesPage(TypedDict, closed=True):
 
 class EnvelopeSourcePreview(TypedDict, closed=True):
     data: SourcePreview
-    success: Literal[True]
-
-
-class EnvelopeSplitPreview(TypedDict, closed=True):
-    data: SplitPreview
     success: Literal[True]
 
 
@@ -1667,6 +1658,7 @@ class SourceRow(TypedDict, closed=True):
 
 
 class TextBlock(TypedDict, closed=True):
+    added: NotRequired[bool | None]
     boxes: list[TextBox]
     id: str
     kind: Literal["paragraph", "table"]
@@ -1997,6 +1989,15 @@ class SourceKind(TypedDict, closed=True):
     type: str
 
 
+class SplitPreview(TypedDict, closed=True):
+    notApplied: list[str]
+    now: PreviewedChunks
+    removed: RemovedTexts
+    same: bool
+    text: ItemText
+    then: PreviewedChunks
+
+
 class EnvelopeItemText(TypedDict, closed=True):
     data: ItemText
     success: Literal[True]
@@ -2019,6 +2020,11 @@ class EnvelopeListResultSourceRow(TypedDict, closed=True):
 
 class EnvelopePlaygroundAnswer(TypedDict, closed=True):
     data: PlaygroundAnswer
+    success: Literal[True]
+
+
+class EnvelopeSplitPreview(TypedDict, closed=True):
+    data: SplitPreview
     success: Literal[True]
 
 

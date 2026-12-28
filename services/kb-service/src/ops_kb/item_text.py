@@ -23,6 +23,8 @@ from ops_service_kit.narrow import json_list, json_object
 # Why cleaning removed a piece of a document: page furniture, outside the page's main content, a line repeated across
 # the site, or a short boilerplate line (a share link, a copyright notice).
 RemovalRule = Literal["furniture", "outside_main", "repeated_line", "boilerplate"]
+# How a previewed chunk differs from the chunks the document has.
+ChunkChange = Literal["new", "shorter", "changed"]
 
 # Sent when there is nothing to show beside the original.
 NO_FILE = "This document has no file, so only what was indexed can be shown."

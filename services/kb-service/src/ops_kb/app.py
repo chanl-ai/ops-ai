@@ -790,7 +790,7 @@ def create_kb_app(
         """One of the source's documents split as the source is saved and as it would be with these cleaning and split
         settings saved, with what cleaning would remove and why. Nothing is stored and no model is called."""
         given = body.model_dump(include={"cleaning", "ingest"}, exclude_none=True)
-        return ok(await service.preview_split(who, source_id, body.item_id, given))
+        return ok(await service.preview_split(who, source_id, body.item_id, given, page=body.page))
 
     @sources.post("/{source_id}/files", response_model=Envelope[list[AddedFile]])
     async def add_files(source_id: str, body: FileIdsIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

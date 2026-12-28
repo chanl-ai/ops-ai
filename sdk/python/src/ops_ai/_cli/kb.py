@@ -423,14 +423,18 @@ def _text(found: Any) -> str:
 def _preview(found: Any) -> str:
     """Both counts, the first chunks under the settings tried, then what cleaning would remove, each with why."""
     now, then, removed = found["now"], found["then"], found["removed"]
-    out = [f"now {now['count']} chunks, with these settings {then['count']}" + (" (the same)" if found["same"] else "")]
+    sizes = f"now {now['count']} chunks of {now['averageTokens']} tokens on average, "
+    sizes += f"with these settings {then['count']} of {then['averageTokens']}"
+    out = [sizes + (" (the same)" if found["same"] else "")]
     for chunk in then["chunks"]:
         at = f"p{chunk['page']} " if chunk.get("page") else ""
-        out.append(f"  #{chunk['position'] + 1} [{at}{chunk['tokens']} tokens] {short(chunk['text'], 120)}")
+        mark = f", {chunk['change']}" if chunk.get("change") else ""
+        out.append(f"  #{chunk['position'] + 1} [{at}{chunk['tokens']} tokens{mark}] {short(chunk['text'], 120)}")
     if left := then["count"] - len(then["chunks"]):
         out.append(f"  and {left} more")
     if removed["count"]:
-        out.append(f"removed by cleaning: {removed['count']}")
+        only = f", {removed['added']} only with these settings" if removed["added"] else ""
+        out.append(f"removed by cleaning: {removed['count']}{only}")
         out += [f"  [{RULE_WORDS.get(b['rule'], b['rule'])}] {short(b['text'], 120)}" for b in removed["blocks"]]
         if left := removed["count"] - len(removed["blocks"]):
             out.append(f"  and {left} more")

@@ -305,10 +305,14 @@ def test_kb_preview_split_prints_both_counts_the_chunks_and_what_cleaning_remove
     seen: list[httpx.Request] = []
     chunk = {"position": 0, "title": "Leases", "section": "Terms", "page": 2, "pageEnd": None, "tokens": 9}
     reply = {
-        "now": {"count": 7, "chunks": []},
-        "then": {"count": 3, "chunks": [{**chunk, "text": "A lease runs for a year."}]},
+        "now": {"count": 7, "averageTokens": 40, "chunks": []},
+        "then": {
+            "count": 3,
+            "averageTokens": 90,
+            "chunks": [{**chunk, "text": "A lease runs for a year.", "change": "new"}],
+        },
         "same": False,
-        "removed": {"count": 1, "blocks": [{"page": 1, "text": "Back to top", "rule": "boilerplate"}]},
+        "removed": {"count": 4, "added": 1, "blocks": [{"page": 1, "text": "Back to top", "rule": "boilerplate"}]},
         "notApplied": ["faq"],
     }
     _use(monkeypatch, _client(seen, lambda _r: _ok(reply)))
@@ -320,7 +324,8 @@ def test_kb_preview_split_prints_both_counts_the_chunks_and_what_cleaning_remove
         {"itemId": "itm_1", "cleaning": {"furniture": True}, "ingest": {"strategies": ["fixed"]}}
     ]
     said = capsys.readouterr().out
-    assert "now 7 chunks, with these settings 3" in said and "#1 [p2 9 tokens] A lease runs for a year." in said, said
+    assert "now 7 chunks of 40 tokens on average, with these settings 3 of 90" in said, said
+    assert "#1 [p2 9 tokens, new] A lease runs for a year." in said and "4, 1 only with these settings" in said, said
     assert "and 2 more" in said and "[boilerplate line] Back to top" in said and "faq" in said, said
 
 
