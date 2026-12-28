@@ -6,7 +6,7 @@ Column types are the portable ones (JSON, not JSONB) so the API tests run on SQL
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any, ClassVar, Final, cast
 
 import sqlalchemy as sa
@@ -632,10 +632,19 @@ class GraphStore(RuntimeStore):
             rows = (await c.execute(q)).all()
         return {str(d): (int(n or 0), last) for d, team, n, last in rows if teams.get(str(d)) == team}
 
+    async def allow_tool(self, thread_id: str, tool: str, *, now: str) -> None:
+        """Adds `tool` to the writes the thread's person is asked about no more."""
+
+        def added(meta: Json) -> Json:
+            tools = cast(list[JsonValue], meta.get(TOOLS_ALLOWED) or [])
+            return {TOOLS_ALLOWED: list(dict.fromkeys([*tools, tool]))}
+
+        await self.merge_meta(thread_id, added, updated_at=now, lock=True)
+
     async def merge_meta(
         self,
         thread_id: str,
-        patch: Json,
+        patch: Json | Callable[[Json], Json],
         *,
         updated_at: str | None = None,
         lock: bool = False,
@@ -651,7 +660,8 @@ class GraphStore(RuntimeStore):
             if lock:
                 q = locked(q, graph_threads)
             meta: object = (await c.execute(q)).scalar_one_or_none()
-            merged: Json = {**narrow.an_object(meta or {}, "thread meta"), **patch}
+            held = narrow.an_object(meta or {}, "thread meta")
+            merged: Json = {**held, **(patch(held) if callable(patch) else patch)}
             update = (
                 graph_threads.update()
                 .where(graph_threads.c.id == thread_id)

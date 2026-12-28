@@ -31,7 +31,7 @@ from ops_store import isolation
 
 from ..store.cases import CaseStore
 from ..store.events import EventLog
-from ..store.graphs import TOOLS_ALLOWED, RunJournal, ThreadRow
+from ..store.graphs import RunJournal, ThreadRow
 from ..store.leases import LeaseHeldError
 from ..store.review_assignments import ReviewAssignments
 from ..store.review_sources import ReviewSources
@@ -1501,9 +1501,7 @@ async def decide(
         _check_same(recorded, decision)
         # "Allow for this chat" on a card approved elsewhere: later turns of this chat stop asking for that app too.
         if for_chat and recorded.decision == "approved" and step.get("ask_first") and step.get("tool"):
-            kept = cast(list[JsonValue], cast(Json, row.get("meta") or {}).get(TOOLS_ALLOWED) or [])
-            tools: list[JsonValue] = list(dict.fromkeys([*kept, str(step["tool"])]))
-            await graph_store(rt).merge_meta(thread_id, {TOOLS_ALLOWED: tools}, updated_at=now_iso())
+            await graph_store(rt).allow_tool(thread_id, str(step["tool"]), now=now_iso())
         if recorded.resumed_at is None and current:
             await _resume(rt, thread_id, recorded)
         return await get_review(rt, thread_id)

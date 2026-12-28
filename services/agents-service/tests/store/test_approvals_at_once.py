@@ -17,6 +17,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
+from ops_agents.store.graphs import TOOLS_ALLOWED, GraphStore
 from ops_agents.store.reviews import ReviewStore, review_approvals
 from ops_agents.store.tenancy import tenant_scope
 from ops_service_kit.settings import Settings
@@ -101,3 +102,33 @@ async def test_one_person_approving_twice_counts_once(
     found = await approve_at_once(engine, ANA, ANA, distinct=distinct)
     assert [ANA] in found
     assert found.count(second) == (1 if distinct else 2)
+
+
+async def test_two_tools_allowed_at_the_same_moment_are_both_kept(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, thread = GraphStore(engine), f"th_{uuid4().hex[:12]}"
+    execute = AsyncConnection.execute
+    both = asyncio.Event()
+    reached = 0
+
+    async def read_then_wait(self: AsyncConnection, statement: Any, *args: Any, **kw: Any) -> Any:
+        nonlocal reached
+        done = await execute(self, statement, *args, **kw)
+        if isinstance(statement, sa.Select) and [c.name for c in statement.selected_columns] == ["meta"]:
+            reached += 1
+            if reached == 2:
+                both.set()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(both.wait(), WAIT_SECONDS)
+        return done
+
+    with tenant_scope(f"t-{uuid4().hex[:8]}"):
+        await store.create_thread(thread, "agent_wrapper", {}, "team_ops", "2026-01-01T00:00:00Z")
+        with monkeypatch.context() as m:
+            m.setattr(AsyncConnection, "execute", read_then_wait)
+            now = "2026-01-01T00:00:01Z"
+            await asyncio.gather(*(store.allow_tool(thread, t, now=now) for t in ("open_record", "close_record")))
+        row = await store.thread_row(thread)
+    assert row is not None
+    assert sorted(row.meta_object()[TOOLS_ALLOWED]) == ["close_record", "open_record"]  # pyright: ignore[reportArgumentType, reportUnknownArgumentType]
