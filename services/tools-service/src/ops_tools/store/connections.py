@@ -211,8 +211,9 @@ connection_tokens = sa.Table(
     sa.Column("refused_reason", sa.String(300)),
     # The person's default among their sign-ins to one app's accounts; none pinned means the newest live one.
     sa.Column("pinned", sa.Boolean, nullable=False, server_default=sa.false()),
-    # The account's last test, {status, message, at}: it runs right after a sign-in and never blocks it.
-    sa.Column("test", sa.JSON),
+    # The account's last test, {status, message, at}: it runs right after a sign-in and never blocks it. Empty until
+    # then; a row an earlier version wrote may hold the JSON word null instead (app_cards._test_status).
+    sa.Column("test", sa.JSON(none_as_null=True)),
     # The person whose own sign-in it is, by name, as the app's accounts list names it; null on the team's row.
     sa.Column("person_name", sa.String(200)),
     # When a call last signed with this row, written at most once a minute (ConnectionStore.used), for Apps > People.
