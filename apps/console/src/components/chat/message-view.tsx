@@ -19,7 +19,8 @@ import { bytes } from '@/lib/format';
 import { modelRefusal, refusalReader } from '@/lib/model-refusals';
 import { failureKindWords } from '@/lib/failure-words';
 import { codeOf } from '@chanl-ai/ops-ai';
-import { foldedLine, orderReply } from '@/lib/reply-order';
+import { inviteAnswer } from '@/lib/invite-answer';
+import { foldedLine, orderReply, partOf } from '@/lib/reply-order';
 import { teamLoginLines } from '@/lib/login-words';
 import { shown, shownMasked } from '@/lib/masked-values';
 import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib/types/chat';
@@ -27,6 +28,7 @@ import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
 
 import { CitationPopover, SourcesList, type OpenDocument } from './citation-popover';
 import { OpsCallCards, opsCards } from './ops-call-cards';
+import { InviteCard } from './invite-card';
 import { ToolCallCard } from './tool-call-card';
 import { AccountChoiceCard, AppOffCard, ConnectionRequiredCard, accountChoice, appOffForTeam, connectionRequired } from './connection-required-card';
 import { MemorySuggestion } from '@/components/memory/memory-suggestion';
@@ -132,8 +134,11 @@ export function AssistantMessage({
   onOpenMemory,
   cardsReadOnly,
   followUps,
+  asker = false,
 }: {
   message: ChatMessage;
+  /** The reader is the person this chat belongs to, whose calls these are. */
+  asker?: boolean;
   /** The turn's next asks as chips; given for the conversation's latest reply only, so older turns offer none. */
   followUps?: string[];
   /** Draws Ops cards with Open and no buttons: the embedded chat, whose widget API serves no record routes. */
@@ -193,8 +198,10 @@ export function AssistantMessage({
   // What the reply suggests keeping asks its own line; what it kept, or anyone else's suggestion, is told in one line.
   const suggested = (message.remembered ?? []).filter((r) => r.status === 'suggested' && !!r.value);
   const kept = (message.remembered ?? []).filter((r) => !suggested.includes(r));
-  const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c);
-  const ordered = orderReply((message.toolCalls ?? []).filter((c) => !wasNotRun(c)), message.parts ?? [], isCard);
+  const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c) || !!inviteAnswer(c);
+  // An invite's card says its result in words, in place of the part the reply drew for the call.
+  const invites = new Set((message.toolCalls ?? []).filter((c) => inviteAnswer(c)).map((c) => partOf(c.id)));
+  const ordered = orderReply((message.toolCalls ?? []).filter((c) => !wasNotRun(c)), (message.parts ?? []).filter((p) => !invites.has(p.id)), isCard);
   // A call its app asks about first waits for the person who asked, as the card under it does.
   const ownAnswer = message.widgets?.find((w) => w.kind === 'approval' && w.askFirst && w.state === 'pending');
   const askedFirst = ownAnswer?.kind === 'approval' ? (ownAnswer.canDecide === false ? 'asker' : 'you') : undefined;
@@ -221,6 +228,8 @@ export function AssistantMessage({
         if (off) return <AppOffCard key={c.id} call={c} off={off} readOnly={readOnly} />;
         const choice = accountChoice(asGiven(c));
         if (choice) return <AccountChoiceCard key={c.id} call={c} choice={choice} onReply={readOnly ? undefined : onReply} />;
+        const invite = inviteAnswer(asGiven(c));
+        if (invite) return <InviteCard key={c.id} call={c} answer={invite} asker={asker} />;
         return cards ? <OpsCallCards key={c.id} call={c} cards={cards} readOnly={cardsReadOnly} /> : <ToolCallCard key={c.id} call={c} askedFirst={askedFirst} />;
       })}
       {teamLoginLines(ordered.folded.concat(ordered.shown)).map((line) => (

@@ -569,9 +569,10 @@ class SignInStore(TenantDb):
                 c, tenant_id, user_id, "signin.break_glass_used", actor=user_id, request_id=request_id
             )
 
-    async def team_exists(self, tenant_id: str, team_id: str) -> bool:
+    async def team_name(self, tenant_id: str, team_id: str) -> str | None:
+        """The team's name; None when the tenant holds no such team."""
         async with self.tenant_tx(tenant_id) as c:
-            return (await c.execute(sa.select(teams.c.id).where(teams.c.id == team_id))).first() is not None
+            return (await c.execute(sa.select(teams.c.name).where(teams.c.id == team_id))).scalar()
 
     # ── Passwords ──
 

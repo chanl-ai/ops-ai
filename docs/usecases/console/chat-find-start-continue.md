@@ -3,7 +3,7 @@
 Status: current. Id: `uc-087`. Service: `console`. Layers: ui.
 
 James chats with an agent the way he uses ChatGPT: he starts a chat from the chat home, regenerates an answer, stops a
-slow reply, retries a refused send, scrolls his chats column and finds an old chat by what he asked. The list's search and
+slow reply, types the next message while a reply runs, retries a refused send, scrolls his chats column and finds an old chat by what he asked. The list's search and
 paging run on the server (`GET /chat/threads` with `search` and `cursor`). Design: [chat](../../console/chat.md).
 
 ## Preconditions
@@ -15,7 +15,7 @@ paging run on the server (`GET /chat/threads` with `search` and `cursor`). Desig
 
 The script starts platform-service and the agents service on the scripted model; no model key is needed. A slow or
 refused reply is made in the browser by holding or refusing the request, so neither the console nor a service has a
-test-only branch.
+test-only branch; step 10's reply is a real one the scripted model takes 10 seconds over.
 
 ## Steps and expected results
 
@@ -30,6 +30,7 @@ test-only branch.
 | 7 | Clear the search, scroll to the end of the column | 30 chats, then the next page as the end comes into view, all of them, none twice |
 | 8 | The list request fails | "Couldn't load chats. Try again" on a button; pressing it loads the list |
 | 9 | He opens `/chat` and an open conversation at 1440 and at 390 wide, with the read of his teams held | The frame the console draws while it waits is as tall as the chat page that replaces it, within 2 px, in all four cases |
+| 10 | In the open conversation he asks a question whose reply takes 10 seconds, types the next message while it runs and presses Enter; once the reply has ended he presses Enter again | The first Enter does nothing: Stop stays, the reply is stored whole and the typed message stays in the box; the second sends it, and it is answered once |
 
 ## Acceptance layers
 
@@ -48,3 +49,6 @@ Step 9: both heights are read in the same browser at the same viewport, the fram
 chat layout once its height has held for half a second after the release, and the step prints each case's two heights. Held, the frame stays up; a console that
 gives a chat route the table page skeleton draws a frame of another height, and the step fails naming both. A hold that
 matches no request, or no frame on screen, also fails: a cell is never skipped.
+
+Step 10: Enter is pressed while Stop is on screen. A message box whose Enter presses the button beside it stops the
+reply, so Stop goes, and the step fails.

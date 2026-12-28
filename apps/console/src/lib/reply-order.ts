@@ -8,6 +8,8 @@ import { repeats, startedRun } from './chat-run.ts';
 
 /** The id of a reply's plan part (agents-service chat_history.PLAN_PART). */
 export const PLAN_PART = 'wp_plan';
+/** The id of the part a call's own result is drawn as (agents-service chat_threads). */
+export const partOf = (callId: string) => `wp_${callId}`;
 /** Calls the person never sees in the reply. */
 export const HOUSEKEEPING = new Set(['load_skill']);
 
