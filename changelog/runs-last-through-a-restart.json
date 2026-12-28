@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "Workflow runs last through a short outage", "description": "When a service or the database is away for up to a minute, a run waits and goes on by itself instead of failing.", "tag": "fix"}

@@ -62,7 +62,8 @@ class Port:
 @dataclass(frozen=True)
 class Retry:
     """`attempts` counts the first; `backoff` is the wait before the second and the cap, in seconds. `waits`, when
-    given, is the wait before each retry in turn instead (the last repeats). Every wait is jittered (`jittered`).
+    given, is the wait before each retry in turn instead (the last repeats). Every wait is jittered over
+    the upper half of its span (WAIT_FIXED).
     `total_seconds` bounds the step's attempts and waits together: whichever of it and `attempts` runs out first ends
     the retries."""
 
@@ -79,13 +80,17 @@ class Retry:
         return min(cap, base * 2 ** max(0, attempt - 2)) if base else 0.0
 
     def wait(self, attempt: int, retry_after: float | None = None) -> float:
-        """Seconds to wait before `attempt`: jittered over its span, never shorter than `retry_after`."""
-        return jittered(self.span(attempt), retry_after)
+        """Seconds to wait before `attempt`: at least half its span, never shorter than `retry_after`."""
+        return jittered(self.span(attempt), retry_after, fixed=WAIT_FIXED)
 
     def view(self) -> Json:
         backoff: list[JsonValue] = list(self.waits) if self.waits else list(self.backoff)
         return {"attempts": self.attempts, "backoffSeconds": backoff}
 
+
+# The share of every wait between two tries that is not random, a step's and a pass's (worker.pass_wait): drawn from
+# zero, a run could use all its tries before a restarted service is back.
+WAIT_FIXED = 0.5
 
 # An outage's backoff: 5 s, then 30 s, so a service restart or a short blip is ridden out.
 OUTAGE_WAITS = (5.0, 30.0)

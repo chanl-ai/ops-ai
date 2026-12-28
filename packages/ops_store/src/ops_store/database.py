@@ -29,7 +29,7 @@ import sqlalchemy as sa
 from sqlalchemy import event
 from sqlalchemy.engine import make_url
 from sqlalchemy.engine.interfaces import ExecutionContext
-from sqlalchemy.exc import DisconnectionError
+from sqlalchemy.exc import DBAPIError, DisconnectionError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import AsyncAdaptedQueuePool, ConnectionPoolEntry, NullPool
 from sqlalchemy.util import await_
@@ -45,6 +45,21 @@ log = get_logger(__name__)
 # The handle routes, workers and entry points hold. It is the engine today; code outside a store only passes it to a
 # store, so a pool or driver change stays inside ops_store and the stores.
 Database = AsyncEngine
+
+
+# What PostgreSQL answers when it ends a session or takes none yet: shut down by an administrator, crashed, starting up.
+_SESSION_ENDED = frozenset({"57P01", "57P02", "57P03"})
+_CONNECTION_CLASS = "08"  # SQLSTATE class 08, connection exception
+
+
+def connection_lost(e: BaseException) -> bool:
+    """Whether `e` says the connection to the database dropped or could not be made: an outage a later try rides out.
+    False for a statement the database refused and for a pool with no free connection. SQLAlchemy marks the drop on both
+    databases (`connection_invalidated`); asyncpg's own errors while connecting carry only their SQLSTATE."""
+    if isinstance(e, DBAPIError) and e.connection_invalidated:
+        return True
+    state = getattr(e.orig if isinstance(e, DBAPIError) else e, "sqlstate", None)
+    return isinstance(state, str) and (state in _SESSION_ENDED or state.startswith(_CONNECTION_CLASS))
 
 
 # Set on a pooled connection once it has been used: a connection made for this checkout needs no test.

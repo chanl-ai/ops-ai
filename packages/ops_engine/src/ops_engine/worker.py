@@ -48,7 +48,7 @@ from .compiler import (
 )
 from .definition import Finisher, WorkflowDefinition, parse
 from .journal import FAILING_PORTS, RunCancelledError
-from .node_types import TypeRegistry
+from .node_types import WAIT_FIXED, TypeRegistry
 from .ports import EnginePorts, EventPort, LeaseBusyError, LeasePort
 from .store import TERMINAL, DefinitionStore, RunRow, RunStore, SqlJournal, Transactions, Work, WorkQueue
 from .store.clock import now_iso
@@ -60,7 +60,7 @@ log = get_logger("ops_engine.worker")
 
 MAX_PASSES = 4
 # The longest wait before a failed pass is tried again, by attempt: an outage such as a service restart is ridden
-# out. Each wait is jittered over the whole span (ops_store.retry).
+# out. Each wait takes at least half of it (node_types.WAIT_FIXED), so the four passes last through a minute's outage.
 PASS_WAITS = (5.0, 30.0, 120.0)
 # A write still in doubt after this many passes (backoff capped at 30 s, so about ten minutes) fails its run for a
 # person to settle: the gateway expires a stale claim to lost well before, so this is reached only when it cannot.
@@ -102,9 +102,9 @@ class ClaimLostError(RuntimeError):
 
 
 def pass_wait(attempts: int, retry_after: float | None) -> float:
-    """The wait before a failed pass's next attempt: jittered over its PASS_WAITS span, and never shorter than the
-    error's retry-after."""
-    return jittered(PASS_WAITS[min(attempts, len(PASS_WAITS)) - 1], retry_after)
+    """The wait before a failed pass's next attempt: at least half its PASS_WAITS span, and never shorter than
+    the error's retry-after."""
+    return jittered(PASS_WAITS[min(attempts, len(PASS_WAITS)) - 1], retry_after, fixed=WAIT_FIXED)
 
 
 # The review deadline when the host gives none: the workspace setting's own default.
