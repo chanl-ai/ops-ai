@@ -166,7 +166,10 @@ def test_a_break_passes_only_with_its_line_naming_the_release_and_a_reason() -> 
     assert api_break.problems(found, f"{found[0]} | v1.3.0 | the route had no callers", "v1.3.0") == []
     for later in ("v1.4.0", "next"):
         said = api_break.problems(found, f"{found[0]} | {later} | the route had no callers", "v1.3.0")
-        assert said == [f"listed against {later}, which excuses nothing against v1.3.0: {found[0]}"]
+        assert said == [
+            f"listed against {later}, which excuses nothing against v1.3.0: {found[0]}. If the break is still "
+            "meant, change the release on its line to v1.3.0"
+        ]
     for line in (found[0], f"{found[0]} | v1.3.0 |", f"{found[0]} |  | gone"):
         assert any("release and a reason" in p for p in api_break.problems(found, line, "v1.3.0")), line
 

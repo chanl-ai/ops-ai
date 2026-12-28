@@ -7,10 +7,11 @@ A removed route, property, allowed value or status code, a property a request no
 now be null or another type are breaks. An added optional property, route or allowed value is not; new values an answer
 may hold are printed, for the release notes. Operations marked `x-ops-public: internal` are not compared.
 
-A break passes only with its line in config/api-breaks.txt: `<break> | <release compared with> | <reason>`. A line that
-is no longer true fails too. A line excuses its break against the release it names and that release's hotfixes, not a
-later release. Once its break is gone, a line of an older release is only named, to be deleted: tagging must not turn
-the next run red. The comparison is oasdiff's (scripts/install-oasdiff.sh); it uses no network.
+A break passes only with its line in config/api-breaks.txt: `<break> | <release compared with> | <reason>`. A line of
+the compared release that is no longer true fails too. A line excuses its break against the release it names and that
+release's hotfixes, not a later release; a line of an older release whose break is gone is only named, to be deleted.
+So a hotfix tag changes nothing here, while a new release's tag fails the lines it did not take in until their release
+is changed. The comparison is oasdiff's (scripts/install-oasdiff.sh); it uses no network.
 """
 
 from __future__ import annotations
@@ -213,7 +214,8 @@ def problems(found: list[str], listed: str, release: str) -> list[str]:
     older = set(spent(listed, release))
     out += [f"no longer a break, delete the line: {what}" for what in lines if what not in found and what not in older]
     out += [
-        f"listed against {against}, which excuses nothing against {release}: {what}"
+        f"listed against {against}, which excuses nothing against {release}: {what}. If the break is still "
+        f"meant, change the release on its line to {release}"
         for what, against in lines.items()
         if what in found and not _excuses(against, release)
     ]
