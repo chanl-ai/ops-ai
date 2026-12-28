@@ -1987,12 +1987,11 @@ stored knowledge again, without reading any source again.</p>
 <p>A machine with no registry at all uses <code>--offline</code> with a release package&#39;s image file.</p>
 <h3 id="install-limits">Limits</h3>
 <ul>
-<li>Even with <code>--offline</code>, the script still pulls a few images from Docker Hub. It pulls <code>pgvector/pgvector:pg17</code> when you
-choose the built-in database. Backup and restore pull <code>alpine</code>, and against your own database they also pull
-<code>postgres:17-alpine</code>. None of these pulls follow <code>OPS_IMAGE_REGISTRY</code> or <code>OPS_BASE_IMAGE_PREFIX</code>, so on a machine that
-cannot reach Docker Hub you cannot back up through the script.</li>
-<li><code>--build</code> builds every image except the one that runs code tools. Start such an install with images from a registry or
-a release package until that is fixed.</li>
+<li>Even with <code>--offline</code>, the script still needs a few images from Docker Hub. It pulls <code>pgvector/pgvector:pg17</code> when you
+choose the built-in database, unless this machine has it already. To take it from your own registry, set
+<code>OPS_BASE_IMAGE_PREFIX</code> in the shell for the first run and in <code>ops-ai.env</code> after it. Backup and restore pull <code>alpine</code>,
+and against your own database they also pull <code>postgres:17-alpine</code>. Those two follow neither setting, so on a machine
+that cannot reach Docker Hub you cannot back up through the script.</li>
 <li>The script upgrades one install at a time and does not manage a standby. A second machine with the same install is a
 standby you restore a backup onto (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/backup-and-restore.md">Back up and restore</a>).</li>
 </ul>
