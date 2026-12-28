@@ -83,6 +83,8 @@ follow each route.
 
 ### tools-service
 
+- `GET /v1/grantable-operations`, `POST /v1/mcp-links`: tools that only load knowledge. Take such a tool out of what grants it; ask `GET /v1/tools/{name}` whether a tool is one. Old form works: partly.
+- `DELETE /v1/apps/{app_id}/tools/{tool}`: a tool that only loads knowledge. Turn the app off to stop its syncs. Old form works: no.
 - `POST /v1/calls` (`search_knowledge`): body field `context`. A service sends `context`. Follow (done): agents-service for agent turns and workflow tool steps, a code run's own calls. Old form works: no for a service that searches knowledge.
 - `POST /v1/mcp-links`, `GET /v1/mcp-links`, `GET /v1/mcp-links/{link_id}`: field `knowledgeBases`. Make the link again with `knowledgeBases`. The console's link dialog does not offer it yet. Old form works: no for a link that searches knowledge.
 - `GET /v1/apps/{app}/resources`, `GET /v1/plugin-templates`; agents-service and documents-service `GET /v1/templates`, their copy routes and agents-service `POST /v1/resources/plan`: a template's `copy`, `installed` and `requires` are shared models. In the tools SDK the generated types `ResourceCopy` and `ResourceInstalled` are `CopyRef` and `Installed`. In the agents and documents SDKs a copy's `kind` is typed as all eight resource kinds (six before in agents, `document_type` alone in documents), so code that switches over it must allow the rest. In the agents SDK `detachedAt` is required on a copy, and in the agents and tools SDKs `installed.changed` and `requires.resources` are required (optional before, always sent). Follow: none; no console file or hand-written SDK noun names these types or switches on a copy's `kind`. Old form works: no for generated type names and the wider `kind`; yes on the wire.
@@ -110,6 +112,7 @@ follow each route.
 - `PATCH /v1/documents/extractions/{extraction_id}/fields/{key}`, `POST /v1/documents/extractions/{extraction_id}/corrections`, `/confirm`, `/rows`, `/rows/remove`: behaviour: a change to a read whose answer shows its caller no fields. Offer no change on a read whose `valuesHidden` is true. Old form works: no, for such a person.
 - `POST /v1/document-types/{type_id}/samples`: behaviour: a placeholder as an expected value. Send the value itself as the expected value. Old form works: no, for a person.
 - `POST /v1/documents/extractions/{extraction_id}/confirm`, `POST /v1/documents/extractions/{extraction_id}/corrections` (`checked`): behaviour: confirming a value, for a person in a team that masks personal data. Offer confirm only for values the caller is shown, and show the sentence otherwise. Old form works: no, for such a person.
+- `POST /v1/tool-modules/tries`: behaviour: an API key trying a tool. Run the tool over MCP with a key, or try it signed in. Follow: none. Old form works: no, for an api key: 403 `role_required`.
 
 ### agents-service
 
@@ -143,6 +146,7 @@ follow each route.
 - `GET /v1/runs/{run_id}`, `POST /v1/runs/{run_id}/steps/{step}/resume`: behaviour: the link of a waiting step. Read the link as the run's starter. Old form works: no.
 - `POST /v1/agents/{agent_id}/eval-runs`: body. Send only `cases`; another field answers 400 `validation_failed`. Old form works: no.
 - `POST /v1/workflows/definitions/validate`: body `definition`. Send the fields the definition declares. Old form works: partly.
+- `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: an API key answering an "Ask the person" step. Answer as the signed-in person who asked. Follow: none. Old form works: no, for an api key: 403 `not_the_asker`.
 <!-- breaking:end -->
 
 Every list route now answers the shared page (`data`, `pagination`, `facets`): the default page is 20 rows and the largest

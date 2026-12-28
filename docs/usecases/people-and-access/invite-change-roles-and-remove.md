@@ -60,7 +60,7 @@ opsai people --json invite sched@clinic.example billing@clinic.example --role vi
 jq -e '.invites | length == 2' invited.json
 ```
 
-Expected: two invitations, one link each. No email is sent unless asked for.
+Expected: two invitations, one link each, shown this once.
 
 ### 2. The admin cannot step down while nobody else is an admin
 
@@ -173,7 +173,7 @@ This page does not pass while a row here is open. Each open gap is a product cha
 | # | Step | Expected |
 |---|---|---|
 | 1 | Settings, Access | The team's members with their roles |
-| 2 | Invite a new address as viewer | One form, says no email is sent, shows the link once |
+| 2 | Invite a new address as viewer | One form, shows the link once |
 | 3 | The link in a fresh browser | Names the team and the role; joins without a password |
 | 4 | A builder opens Access | No Invite button |
 

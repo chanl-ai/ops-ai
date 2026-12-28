@@ -198,6 +198,9 @@ export function AssistantMessage({
   const kept = (message.remembered ?? []).filter((r) => !suggested.includes(r));
   const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c);
   const ordered = orderReply((message.toolCalls ?? []).filter((c) => !wasNotRun(c)), message.parts ?? [], isCard);
+  // A call its app asks about first waits for the person who asked, as the card under it does.
+  const ownAnswer = message.widgets?.find((w) => w.kind === 'approval' && w.askFirst && w.state === 'pending');
+  const askedFirst = ownAnswer?.kind === 'approval' ? (ownAnswer.canDecide === false ? 'asker' : 'you') : undefined;
   const renderPart = (p: MessagePart) =>
     isLayoutPart(p) ? <LayoutWidget key={p.id} part={p} onReply={readOnly ? undefined : onReply} /> : <WidgetView key={p.id} part={p} />;
 
@@ -212,7 +215,7 @@ export function AssistantMessage({
           reply's limits stopped before they ran did nothing; the call log still lists them. */}
       {message.turn && <TurnBlocksView turn={message.turn} stopped={!!message.stopped} planShown={!!ordered.plan} />}
       {ordered.plan && renderPart(ordered.plan)}
-      {ordered.folded.length > 0 && <FoldedCalls calls={ordered.folded} />}
+      {ordered.folded.length > 0 && <FoldedCalls calls={ordered.folded} askedFirst={askedFirst} />}
       {ordered.shown.map((c) => {
         const cards = opsCards(c);
         const need = connectionRequired(c);
@@ -221,7 +224,7 @@ export function AssistantMessage({
         if (off) return <AppOffCard key={c.id} call={c} off={off} readOnly={readOnly} />;
         const choice = accountChoice(asGiven(c));
         if (choice) return <AccountChoiceCard key={c.id} call={c} choice={choice} onReply={readOnly ? undefined : onReply} />;
-        return cards ? <OpsCallCards key={c.id} call={c} cards={cards} readOnly={cardsReadOnly} /> : <ToolCallCard key={c.id} call={c} />;
+        return cards ? <OpsCallCards key={c.id} call={c} cards={cards} readOnly={cardsReadOnly} /> : <ToolCallCard key={c.id} call={c} askedFirst={askedFirst} />;
       })}
       {teamLoginLines(ordered.folded.concat(ordered.shown)).map((line) => (
         <p key={line} className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="team-login-line">
@@ -450,7 +453,7 @@ export function AssistantMessage({
 }
 
 /** A run of plain calls as one quiet line ("3 steps · Salesforce") that opens to their rows. */
-function FoldedCalls({ calls }: { calls: ToolCall[] }) {
+function FoldedCalls({ calls, askedFirst }: { calls: ToolCall[]; askedFirst?: 'you' | 'asker' }) {
   return (
     <Collapsible className="group/fold">
       <CollapsibleTrigger className="flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground" data-testid="folded-calls">
@@ -459,7 +462,7 @@ function FoldedCalls({ calls }: { calls: ToolCall[] }) {
       </CollapsibleTrigger>
       <CollapsibleContent className="mt-2 flex flex-col gap-2">
         {calls.map((c) => (
-          <ToolCallCard key={c.id} call={c} />
+          <ToolCallCard key={c.id} call={c} askedFirst={askedFirst} />
         ))}
       </CollapsibleContent>
     </Collapsible>

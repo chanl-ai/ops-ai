@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qsl
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -21,6 +22,8 @@ from ops_tools.store.team_defaults import TeamDefaults
 
 from .conftest import credentials
 from .test_personal_sign_in import TEAM, AnyUrl, connection
+
+pytestmark = pytest.mark.usefixtures("signs_out_after")
 
 OTHER = "team_cards"
 
@@ -99,6 +102,46 @@ async def test_an_ended_grant_marks_the_account_for_a_reconnect(engine: AsyncEng
     assert account_state(account, await store.token(tenant, conn), datetime.now(UTC)) == "refused"
     james = await store.token(tenant, conn, "usr_james")
     assert james is not None and james.refused_at is not None, james
+
+
+NOT_ABOUT_THE_GRANT = {
+    "unauthorized_client": lambda: httpx.Response(400, json={"error": "unauthorized_client"}),
+    "invalid_request": lambda: httpx.Response(400, json={"error": "invalid_request"}),
+    "a bare 400": lambda: httpx.Response(400, json={}),
+    "a page with 401": lambda: httpx.Response(401, text="<html>sign in to the proxy</html>"),
+}
+
+
+@pytest.mark.parametrize("whose", ["person", "team"])
+@pytest.mark.parametrize("answer", list(NOT_ABOUT_THE_GRANT))
+async def test_the_pass_ends_a_sign_in_only_on_an_error_about_the_grant(
+    engine: AsyncEngine, tenant: str, answer: str, whose: str
+) -> None:
+    system = System()
+    system.handle = lambda request: NOT_ABOUT_THE_GRANT[answer]()
+    store, tokens, keepalive = rig(engine, system)
+    await _teams(engine, tenant, TEAM)
+    conn = await connection(store, tenant, whose)
+    person = "usr_james" if whose == "person" else SHARED
+    await _held(engine, tokens, tenant, conn, "rt-held", idle=IDLE, person=person)
+    assert await keepalive.once() == 0
+    held, account = await store.token(tenant, conn, person), await store.get(tenant, conn)
+    assert held is not None and held.refused_at is None, held
+    assert account is not None and account.status == "healthy", account
+
+
+async def test_the_pass_ends_a_sign_in_the_system_calls_a_bad_refresh_token_with_200(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    system = System()
+    system.handle = lambda request: httpx.Response(200, json={"error": "bad_refresh_token"})
+    store, tokens, keepalive = rig(engine, system)
+    await _teams(engine, tenant, TEAM)
+    conn = await connection(store, tenant, "person")
+    await _held(engine, tokens, tenant, conn, "rt-held", idle=IDLE, person="usr_james")
+    assert await keepalive.once() == 0
+    held = await store.token(tenant, conn, "usr_james")
+    assert held is not None and held.refused_at is not None, held
 
 
 async def test_a_passing_fault_leaves_the_account_and_the_pass_goes_on(engine: AsyncEngine, tenant: str) -> None:

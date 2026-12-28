@@ -58,6 +58,7 @@ from ..skills import (
     require_unpinned,
     review_record,
     skills,
+    tool_ids,
 )
 from ..team_names import team_name, team_names
 from .agents import changeable as agent_changeable
@@ -274,8 +275,15 @@ async def read_skill_text(
     async with isolation.request_transaction():
         row = await skills(rt).row(skill_id)
         can(caller_of(caller), "skills", "view", team=row.team_id, what=row.slug, code="forbidden")
+        newest = await skills(rt).version(skill_id, row.version)
     reading = await read_text(
-        rt, body.text, team_id=row.team_id, loading=body.loading, has_parts=body.has_parts, exits=body.exit
+        rt,
+        body.text,
+        team_id=row.team_id,
+        loading=body.loading,
+        has_parts=body.has_parts,
+        exits=body.exit,
+        held=tool_ids(content_of(newest.content)) if newest is not None else (),
     )
     return ok(reading.json())
 

@@ -6,8 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 /**
- * The links of the invitations just sent. No email goes out, and the service keeps only a hash of each link, so this is
- * the one time an admin can copy them; a lost link is replaced by removing the invite and inviting again.
+ * The links of the invitations just made, for the admin to pass on. The service keeps only a hash of each link, so this
+ * is the one time an admin can copy them; inviting the person again makes a fresh link and ends the lost one.
  */
 export function InviteLinksDialog({ links, onClose }: { links: { email: string; url: string }[]; onClose: () => void }) {
   return (

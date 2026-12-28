@@ -31,9 +31,9 @@ from ops_service_kit.ids import now_iso
 from ops_store import isolation
 
 from ...store.graphs import StoredThread
-from .. import hitl_facade
 from ..auth import Principal, principal, require_chat_change
 from ..chat_budget import answer as answer_budget
+from ..chat_frames import as_read
 from ..chat_threads import (
     chat_row,
     messages_of,
@@ -139,6 +139,6 @@ async def budget(rt: Rt, me: Me, thread_id: str, body: BudgetAnswer) -> JSONResp
     row = await chat_row(rt, thread_id, None)
     assert row is not None
     messages = (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id]
-    # An approval card's values as its task shows them to this reader, as the conversation read shows them.
-    shown = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
+    # As the conversation read shows them to this reader.
+    shown = await as_read(rt, me, row, messages)
     return ok(thread_view(rt, row, shown, me).wire())

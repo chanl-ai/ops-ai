@@ -157,9 +157,11 @@ async def loop_reports_failure(
 LOCK_WAIT_MAX_S = 30.0
 # SQL Server's view names the sessions held up, not the table: any blocked request of this database counts there.
 _LOCK_WAITERS = {
+    # A session that waits for a row waits for the transaction holding it, and holds its own lock on the table.
     "postgresql": "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation"
     " JOIN pg_database d ON d.oid = l.database"
-    " WHERE c.relname = :table AND d.datname = current_database() AND NOT l.granted",
+    " WHERE c.relname = :table AND d.datname = current_database() AND (NOT l.granted OR EXISTS ("
+    "SELECT 1 FROM pg_locks w WHERE w.pid = l.pid AND w.locktype = 'transactionid' AND NOT w.granted))",
     "mssql": "SELECT count(*) FROM sys.dm_exec_requests WHERE blocking_session_id <> 0 AND database_id = db_id()",
 }
 
@@ -167,11 +169,11 @@ _LOCK_WAITERS = {
 async def lock_awaited(
     engine: AsyncEngine, table: str, *, by: asyncio.Future[Any] | None = None, within_s: float = LOCK_WAIT_MAX_S
 ) -> None:
-    """Returns once another session of this database waits for a lock on `table` (on SQL Server, on any table). A test
-    that races a migration against a lock it holds waits for this, never for a fixed time: on a slow machine the
-    migration has not reached the table when the time is up, and the test then proves nothing or fails by chance.
-    `by` is the task that should reach the lock; when it ends before waiting, or nothing waits within `within_s`,
-    this raises, naming which, and from the task's own error when it had one."""
+    """Returns once another session of this database waits for a lock on `table` or on a row of it (on SQL Server, on
+    any table). A test that races a migration or a write against a lock it holds waits for this, never for a fixed
+    time: on a slow machine the migration has not reached the table when the time is up, and the test then proves
+    nothing or fails by chance. `by` is the task that should reach the lock; when it ends before waiting, or nothing
+    waits within `within_s`, this raises, naming which, and from the task's own error when it had one."""
     waiters = sa.text(_LOCK_WAITERS[engine.dialect.name])
     asked = {"table": table} if engine.dialect.name == "postgresql" else {}
     give_up = time.monotonic() + within_s

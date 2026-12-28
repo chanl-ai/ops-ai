@@ -1990,17 +1990,16 @@ stored knowledge again, without reading any source again.</p>
 <thead><tr><th>Setting</th><th>What it moves</th><th>Default</th></tr></thead>
 <tbody>
 <tr><td><code>OPS_IMAGE_REGISTRY</code>, in the shell that runs the script</td><td>Where the Ops AI images are pulled from</td><td><code>ghcr.io/chanl-ai/ops-ai</code></td></tr>
-<tr><td><code>OPS_BASE_IMAGE_PREFIX</code>, in <code>ops-ai.env</code></td><td>A registry prefix ending in <code>/</code> for third-party images such as the trial PostgreSQL</td><td>Docker Hub</td></tr>
+<tr><td><code>OPS_BASE_IMAGE_PREFIX</code>, in the shell for the first run, then in <code>ops-ai.env</code></td><td>A registry prefix ending in <code>/</code> for third-party images such as the trial PostgreSQL</td><td>Docker Hub</td></tr>
 </tbody></table></div>
 <p>A machine with no registry at all uses <code>--offline</code> with a release package&#39;s image file.</p>
 <h3 id="install-limits">Limits</h3>
 <ul>
-<li>Even with <code>--offline</code>, the script still pulls a few images from Docker Hub. It pulls <code>pgvector/pgvector:pg17</code> when you
-choose the built-in database. Backup and restore pull <code>alpine</code>, and against your own database they also pull
-<code>postgres:17-alpine</code>. None of these pulls follow <code>OPS_IMAGE_REGISTRY</code> or <code>OPS_BASE_IMAGE_PREFIX</code>, so on a machine that
-cannot reach Docker Hub you cannot back up through the script.</li>
-<li><code>--build</code> builds every image except the one that runs code tools. Start such an install with images from a registry or
-a release package until that is fixed.</li>
+<li>Even with <code>--offline</code>, the script still needs a few images from Docker Hub. It pulls <code>pgvector/pgvector:pg17</code> when you
+choose the built-in database, unless this machine has it already. To take it from your own registry, set
+<code>OPS_BASE_IMAGE_PREFIX</code> in the shell for the first run and in <code>ops-ai.env</code> after it. Backup and restore pull <code>alpine</code>,
+and against your own database they also pull <code>postgres:17-alpine</code>. Those two follow neither setting, so on a machine
+that cannot reach Docker Hub you cannot back up through the script.</li>
 <li>The script upgrades one install at a time and does not manage a standby. A second machine with the same install is a
 standby you restore a backup onto (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/backup-and-restore.md">Back up and restore</a>).</li>
 </ul>
@@ -2325,7 +2324,7 @@ Azure Database for PostgreSQL Flexible Server is supported. Your DBA can review 
 remaining work is finished.</p>
 </div>
 <p>Azure SQL Database and SQL Server 2025 are the second database that Ops AI is built for. Each service reaches the database only through its own store. The places where the two databases differ sit in one shared layer, which covers locking, queue claims, inserts that update an existing row, the clock and the tenant of a transaction. The services above the stores do not change.</p>
-<p>On every change, continuous integration runs the store, service kit and identity suites, and each service&#39;s store and isolation tests, on SQL Server 2025 beside PostgreSQL. It fails when a SQL Server case is skipped.</p>
+<p>Continuous integration runs the store and identity suites, and each service&#39;s store and isolation tests, on SQL Server 2025 beside PostgreSQL: on full runs of the develop branch, nightly and on release tags, not on every pull request. It fails when a SQL Server case is skipped.</p>
 <p>The Ops AI team has also applied the SQL Server scripts to a SQL Server 2025 instance with <code>sqlcmd</code>, the same way your DBA would, and compared the result with the store models and the tenant policies. That comparison runs from a source clone and is not shipped in a release, so your DBA cannot yet repeat it from a package.</p>
 <h3 id="azure-sql-ready-for-review">Ready for review</h3>
 <div class="table-wrap"><table>

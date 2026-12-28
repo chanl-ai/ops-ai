@@ -8,10 +8,12 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
+import httpx
+
 from ops_agent_kernel.ports import ToolOutcome
 from ops_agents.activities.catalog import Catalog
 from ops_agents.activities.tools import LocalToolExecutor
-from ops_email import MailNotConfiguredError, MailSender, OutboundMessage
+from ops_email import MailNotConfiguredError, MailSender, OutboundMessage, send_failure
 from ops_identity import (
     ActingForPerson,
     Principal,
@@ -24,6 +26,7 @@ from ops_identity import (
 from ops_service_kit.errors import ApiError
 from ops_service_kit.http import Json, JsonValue
 
+from .egress import EgressDenied
 from .file_tools import FileTools
 from .knowledge_tools import KnowledgeGrant, KnowledgeSearch
 from .modules.review_events import APPLY_ACCESS, APPLY_RISK_REVIEW
@@ -179,6 +182,11 @@ class LocalToolRunner:
                 reference = await sender.send(message)
             except MailNotConfiguredError as e:
                 return ToolOutcome(False, {"status": "failed", "error": str(e)})
+            except EgressDenied as e:
+                error: Json = {"code": "EGRESS_DENIED", "message": str(e), "side": "ours"}
+                return ToolOutcome(False, {"status": "failed", "error": error})
+            except (OSError, httpx.HTTPError) as e:
+                return ToolOutcome(False, {"status": "failed", "error": send_failure(e)})
             return ToolOutcome(True, {"status": "sent", "reference": reference})
         if tool == "open_case":
             return await self._open_case(arguments, key, caller)

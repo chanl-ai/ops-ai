@@ -446,19 +446,31 @@ TOOL_OFF_LINE = (
     "from the card above, then you carry on with this ask; offer no other steps or help."
 )
 # The refusals the chat draws as a card (carded).
-CARD_CODES = ("CONNECTION_NOT_LINKED", APP_OFF, CHOICE, TEAM_SIGN_IN, SIGN_IN_ENDED, TOOL_OFF)
+NOT_LINKED = "CONNECTION_NOT_LINKED"
+CARD_CODES = (NOT_LINKED, APP_OFF, CHOICE, TEAM_SIGN_IN, SIGN_IN_ENDED, TOOL_OFF)
+# Those whose card the person who asked answers; the others need the team's admin.
+PERSON_CODES = (NOT_LINKED, CHOICE)
 
 
 def _object(value: object) -> Json | None:
     return cast(Json, value) if isinstance(value, dict) else None
 
 
+def _refusal(output: object) -> Json | None:
+    """The gateway's error in a refused call's output; a refusal relayed whole nests it once more."""
+    error = _object((_object(output) or {}).get("error"))
+    return _object((error or {}).get("error")) or error
+
+
+def asks_person(output: object) -> bool:
+    """Whether a refused call's card asks the person who asked to sign in or to choose an account."""
+    return (_refusal(output) or {}).get("code") in PERSON_CODES
+
+
 def carded(output: object) -> str | None:
     """The plain line for a refusal the chat draws as a card (a sign-in to give, an app the team has off, or which of
     two accounts to use), or None for any other outcome, which the model reads as it is."""
-    error = _object((_object(output) or {}).get("error"))
-    # A refusal relayed whole nests the gateway's error once more.
-    error = _object((error or {}).get("error")) or error
+    error = _refusal(output)
     if error is None or error.get("code") not in CARD_CODES:
         return None
     details = _object(error.get("details")) or {}
@@ -520,7 +532,7 @@ class GatewayToolExecutor:
             # 422 invalid input and the like: the gateway's error envelope is the outcome, not an exception that
             # would end a graph run or a turn.
             refused = {"error": gateway_error(e)}
-            return ToolOutcome(False, refused, for_model=carded(refused))
+            return ToolOutcome(False, refused, for_model=carded(refused), asks_person=asks_person(refused))
         view = data.get("view")
         if isinstance(view, dict) and "part" not in view and "fields" not in view:
             # A view that is neither a part nor a record card (a code tool's run trace, {"run": ...}) has nothing to
@@ -530,7 +542,8 @@ class GatewayToolExecutor:
         signed = data.get("signedIn")
         signed_in = SignedIn.model_validate(signed) if isinstance(signed, dict) else None
         if not data["ok"]:
-            return ToolOutcome(False, data["output"], for_model=carded(data["output"]), signed_in=signed_in)
+            out = data["output"]
+            return ToolOutcome(False, out, for_model=carded(out), asks_person=asks_person(out), signed_in=signed_in)
         if data["ok"] and view is None:
             # A shaped result is drawn by the console's widget registry; the chat names it after the call (wp_<id>).
             op = await self._operation(tool)

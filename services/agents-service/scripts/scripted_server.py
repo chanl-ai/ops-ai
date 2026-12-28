@@ -10,13 +10,15 @@ never makes a model call. The scripted chat model and the fake workflow models a
 (tests/conftest.py); a use case and a unit test therefore see the same replies for the same input. The database is
 created and migrated on start, so each use case run owns its tables and leaves the dev database alone. With
 OPS_USECASE_INSTALLED set, OPS_DATABASE_URL names a database a DBA's scripts already installed (the SQL Server
-bundle), used as it is.
+bundle), used as it is. With OPS_USECASE_MODEL_REQUESTS set, every request the scripted model gets is added to that
+file, one JSON line each, so a use case reads what the model was sent.
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
@@ -30,11 +32,13 @@ from alembic.config import Config
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from ops_agent_kernel.testing import Answer  # noqa: E402
 from ops_agents.api.app import create_app  # noqa: E402
 from ops_agents.api.model_aliases import StaticModelAliases  # noqa: E402
 from ops_service_kit.http import Json  # noqa: E402
 from ops_service_kit.logging import configure_logging  # noqa: E402
 from ops_service_kit.settings import Settings  # noqa: E402
+from tests import conftest  # noqa: E402
 from tests.conftest import SEED, FakeGraphModels, scripted_model  # noqa: E402
 
 # What models-service says a catalogued chat model takes (catalog.knob_schema), cut to the setting the console saves.
@@ -68,6 +72,18 @@ async def ensure_database(name: str) -> None:
         await conn.close()
 
 
+def keep_model_requests(path: Path) -> None:
+    """The scripted model answers as before, and what each request sent it is added to `path`."""
+    answer = conftest.scripted
+
+    def kept(messages: list[Json], tools: list[Json]) -> Answer:
+        with path.open("a") as out:
+            out.write(json.dumps(messages) + "\n")
+        return answer(messages, tools)
+
+    conftest.scripted = kept
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--port", type=int, required=True)
@@ -98,6 +114,8 @@ def main() -> None:
         timer_poll_seconds=args.timer_poll_seconds,
     )
     configure_logging(service="agents-service")
+    if requests := os.environ.get("OPS_USECASE_MODEL_REQUESTS"):
+        keep_model_requests(Path(requests))
     # With OPS_MODELS_URL and OPS_MODELS_KEY in the environment, turns go to models-service, whose dev seed answers
     # every alias with its scripted provider; still no provider call.
     through_models = settings.models_url is not None and settings.models_key is not None

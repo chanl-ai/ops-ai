@@ -8,7 +8,7 @@ import base64
 import json
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import httpx2
@@ -26,9 +26,10 @@ from ops_identity import Auth, Identity, Principal, service_signer
 from ops_service_kit.settings import Settings
 from ops_tools import mcp_server
 from ops_tools.mcp_tools import PAGE, PlatformTools
+from ops_tools.modules.policy import OwnRequests
 from ops_tools.modules.seed import load
 from ops_tools.store.calls import gateway_calls
-from ops_tools.store.modules import ModuleStore
+from ops_tools.store.modules import Module, ModuleStore
 
 from .conftest import Api, build_app, no_keys, opa_client
 from .fake_mcp import tools as fake_tools
@@ -274,3 +275,22 @@ async def test_prompts_page_through_every_skill_and_a_person_who_cannot_read_ski
     async with many.app.router.lifespan_context(many.app), many.session("blind") as c:
         none = (await c.list_prompts()).prompts
     assert none == []
+
+
+async def test_a_write_an_assistant_sends_is_never_its_owners_own_yes(stack: Stack, monkeypatch: Any) -> None:
+    """The runner may approve their own requests; a call their assistant makes still waits for a person."""
+
+    async def may_decide_their_own(*_: Any, **__: Any) -> None:
+        return None
+
+    # platform-service's live answer for the runner's cells, which this stack has no platform-service to give.
+    monkeypatch.setattr(OwnRequests, "refusal", may_decide_their_own)
+    store = ModuleStore(stack.engine)
+    m = await store.get(stack.tenant, "mod_document_service")
+    assert m is not None
+    ops = [{**o, "access": "write", "requires_approval": False} for o in m["operations"] if o["name"] == "lookup_case"]
+    await store.put(cast(Module, {**m, "operations": ops}), expected_revision=m["revision"])
+    async with stack.app.router.lifespan_context(stack.app), stack.session("runner") as c:
+        out = await c.call_tool("lookup_case", {"caseId": "D-1041"})
+    [row] = await stack.rows("lookup_case")
+    assert out.is_error and row["outcome"] == "refused" and not row["approvers"], (_content(out), row)

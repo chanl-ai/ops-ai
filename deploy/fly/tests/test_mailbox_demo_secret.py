@@ -1,32 +1,22 @@
-"""The staging mailbox demo reads Settings > Secrets as tools-service answers it: one page on the shared list contract
-(`{"data": [...], "pagination": {...}}`), searched by name, never a bare array."""
+"""The court order demo's setup reads Settings > Secrets as tools-service answers it: one page on the shared list
+contract (`{"data": [...], "pagination": {...}}`), searched by name, never a bare array."""
 
 from __future__ import annotations
 
-import importlib.util
-import sys
+import importlib
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
-DEMO = Path(__file__).parents[1] / "staging" / "mailbox_demo.py"
-
-
-def _demo() -> Any:
-    sys.path.insert(0, str(DEMO.parent))  # it imports its neighbour stg_env by name
-    spec = importlib.util.spec_from_file_location("mailbox_demo", DEMO)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+SCRIPTS = Path(__file__).parents[3] / "scripts"
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, names: list[str]) -> tuple[bool, list[httpx.Request]]:
-    """`mailbox_secret("MAILBOX_KEY", None)` against a Secrets list holding `names`; the requests it sent."""
-    demo = _demo()
+    """`has_secret(security, "team_ops", "MAILBOX_KEY")` against a Secrets list holding `names`; the requests."""
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    installer: Any = importlib.import_module("sample_team")
     seen: list[httpx.Request] = []
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -36,14 +26,13 @@ def _run(monkeypatch: pytest.MonkeyPatch, names: list[str]) -> tuple[bool, list[
         page = {"page": 1, "pageSize": 20, "total": len(rows), "totalPages": 1, "hasNext": False, "hasPrev": False}
         return httpx.Response(200, json={"success": True, "data": {"data": rows, "pagination": page}})
 
-    transport = httpx.MockTransport(answer)
-    monkeypatch.setattr(httpx, "get", lambda url, **kw: httpx.Client(transport=transport).get(url, **kw))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
-    monkeypatch.setattr(demo, "FAILED", [])
-    stage = object.__new__(demo.Demo)
-    stage.ops = "team_ops"
-    stage.as_admin = lambda team: {}  # pyright: ignore[reportUnknownLambdaType]
-    stage.url = lambda service, path: f"http://tools.invalid{path}"  # pyright: ignore[reportUnknownLambdaType]
-    return stage.mailbox_secret("MAILBOX_KEY", None), seen
+    tools = httpx.Client(transport=httpx.MockTransport(answer), base_url="http://tools.invalid")
+
+    def security(service: str) -> httpx.Client:
+        assert service == "tools"
+        return tools
+
+    return installer.has_secret(security, "team_ops", "MAILBOX_KEY"), seen
 
 
 def test_a_secret_on_the_page_is_found(monkeypatch: pytest.MonkeyPatch) -> None:

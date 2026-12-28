@@ -45,6 +45,11 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 | S15 | A person whose connection drops during the reply they asked for sees it finish once the connection is back | ui | 23 | 23 |
 | S16 | A person whose reply was cut off by a service restart can use the chat again | ui | 27 | 27 |
 | S17 | A person whose next message is refused at once keeps its text and can send it again | ui | 33 | 33 |
+| S18 | A person sees that a step waits for approval, and which team approves | ui | 40 | 40 |
+| S19 | A person sees the plan go on once the change is approved | ui | 41 | 41 |
+| S20 | A person is not told a team that does not decide | ui | 42 | 42 |
+| S21 | A person sees that a change was refused, and nothing read as done | ui | 43 | 43 |
+| S22 | A person sees that a step waits for their own answer, and that it goes on once they give it | ui | 44 | 44 |
 
 ## Preconditions
 
@@ -54,7 +59,7 @@ scripted model and the seeded fraud assistant (`ag_fraud`).
 
 ## Steps and expected results
 
-Steps 6 to 9 follow one another; steps 11 to 33 have a window each and go on side by side; step 27 kills the service, so
+Steps 6 to 9 follow one another; steps 11 to 44 have a window each and go on side by side; step 27 kills the service, so
 it comes last. The numbers left out are the rare faults of a connection, which `uc-1330` holds
 ([a chat reply survives rare connection faults](a-chat-reply-survives-rare-connection-faults.md)).
 
@@ -65,7 +70,7 @@ it comes last. The numbers left out are the rare faults of a connection, which `
 | 3 | Maya posts `POST /v1/threads/{id}/runs/{runId}/cancel` on the run, which stopped for a review | 409 `run_finished` |
 | 4 | Nadia posts the same cancel | 404: she cannot read Maya's thread |
 | 5 | Maya sends "Hello" in a chat | The `start` frame carries `runId` |
-| 6 | Maya opens a chat on the fraud assistant in the console and sends "Hold wire W-48213 please", then reloads | The reply shows the plan, each step with its state (Done, In progress, Not started), before and after the reload |
+| 6 | Maya opens a chat on the fraud assistant in the console and sends "Hold wire W-48213 please", then reloads | The reply shows the plan, each step with its state (Done, In progress, Not started, Waiting), before and after the reload; the held step is Waiting, never Failed |
 | 7 | Maya sends a message that makes the team's default agent ask the disputes agent, then follows "See Card Dispute Resolver's steps" | The helper block links to `/chat/{thread}/runs/{run}`, and that page shows the helper's run. A reader who may not view the helper sees why instead; its trace answers 404 (`test_team_default_agent.py`, helper steps test) |
 | 8 | The branch agent becomes a swarm that may hand to the disputes agent; Maya sends a hand-over | A divider reads "Handed over to Card Dispute Resolver · it answers from here", and the reply after it is credited to that agent |
 | 9 | Maya sends a wire hold whose model call is held 8 seconds ("(hold 8 seconds)" in the message holds the scripted model), and presses Stop twice | Within a second of the first press the button reads "Stopping…" and is disabled; one `POST /v1/threads/{id}/runs/{runId}/cancel`; the reply reads "Stopped." and is stored with `stopped: true` and no tool call |
@@ -79,8 +84,19 @@ it comes last. The numbers left out are the rare faults of a connection, which `
 | 23 | Maya asks again with a 45 second hold; while the reply runs its connection is cut and the browser goes offline, and it comes back four seconds after the page noticed; then the same again for nine seconds under the joined reply | Offline, the page reads "The connection is lost. Waiting for it to come back…" with no Retry; once back, one read of the conversation, then "Still working"; the second time "Connection lost" stands beside Stop, nothing says the answer stopped, and "Still working" returns; the reply's text arrives once; the question shows once and one message was sent |
 | 27 | Maya asks again with a 60 second hold; the agents service is killed while the reply runs and started again 20 seconds later, past the reply's 15 second lease, with no worker to take the reply over. She reloads the page and sends another question | The page reads "The reply stopped before anything of it was written. Send it again." with Retry, the question shows once, and there is no "Still working" and no Stop, before or after the reload; the conversation names no reply as running; the next question is answered. A stop asked of the dead reply answers 200 `stopping`, kept for a run that recovers it, and 409 `run_finished` once the next question was sent |
 | 33 | Maya sends another question as soon as a reply has ended; the browser holds back the page's read of the conversation and refuses the question with 429 | "Too many messages. Wait a moment." with Retry, which stay once the read is answered; Retry sends the question |
+| 40 | An agent that may write a customer note is made; Maya asks it for one, and reloads while it waits. At 1440 and at 390 wide, as steps 41 to 44 | The step is Waiting and ends "waiting for Operations to approve", before and after the reload |
+| 41 | Priya approves the note, and Maya reloads | That step is Done and ends "approved"; the next reply's plan has every step Done |
+| 42 | Maya asks the fraud assistant to hold the wire, and reloads; the approval card names Fraud Operations, while Operations decides | The step is Waiting and ends "waiting for a reviewer to approve", before and after the reload |
+| 43 | Priya refuses the hold, and Maya reloads | The step is Failed and ends "not approved" in both replies, and no step of the second is Done |
+| 44 | The agent plans a visit and asks which day; Maya reloads and answers "Thursday" in the message box | The step is Waiting and ends "waiting for you", before and after the reload; then it is Done and ends "continued in the next reply", whose plan has every step Done |
 | Open | A message sent while a rejoined reply runs keeps its own turn | No step: the composer offers only Stop while a reply runs, so nothing can be sent from the screen then |
 | Open | A turn held at a tool call is stopped and starts no further call | Covered by `services/agents-service/tests/engine/test_turn_stop.py`: no public route holds a scripted call open |
+| Open | The question of step 44 is answered with Send answer on its card | No step: both widths type the answer in the message box |
+| Open | A step asks for a sign-in and holds a call for approval in the same reply | No step: the step names the approval only, and is Done once it is given |
+| Open | A step asks for a sign-in and a question to the person in the same reply | No step: the step is kept as waiting for the answer, so a later read can finish it though nobody signed in |
+| Open | A call fails beside one that works, and the reply then answers | No step: the next step is Done, even when the call that failed was made for it |
+| Open | After a step asked for a sign-in, the same reply reads another app | No step: that read finishes the step, though nobody signed in |
+| Open | Two plans of one chat have a step of the same title | No step: an earlier step that waits for a sign-in is matched by its title, so it reads Done once the later one is |
 
 ## Acceptance layers
 
@@ -107,3 +123,7 @@ Steps 23, 27 and 33 failed before their fixes. In step 23 the page offered Retry
 looked at the conversation again; with that alone fixed, the second loss ended in "The answer stopped part-way". In step
 27 the dead reply read as running for good, so the page offered only Stop. In step 33 the refused question and its Retry
 went.
+
+Steps 6 and 40 to 44 failed before the waiting state. In steps 6, 40 and 42 the step was Failed and said "waiting for
+your approval", whoever decided; in steps 41 and 43 the first reply's card said so for good; in step 44 the step read In
+progress, with no word that the agent was waiting.

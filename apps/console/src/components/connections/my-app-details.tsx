@@ -12,6 +12,7 @@ import { AppStateBadge } from '@/components/connections/app-state-badge';
 import { CouldntConnect, MyAppAction, NOT_SET_UP, inChatWords, signInEnded, type MyAppControls } from '@/components/connections/my-app-actions';
 import type { MyConnector } from '@/hooks/connections-queries';
 import { usePinDefault, useTestAccount } from '@/hooks/systems-queries';
+import { LOADS_KNOWLEDGE } from '@/lib/app-state';
 import { plural, shortDate } from '@/lib/format';
 
 /**
@@ -101,7 +102,7 @@ export function MyAppDetails({ c, controls }: { c: MyConnector; controls: MyAppC
 
       <AttributeCard title={connected ? 'What it can do as you' : 'What it can do'} icon={Wrench} testId="connector-tools">
         {c.tools.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No tools are switched on for the team yet.</p>
+          <p className="text-sm text-muted-foreground">{c.knowledgeOnly ? LOADS_KNOWLEDGE : 'No tools are switched on for the team yet.'}</p>
         ) : (
           <div className="flex flex-col divide-y rounded-md border">
             {c.tools.map((t) => (

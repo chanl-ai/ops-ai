@@ -22,6 +22,7 @@ Secrets-page secret. A `send_reply` that names the mailbox sends through it, for
 | 2 | A workflow call of team_ops sends `send_reply` naming the mailbox, with an approval token | Sent; Mailpit has it from the mailbox's from address |
 | 3 | The same call again (same key) | Replayed; Mailpit still has one copy |
 | 4 | The same reply as a team_fraud call | Not sent; the reason says it is not team_fraud's mailbox |
+| 5 | A reply from a mailbox whose mail server cannot be reached | Not sent; the answer says so with `CONNECT_FAILED`, a reason a run sends again on |
 
 Rules are `services/tools-service/tests/test_mailbox_senders.py`.
 

@@ -12,6 +12,7 @@ assistant message of a run is `m_<run id>`. Feedback and superseded turns are th
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -20,6 +21,7 @@ from typing import Any, Literal, cast
 from pydantic import ConfigDict, TypeAdapter
 
 from ops_access import can
+from ops_agent_kernel import plan as planner
 from ops_agent_kernel.ask import NAME as ASK_TOOL
 from ops_agent_kernel.plan import NAME as PLAN_TOOL
 from ops_agent_kernel.search import NAME as SEARCH_TOOL
@@ -73,10 +75,11 @@ from ops_contracts.errors import run_error
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, SkillRunState, hands_to_agent
 from ops_metering import Totals
 from ops_service_kit.errors import Forbidden
-from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import now_iso
 from ops_service_kit.narrow import json_list, json_object
 
+from ..activities.gateway import asks_person
 from ..store.chat_list import ChatListQuery, unsummarised_rows
 from ..store.chat_search import index_thread, indexed_ids, matching_threads
 from ..store.events import EventLog, EventOut
@@ -92,6 +95,7 @@ from .memory import fill_remembered
 from .review_text import call_label, input_rows, tool_titles
 from .run_person import person_of_thread
 from .runs import graph_store
+from .tool_access import ToolsUnavailable, policy_of
 from .turn_stop import stop_of
 
 CHAT_GRAPH = "agent_wrapper"
@@ -164,6 +168,23 @@ PLAN_STATUS: dict[str, Literal["pending", "doing", "done", "skipped"]] = {
 }
 
 
+def _asked_app(m: MessageDraft) -> str | None:
+    """The app a card of this message asks the person for an account of: the last one, None when no call asked."""
+    return next((c.server for c in reversed(m.tool_calls or []) if asks_person(c.output)), None)
+
+
+def _decided(step: Json, state: ApprovalState, decider: Json) -> Json:
+    """A drawn plan step once its approval stands at `state`: with who decides it while it waits, else with how it was
+    decided."""
+    if step.get(planner.ROW_WAITS) != planner.APPROVAL:
+        return step
+    if state == "approved":
+        return planner.waited_row(step, planner.SHOWN["done"], planner.APPROVED)
+    if state == "rejected":
+        return planner.waited_row(step, planner.SHOWN["blocked"], planner.NOT_APPROVED)
+    return {**step, planner.ROW_DECIDER: decider}
+
+
 @dataclass
 class AssistantBuilder:
     """One assistant message, built from one run's events."""
@@ -173,6 +194,8 @@ class AssistantBuilder:
     decisions: dict[str, DecisionOut] = field(default_factory=dict[str, DecisionOut])
     # Approvers so far per call step, for a money call that needs two before it is decided.
     approvals: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+    # The steps as many people have approved as their tool's policy asks, still waiting because the call did not go.
+    enough: frozenset[str] = frozenset()
     # Collect what a guardrail kept or took back (guardrail_audit): only for a reader allowed to view the audit, and
     # never on the live stream, whose message goes to the person who asked.
     audit: bool = False
@@ -306,9 +329,30 @@ class AssistantBuilder:
             else "your answer"
             if p.get("ask_first")
             else "a second approver"
-            if state == "awaiting_second"
+            if state == "awaiting_second" and step not in self.enough
             else str(p.get("reviewers") or (tpl.reviewers if tpl else "") or "a reviewer"),
         )
+
+    def _plan_waits(self, interrupt: Json, widget: ApprovalWidget) -> list[ChatStreamEvent]:
+        """The plan's waiting step with who decides it (plan_waits words it for each reader), or how it was decided:
+        the reply the decision resumed goes on in a message of its own."""
+        p = json_object(interrupt.get("payload"))
+        definition = self.catalog.tool(str(p.get("tool")))
+        # As hitl_facade.check_thread_decider checks: the asker alone, else a reviewer of the conversation's team. A
+        # role or a helper's own reviewers narrow it, and the row then names nobody.
+        decider: Json = {}
+        if p.get("ask_first"):
+            decider = {"asker": True}
+        elif not p.get("reviewer_role") and not p.get("nested"):
+            card = p.get("reviewers") or (definition.approval.reviewers if definition and definition.approval else "")
+            decider = {"team": str(card or "")}
+        drawn: list[ChatStreamEvent] = []
+        for part in [x for x in self.message.parts or [] if x.id == PLAN_PART]:
+            rows: JsonList = [_decided(json_object(s), widget.state, decider) for s in json_list(part.data)]
+            redrawn = part.model_copy(update={"data": cast(JsonValue, rows)})
+            self.message.parts = [redrawn if x.id == part.id else x for x in self.message.parts or []]
+            drawn.append(PartEvent(part=redrawn))
+        return drawn
 
     def apply(self, type_: str | None, data: Any, at: str | None = None) -> list[ChatStreamEvent]:
         m = self.message
@@ -360,7 +404,10 @@ class AssistantBuilder:
                         # The plan is one part a turn, above the answer, that each plan call redraws.
                         planned = call.name == PLAN_TOOL
                         pid = PLAN_PART if planned else f"wp_{call.id}"
-                        part = WidgetPart.model_validate({**json_object(json_object(view)["part"]), "id": pid})
+                        shape = json_object(json_object(view)["part"])
+                        part = WidgetPart.model_validate(
+                            {**(planner.drawn_now(shape, _asked_app(m)) if planned else shape), "id": pid}
+                        )
                         self.presented.add(part.id)
                         kept = [p for p in m.parts or [] if p.id != part.id]
                         if planned:
@@ -522,7 +569,7 @@ class AssistantBuilder:
             case "waiting_review":
                 widget = self._approval(json_object(data))
                 m.widgets = [*(m.widgets or []), widget]
-                out = [WidgetEvent(widget=widget)]
+                out = [WidgetEvent(widget=widget), *self._plan_waits(json_object(data), widget)]
                 if widget.state in ("approved", "rejected"):
                     # Decided: the held call ran (or was refused) in the reply the decision resumed.
                     ran: Literal["success", "failed"] = "success" if widget.state == "approved" else "failed"
@@ -570,6 +617,24 @@ async def decisions_of(rt: Runtime, thread_id: str) -> dict[str, DecisionOut]:
 
 async def approvals_of(rt: Runtime, thread_id: str) -> dict[str, list[str]]:
     return await ReviewStore(graph_store(rt).engine).approvals_by_step(thread_id)
+
+
+async def _approved_by_enough(
+    rt: Runtime, approvals: dict[str, list[str]], decisions: dict[str, DecisionOut], events: list[EventOut]
+) -> frozenset[str]:
+    """The undecided steps that have all their approvals. A policy that cannot be read counts as asking for more: the
+    card is words only, and the decision reads the policy itself."""
+    done: set[str] = set()
+    for e in events:
+        asked = json_object(e.data) if e.type == "waiting_review" else {}
+        call = json_object(json_object(asked.get("payload")).get("call"))
+        step = str(call.get("step"))
+        if step not in approvals or str(asked.get("id")) in decisions:
+            continue
+        with suppress(ToolsUnavailable):
+            if len(approvals[step]) >= (await policy_of(rt, str(call.get("tool")))).approvers:
+                done.add(step)
+    return frozenset(done)
 
 
 async def messages_of(
@@ -641,6 +706,7 @@ async def _thread_messages(
 ) -> list[MessageDraft]:
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
+    enough = await _approved_by_enough(rt, approvals, decisions, events) if approvals else frozenset[str]()
     titles = await tool_titles(rt) if runs else {}
     per_run: dict[str, list[Any]] = {}
     superseded: set[str] = set()
@@ -687,6 +753,7 @@ async def _thread_messages(
             reply,
             decisions,
             approvals,
+            enough=enough,
             audit=audit,
             titles=titles,
             think_alias=rt.settings.think_harder_alias,
@@ -1069,7 +1136,9 @@ async def with_summaries(rt: Runtime, rows: list[StoredThread]) -> None:
     if not missing:
         return
     msgs = await messages_of(rt, [r.id for r in missing])
-    for r in missing:
+    # One order for every list: two lists of one person write the same rows, each in one transaction, and would
+    # otherwise each wait for a row the other holds.
+    for r in sorted(missing, key=lambda r: r.id):
         rid = r.id
         s = summary(msgs[rid])
         r.meta = {**json_object(r.meta), **s}
