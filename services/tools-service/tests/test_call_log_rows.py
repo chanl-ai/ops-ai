@@ -51,6 +51,17 @@ def test_a_teams_own_tool_has_a_title_in_words() -> None:
     assert tool_title(cases, "open_case", lambda m, op: "Open a case") == "Open a case"
 
 
+def test_a_refused_call_carries_why_as_a_failed_one_does() -> None:
+    """The call log words a call by its code and message; a refused one came without them, so it said only "Denied"."""
+    how = "Website's Read a page is not added to this team; add it with `opsai apps add-tool plugin:web web_get_page`."
+    why = {"code": "TOOL_NOT_ADDED", "message": how}
+    for outcome in ("refused", "error"):
+        row = call_row(_row(outcome=outcome, decision="deny", error=why), {}, None)
+        assert (row.get("errorCode"), row.get("errorMessage")) == ("TOOL_NOT_ADDED", how), (outcome, row)
+    ran = call_row(_row(), {}, None)
+    assert "errorCode" not in ran and "errorMessage" not in ran, ran
+
+
 def test_a_team_login_call_records_the_login_and_the_person_who_asked() -> None:
     """A chat on an app everyone uses with the team's login acts as that login; the audit row keeps who asked too."""
     team = _row(acting_for="j.richardson@harborpine.example", credential="team", signed_in_as="ops@harborpine.example")

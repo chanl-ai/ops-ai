@@ -26,15 +26,27 @@ const CALL_FAILURE: Record<string, string> = {
   PLUGIN_DISABLED: 'The app is not installed here',
   APP_OFF_FOR_TEAM: 'The app is turned off for this team',
   ACCOUNT_CHOICE_NEEDED: 'Waited for the person to choose an account',
-  TOOL_NOT_ADDED: 'The tool is turned off for this team',
+  TOOL_NOT_ADDED: 'The tool is not added to this team',
   INVALID_ARGUMENTS: 'The tool was given input it does not take',
   WRITE_IN_PROGRESS: 'The same change was already under way',
   CALL_ABANDONED: 'The call was abandoned',
 };
 
-/** The words for a failed call: its code's, else the gateway's own message, else a plain "The call failed". */
+/** Codes whose own message says what to do, which differs from call to call: how the tool is added, what stops the app. */
+const SAYS_ITSELF = ['TOOL_NOT_ADDED', 'PLUGIN_DISABLED'];
+
+/** The words for a failed call: its code's (the gateway's own message where that says what to do), else the gateway's own message, else a plain "The call failed". */
 export function failureWords(code?: string | null, message?: string | null): string {
+  if (code && message && SAYS_ITSELF.includes(code)) return message;
   return (code && CALL_FAILURE[code]) || message || 'The call failed';
+}
+
+/** What a call log shows under a call that did not go through: "Failed" or "Refused" and why; null for any other call, and for a refused one that gives no reason. */
+export function callFailure(call: { status: string; errorCode?: string; errorMessage?: string; denyReason?: string }): { label: string; words: string } | null {
+  if (call.status === 'error') return { label: 'Failed', words: failureWords(call.errorCode, call.errorMessage) };
+  const said = call.errorMessage || call.denyReason;
+  if (call.status !== 'denied' || !(call.errorCode || said)) return null;
+  return { label: 'Refused', words: failureWords(call.errorCode, said) };
 }
 
 /** The person-facing words for a sign-in a call waits on: the app and what the call does with their account. */

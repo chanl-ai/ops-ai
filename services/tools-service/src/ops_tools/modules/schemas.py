@@ -764,7 +764,7 @@ class ToolCallRow(Out):
     approval_token_id: str | None = None
     decision: Literal["allow", "deny"] | None = None
     deny_reason: str | None = None
-    # A failed call: the executor's code, its message, and the side it broke on.
+    # A failed or refused call: the executor's or the gateway's code and message, and the side a failed one broke on.
     error_code: str | None = None
     error_message: str | None = None
     failure_side: Literal["ours", "upstream"] | None = None
