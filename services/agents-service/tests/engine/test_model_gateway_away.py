@@ -153,7 +153,7 @@ async def test_a_step_whose_service_is_away_goes_on_once_it_is_back(
     run = await run_of(engine, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("queued", None), run
     gateway.away = False
-    await due_now(engine, run_id, "start")
+    await due_now(engine, tenant, run_id, "start")
     await drain(w)
     run = await run_of(engine, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("succeeded", "done"), run
@@ -169,7 +169,7 @@ async def test_an_outage_that_outlasts_every_pass_takes_the_steps_error_port(
     tenant, run_id, w, _ = await met(engine, "ai", Gateway(answers=0), monkeypatch)
     for _ in range(MAX_PASSES - 1):
         assert (await run_of(engine, tenant, run_id))["status"] == "queued"
-        await due_now(engine, run_id, "start")
+        await due_now(engine, tenant, run_id, "start")
         await drain(w)
     run = await run_of(engine, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("succeeded", "failed"), run
@@ -192,8 +192,13 @@ async def test_a_decision_stands_when_the_model_is_away_for_the_turn_after_it(
     gateway.away = True
     run = await approve(engine, w, runs, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("queued", None), run
+    # Still away for a whole pass more, whose second try reads the same decision.
+    await due_now(engine, tenant, run_id, "resume")
+    await drain(w)
+    run = await run_of(engine, tenant, run_id)
+    assert (run["status"], run["waiting"]) == ("queued", None), run
     gateway.away = False
-    await due_now(engine, run_id, "resume")
+    await due_now(engine, tenant, run_id, "resume")
     await drain(w)
     run = await run_of(engine, tenant, run_id)
     assert (run["status"], run["outcome"], notes.sent) == ("succeeded", "done", [("Due", "tok")]), run

@@ -24,6 +24,7 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
+from dataclasses import field as dataclass_field
 from datetime import UTC, datetime
 from typing import Any, TypedDict, cast
 
@@ -46,7 +47,7 @@ from . import ai_steps
 from .definition import FALLBACK, MAPPING_PREFIX, TEXT_PATH, NodeInstance, WorkflowDefinition
 from .journal import Journal, StepRow, StepStatus, first_try, never_sent, sent_and_unanswered
 from .journal import error_of as _error_of
-from .node_types import CASE_PRIORITIES, DEFAULT_MAX_ITEMS, RETRY_BY_EFFECTS, NodeType, TypeRegistry
+from .node_types import CASE_PRIORITIES, DEFAULT_MAX_ITEMS, RETRY_BY_EFFECTS, NodeType, Retry, TypeRegistry
 from .ports import (
     AS_TEAM_ACCOUNT,
     STEP_ACCOUNTS,
@@ -197,6 +198,14 @@ class Outcome:
     out: Any = None
 
 
+@dataclass
+class Answers:
+    """`known` is how many answers the pass started with (`_decided()`), and `used` the pauses it has moved past."""
+
+    known: int = 0
+    used: set[int] = dataclass_field(default_factory=set[int])
+
+
 @dataclass(frozen=True)
 class NodeCall:
     run_id: str
@@ -214,6 +223,8 @@ class NodeCall:
     definition: WorkflowDefinition | None = None
     # When the step's first attempt began, the same for every later attempt and for the pass after a wait.
     started_at: str | None = None
+    # What this pass has read of its step's answers, shared by all its tries.
+    answers: Answers = dataclass_field(default_factory=Answers)
 
 
 Executor = Callable[[NodeCall], Awaitable[Outcome]]
@@ -618,9 +629,9 @@ async def _approved_again(call: NodeCall, reviewer: str, held: Json, approval: J
     """The decision that stands in for the review step's when `call` is a second try and the approval is too old to
     send on (the port's `approval_lapsed`): the step itself then waits as a review of the same call, decided by whom
     the review step (`reviewer`) lets decide. None when the approval given still stands."""
-    woke = _resumed(0, _decided())
+    woke = _resumed(0, call.answers.known)
     if isinstance(woke, dict) and "decision" in woke:
-        interrupt(None)  # this try's decision, already read
+        _use_up(call, 0)
         return cast(Json, woke)
     lapsed = getattr(call.ports.tools, "approval_lapsed", None)
     if woke is not None or call.attempt == 1 or lapsed is None or not await lapsed(call.run_id, held, approval):
@@ -826,9 +837,8 @@ async def kernel_turn(call: NodeCall) -> Outcome:
     ran: tuple[Json, ...] = ()
     # Each pause is one review, decided in order: a pass after a decision runs no turn for the pauses already decided
     # and runs the turn once more with every decision so far, so a write is approved once and sent once.
-    known = _decided()
     for pause in range(MAX_STEP_REVIEWS):
-        woke = _resumed(pause, known)
+        woke = _resumed(pause, call.answers.known)
         if woke is None:
             result = await call.ports.agents.turn(
                 replace(request, carried_plan=carried, approved_calls=tuple(approved), ran_calls=ran)
@@ -840,7 +850,7 @@ async def kernel_turn(call: NodeCall) -> Outcome:
             else:
                 return _agent_outcome(request, result)
         else:
-            interrupt(None)  # this pause's decision, already read: moves on to the next one
+            _use_up(call, pause)
         decided = cast(Json, woke) if isinstance(woke, dict) else {"decision": woke}
         plan = "plan" in decided
         if decided.get("decision") != "approved":
@@ -875,6 +885,14 @@ def _resumed(pause: int, known: int | None = None) -> Any:
     if pause < len(pad.resume):
         return pad.resume[pause]
     return pad.get_null_resume(False) if pause == (len(pad.resume) if known is None else known) else None
+
+
+def _use_up(call: NodeCall, pause: int) -> None:
+    """Moves past the step's `pause`-th pause, whose answer `_resumed` read. Once in a pass: LangGraph counts the calls
+    of one pass, so a second try that moved past it again would pause on nothing."""
+    if pause not in call.answers.used:
+        call.answers.used.add(pause)
+        interrupt(None)
 
 
 def _decided() -> int:
@@ -1878,6 +1896,8 @@ class Wrapper:
                 node_type=self.type.id,
             )
 
+        answers = Answers(_decided())
+
         def call(r: StepRow) -> NodeCall:
             return NodeCall(
                 run_id,
@@ -1893,6 +1913,7 @@ class Wrapper:
                 scope_of(state),
                 self.definition,
                 step_began,
+                answers,
             )
 
         executor = EXECUTORS[self.type.executor]
@@ -1925,30 +1946,9 @@ class Wrapper:
                 ) from e
             return await self.record(r, outcome)
 
-        if last is not None and last.status == "waiting":
-            # A step that paused (Run workflow waiting for its children) resumes in the same attempt: its
-            # writes are keyed by step and item, so running it again starts nothing twice.
-            try:
-                outcome = await executor(call(last))
-            except GraphInterrupt:
-                raise
-            except Exception as e:
-                # The pass after a person's decision runs once, outside the retry loop: a failure ends the step on its
-                # row, as a review that cannot open does, so the run shows which step failed and why.
-                detail = technical(e)
-                await self.journal.finish(last, status="error", port=None, output=None, error=detail)
-                await self.ports.hooks.after_step(run_id, nid, "error")
-                raise NodeFailedError(
-                    plain_failure(self.node.name or nid, e, 1),
-                    detail,
-                    code=failure_code(e),
-                    step=nid,
-                    step_name=self.node.name,
-                    attempt=last.attempt,
-                    of=1,
-                ) from e
-            return await self.record(last, outcome)
-        effects = await self.effects(params)
+        # A step woken from its pause goes on in the attempt that paused.
+        woken = last if last is not None and last.status == "waiting" else None
+        effects = woken.effects if woken is not None else await self.effects(params)
         # The dangling attempt's own effects decide, not the operation's class now: a write reclassified as a read
         # after a crash is still a write that may have happened.
         # An idempotent write is keyed by its step, so it is retried like a read instead.
@@ -1976,14 +1976,13 @@ class Wrapper:
             # The gateway never ran it under that key and has blocked the key: the loop sends it as the next attempt.
         if last is not None and last.status == "running":
             await self.journal.finish(last, status="abandoned", port=None, output=None, error="its process died")
-        attempt = (last.attempt if last else 0) + 1
+        attempt = woken.attempt if woken is not None else (last.attempt if last else 0) + 1
         first = attempt
-        timeout = await self.deadline(params)
         # The step's total duration counts from its earliest attempt this run knows of, a previous pass's included (a
         # process that died mid-attempt). An attempt a Redrive set aside, or a failed one the previous pass ended on
         # (a write a Redrive left dangling, a step that failed with no port), closed that pass, so this one starts the
         # duration over.
-        counted = last is not None and last.status not in ("redriven", "error")
+        counted = last is not None and last.status not in ("redriven", "error", "waiting")
         began = monotonic() - _since(last.started_at if counted and last is not None else None)
 
         def next_wait(n: int, retry_after: float | None = None) -> float | None:
@@ -1991,6 +1990,36 @@ class Wrapper:
             wait = policy.wait(n, retry_after)
             return None if monotonic() - began + wait >= policy.total_seconds else wait
 
+        if woken is not None:
+            # A step that paused (Run workflow waiting for its children) resumes in the same attempt: its
+            # writes are keyed by step and item, so running it again starts nothing twice.
+            try:
+                outcome = await executor(call(woken))
+            except GraphInterrupt:
+                raise
+            except Exception as e:
+                # The pass after a person's decision runs once, outside the retry loop: a failure ends the step on its
+                # row, as a review that cannot open does, so the run shows which step failed and why.
+                detail = technical(e)
+                await self.journal.finish(woken, status="error", port=None, output=None, error=detail)
+                await self.ports.hooks.after_step(run_id, nid, "error")
+                raise NodeFailedError(
+                    plain_failure(self.node.name or nid, e, 1),
+                    detail,
+                    code=failure_code(e),
+                    step=nid,
+                    step_name=self.node.name,
+                    attempt=woken.attempt,
+                    of=1,
+                ) from e
+            tried = woken.attempt - set_aside if reconciled else 1
+            settled = await self.settled(
+                woken, outcome, reconciled=reconciled, tried=tried, policy=policy, wait=next_wait
+            )
+            if settled is not None:
+                return settled
+            attempt += 1
+        timeout = await self.deadline(params)
         while True:
             r = row(attempt, effects)
             # `r` keeps no start: `reconcile` reads one as a write left by an earlier pass, past its deadline.
@@ -2054,31 +2083,47 @@ class Wrapper:
                     of=policy.attempts,
                     retry_after=retry_after_of(e),
                 ) from e
-            error = _error_of(outcome.out) if outcome.port == "error" else None
-            if reconciled and sent_and_unanswered(error):
-                # The system may have acted: the run stops here with the reason, and nothing sends it again.
-                message = technical_error(outcome.out)
-                await self.journal.finish(r, status="error", port=None, output=outcome.out, error=message)
-                await self.ports.hooks.after_step(run_id, nid, "error")
-                raise WriteUncertainError(
-                    uncertain_failure(self.node.name or nid),
-                    message,
-                    step=nid,
-                    step_name=self.node.name,
-                    attempt=r.attempt,
-                )
             tried = attempt - set_aside if reconciled else attempt - first + 1
-            outage = never_sent(error) or (not reconciled and sent_and_unanswered(error))
-            if outage and tried < policy.attempts and (wait := next_wait(tried + 1)) is not None:
-                # An outage, not an answer: a read is tried again; a write the system never got is sent again
-                # under the next attempt's key, its first key recorded as failed at the gateway.
-                message = technical_error(outcome.out)
-                await self.journal.finish(r, status="error", port=None, output=outcome.out, error=message)
-                await self.ports.hooks.after_step(run_id, nid, "error")
-                attempt += 1
-                await sleep(wait)
-                continue
+            settled = await self.settled(r, outcome, reconciled=reconciled, tried=tried, policy=policy, wait=next_wait)
+            if settled is not None:
+                return settled
+            attempt += 1
+
+    async def settled(
+        self,
+        r: StepRow,
+        outcome: Outcome,
+        *,
+        reconciled: bool,
+        tried: int,
+        policy: Retry,
+        wait: Callable[[int], float | None],
+    ) -> Json | None:
+        """The step's end by what one attempt came back with, whether it was a fresh try or one woken from a pause: a
+        write the system may have acted on raises WriteUncertainError. None when the attempt is closed and its wait is
+        over, so the next one is sent."""
+        error = _error_of(outcome.out) if outcome.port == "error" else None
+        outage = never_sent(error) or (not reconciled and sent_and_unanswered(error))
+        uncertain = reconciled and sent_and_unanswered(error)
+        pause = wait(tried + 1) if outage and tried < policy.attempts else None
+        if not uncertain and pause is None:
             return await self.record(r, outcome)
+        message = technical_error(outcome.out)
+        await self.journal.finish(r, status="error", port=None, output=outcome.out, error=message)
+        await self.ports.hooks.after_step(r.run_id, r.node_id, "error")
+        if uncertain:
+            # The system may have acted: the run stops here with the reason, and nothing sends it again.
+            raise WriteUncertainError(
+                uncertain_failure(self.node.name or r.node_id),
+                message,
+                step=r.node_id,
+                step_name=self.node.name,
+                attempt=r.attempt,
+            )
+        # An outage, not an answer: a read is tried again; a write the system never got is sent again under the next
+        # attempt's key, its first key recorded as failed at the gateway.
+        await sleep(cast(float, pause))
+        return None
 
     async def record(self, r: StepRow, outcome: Outcome, *, error: str | None = None) -> Json:
         """Finishes the attempt with the port it leaves by. The error port is recorded as an error, and like any

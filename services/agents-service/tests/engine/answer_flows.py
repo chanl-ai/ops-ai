@@ -97,10 +97,18 @@ async def answered_by_link(served: Served, tenant: str, run_id: str) -> bool:
 ANSWERS = {"decision": decided, "link": answered_by_link}
 
 
-async def due_now(engine: AsyncEngine, run_id: str, kind: str) -> None:
+@asynccontextmanager
+async def in_tenant(engine: AsyncEngine, tenant: str) -> AsyncGenerator[AsyncConnection]:
+    """A transaction inside `tenant`: on SQL Server one that names no tenant sees and writes no row."""
+    with tenant_scope(tenant):
+        async with EngineTransactions(engine).tenant_tx() as c:
+            yield c
+
+
+async def due_now(engine: AsyncEngine, tenant: str, run_id: str, kind: str) -> None:
     """The run's queued work of `kind` falls due, as the clock makes it."""
     w = engine_work
-    async with engine.begin() as c:
+    async with in_tenant(engine, tenant) as c:
         await c.execute(
             w.update().where(w.c.run_id == run_id, w.c.kind == kind, w.c.status == "queued").values(available_at=0)
         )
@@ -110,10 +118,10 @@ class WorkerDied(BaseException):
     """The worker's process ends: nothing in the pass catches it, and its claim and its step's row stay as they are."""
 
 
-async def its_claim_lapses(engine: AsyncEngine, run_id: str) -> None:
+async def its_claim_lapses(engine: AsyncEngine, tenant: str, run_id: str) -> None:
     """The claim a dead worker left on the run runs out, so the next worker takes it."""
     w = engine_work
-    async with engine.begin() as c:
+    async with in_tenant(engine, tenant) as c:
         held = await c.execute(
             w.update().where(w.c.run_id == run_id, w.c.status == "claimed").values(lease_expires_at=0)
         )

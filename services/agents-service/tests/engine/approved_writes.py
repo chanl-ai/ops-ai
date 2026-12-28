@@ -39,11 +39,12 @@ async def listed(served: Served, tenant: str, run_id: str, step: str, digest: st
 
 
 class ApprovedWrites(CountingTools):
-    """`breaks` is raised by the first call before it reaches the system; `wrote` is what the system took, by key."""
+    """`breaks` is what the first calls meet, in order, before they reach the system: an exception they raise or a
+    result the gateway gives; `wrote` is what the system took, by key."""
 
-    def __init__(self, served: Served, tenant: str, breaks: BaseException | None = None) -> None:
+    def __init__(self, served: Served, tenant: str, *breaks: BaseException | ToolResult) -> None:
         super().__init__()
-        self.served, self.tenant, self.breaks = served, tenant, breaks
+        self.served, self.tenant, self.breaks = served, tenant, list(breaks)
         self.minter = ApprovalMinter(served.engine, self, MAX_AGE_S)
         self.wrote: list[tuple[str, dict[str, Any]]] = []
 
@@ -66,9 +67,11 @@ class ApprovedWrites(CountingTools):
         self, operation: str, input: dict[str, Any], key: str, generation: int | None, token: str | None
     ) -> ToolResult:
         self.calls.append(key)
-        if self.breaks is not None:
-            broke, self.breaks = self.breaks, None
-            raise broke
+        if self.breaks:
+            met = self.breaks.pop(0)
+            if isinstance(met, ToolResult):
+                return met
+            raise met
         if token is None:
             return ToolResult(False, refused=True, reason="This write needs an approval.")
         bound = binding_of(token, KEY)

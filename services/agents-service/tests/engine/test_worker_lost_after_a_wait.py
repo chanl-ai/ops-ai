@@ -1,7 +1,7 @@
 """A worker lost in the pass that took a run past a wait, by failure mode: after a time limit, the next worker
 drops that row as spent and nothing carries the run on; and after the first of an agent step's two reviews, the next
 worker takes the first approval for the second write as well, or drops the second approval while the first one's row
-still waits for its next try. On PostgreSQL with the real worker."""
+still waits for its next try. On PostgreSQL and SQL Server with the real worker."""
 
 from __future__ import annotations
 
@@ -63,10 +63,10 @@ async def test_a_run_past_its_time_limit_goes_on_when_its_worker_dies(served: Se
     )
     tenant, run_id, _, w = await paused(served.engine, flow)
     w.host.ports.tools = DiesInACall()
-    await due_now(served.engine, run_id, "timeout")
+    await due_now(served.engine, tenant, run_id, "timeout")
     with pytest.raises(WorkerDied):
         await drain(w)
-    await its_claim_lapses(served.engine, run_id)
+    await its_claim_lapses(served.engine, tenant, run_id)
     await drain(w)
     run = await run_of(served.engine, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("succeeded", "expired"), run
@@ -97,7 +97,7 @@ async def test_each_of_two_writes_goes_on_with_its_own_approval(served: Served, 
     if isinstance(how, WorkerDied):
         with pytest.raises(WorkerDied):
             await drain(breaking)
-        await its_claim_lapses(served.engine, run_id)
+        await its_claim_lapses(served.engine, tenant, run_id)
         await drain(w)
     else:
         await drain(breaking)  # the first approval's row waits for its next try while the second is given
@@ -107,7 +107,7 @@ async def test_each_of_two_writes_goes_on_with_its_own_approval(served: Served, 
     assert (run["waiting"]["node"], told) == ("act", [0, 1]), run
     assert await answered(served, tenant, run_id)
     await drain(w)
-    await due_now(served.engine, run_id, "resume")
+    await due_now(served.engine, tenant, run_id, "resume")
     await drain(w)
     run = await run_of(served.engine, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("succeeded", "done"), run

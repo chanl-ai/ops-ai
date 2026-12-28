@@ -1,7 +1,7 @@
 """An answer to a waiting run is kept as its giver was told, by failure mode: an answer taken after the time limit fell
 due is dropped for the timeout; a slow request wipes the wait of the step the run has reached since; and of two
 different answers at one moment both are confirmed, or the one the run does not go on with takes the other's approval
-away. On PostgreSQL with the real worker and the app's routes."""
+away. On PostgreSQL and SQL Server with the real worker and the app's routes."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ async def test_an_answer_given_after_the_limit_fell_due_holds_as_its_giver_was_t
         ("first", "timeout", "expired"),
     )
     tenant, run_id, _, w = await paused(served.engine, limited)
-    await due_now(served.engine, run_id, "timeout")
+    await due_now(served.engine, tenant, run_id, "timeout")
     accepted = await ANSWERS[how](served, tenant, run_id)
     await drain(w)
     run = await run_of(served.engine, tenant, run_id)
