@@ -160,6 +160,8 @@ sa.Index("ix_background_jobs_at", "tenant_id", "at"),
 
 Check: `deploy/database/tests/test_indexes.py` fails on a foreign key column, or a column declared `info=LISTED`
 (`ops_store.listing`), with no index that leads with it, outside a waiting list per chain that may only shrink.
+One column is excused: the team column of a foreign key that also names a record, such as `team_id` in
+`kb_unit_words`' key to its unit, because the record's own column finds the row. The tenant column is never excused.
 
 ## DA8 One migration chain per service, one head
 

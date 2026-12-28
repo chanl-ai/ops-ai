@@ -43,14 +43,19 @@ WAITING: dict[str, set[str]] = {
 }
 
 
+def team_column(table: sa.Table) -> str | None:
+    team = table.info.get(TEAM_KEY)
+    if not isinstance(team, str) and TEAM_OWNED[TEAM_KEY] in table.c:
+        team = TEAM_OWNED[TEAM_KEY]
+    return team if isinstance(team, str) else None
+
+
 def scope(table: sa.Table) -> set[str]:
     """The columns every statement on `table` names before any other, from its marking, so an index may put them
     first: the tenant column of a tenant-scoped table and the team column of a team-owned one."""
     out = {tenant_column(table).name} if tenant_scoped(table) else set()
-    team = table.info.get(TEAM_KEY)
-    if not isinstance(team, str) and TEAM_OWNED[TEAM_KEY] in table.c:
-        team = TEAM_OWNED[TEAM_KEY]
-    return out | {team} if isinstance(team, str) else out
+    team = team_column(table)
+    return out | {team} if team is not None else out
 
 
 def leads(table: sa.Table, column: str) -> bool:
@@ -63,10 +68,10 @@ def leads(table: sa.Table, column: str) -> bool:
 
 
 def looked_up(table: sa.Table, column: sa.Column[Any]) -> bool:
-    """Whether a foreign key finds its rows by `column`: not by the tenant or team of a key with another column."""
+    """Whether a foreign key finds its rows by `column`: not by the team of a key that also names a record."""
     before = scope(table)
     keys = [k for k in table.foreign_key_constraints if column.name in k.columns]
-    return any(column.name not in before or all(c.name in before for c in k.columns) for k in keys)
+    return any(column.name != team_column(table) or all(c.name in before for c in k.columns) for k in keys)
 
 
 def unindexed(table: sa.Table) -> set[str]:
@@ -146,6 +151,17 @@ def test_a_keys_team_column_needs_an_index_only_when_the_key_names_nothing_else(
     assert unindexed(table) == set()
     table.append_constraint(sa.ForeignKeyConstraint([*of_team], ["teams.tenant_id", "teams.team_id"]))
     assert unindexed(table) == {"children.team_id"}
+    # The tenant column of such a key is never excused.
+    flat = sa.Table(
+        "flat",
+        meta,
+        sa.Column("id", sa.String(64), primary_key=True),
+        *(sa.Column(c, sa.String(64), nullable=False) for c in (*of_team, "parent_id")),
+        sa.ForeignKeyConstraint([*of_team, "parent_id"], ["parents.tenant_id", "parents.team_id", "parents.id"]),
+        sa.Index("ix_flat_parent", "parent_id"),
+        info={**TENANT_SCOPED, **TEAM_OWNED},
+    )
+    assert unindexed(flat) == {"flat.tenant_id"}
 
 
 def test_the_waiting_list_only_falls_in_the_history() -> None:
