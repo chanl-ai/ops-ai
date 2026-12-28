@@ -1385,6 +1385,7 @@ async def decide(
     inputs: Json | None = None,
     for_chat: bool = False,
     approval_id: str | None = None,
+    skip_stale: bool = False,
 ) -> Review:
     """Decides as `approver`, from the teams where they hold reviews.decide (any team for dev); a write whose app
     asks before changes is decided by the person who asked instead, and `for_chat` (their "Allow for this chat")
@@ -1393,7 +1394,8 @@ async def decide(
     under the publish rules instead (publish_reviews.decide).
 
     `approval_id` names the step the caller means (approval_name). A step that is neither the one waiting nor the one
-    last decided is refused, after "not found" and before who may decide it.
+    last decided is refused, after "not found" and before who may decide it. `skip_stale` (a bulk call) refuses a repeat
+    too once the thread waits on another step, since the row it was picked from no longer shows that.
 
     A step that offers `options` (a levy case: hold, flag) is decided by one of them: the decision is recorded as
     approved with the option beside it, `inputs` (validated against the option's declaration) complete its call, and
@@ -1434,6 +1436,7 @@ async def decide(
             inputs=inputs,
             for_chat=for_chat,
             approval_id=approval_id,
+            skip_stale=skip_stale,
         )
     recorded = (await _decisions(rt, [thread_id])).get(thread_id)
     # A step that was decided is named by its own id, and a turn that went on after its helper also by the helper's.
@@ -1450,6 +1453,8 @@ async def decide(
         # A repeat is answered, and a decision left waiting resumed, only for someone who may decide the step: the
         # paused step while it waits, else what the decision recorded of it (none on older decisions: the team rule).
         current = waiting and recorded.decision_id == waiting[0]["id"]
+        if skip_stale and repeated and waiting and not current:
+            raise _changed()
         step = cast(Json, waiting[0]["payload"]) if current else cast(Json, recorded.review.get(DECIDED_STEP) or {})
         asked = None if current else cast(str | None, step.get("requester"))
         await check_thread_decider(rt, approver, row, step, [], requester=asked)

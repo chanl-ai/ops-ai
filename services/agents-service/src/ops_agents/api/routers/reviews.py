@@ -314,7 +314,7 @@ async def bulk_decide(rt: Rt, me: Me, body: BulkDecisionInput) -> JSONResponse:
     for thread_id in body.ids:
         name = (body.approval_ids or {}).get(thread_id)
         try:
-            review = await hitl_facade.decide(
+            await hitl_facade.decide(
                 rt,
                 me,
                 thread_id,
@@ -322,12 +322,9 @@ async def bulk_decide(rt: Rt, me: Me, body: BulkDecisionInput) -> JSONResponse:
                 reason=body.reason,
                 step_up_token=body.step_up_token,
                 approval_id=name,
+                skip_stale=True,
             )
-            # A repeat of an earlier decision is answered, but the row now waits on a step this call did not decide.
-            if name and review.get("status") in ("pending", "in_review") and review.get("approvalId") != name:
-                skipped.append({"id": thread_id, "reason": hitl_facade.ALREADY_DECIDED})
-            else:
-                updated.append(thread_id)
+            updated.append(thread_id)
         except ApiError as e:
             skipped.append({"id": thread_id, "reason": e.message})
     if not updated and not (teams := review_teams(me)):
