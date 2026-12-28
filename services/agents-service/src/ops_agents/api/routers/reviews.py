@@ -88,7 +88,8 @@ async def record_approval(
     the operation's policy names have approved. `call` is the one a decision chose when the step offers options (a
     levy review's hold or flag); else the payload's `call`."""
     row, graph = await resolve(rt, thread_id)
-    waiting = pending(await graph.aget_state(config(thread_id)))
+    state = await graph.aget_state(config(thread_id))
+    waiting = pending(state)
     # The checkpoint's value as it is: a payload or call that is not an object fails its first read, as it did.
     if call is None:
         call = cast(Json | None, cast(Json, waiting[0]["payload"]).get("call")) if waiting else None
@@ -106,7 +107,7 @@ async def record_approval(
     # of this exact input count: an approval of an earlier draft of the call is not one of these.
     step, tool = cast(str, call["step"]), cast(str, call["tool"])
     found = await ReviewStore(graph_store(rt).engine).approve(
-        thread_id, step, approver.email, digest, needed=policy.approvers
+        thread_id, step, approver.email, digest, needed=policy.approvers, asked_at=state.created_at
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")

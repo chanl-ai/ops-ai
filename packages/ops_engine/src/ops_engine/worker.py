@@ -140,6 +140,9 @@ class WorkerHost:
     # Records a reminder on a review still waiting, with the run and {node, iteration, n, title, openedAt,
     # waitedHours}: the host reports it as its `task.reminder` service event. None records only the run's own event.
     remind: Callable[[RunRow, Json], Awaitable[None]] | None = None
+    # Called with the run and a paused step's payload before the run is recorded as waiting. The third argument is
+    # None for a step asked now, or when the step was asked, for one a later pass finds still open.
+    review_opened: Callable[[RunRow, Json, str | None], Awaitable[None]] | None = None
     # The URL and token an outside system resumes a step parked on its work with, from the run and its waiting
     # state; None gives a parked step no callback, so only its event or its time limit wakes it.
     resume_link: Callable[[RunRow, Json, float], dict[str, str]] | None = None
@@ -510,6 +513,7 @@ class Worker:
                 await self._remind(run, generation, work, waiting)
                 return
             if work.kind not in ("resume", "timeout"):
+                await self._opened(run, waiting, asked_at=str(snap.created_at))
                 await self._waiting(run, generation, waiting, definition)  # a crash left this start at its review
                 return
             meant = cast(Json, work.payload or {}).get("interruptId")
@@ -562,9 +566,14 @@ class Worker:
                 await self._event(run, generation, "node", chunk["name"], data)
         snap = await graph.aget_state(cfg)
         if snap.interrupts:
+            await self._opened(run, snap.interrupts[0], asked_at=None)
             await self._waiting(run, generation, snap.interrupts[0], definition)
         else:
             await self._finished(run, generation, graph, cfg)
+
+    async def _opened(self, run: RunRow, interrupt: Any, *, asked_at: str | None) -> None:
+        if self.host.review_opened is not None:
+            await self.host.review_opened(run, cast(Json, interrupt.value or {}), asked_at)
 
     async def _waiting(self, run: RunRow, generation: int, interrupt: Any, definition: WorkflowDefinition) -> None:
         payload = cast(Json, interrupt.value)

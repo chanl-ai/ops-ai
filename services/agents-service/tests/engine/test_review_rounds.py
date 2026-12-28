@@ -1,0 +1,256 @@
+"""The approvals of a held write across the rounds of its review, through the worker on both databases, by failure mode:
+each round is approved on its own; a round found again by a retry keeps its approvals; and the last approver can send
+a decision again that was not queued."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import AsyncIterator, Iterator
+from dataclasses import replace
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+
+from ops_agents.activities.catalog import load_catalog
+from ops_agents.api import engine_reviews
+from ops_agents.api.deps import Runtime
+from ops_agents.api.engine_host import rounds
+from ops_agents.api.engine_resume import enqueue_resume
+from ops_agents.api.tool_access import WritePolicy
+from ops_agents.api.worker import serve
+from ops_agents.store.engine import EngineTransactions
+from ops_agents.store.reviews import ReviewStore
+from ops_agents.store.tenancy import tenant_scope
+from ops_engine.definition import parse
+from ops_engine.store import DefinitionStore, RunStore, WorkQueue
+from ops_engine.store.tables import engine_runs, engine_work
+from ops_engine.worker import Worker
+from ops_policy import input_hash
+from ops_service_kit.errors import ServiceUnavailable
+from ops_service_kit.ids import new_id
+from ops_service_kit.settings import Settings
+from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
+from tests.conftest import SEED
+from tests.engine.test_worker import CountingTools, M, drain, worker
+from tests.run_rows import write_run
+
+ANA, BEN = "ana@bank.test", "ben@bank.test"
+
+# A held write whose review goes back to its start on every answer but `write`, its time limit included.
+FLOW = parse(
+    {
+        "schemaVersion": 2,
+        "id": "held_note",
+        "nodes": [
+            {"id": "start", "type": "ops.trigger.request", "typeVersion": 1, "parameters": {}},
+            {"id": "again", "type": "ops.data.set", "typeVersion": 1, "parameters": {"values": {"asked": "yes"}}},
+            {
+                "id": "review",
+                "type": "ops.flow.humanReview",
+                "typeVersion": 1,
+                "parameters": {
+                    "title": "Write the note",
+                    "options": [{"name": "write", "call": {"node": "note"}}, "changes", "reject"],
+                    "onTimeout": "expire",
+                    "slaHours": 8,
+                },
+            },
+            {
+                "id": "note",
+                "type": "ops.action.tool",
+                "typeVersion": 1,
+                "parameters": {
+                    "operation": "add_customer_note",
+                    "input": {"customerId": "$.input.customerId", "text": "Called back"},
+                    "approvedBy": "review",
+                },
+            },
+            {"id": "noted", "type": "ops.flow.end", "typeVersion": 1, "parameters": {"outcome": "noted"}},
+        ],
+        "connections": [
+            {"from": {"node": "start", "port": "payload"}, "to": {"node": "again", "port": "in"}},
+            {"from": {"node": "again", "port": "out"}, "to": {"node": "review", "port": "in"}},
+            *(
+                {"from": {"node": "review", "port": port}, "to": {"node": "again", "port": "in"}}
+                for port in ("changes", "reject", "timeout")
+            ),
+            {"from": {"node": "review", "port": "write"}, "to": {"node": "note", "port": "in"}},
+            *(
+                {"from": {"node": "note", "port": port}, "to": {"node": "noted", "port": "in"}}
+                for port in ("ok", "refused", "error")
+            ),
+        ],
+    }
+)
+
+
+@pytest.fixture(scope="module", params=DATABASES)
+def url(request: pytest.FixtureRequest) -> Iterator[str]:
+    if request.param == "postgresql":
+        yield request.getfixturevalue("database_url")
+        return
+    with sql_server_schema("agents", os.environ.get("OPS_MSSQL_SERVER"), os.environ.get("MSSQL_SA_PASSWORD")) as u:
+        if u is None:
+            pytest.skip(NO_SQL_SERVER)
+        yield u
+
+
+@pytest.fixture
+async def engine(url: str) -> AsyncIterator[AsyncEngine]:
+    e = create_async_engine(url)
+    yield e
+    await e.dispose()
+
+
+async def two_people(*_: Any) -> WritePolicy:
+    return WritePolicy("write", 2)
+
+
+def person(email: str) -> Any:
+    return replace(M, name=email.partition("@")[0], email=email)
+
+
+class Case:
+    """One run of FLOW in a tenant of its own, worked as the service's worker works it."""
+
+    def __init__(self, db: AsyncEngine) -> None:
+        self.db, self.id, self.tenant = db, new_id("wfrun"), f"t-{uuid4().hex[:8]}"
+        self.rt = Runtime(settings=Settings(seed_dir=SEED), catalog=load_catalog(SEED), db=db, ports=None)
+        self.runs = RunStore(EngineTransactions(db))
+        self.worker = Worker(replace(worker(db, CountingTools(), InMemorySaver()).host, review_opened=rounds(db)))
+
+    async def start(self) -> dict[str, Any]:
+        await self.queue()
+        return await self.go_on()
+
+    async def queue(self) -> None:
+        tx = EngineTransactions(self.db)
+        with tenant_scope(self.tenant):
+            version, _ = await DefinitionStore(tx).publish(
+                FLOW.id, name="Note", definition=FLOW.wire(), digest=FLOW.digest(), now="now", by="a@x", stage="live"
+            )
+            row: dict[str, Any] = {"id": self.id, "team_id": "team_a", "workflow_id": FLOW.id, "version": version}
+            row |= {"digest": FLOW.digest(), "run_key": self.id, "mode": "live", "created_by": "a@x"}
+            await write_run(tx, row | {"input": {"customerId": "C-1"}})
+
+    async def asked(self, serving: asyncio.Task[None], *, after: dict[str, Any] | None) -> dict[str, Any]:
+        """The review as the served worker asks it, once it is not the one in `after`."""
+        for _ in range(300):
+            if serving.done():
+                serving.result()
+            with tenant_scope(self.tenant):
+                waiting = (await self.runs.get(self.id) or {}).get("waiting")
+            if waiting and (after is None or waiting["interruptId"] != after["interruptId"]):
+                return waiting
+            await asyncio.sleep(0.1)
+        raise AssertionError("the worker did not ask within 30 seconds")
+
+    async def go_on(self) -> dict[str, Any]:
+        await drain(self.worker)
+        with tenant_scope(self.tenant):
+            run = await self.runs.get(self.id) or {}
+        assert run["status"] == "waiting" and run["waiting"]["node"] == "review", run
+        return run["waiting"]
+
+    async def approve(self, waiting: dict[str, Any], person: str) -> list[str] | None:
+        call = next(o["call"] for o in waiting["payload"]["options"] if o.get("call"))
+        with tenant_scope(self.tenant):
+            return await ReviewStore(self.db).approve(
+                self.id, call["step"], person, input_hash(call["input"]), needed=2, team_id="team_a"
+            )
+
+
+@pytest.mark.parametrize("answer", ["reject", "changes", "timeout"])
+async def test_each_round_of_a_review_counts_its_own_approvals(engine: AsyncEngine, answer: str) -> None:
+    case = Case(engine)
+    first = await case.start()
+    assert await case.approve(first, ANA) == [ANA]
+    assert await case.approve(first, BEN) == [ANA, BEN]
+    decision = "timeout" if answer == "timeout" else "rejected" if answer == "reject" else "approved"
+    with tenant_scope(case.tenant):
+        await enqueue_resume(engine, case.id, first, {"decision": decision, "option": answer, "by": "m@x"})
+    second = await case.go_on()
+    assert second["interruptId"] != first["interruptId"], "the review was not asked again"
+    assert await case.approve(second, BEN) == [BEN]
+    assert await case.approve(second, ANA) == [BEN, ANA]
+
+
+@pytest.mark.parametrize("opened", ["with-its-time", "without-its-time"])
+async def test_a_decision_counts_the_approvals_of_its_own_round(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, opened: str
+) -> None:
+    monkeypatch.setattr(engine_reviews, "policy_of", two_people)
+    case = Case(engine)
+    case.worker = Worker(replace(case.worker.host, review_opened=None))
+    first = await case.start()
+    assert await case.approve(first, ANA) == [ANA]
+    assert await case.approve(first, BEN) == [ANA, BEN]
+    with tenant_scope(case.tenant):
+        await enqueue_resume(engine, case.id, first, {"decision": "rejected", "option": "reject", "by": "m@x"})
+    second = await case.go_on()
+    if opened == "without-its-time":
+        payload = {k: v for k, v in second["payload"].items() if k != "openedAt"}
+        with tenant_scope(case.tenant):
+            await case.runs.update(case.id, waiting=second | {"payload": payload})
+    with tenant_scope(case.tenant):
+        one = await engine_reviews.decide(case.rt, person(ANA), case.id, decision="write", reason=None)
+        assert one["status"] == "in_review", one
+        both = await engine_reviews.decide(case.rt, person(BEN), case.id, decision="write", reason=None)
+    assert both["status"] == "approved", both
+
+
+async def test_the_services_worker_opens_each_round_with_no_approvals(engine: AsyncEngine, url: str) -> None:
+    case, stop = Case(engine), asyncio.Event()
+    serving = asyncio.create_task(serve(Settings(database_url=url, seed_dir=SEED), stop))
+    try:
+        await case.queue()
+        first = await case.asked(serving, after=None)
+        assert await case.approve(first, ANA) == [ANA]
+        with tenant_scope(case.tenant):
+            await enqueue_resume(engine, case.id, first, {"decision": "rejected", "option": "reject", "by": "m@x"})
+        second = await case.asked(serving, after=first)
+        step = next(o["call"]["step"] for o in second["payload"]["options"] if o.get("call"))
+        with tenant_scope(case.tenant):
+            assert await ReviewStore(engine).approvers(case.id, step) == []
+    finally:
+        stop.set()
+        await asyncio.wait_for(serving, 30)
+
+
+async def test_a_round_found_again_by_a_retry_keeps_its_approvals(engine: AsyncEngine) -> None:
+    case = Case(engine)
+    first = await case.start()
+    assert await case.approve(first, ANA) == [ANA]
+    with tenant_scope(case.tenant):
+        async with EngineTransactions(engine).tenant_tx() as c:
+            await c.execute(engine_runs.update().where(engine_runs.c.id == case.id).values(status="stuck"))
+            await c.execute(engine_work.update().where(engine_work.c.run_id == case.id).values(status="done"))
+        await WorkQueue(EngineTransactions(engine), owner="retry", ttl=0).enqueue(case.id, "retry", f"again:{case.id}")
+    again = await case.go_on()
+    assert again["interruptId"] == first["interruptId"], again
+    assert await case.approve(again, BEN) == [ANA, BEN]
+
+
+async def test_the_last_approver_can_approve_again_when_the_decision_was_not_queued(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def away(*_: Any) -> Any:
+        raise ServiceUnavailable("The database did not answer.")
+
+    case = Case(engine)
+    await case.start()
+    rt, other = case.rt, person(ANA)
+    monkeypatch.setattr(engine_reviews, "policy_of", two_people)
+    queue = engine_reviews.enqueue_resume
+    with tenant_scope(case.tenant):
+        await engine_reviews.decide(rt, M, case.id, decision="write", reason=None)
+        monkeypatch.setattr(engine_reviews, "enqueue_resume", away)
+        with pytest.raises(ServiceUnavailable):
+            await engine_reviews.decide(rt, other, case.id, decision="write", reason=None)
+        monkeypatch.setattr(engine_reviews, "enqueue_resume", queue)
+        review = await engine_reviews.decide(rt, other, case.id, decision="write", reason=None)
+    assert review["status"] == "approved", review

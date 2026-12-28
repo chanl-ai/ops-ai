@@ -18,6 +18,7 @@ Status: passing. Id: `uc-049`. Service: `agents-service`. Layers: api, ui.
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
 | agents-service on the scripted model, with tools-service as its gateway | started by the script on the run's own ports |
+| `psql` on the path | step 7 writes the second approval into the script's own database, since no route saves one without sending the write |
 | A bank system on https | the fake bank (`lib/fake_bank_https.py`), listed on egress with its private range |
 
 ## Steps and expected results
@@ -30,7 +31,7 @@ Status: passing. Id: `uc-049`. Service: `agents-service`. Layers: api, ui.
 | 4 | Maya approves again | refused; still nothing at the bank |
 | 5 | Priya approves | 200, state `approved`; the bank receives the POST once |
 | 6 | `GET /v1/executions?tool=` | one row, allowed and ok |
-| 7 | A second held write with both approvals saved and nothing sent on; Priya opens it and approves again | the button reads Approve; 200; the write runs once |
+| 7 | A second held write: Maya approves it, and the script writes Priya's approval into the database with `psql`, so both are saved and nothing is sent on; Priya opens it and approves again | the button reads Approve; 200; the write runs once |
 
 ## Acceptance layers
 
