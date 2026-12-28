@@ -633,7 +633,7 @@ class GraphStore(RuntimeStore):
         return {str(d): (int(n or 0), last) for d, team, n, last in rows if teams.get(str(d)) == team}
 
     async def allow_tool(self, thread_id: str, tool: str, *, now: str) -> None:
-        """Adds `tool` to the writes the thread's person is asked about no more."""
+        """Adds `tool` to the writes the thread's person answered "Allow for this chat" for."""
 
         def added(meta: Json) -> Json:
             tools = cast(list[JsonValue], meta.get(TOOLS_ALLOWED) or [])

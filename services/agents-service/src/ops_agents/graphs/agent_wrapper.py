@@ -171,7 +171,7 @@ class AgentState(TypedDict):
     # The apps the person answered "Allow for this chat" for (module id, else server name): kept by the thread's
     # checkpoint, so later turns of this chat only stop asking before their changes.
     writes_allowed: NotRequired[list[str]]
-    # Writes this chat was allowed to make on an approval that was repeated; their apps are asked about no more.
+    # Writes "Allow for this chat" was answered for on a repeated approval; the gateway still judges each call.
     tools_allowed: NotRequired[list[str]]
     # Set by a chat run: the settings the override resolver allowed for this turn, and the raw overrides it
     # resolved them from, kept on the run as they were sent.

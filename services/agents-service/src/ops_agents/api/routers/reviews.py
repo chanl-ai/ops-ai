@@ -159,8 +159,7 @@ class ReviewDecisionInput(In):
     # `amount` is the console's shorthand for the one input so named.
     inputs: dict[str, Any] | None = None
     amount: float | None = None
-    # "Allow for this chat": an approved write of an app that asks before changes stops asking for the rest of the
-    # conversation the task was held in.
+    # "Allow for this chat": kept for the conversation the task was held in; the tools service decides each call.
     for_chat: bool = False
     # The waiting step the decision is for (`Review.approvalId`, `ApprovalWidget.approvalId`); a step that is no longer
     # waiting is refused with `approval_changed`. Left out, the decision is for the step that waits.

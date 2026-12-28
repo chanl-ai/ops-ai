@@ -177,7 +177,7 @@ ChatWidget = Annotated[
 class ApproveAction(WireModel):
     type: Literal["approve"]
     step_up_token: str | None = None
-    # "Allow for this chat" on an app that asks before changes: later writes of that app in this chat run unasked.
+    # "Allow for this chat" on an app that asks before changes.
     for_chat: bool | None = None
     # The step the caller's card stands for; the card's own when left out.
     approval_id: str | None = None

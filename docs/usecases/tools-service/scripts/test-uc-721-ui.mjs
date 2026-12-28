@@ -327,6 +327,24 @@ await withUiStack(
         await page.context().close();
       }
 
+      if (!ONLY_OLD) {
+        // "Allow for this chat" on a card that waits runs that change; the next change in the chat asks again.
+        const before = (await ran()).length;
+        const { page } = await ask(JAMES, 'member', SIZES[0]);
+        await page.getByTestId('ask-first-allow-chat').last().click();
+        await until(async () => (await ran()).length > before, 60);
+        await page.getByTestId('approval-waiting-on').last().waitFor({ timeout: 30_000 }).catch(() => undefined);
+        const box = page.getByRole('textbox', { name: /Message|Ask/ }).first();
+        await box.fill(`call ${WRITE} ${JSON.stringify({ accountId: 'CHQ-2219' })}`);
+        await page.locator('button[aria-label="Send"]').first().click();
+        const asked = await page.getByTestId('ask-first-allow').last().waitFor({ timeout: 90_000 }).then(() => true, () => false);
+        await shot(page, 'person-allowed-for-chat-member-1440');
+        const runs = (await ran()).length - before;
+        check('8 member-1440: after Allow for this chat the next change asks again, and writes nothing before the yes', asked && runs === 1, { asked, runs });
+        expected = (await ran()).length;
+        await page.context().close();
+      }
+
       expectedRuns = (await ran()).length;
       // A member and an admin side by side: one width each in the full walk, both widths when step 9 runs alone.
       const PEOPLE = [[JAMES, 'member'], [PRIYA, 'admin']];
