@@ -22,7 +22,7 @@ from ops_store.dialect import (
 from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
-from .knowledge import ROLE, kb_chunks, kb_unit_claims, kb_unit_vectors, kb_units
+from .knowledge import ROLE, hold_items, kb_chunks, kb_unit_claims, kb_unit_vectors, kb_units
 from .scope import FOUND, UNITS, Narrowing, PieceHit, last_copy, one_team, passages, piece_of
 
 # Units read per piece asked for, as the keyword lane reads them: a piece's text, children and questions can all be
@@ -219,11 +219,11 @@ class PgVectorStore(Store):
             # One pass of the tenant claims at a time, so none waits on another's rows or reads them half written.
             await lock_key(conn, f"kb_unit_claims:{tenant}")
             found = (await conn.execute(q)).mappings().all()
+            # Every claim that ran out goes, a found unit's own and those of units that went.
+            await conn.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.until <= db_now(), team_visible(t)))
             if not found:
                 return []
             until = await conn.scalar(sa.select(db_after(seconds)))
-            ids = [r["id"] for r in found]
-            await conn.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.unit_id.in_(ids), team_visible(t)))
             claims = [
                 {"tenant_id": tenant, "team_id": r["team_id"], "unit_id": r["id"], "owner": owner, "until": until}
                 for r in found
@@ -241,9 +241,9 @@ class PgVectorStore(Store):
             await conn.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.owner == owner, team_visible(t)))
 
     async def being_embedded(self, tenant: str) -> bool:
-        """Whether a running claim holds a unit of the tenant."""
-        t = kb_unit_claims
-        q = sa.select(t.c.unit_id).where(t.c.tenant_id == tenant, t.c.until > db_now(), team_visible(t)).limit(1)
+        """Whether a running claim holds a unit of the tenant; the claim of a unit that went does not count."""
+        u = kb_units
+        q = sa.select(u.c.id).where(u.c.tenant_id == tenant, sa.exists().where(_claimed()), team_visible(u)).limit(1)
         async with self.tx() as conn:
             return await conn.scalar(q) is not None
 
@@ -266,12 +266,21 @@ class PgVectorStore(Store):
             return int(await conn.scalar(q) or 0)
 
     async def put(self, tenant: str, rows: list[UnitVector], *, model: str, width: int) -> None:
-        """Each unit's vector, replacing one of another model or width, and the end of the claim on it."""
-        if not rows:
-            return
+        """Each unit's vector, replacing one of another model or width, and the end of the claim on it. One document
+        in each transaction, so a pass never holds one document while it waits for another."""
+        of: dict[str, list[UnitVector]] = {}
+        for r in sorted(rows, key=lambda r: (r["item_id"], r["unit_id"])):
+            of.setdefault(r["item_id"], []).append(r)
+        for item_id, mine in of.items():
+            await self._put_of(tenant, item_id, mine, model=model, width=width)
+
+    async def _put_of(self, tenant: str, item_id: str, rows: list[UnitVector], *, model: str, width: int) -> None:
+        """`put` for one document, its row held before its units are read: a delete of the document waits for the
+        vectors, and vectors that come after the delete find no unit and are not written."""
         v = kb_unit_vectors
         now = datetime.now(UTC)
         async with self.tx() as conn:
+            await hold_items(conn, tenant, [item_id])
             ids = [str(r["unit_id"]) for r in rows]
             teams = {
                 str(r[0]): str(r[1])

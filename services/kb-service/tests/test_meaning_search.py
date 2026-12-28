@@ -78,8 +78,7 @@ class Stack:
         return data(await self.client.post("/v1/knowledge-bases/search", json=body))
 
 
-@pytest.fixture
-async def stack(engine: AsyncEngine, tenant: str, tmp_path: Path) -> AsyncIterator[Stack]:
+async def needs_vectors(engine: AsyncEngine, tenant: str) -> None:
     with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
         has_vectors = await PgVectorStore(engine).ready()
     if not has_vectors:
@@ -88,6 +87,11 @@ async def stack(engine: AsyncEngine, tenant: str, tmp_path: Path) -> AsyncIterat
         if os.environ.get("CI"):
             pytest.fail("The test database has no kb_unit_vectors: its PostgreSQL lacks pgvector.")
         pytest.skip("This PostgreSQL has no pgvector; make db-move-image moves the local stack onto it.")
+
+
+@pytest.fixture
+async def stack(engine: AsyncEngine, tenant: str, tmp_path: Path) -> AsyncIterator[Stack]:
+    await needs_vectors(engine, tenant)
     embedder, files = ConceptEmbedder(), KnowledgeFiles(tmp_path)
     readings = LocalReadings(files)
     async with kb_client(engine, tenant, files=files, readings=readings, embedder=embedder) as client:
@@ -352,18 +356,12 @@ class Models:
         return httpx.Response(200, json={"object": "list", "model": self.model, "data": rows, "usage": usage})
 
 
-async def _with_vectors(engine: AsyncEngine, tenant: str) -> None:
-    with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
-        if not await PgVectorStore(engine).ready():
-            pytest.skip("This PostgreSQL has no pgvector; make db-move-image moves the local stack onto it.")
-
-
 async def test_a_new_version_of_the_embedding_alias_embeds_every_unit_again(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
     """An admin points the environment's embedding alias at another model (Settings, Model aliases): the alias name is
     unchanged, so vectors are keyed by the model that served them; the first search after the move makes them stale."""
-    await _with_vectors(engine, tenant)
+    await needs_vectors(engine, tenant)
     models = Models()
     async with httpx.AsyncClient(transport=httpx.MockTransport(models.answer), base_url="http://models") as http:
         embedder = ModelsEmbedder(ModelCalls(http, "kb-key"), "bank-embed", 64)
@@ -394,7 +392,7 @@ async def test_a_down_model_gives_one_reason_and_one_call_per_search_however_lon
 ) -> None:
     """A process that has not yet heard from the model must answer as one that has: the same skip reason, one call
     per search (the question's), and a base's detail read with no call and the stored vectors' model."""
-    await _with_vectors(engine, tenant)
+    await needs_vectors(engine, tenant)
     models = Models()
     async with httpx.AsyncClient(transport=httpx.MockTransport(models.answer), base_url="http://models") as http:
         warm = ModelsEmbedder(ModelCalls(http, "kb-key"), "bank-embed", 64)
@@ -431,7 +429,7 @@ async def test_a_down_model_gives_one_reason_and_one_call_per_search_however_lon
 async def test_a_tenant_the_model_refuses_holds_no_other_tenant_back(engine: AsyncEngine, tmp_path: Path) -> None:
     """One tenant out of budget is refused by models-service; the beat still embeds every other tenant's units."""
     tenants = [f"t_{uuid4().hex[:10]}" for _ in range(2)]
-    await _with_vectors(engine, tenants[0])
+    await needs_vectors(engine, tenants[0])
     bases: dict[str, str] = {}
     for t in tenants:
         files = KnowledgeFiles(tmp_path / t)
@@ -453,16 +451,19 @@ async def test_a_tenant_the_model_refuses_holds_no_other_tenant_back(engine: Asy
 async def test_two_runs_storing_the_same_units_vectors_at_once_both_succeed(
     stack: Stack, engine: AsyncEngine, tenant: str
 ) -> None:
-    """Two syncs embedding the same pending units each delete then insert; the second insert hit the primary key."""
+    """Passes holding the same units in opposite orders: a second insert hits the primary key, or each waits for a row
+    the other has locked and the database ends one of them."""
     await stack.base()
     unit_rows = sa.select(kb_units.c.id, kb_units.c.chunk_id, kb_units.c.item_id).where(kb_units.c.tenant_id == tenant)
     with isolation.tenant_wide("test: units", tenant_id=tenant):
         async with isolation.isolated_tx(engine) as conn:
             rows = [tuple(r) for r in await conn.execute(unit_rows)]
-    assert rows
+    assert len(rows) > 1, rows
     batch: list[UnitVector] = [{"unit_id": u, "chunk_id": c, "item_id": i, "vector": [0.1] * 64} for u, c, i in rows]
     vectors = PgVectorStore(engine)
     with isolation.tenant_wide("test: put", tenant_id=tenant):
-        puts = (vectors.put(tenant, batch, model="m", width=64) for _ in range(6))
+        # Four at once: SQL Server's driver waits in the event loop's own threads, at least five of them.
+        orders = (batch, batch[::-1]) * 2
+        puts = (vectors.put(tenant, order, model="m", width=64) for order in orders)
         results = await asyncio.gather(*puts, return_exceptions=True)
         assert [r for r in results if r is not None] == []

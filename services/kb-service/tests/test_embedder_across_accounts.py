@@ -27,7 +27,7 @@ from .test_bases_and_sources import data
 from .test_meaning_search import (
     PARAPHRASE,
     Stack,
-    _with_vectors,  # pyright: ignore[reportPrivateUsage]
+    needs_vectors,
     sections,
 )
 from .vectors_fake import concept_vector
@@ -84,7 +84,7 @@ class Accounts:
 @asynccontextmanager
 async def accounts(engine: AsyncEngine, tmp_path: Path) -> AsyncGenerator[Accounts]:
     a, b = (f"t_{uuid4().hex[:10]}" for _ in range(2))
-    await _with_vectors(engine, a)
+    await needs_vectors(engine, a)
     models = PerAccountModels({a: MODEL_A, b: MODEL_B})
     async with httpx.AsyncClient(transport=httpx.MockTransport(models.answer), base_url="http://models") as http:
         yield Accounts(a, b, models, http, engine, tmp_path)

@@ -78,6 +78,7 @@ BOTH_DATABASES = frozenset(
         "test_scope_rules.py",
         "test_search_access_rules.py",
         "test_unit_words.py",
+        "test_write_order.py",
     }
 )
 

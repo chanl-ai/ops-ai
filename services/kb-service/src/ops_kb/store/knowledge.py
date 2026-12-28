@@ -543,7 +543,9 @@ kb_unit_vectors = sa.Table(
     info={**TENANT_SCOPED, **TEAM_OWNED, **dialect_indexes("ix_kb_unit_vectors_hnsw_")},
 )
 
-# A unit whose embedding was asked for and is not stored yet: until `until`, no other pass asks for it.
+# A unit whose embedding was asked for and is not stored yet: until `until`, no other pass asks for it. No foreign key
+# to the unit: with one, claiming units locks them and deleting units locks their claims, so a pass and a delete can
+# each wait for the other. The claim of a unit that went runs out, and the next `take` clears it.
 kb_unit_claims = sa.Table(
     "kb_unit_claims",
     metadata,
@@ -552,9 +554,6 @@ kb_unit_claims = sa.Table(
     sa.Column("unit_id", sa.String(64), primary_key=True),
     sa.Column("owner", sa.String(64), nullable=False),
     sa.Column("until", sa.DateTime(timezone=True), nullable=False),
-    sa.ForeignKeyConstraint(
-        ["tenant_id", "unit_id"], ["kb_units.tenant_id", "kb_units.id"], ondelete="CASCADE", name="fk_kb_claim_unit"
-    ),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
@@ -846,6 +845,17 @@ WORDS_PER_DELETE = 2_000
 PIECES_PER_DELETE = 200
 
 
+async def hold_items(c: AsyncConnection, tenant: str, item_ids: Sequence[str]) -> None:
+    """Holds the documents' rows until the transaction ends. Every write or delete of a document's pieces, units or
+    vectors takes its row first (and its source's row before it, when it takes that too), so two of them wait in turn
+    and do not deadlock. One key at a time, in id order."""
+    if not item_ids:
+        return
+    i = kb_items
+    hold = sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id")).values(title=i.c.title)
+    await c.execute(in_one_trip(hold), [{"held_id": x} for x in sorted(item_ids)])
+
+
 async def _delete_pieces(c: AsyncConnection, tenant: str, *of: sa.ColumnElement[bool], limit: int | None = None) -> int:
     """Deletes the pieces `of` names, with their units, words and vectors, a few in each statement; how many. With
     `limit`, at most that many. Every delete of many pieces goes through here."""
@@ -1007,14 +1017,11 @@ async def _write_passage_details(
     documents = sa.select(i.c.id).where(
         i.c.tenant_id == tenant, i.c.source_id == source_id, *one_document, team_visible(i)
     )
-    hold = sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id"))
-    hold = in_one_trip(hold.values(title=i.c.title))
     write = sa.update(ch).where(ch.c.tenant_id == tenant, ch.c.id == sa.bindparam("piece_id"))
     write = in_one_trip(write.values(metadata=sa.bindparam("details")))
     # The document rows first, in id order, as every write of a document takes them, then each passage by its own key
     # (`_keep_unchanged`): taken passages first, this and a rebuild wait for each other.
-    if held_ids := sorted((await c.execute(documents)).scalars().all()):
-        await c.execute(hold, [{"held_id": x} for x in held_ids])
+    await hold_items(c, tenant, (await c.execute(documents)).scalars().all())
     writes: list[_PieceDetails] = []
     of_item: dict[str, Mapping[str, str]] = {}
     for chunk_id, document_id, held, fields in (await c.execute(q)).all():
@@ -2111,8 +2118,9 @@ class KnowledgeStore(Store):
         if not source_ids:
             return
         team = await self._team_of(c, kb_bases, tenant, kb_id)
-        # One statement per source picked in a request (a handful); a link already there is left as it is.
-        for s in dict.fromkeys(source_ids):
+        # One statement per source picked in a request (a handful); a link already there is left as it is. In the order
+        # of the ids, so two requests linking the same sources lock them in one order.
+        for s in sorted(set(source_ids)):
             link = {"tenant_id": tenant, "team_id": team, "kb_id": kb_id, "source_id": s}
             await c.execute(insert_ignore(c, kb_base_sources, link, keys=("tenant_id", "kb_id", "source_id")))
         # Documents are indexed per source, so a base given an indexed source can be searched at once, with no sync.
@@ -2189,8 +2197,12 @@ class KnowledgeStore(Store):
                 kb_runs.c.tenant_id == tenant, kb_runs.c.source_id == source_id, team_visible(kb_runs)
             )
             await c.execute(sa.delete(kb_jobs).where(kb_jobs.c.tenant_id == tenant, kb_jobs.c.key.in_(runs)))
-            i = kb_items
+            # The source's row, then its documents' as they are under it, as a write of a document takes them.
+            s, i = kb_sources, kb_items
+            here = (s.c.tenant_id == tenant, s.c.id == source_id, team_visible(s))
+            await c.execute(locked(sa.select(s.c.id).where(*here), s))
             documents = sa.select(i.c.id).where(i.c.tenant_id == tenant, i.c.source_id == source_id, team_visible(i))
+            await hold_items(c, tenant, (await c.execute(documents)).scalars().all())
             await _delete_pieces(c, tenant, kb_chunks.c.item_id.in_(documents))
             q = sa.delete(kb_sources).where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
             return (await c.execute(q)).rowcount > 0
@@ -2418,7 +2430,8 @@ class KnowledgeStore(Store):
         database refuses keeps nothing, and a later ask scores the pieces again; in a savepoint, as the read is."""
         try:
             async with self.tx() as c, self.attempt(c):
-                for digest, score in scores.items():
+                # In the order of the digests, so two questions scoring the same pieces lock them in one order.
+                for digest, score in sorted(scores.items()):
                     row = {
                         "tenant_id": tenant, "question_digest": question, "model": model,
                         "piece_digest": digest, "score": score, "created_at": at or db_now(),
@@ -2890,13 +2903,7 @@ class KnowledgeStore(Store):
             return 0
         async with self.tx() as c:
             await self._close_changes(c, tenant, kb_changes.c.item_id.in_(item_ids))
-            # The item rows first, as a write of a document takes them (`index_version`, `reindex`), so a delete and a
-            # write of one document wait in turn and do not deadlock. One key at a time, in id order.
-            i = kb_items
-            hold = (
-                sa.update(i).where(i.c.tenant_id == tenant, i.c.id == sa.bindparam("held_id")).values(title=i.c.title)
-            )
-            await c.execute(in_one_trip(hold), [{"held_id": x} for x in sorted(item_ids)])
+            await hold_items(c, tenant, item_ids)
             await _delete_pieces(c, tenant, kb_chunks.c.item_id.in_(item_ids))
             for table, column in (
                 (kb_item_versions, kb_item_versions.c.item_id),
@@ -3472,13 +3479,16 @@ class KnowledgeStore(Store):
         """Removes a document a rule leaves out once its reading ended, counted and named in the log of the run that
         left it reading. False, with nothing changed, while that run has not written its counts: it is looked at again
         after."""
-        i, r = kb_items, kb_runs
+        i, r, t = kb_items, kb_runs, kb_changes
         async with isolation.request_transaction(), self.tx() as c:
             q = sa.select(i.c.source_id, i.c.reading_run).where(i.c.tenant_id == tenant, i.c.id == item_id)
             item = (await c.execute(q.where(team_visible(i)))).one_or_none()
             if item is None:
                 return False
             if item.reading_run is not None:
+                # The changes `remove_items` closes, held before the source's row as an approval takes them.
+                waiting = (t.c.tenant_id == tenant, t.c.item_id == item_id, t.c.status.in_(DECIDABLE), team_visible(t))
+                await c.execute(locked(sa.select(t.c.id).where(*waiting).order_by(t.c.id), t))
                 await _hold_source(c, tenant, item.source_id)
                 run = sa.select(r.c.status, r.c.log).where(r.c.tenant_id == tenant, r.c.id == item.reading_run)
                 found = (await c.execute(run.where(team_visible(r)))).one_or_none()
@@ -3515,11 +3525,9 @@ class KnowledgeStore(Store):
         stale = sa.or_(i.last_used_at.is_(None), i.last_used_at < now - timedelta(days=1))
         mine = (i.tenant_id == tenant, i.id.in_(item_ids), team_visible(kb_items))
         async with self.tx() as c:
-            if not (due := sorted((await c.execute(sa.select(i.id).where(*mine, stale))).scalars().all())):
+            if not (due := (await c.execute(sa.select(i.id).where(*mine, stale))).scalars().all()):
                 return
-            # The rows first, one key at a time in id order, as every writer of several documents takes them.
-            hold = sa.update(kb_items).where(i.tenant_id == tenant, i.id == sa.bindparam("held_id"))
-            await c.execute(in_one_trip(hold.values(title=i.title)), [{"held_id": x} for x in due])
+            await hold_items(c, tenant, due)
             await c.execute(sa.update(kb_items).where(*mine, stale).values(last_used_at=now))
             for team in (await c.execute(sa.select(i.team_id).where(*mine).distinct())).scalars().all():
                 row = {"tenant_id": tenant, "team_id": team, "started_at": now}
@@ -3633,6 +3641,7 @@ class KnowledgeStore(Store):
             ch.c.tenant_id == tenant, ch.c.item_id == item_id, ch.c.withdrawn_at.is_(None), team_visible(ch)
         )
         async with self.tx() as conn:
+            await hold_items(conn, tenant, [item_id])
             await conn.execute(
                 sa.delete(u).where(
                     u.c.tenant_id == tenant,

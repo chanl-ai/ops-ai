@@ -217,6 +217,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_rerank_scores TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_item_cards TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_usage_since TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_unanswered TO ops_kb_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_unit_claims TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_changes TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_jobs TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_outbox TO ops_kb_runtime;
@@ -230,7 +231,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_chunks TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_units TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_unit_words TO ops_kb_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_unit_vectors TO ops_kb_runtime;
-GRANT SELECT, INSERT, UPDATE, DELETE ON dbo.kb_unit_claims TO ops_kb_runtime;
 GRANT SELECT ON dbo.alembic_version_kb TO ops_kb_runtime;
 GO
 IF USER_ID(N'ops_kb_system') IS NULL CREATE USER ops_kb_system WITHOUT LOGIN;

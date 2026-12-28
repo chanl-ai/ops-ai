@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Deleting documents no longer clashes with indexing",
+  "description": "Deleting a document or a source while it is being indexed no longer fails either one; the second waits.",
+  "tag": "fix"
+}

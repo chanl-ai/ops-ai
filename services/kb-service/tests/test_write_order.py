@@ -1,0 +1,158 @@
+"""Two writes of one document at once, on both databases, by failure mode: vectors stored while the document is deleted
+fail on a unit that went; a source deleted while a document is written into it, a claim made while its units are
+deleted, and an approval beside a rule that leaves the document out each hold what the other waits for."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import re
+from collections.abc import Awaitable, Generator
+from datetime import UTC, datetime
+from typing import Any
+from uuid import uuid4
+
+import pytest
+import sqlalchemy as sa
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.util import await_only
+
+from ops_kb.store.knowledge import RunWrite, kb_items, kb_unit_claims, kb_unit_vectors
+from ops_kb.store.vectors import PendingUnit, PgVectorStore, UnitVector
+from ops_store import isolation
+
+from .test_list_routes import AT, run_row
+from .test_meaning_search import needs_vectors
+from .test_unit_words import OPS, Document
+
+FIRST = ["Wire fees are 25 dollars", "Codes are six digits", "Transfers settle at noon"]
+SECOND = ["Wire fees are 30 dollars", "Codes are eight digits"]
+
+
+@pytest.fixture
+async def vectors(engine: AsyncEngine, tenant: str) -> PgVectorStore:
+    await needs_vectors(engine, tenant)
+    return PgVectorStore(engine)
+
+
+@contextlib.contextmanager
+def held_after(engine: AsyncEngine, first: str, until: str) -> Generator[asyncio.Event]:
+    """Holds the first statement matching `first`, once sent, until the other side sends one matching `until` and has
+    had half a second to take its rows or wait for them. The limit is reached when the other side waits before that."""
+    held, met = asyncio.Event(), asyncio.Event()
+
+    def sending(_c: object, _cursor: object, statement: str, *_: object) -> None:
+        if held.is_set() and re.match(until, statement):
+            met.set()
+
+    def sent(_c: object, _cursor: object, statement: str, *_: object) -> None:
+        if held.is_set() or not re.match(first, statement):
+            return
+        held.set()
+        with contextlib.suppress(TimeoutError):
+            await_only(asyncio.wait_for(met.wait(), 2))
+            await_only(asyncio.sleep(0.5))
+
+    event.listen(engine.sync_engine, "before_cursor_execute", sending)
+    event.listen(engine.sync_engine, "after_cursor_execute", sent)
+    try:
+        yield held
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", sending)
+        event.remove(engine.sync_engine, "after_cursor_execute", sent)
+
+
+async def both(held: asyncio.Event, one: Awaitable[Any], other: Awaitable[Any]) -> list[Any]:
+    """`one`, and `other` from where `one` is held; what each returned, with no error from either."""
+
+    async def after() -> Any:
+        await asyncio.wait_for(held.wait(), 30)
+        return await other
+
+    done = list(await asyncio.gather(one, after(), return_exceptions=True))
+    assert [str(e) for e in done if isinstance(e, BaseException)] == []
+    return done
+
+
+async def count(doc: Document, table: sa.Table) -> int:
+    async with doc.store.tx() as c:
+        return int(await c.scalar(sa.select(sa.func.count()).where(table.c.tenant_id == doc.tenant)) or 0)
+
+
+async def take(vectors: PgVectorStore, tenant: str, *, seconds: float) -> list[PendingUnit]:
+    return await vectors.take(tenant, model="m", width=64, limit=50, owner=uuid4().hex, seconds=seconds)
+
+
+async def test_vectors_stored_while_their_document_is_deleted(
+    engine: AsyncEngine, tenant: str, vectors: PgVectorStore
+) -> None:
+    doc = Document(engine, tenant)
+    await doc.write(1, FIRST)
+    with isolation.scope(tenant, OPS):
+        batch: list[UnitVector] = [
+            {"unit_id": u["id"], "chunk_id": u["chunk_id"], "item_id": u["item_id"], "vector": [0.1] * 64}
+            for u in await take(vectors, tenant, seconds=60)
+        ]
+        assert len(batch) == len(FIRST)
+        with held_after(engine, r"SELECT kb_units\.id, kb_units\.team_id\s+FROM", r"DELETE FROM kb_items\b") as held:
+            done = await both(
+                held, vectors.put(tenant, batch, model="m", width=64), doc.store.remove_items(tenant, [doc.id])
+            )
+        assert done[1] == 1
+        assert (await count(doc, kb_items), await count(doc, kb_unit_vectors)) == (0, 0)
+
+
+async def test_a_source_deleted_while_a_document_is_written_into_it(engine: AsyncEngine, tenant: str) -> None:
+    doc = Document(engine, tenant)
+    await doc.write(1, FIRST)
+    with isolation.scope(tenant, OPS):
+        with held_after(engine, r"UPDATE kb_items SET", r"DELETE FROM kb_sources\b") as held:
+            done = await both(held, doc.write(2, SECOND), doc.store.remove_source(tenant, str(doc.source["id"])))
+        assert done[1] is True
+        assert await count(doc, kb_items) == 0
+
+
+async def test_units_claimed_while_their_document_is_deleted(
+    engine: AsyncEngine, tenant: str, vectors: PgVectorStore
+) -> None:
+    doc = Document(engine, tenant)
+    await doc.write(1, FIRST)
+    with isolation.scope(tenant, OPS):
+        # The claims of a pass that stopped: run out, and still there for the next one to clear.
+        assert len(await take(vectors, tenant, seconds=0)) == len(FIRST)
+        with held_after(engine, r"DELETE FROM kb_unit_claims\b", r"DELETE FROM kb_chunks\b") as held:
+            await both(held, take(vectors, tenant, seconds=1), doc.store.remove_items(tenant, [doc.id]))
+        assert not await vectors.being_embedded(tenant), "a sync would wait for units that went"
+        await asyncio.sleep(1.1)
+        assert await take(vectors, tenant, seconds=1) == []
+        assert await count(doc, kb_unit_claims) == 0, "the claims of units that went are kept"
+
+
+async def test_a_version_approved_while_a_rule_leaves_the_document_out(engine: AsyncEngine, tenant: str) -> None:
+    doc = Document(engine, tenant)
+    run: RunWrite = {**run_row(str(doc.source["id"])), "tenant_id": tenant}  # type: ignore[typeddict-item]
+    doc.row["reading_run"] = run["id"]
+    await doc.write(1, FIRST)
+    change = f"chg_{uuid4().hex[:12]}"
+
+    async def approve() -> None:
+        async with isolation.request_transaction():
+            decided = {"status": "approved", "decided_by": "james@harborpine.example", "decided_at": datetime.now(UTC)}
+            assert await doc.store.update_change(tenant, change, decided)  # type: ignore[arg-type]
+            await doc.write(2, SECOND)
+
+    with isolation.scope(tenant, OPS):
+        await doc.store.add_run(run)
+        assert await doc.store.hold_change(
+            tenant,
+            {
+                "id": change, "item_id": doc.id, "source_id": str(doc.source["id"]), "title": "Fees", "section": "",
+                "from_version": 1, "to_version": 2, "before": "", "after": "", "changed_by": "sync",
+                "changed_at": AT, "origin": "sync", "status": "pending",
+            },
+        )  # fmt: skip
+        with held_after(engine, r"UPDATE kb_changes SET", r"UPDATE kb_changes SET") as held:
+            done = await both(held, approve(), doc.store.leave_out(tenant, doc.id, "left out by a rule"))
+        assert done[1] is True
+        assert await count(doc, kb_items) == 0

@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261227_2300_mssql_vectors
+-- kb-service, stamped at 20261228_0900_claims_no_key
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -135,6 +135,15 @@ GO
 CREATE INDEX ix_kb_unanswered_list ON kb_unanswered (tenant_id, kb_id, status, last_asked_at);
 GO
 CREATE INDEX ix_kb_unanswered_status ON kb_unanswered (tenant_id, team_id, status);
+GO
+CREATE TABLE kb_unit_claims (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	unit_id VARCHAR(64) NOT NULL, 
+	owner VARCHAR(64) NOT NULL, 
+	until DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT kb_unit_claims_pkey PRIMARY KEY (tenant_id, unit_id)
+);
 GO
 CREATE TABLE kb_changes (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -432,16 +441,6 @@ CREATE TABLE kb_unit_vectors (
 GO
 CREATE INDEX ix_kb_unit_vectors_chunk ON kb_unit_vectors (tenant_id, chunk_id);
 GO
-CREATE TABLE kb_unit_claims (
-	tenant_id VARCHAR(64) NOT NULL, 
-	team_id VARCHAR(64) NOT NULL, 
-	unit_id VARCHAR(64) NOT NULL, 
-	owner VARCHAR(64) NOT NULL, 
-	until DATETIMEOFFSET NOT NULL, 
-	CONSTRAINT kb_unit_claims_pkey PRIMARY KEY (tenant_id, unit_id), 
-	CONSTRAINT fk_kb_claim_unit FOREIGN KEY(tenant_id, unit_id) REFERENCES kb_units (tenant_id, id) ON DELETE CASCADE
-);
-GO
 IF SCHEMA_ID(N'ops_security') IS NULL EXEC (N'CREATE SCHEMA ops_security AUTHORIZATION dbo');
 GO
 CREATE FUNCTION ops_security.kb_tenant_read (@tenant_id VARCHAR(64))
@@ -500,6 +499,12 @@ CREATE SECURITY POLICY ops_security.kb_unanswered_isolation
     ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_unanswered,
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unanswered AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unanswered AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.kb_unit_claims_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_unit_claims,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_claims AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_claims AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.kb_changes_isolation
@@ -574,16 +579,10 @@ CREATE SECURITY POLICY ops_security.kb_unit_vectors_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_vectors AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
-CREATE SECURITY POLICY ops_security.kb_unit_claims_isolation
-    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_unit_claims,
-    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_claims AFTER INSERT,
-    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_claims AFTER UPDATE
-    WITH (STATE = ON, SCHEMABINDING = ON);
-GO
 CREATE TABLE alembic_version_kb (
     version_num VARCHAR(32) NOT NULL, 
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261227_2300_mssql_vectors');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261228_0900_claims_no_key');
 GO
