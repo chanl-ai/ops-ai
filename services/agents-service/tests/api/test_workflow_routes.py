@@ -8,8 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable, Generator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import pytest
@@ -22,6 +21,7 @@ from ops_agents.graphs.definition import compile_definition
 from ops_identity import dev_service_signer
 from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 
+from .connections import held_by_request
 from .test_reply_pins import FIXTURES, answer, compare
 from .test_workflow_registry import EMAIL
 
@@ -98,28 +98,6 @@ async def test_the_workflow_routes_keep_every_key_value_and_error_object(client:
     compare(json.loads(json.dumps(seen).replace(wid, "<wf>")), FIXTURES / "reply-pins-workflows.json")
 
 
-@contextmanager
-def _held_by_request() -> Generator[Callable[[], int]]:
-    """How many connections the request's own task holds right now; the app's loops check out connections too."""
-    task = asyncio.current_task()
-    held: set[int] = set()
-
-    def out(_conn: object, record: object, _proxy: object) -> None:
-        if asyncio.current_task() is task:
-            held.add(id(record))
-
-    def back(_conn: object, record: object) -> None:
-        held.discard(id(record))
-
-    event.listen(Pool, "checkout", out)
-    event.listen(Pool, "checkin", back)
-    try:
-        yield lambda: len(held)
-    finally:
-        event.remove(Pool, "checkout", out)
-        event.remove(Pool, "checkin", back)
-
-
 # (method, path, body, connections the request checks out). One: the route answers in the request transaction. Zero:
 # it reads nothing from the database. More: it asks another party, so each read takes its own connection.
 CHECKOUTS: list[tuple[str, str, Any, int]] = [
@@ -188,7 +166,7 @@ async def test_no_connection_is_held_while_a_workflow_route_asks_another_party(
     wid = (await client.post("/v1/workflows", json=APPROVAL)).json()["data"]["id"]
     draft = (await client.get(f"/v1/workflows/{wid}")).json()["data"]["draft"]["graph"]
     seen: dict[str, list[int]] = {}
-    with _held_by_request() as held:
+    with held_by_request() as held:
 
         def watched(name: str) -> None:
             real = getattr(workflows, name)

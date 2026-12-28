@@ -1,8 +1,12 @@
-"""How many database connections each request checks out, for the tables that hold a route to one transaction."""
+"""How many database connections each request checks out, for the tables that hold a route to one transaction, and how
+many it holds at a moment, for the routes that ask another service."""
 
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from httpx import AsyncClient
@@ -33,3 +37,33 @@ async def connections(c: AsyncClient, requests: list[Request]) -> list[tuple[str
     finally:
         event.remove(Pool, "checkout", checked_out)
     return seen
+
+
+# Set around the requests of `held_by_request`. The tasks a request starts inherit it; the app's loops, started before,
+# do not have it.
+_ASKING: ContextVar[object | None] = ContextVar("asking", default=None)
+
+
+@contextmanager
+def held_by_request() -> Generator[Callable[[], int]]:
+    """How many connections the request holds right now, in its own task or one it started; the app's loops check out
+    connections too."""
+    asking = object()
+    held: set[int] = set()
+
+    def out(_conn: object, record: object, _proxy: object) -> None:
+        if _ASKING.get() is asking:
+            held.add(id(record))
+
+    def back(_conn: object, record: object) -> None:
+        held.discard(id(record))
+
+    token = _ASKING.set(asking)
+    event.listen(Pool, "checkout", out)
+    event.listen(Pool, "checkin", back)
+    try:
+        yield lambda: len(held)
+    finally:
+        event.remove(Pool, "checkout", out)
+        event.remove(Pool, "checkin", back)
+        _ASKING.reset(token)
