@@ -13,9 +13,10 @@ invites a person for an admin who asks.
 | S1 | A workspace admin makes a team, and before anyone opens it the team has its built-in apps and its Ops Assistant | api | 1, 2 | 2 |
 | S2 | A person of the team asks the assistant a question, and it answers from the team's knowledge base | api | 3, 4 | 4 |
 | S3 | The assistant reads a file the team uploaded | api | 5 | 5 |
-| S4 | A team admin asks the assistant to invite a person, says yes on the card, and the person is on the Members page as invited with that role | api | 6, 7, 9 | 7 |
-| S5 | Nobody invites through the assistant who may not invite on the Members page: a viewer, an admin who lost the role before the yes, an API key | api | 10, 11, 12 | 10, 11, 12 |
+| S4 | A team admin asks the assistant to invite a person, says yes on the card, and the person is on the Access page as invited with that role | api | 6, 7, 9 | 7 |
+| S5 | Nobody invites through the assistant who may not invite on the Access page: a viewer, an admin who lost the role before the yes, an API key | api | 10, 11, 12 | 10 |
 | S6 | The assistant's answer names the role and who was invited; an invite's link is in no chat, call log or model request | api | 8 | 8 |
+| S7 | Inviting a person twice from chat leaves the link they have working | api | 13 | 13 |
 
 ## Preconditions
 
@@ -23,7 +24,7 @@ invites a person for an admin who asks.
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
 | Its own platform, tools, agents (scripted model), kb, files and documents services on a fresh database | the script starts them |
-| For steps 6 to 12, platform, tools and agents again with platform-service's sign-in on (`OPS_AUTH_MODE=platform`), so each service checks the others' tokens as an install does | the script starts them |
+| For steps 6 to 13, platform, tools and agents again with platform-service's sign-in on (`OPS_AUTH_MODE=platform`), so each service checks the others' tokens as an install does | the script starts them |
 
 ## Steps and expected results
 
@@ -40,7 +41,8 @@ invites a person for an admin who asks.
 | 9 | Read the team's audit log | one `member.invite` entry, and it names Priya |
 | 10 | A viewer of the team asks for the same; Priya tries to answer the card, then the viewer answers Allow | Priya is refused `not_the_asker`; the call is refused `admin_required`; the person is not in the member list |
 | 11 | A second admin asks; Priya makes them a viewer; they answer Allow | refused `admin_required`; the person is not in the member list |
-| 12 | With an API key that reads the team's tools: open a chat with the assistant, call the tool, call the Members page's invite | 401 or 403 each time; the person is not in the member list |
+| 12 | With an API key that reads the team's tools: open a chat with the assistant, call the tool, call the Access page's invite | 401 or 403 each time; the person is not in the member list |
+| 13 | Priya invites a person on the Access page, then asks the assistant to invite the same person and answers Allow; the person opens their link | the answer says they were skipped as `already_invited`, and that a link is made on the Access page; the link lets them in |
 
 ## Acceptance layers
 
@@ -53,5 +55,3 @@ invites a person for an admin who asks.
 Step 2 fails when platform-service's relay cannot reach tools and agents (both URLs pointed at a closed port): no
 built-in cards and no default agent, `([], '')`. Step 4 failed when tools-service started without its knowledge
 search wired in ("This tools-service searches no knowledge").
-
-Invites are not mailed, so no step reads a mailbox.

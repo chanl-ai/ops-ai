@@ -180,13 +180,13 @@ def allowed(api: httpx.Client, who: dict[str, str], thread: str, card: dict[str,
 
 
 def members(people: httpx.Client, who: dict[str, str]) -> dict[str, tuple[str, str]]:
-    """The team's people and invites as `who` reads them on the Members page: status and role by email."""
+    """The team's people and invites as `who` reads them on the Access page: status and role by email."""
     got = data(people.get("/v1/settings/members", params={"pageSize": 50}, headers=who)) or {}
     return {str(m["email"]): (str(m["status"]), str(m["role"])) for m in got.get("data") or []}
 
 
 def joined(people: httpx.Client, admin: dict[str, str], email: str, role: str) -> dict[str, Any]:
-    """A person the admin invited on the Members page, who opened their link: their session, and their member id."""
+    """A person the admin invited on the Access page, who opened their link: their session, and their member id."""
     invited = people.post("/v1/settings/members/invite", json={"emails": [email], "role": role}, headers=admin)
     made = required(invited, "/v1/settings/members/invite")["invites"][0]
     opened = people.post(f"/v1/invites/{made['token']}/accept", json={"name": email.split("@")[0]})
@@ -211,7 +211,7 @@ def tables_holding(text: str, more: str = "") -> list[str]:
 
 def from_chat() -> None:
     """An admin invites a person from chat, on services that verify platform-service's sign-in as an install runs
-    them: the assistant asks first, and only a person who may invite on the Members page may do it here."""
+    them: the assistant asks first, and only a person who may invite on the Access page may do it here."""
     signed = {
         "OPS_AUTH_MODE": "platform",
         "OPS_PLATFORM_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
@@ -246,7 +246,7 @@ def from_chat() -> None:
         call = allowed(api, priya, thread, card)
         listed = members(people, priya).get(email)
         check(
-            "7 after the admin's yes the person is on the Members page as invited, as Reviewer",
+            "7 after the admin's yes the person is on the Access page as invited, as Reviewer",
             call.get("status") == "success" and listed == ("invited", "approver"),
             {"listed": listed, "status": call.get("status"), "answered": call["answered"]},
         )
@@ -279,7 +279,7 @@ def from_chat() -> None:
             return bearer(session, team)
 
         def refused(call: dict[str, Any]) -> bool:
-            """The Members page's own refusal of a person who may not invite, and nobody on the list."""
+            """The Access page's own refusal of a person who may not invite, and nobody on the list."""
             error = (call.get("output") or {}).get("error") or {}
             return error.get("code") == "admin_required" and wanted not in members(people, priya)
 
@@ -318,11 +318,28 @@ def from_chat() -> None:
         }
         works = gw.get("/v1/tool-modules", headers=by_key).status_code
         check(
-            "12 an API key that reads the team's tools is refused the chat, the tool and the Members page's invite",
+            "12 an API key that reads the team's tools is refused the chat, the tool and the Access page's invite",
             works == 200
             and all(r.status_code in (401, 403) for r in tries.values())
             and wanted not in members(people, priya_now()),
             {"reads": works, **{k: f"{r.status_code} {r.text[:200]}" for k, r in tries.items()}},
+        )
+
+        waiting = f"k.addo.{RUN}@harborpine.example"
+        priya = priya_now()
+        sent_before = people.post(
+            "/v1/settings/members/invite", json={"emails": [waiting], "role": "viewer"}, headers=priya
+        )
+        first = required(sent_before, "/v1/settings/members/invite")["invites"][0]["token"]
+        thread, card = asked(api, priya, waiting, "viewer")
+        answer = allowed(api, priya, thread, card).get("output") or {}
+        opened = people.post(f"/v1/invites/{first}/accept", json={"name": "Kofi Addo"})
+        check(
+            "13 a person already invited is skipped, the answer says so and where a link is had, and theirs still works",
+            [x.get("reason") for x in answer.get("skipped") or []] == ["already_invited"]
+            and "Access page" in str(answer.get("link"))
+            and opened.status_code == 200,
+            {"answer": answer, "opened": opened.text[:200]},
         )
 
 

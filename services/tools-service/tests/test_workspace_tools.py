@@ -15,7 +15,7 @@ from ops_access.catalogue import Grant, encode_grid
 from ops_identity import ActingForPerson, ActingForTokens, dev_service_signer
 from ops_policy import verify
 from ops_service_kit.settings import Settings
-from ops_tools.mcp_tools import OPERATIONS, PROMPTS, RUN_WORKFLOW, PlatformTools
+from ops_tools.mcp_tools import INVITE_LINK, OPERATIONS, PROMPTS, RUN_WORKFLOW, PlatformTools
 from ops_tools.tools import LocalToolRunner, ToolCaller
 
 TENANT, TEAM = "ten_ws", "team_lending"
@@ -102,11 +102,12 @@ async def test_an_invite_as_reviewer_is_sent_as_the_role_the_members_route_takes
     up = Upstream({"updated": ["mem_1"], "skipped": [], "invites": []})
     await runner(up).run(
         "invite_people",
-        {"emails": ["sam@bank.test"], "role": "reviewer"},
+        {"emails": ["sam@bank.test"], "role": "reviewer", "renew": True},
         key="k",
         caller=caller(person("admin", [("access", "create", "all")])),
     )
     (sent,) = up.sent
+    # The stored name of Reviewer, and nothing an agent added: `renew` would end a link the admin has passed on.
     assert json.loads(sent.content) == {"emails": ["sam@bank.test"], "role": "approver"}
 
 
@@ -127,6 +128,7 @@ async def test_an_invites_answer_names_who_was_invited_and_who_was_skipped_and_n
         "invited": ["sam@bank.test"],
         "notInvited": ["ana@bank.test"],
         "skipped": [{"id": "mem_2", "reason": "already_member"}],
+        "link": INVITE_LINK,
     }
 
 

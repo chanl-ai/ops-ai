@@ -83,6 +83,12 @@ def _install(args: Json) -> tuple[str, Json]:
 STORED_ROLE = {name: stored for stored, name in MEMBER_ROLE_TO_BUILTIN.items()}
 
 
+# What the assistant tells the admin after an invite: chat shows no link, the Access page does.
+INVITE_LINK = (
+    "The link is on the Access page: invite them there again to make one to pass on. A link made before stops working."
+)
+
+
 def _invite(args: Json) -> tuple[str, Json]:
     path, body = _body("/v1/settings/members/invite", ("emails", "role"))(args)
     role = str(body.get("role"))
@@ -90,12 +96,14 @@ def _invite(args: Json) -> tuple[str, Json]:
 
 
 def _invited(args: Json, reply: Json) -> Json:
-    """Who was invited and as what, and each member skipped with the reason."""
+    """Who was invited and as what, each person skipped with the reason, and where an invite's link is had."""
     emails = [i["email"] for i in cast(list[Json], reply.get("invites") or [])]
     skipped = [{"id": s["id"], "reason": s["reason"]} for s in cast(list[Json], reply.get("skipped") or [])]
     asked = [str(e).strip().lower() for e in cast(list[Any], args.get("emails") or [])]
     not_invited = [e for e in dict.fromkeys(asked) if e not in emails]
-    return cast(Json, {"role": args.get("role"), "invited": emails, "notInvited": not_invited, "skipped": skipped})
+    answer = {"role": args.get("role"), "invited": emails, "notInvited": not_invited, "skipped": skipped}
+    pending = bool(emails) or any(s["reason"] == "already_invited" for s in skipped)
+    return cast(Json, answer | ({"link": INVITE_LINK} if pending else {}))
 
 
 KINDS = ["agent", "skill", "workflow", "guardrail", "case_type", "task_type"]
