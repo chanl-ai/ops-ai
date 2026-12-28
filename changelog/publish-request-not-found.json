@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "A publish request you may not open is not found",
+  "description": "Deciding a publish request that you may not open answers that it was not found, as opening it does.",
+  "tag": "fix"
+}

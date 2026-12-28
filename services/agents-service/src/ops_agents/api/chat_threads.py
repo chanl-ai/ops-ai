@@ -12,6 +12,7 @@ assistant message of a run is `m_<run id>`. Feedback and superseded turns are th
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -94,6 +95,7 @@ from .memory import fill_remembered
 from .review_text import call_label, input_rows, tool_titles
 from .run_person import person_of_thread
 from .runs import graph_store
+from .tool_access import ToolsUnavailable, policy_of
 from .turn_stop import stop_of
 
 CHAT_GRAPH = "agent_wrapper"
@@ -192,6 +194,8 @@ class AssistantBuilder:
     decisions: dict[str, DecisionOut] = field(default_factory=dict[str, DecisionOut])
     # Approvers so far per call step, for a money call that needs two before it is decided.
     approvals: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+    # The steps as many people have approved as their tool's policy asks, still waiting because the call did not go.
+    enough: frozenset[str] = frozenset()
     # Collect what a guardrail kept or took back (guardrail_audit): only for a reader allowed to view the audit, and
     # never on the live stream, whose message goes to the person who asked.
     audit: bool = False
@@ -208,6 +212,8 @@ class AssistantBuilder:
     opens: Callable[[str | None], bool] | None = None
     # Whether the reader may open a cited knowledge document (may_open_document); None with no reader.
     reads_knowledge: bool | None = None
+    # By paused step, the pause brought up to the helper's step the card names (hitl_facade.drawn_step).
+    drawn: dict[str, Json] = field(default_factory=dict[str, Json])
 
     def _turn(self) -> TurnBlocks:
         return self.message.turn or TurnBlocks()
@@ -280,7 +286,7 @@ class AssistantBuilder:
         return text.replace(tool, title) if title and tool else text
 
     def _approval(self, interrupt: Json) -> ApprovalWidget:
-        p = json_object(interrupt.get("payload"))
+        p = json_object((self.drawn.get(str(interrupt.get("id"))) or interrupt).get("payload"))
         definition = self.catalog.tool(str(p.get("tool")))
         tpl = definition.approval if definition else None
         args = json_object(p.get("input"))
@@ -295,8 +301,16 @@ class AssistantBuilder:
             if self.approvals.get(step)
             else "pending"
         )
+        step_id = str(interrupt.get("id"))
+        nested = json_object(p.get("nested"))
+        name = (
+            str(decision.review.get("helperApprovalId") or step_id)
+            if decision
+            else str(nested.get("interruptId") or step_id)
+        )
         return ApprovalWidget(
             id=approval_widget_id(str(interrupt.get("id"))),
+            approval_id=name,
             title=fill(tpl.title, values) if tpl else self.titles.get(str(p.get("tool"))) or str(p.get("tool")),
             app=str(p.get("server") or ""),
             tool=str(p.get("tool")),
@@ -325,7 +339,7 @@ class AssistantBuilder:
             else "your answer"
             if p.get("ask_first")
             else "a second approver"
-            if state == "awaiting_second"
+            if state == "awaiting_second" and step not in self.enough
             else str(p.get("reviewers") or (tpl.reviewers if tpl else "") or "a reviewer"),
         )
 
@@ -615,6 +629,24 @@ async def approvals_of(rt: Runtime, thread_id: str) -> dict[str, list[str]]:
     return await ReviewStore(graph_store(rt).engine).approvals_by_step(thread_id)
 
 
+async def _approved_by_enough(
+    rt: Runtime, approvals: dict[str, list[str]], decisions: dict[str, DecisionOut], events: list[EventOut]
+) -> frozenset[str]:
+    """The undecided steps that have all their approvals. A policy that cannot be read counts as asking for more: the
+    card is words only, and the decision reads the policy itself."""
+    done: set[str] = set()
+    for e in events:
+        asked = json_object(e.data) if e.type == "waiting_review" else {}
+        call = json_object(json_object(asked.get("payload")).get("call"))
+        step = str(call.get("step"))
+        if step not in approvals or str(asked.get("id")) in decisions:
+            continue
+        with suppress(ToolsUnavailable):
+            if len(approvals[step]) >= (await policy_of(rt, str(call.get("tool")))).approvers:
+                done.add(step)
+    return frozenset(done)
+
+
 async def messages_of(
     rt: Runtime,
     thread_ids: list[str],
@@ -673,6 +705,34 @@ async def left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
     return now is not None and now.status == "running"
 
 
+async def _helper_steps(rt: Runtime, events: list[EventOut], decisions: dict[str, DecisionOut]) -> dict[str, Json]:
+    """Each card that waits, or waited, on a helper agent which stopped more than once, brought up to the step it names:
+    the one the helper waits on now, or the one decided last."""
+    from .hitl_facade import asking, drawn_step  # noqa: PLC0415 - hitl_facade draws replies through this module
+
+    drawn: dict[str, Json] = {}
+    for e in events:
+        if e.type != "waiting_review":
+            continue
+        interrupt = json_object(e.data)
+        step = str(interrupt.get("id"))
+        nested = json_object(json_object(interrupt.get("payload")).get("nested"))
+        if not nested:
+            continue
+        decision = decisions.get(step)
+        if decision is None:
+            drawn[step] = await drawn_step(rt, interrupt)
+            continue
+        named = str(decision.review.get("helperApprovalId") or nested.get("interruptId"))
+        if named == str(nested.get("interruptId")):
+            continue
+        earlier = await EventLog(graph_store(rt).engine).for_threads([str(nested.get("threadId"))])
+        for found in (json_object(x.data) for x in earlier if x.type == "waiting_review"):
+            if str(found.get("id")) == named:
+                drawn[step] = asking(interrupt, found)
+    return drawn
+
+
 async def _thread_messages(
     rt: Runtime,
     thread_id: str,
@@ -684,7 +744,9 @@ async def _thread_messages(
 ) -> list[MessageDraft]:
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
+    enough = await _approved_by_enough(rt, approvals, decisions, events) if approvals else frozenset[str]()
     titles = await tool_titles(rt) if runs else {}
+    drawn = await _helper_steps(rt, events, decisions)
     per_run: dict[str, list[Any]] = {}
     superseded: set[str] = set()
     feedback: dict[str, JsonValue] = {}
@@ -730,8 +792,10 @@ async def _thread_messages(
             reply,
             decisions,
             approvals,
+            enough=enough,
             audit=audit,
             titles=titles,
+            drawn=drawn,
             think_alias=rt.settings.think_harder_alias,
             opens=(lambda team, me=me: may_open_helper(me, team)) if me is not None else None,
             reads_knowledge=may_open_document(me) if me is not None else None,
@@ -1056,7 +1120,8 @@ async def chat_row(rt: Runtime, thread_id: str, me: Principal | None) -> StoredT
 
 
 async def update_meta(rt: Runtime, thread_id: str, **patch: Any) -> None:
-    await graph_store(rt).merge_meta(thread_id, patch, updated_at=now_iso())
+    # Locked: the whole meta is written back, so a key another request saves meanwhile would be lost.
+    await graph_store(rt).merge_meta(thread_id, patch, updated_at=now_iso(), lock=True)
 
 
 def summary(messages: Sequence[ChatMessage]) -> Json:

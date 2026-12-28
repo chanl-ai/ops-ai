@@ -62,10 +62,16 @@ async def _counted(
     c: httpx.AsyncClient, method: str, path: str, body: object, headers: dict[str, str], **params: int | str
 ) -> tuple[httpx.Response, int]:
     """The answer and how many transactions the request held, from its request line."""
+    r, line = await _line(c, method, path, body, headers, **params)
+    return r, line["db.tx_count"]
+
+
+async def _line(
+    c: httpx.AsyncClient, method: str, path: str, body: object, headers: dict[str, str], **params: int | str
+) -> tuple[httpx.Response, dict[str, int]]:
     with captured_logging("tools-tx") as stream:
         r = await c.request(method, path, json=body, headers=headers, params=params or None)
-    line = next(json.loads(x) for x in stream.getvalue().splitlines() if '"http.request"' in x)
-    return r, int(line["db.tx_count"])
+    return r, next(json.loads(x) for x in stream.getvalue().splitlines() if '"http.request"' in x)
 
 
 async def test_an_operations_mocks_are_changed_and_paged_in_one_transaction(gateway: Gateway) -> None:  # noqa: F811
@@ -94,6 +100,12 @@ async def test_an_mcp_links_routes_each_hold_one_transaction(gateway: Gateway) -
     counts: dict[str, int] = {}
     # A picked workflow, which the start checks, not the create: the dev caller's team runs no module's tools.
     made = {"name": "Tx links", "tools": [{"id": "workflow:wf_tx", "label": "Tx flow"}]}
+    # A team's first lookup saves its default tools once, apart from the request: what that adds to one request.
+    r, line = await _line(c, "POST", "/v1/mcp-links", {**made, "name": "First links"}, {})
+    assert r.status_code == 201, r.text
+    first = (line["db.tx_count"], line["db.query_count"])
+    r, line = await _line(c, "POST", "/v1/mcp-links", {**made, "name": "Second links"}, {})
+    assert (first, (line["db.tx_count"], line["db.query_count"])) == ((4, 18), (1, 9))
     r, counts["create"] = await _counted(c, "POST", "/v1/mcp-links", made, {})
     assert r.status_code == 201, r.text
     link = f"/v1/mcp-links/{r.json()['data']['id']}"

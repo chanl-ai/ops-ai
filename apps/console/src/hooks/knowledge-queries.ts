@@ -20,6 +20,7 @@ import type {
   SyncOptions,
   WrittenItemInput,
 } from '@/lib/types/knowledge';
+import { PICK_LIST } from '@/lib/pick-lists';
 import { isRiskBaseName } from '@/lib/risk-base-name';
 import type { ListParams } from '@/lib/types/query';
 import { useCan } from './me-queries';
@@ -99,7 +100,7 @@ export const useItemText = (id: string, page = 1, enabled = true) =>
     enabled: !!id && enabled,
     refetchInterval: (q) => pollWhile(q.state.data?.status === 'reading'),
   });
-export const useSourceKinds = (enabled = true) => useTeamQuery({ queryKey: kk.sourceKinds, queryFn: api.knowledge.sourceKinds, enabled, staleTime: 60_000 });
+export const useSourceKinds = (enabled = true) => useTeamQuery({ queryKey: kk.sourceKinds, queryFn: api.knowledge.sourceKinds, enabled, meta: PICK_LIST, staleTime: 60_000 });
 /** What a website or app source with `config` would take in, before it exists; asked only while the settings are valid. */
 /** What a plugin source's picker offers for `input` (a search, or what a picked parent holds). */
 export const useSourceScopes = (input: ScopesInput, enabled: boolean) =>
@@ -118,7 +119,7 @@ export const useAgentsCiting = (kbId: string, enabled = true) =>
   });
 /** One kernel turn of an agent, as the Playground's answer: what the agent would say, nothing kept. */
 export const useAgentTurn = () => useMutation({ mutationFn: ({ agentId, message }: { agentId: string; message: string }) => api.agents.test(agentId, message) });
-export const useKnowledgeLookups = (enabled = true) => useTeamQuery({ queryKey: kk.lookups, queryFn: api.knowledge.lookups, staleTime: 60_000, enabled });
+export const useKnowledgeLookups = (enabled = true) => useTeamQuery({ queryKey: kk.lookups, queryFn: api.knowledge.lookups, meta: PICK_LIST, staleTime: 60_000, enabled });
 
 /** Knowledge base names are agent collections, so writes also refresh the shared lookups and agent pages. */
 function useWrite<A, R>(fn: (a: A) => Promise<R>, alsoRoots: string[] = []) {

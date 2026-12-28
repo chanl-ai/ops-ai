@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { StepUpCancelled, useStepUpGate } from '@/components/auth/reauth-dialog';
 import { OpsCard } from '@/components/chat/ops-card';
+import { closedTaskToast } from '@/components/reviews/decision-toast';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { RunInputForm } from '@/components/workflows/run-input-form';
 import { useStartWorkflow } from '@/hooks/engine-queries';
@@ -36,9 +37,15 @@ function TaskCard({ review, readOnly, onActed }: { review: Review; readOnly: boo
   const [outcome, setOutcome] = React.useState<string>();
   const run = async (decision: ReviewDecision, word: string) => {
     try {
-      await stepUp.withStepUp(`${word} “${review.title}”`, (stepUpToken) => decide.mutateAsync({ id: review.id, decision, stepUpToken }), { upfront: !!review.stepUp });
+      await stepUp.withStepUp(`${word} “${review.title}”`, (stepUpToken) => decide.mutateAsync({ id: review.id, approvalId: review.approvalId, decision, stepUpToken }), { upfront: !!review.stepUp });
     } catch (e) {
       if (e instanceof StepUpCancelled) return;
+      const closed = closedTaskToast(e);
+      if (closed) {
+        toast(closed.title, { description: closed.description });
+        onActed?.();
+        return;
+      }
       toast.error(`Couldn’t ${word.toLowerCase()} the task`, { description: e instanceof Error ? e.message : undefined });
       return;
     }

@@ -1,6 +1,8 @@
 import * as React from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 
+import { refreshAppState } from '@/hooks/app-state-refresh';
 import { sdk } from '@/lib/api/ops-sdk';
 import type { AccountRef, SignInStart } from '@/lib/types/connections';
 import type { OpsAI } from '@chanl-ai/ops-ai';
@@ -135,10 +137,12 @@ function newestSignIn(a: Account): { since: string; account: string | null } | n
 /**
  * The opener's side of a sign-in window: `open` on the click, and the outcome, connected or failed, reaches the
  * callbacks for the sign-in this page started, by the channel, by postMessage, or by a read of the account that shows
- * a sign-in newer than the one it held when this one went out. Connected closes the window. A window closed before
+ * a sign-in newer than the one it held when this one went out. Connected closes the window and reads every app state
+ * again, so a caller refreshes only what is its own. A window closed before
  * the sign-in ended calls `onClosed`; a word that still arrives after that is delivered as usual.
  */
 export function useSignInWindow(handlers: { onConnected?: (m: ConnectedMessage) => void; onFailed?: (message: string) => void; onClosed?: () => void }) {
+  const qc = useQueryClient();
   const current = React.useRef<SignInWindow | null>(null);
   const state = React.useRef<string | null>(null);
   // Set once the sign-in under `state` failed: the person closing the window then is not a sign-in closed early.
@@ -161,6 +165,7 @@ export function useSignInWindow(handlers: { onConnected?: (m: ConnectedMessage) 
         state.current = null;
         stopPoll();
         if (w && !w.closed) w.close();
+        void refreshAppState(qc);
         latest.current.onConnected?.(said);
       } else if (said.type === FAILED_MESSAGE) {
         // The window stays this page's: Try again in it may still connect.
@@ -168,7 +173,7 @@ export function useSignInWindow(handlers: { onConnected?: (m: ConnectedMessage) 
         latest.current.onFailed?.(said.message);
       }
     },
-    [stopPoll],
+    [qc, stopPoll],
   );
   React.useEffect(() => {
     const onMessage = (e: MessageEvent<ConnectedMessage | FailedMessage>) => {

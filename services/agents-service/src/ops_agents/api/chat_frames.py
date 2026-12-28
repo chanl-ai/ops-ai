@@ -40,7 +40,6 @@ from .auth import Principal, caller_of
 from .chat_threads import (
     AssistantBuilder,
     MessageDraft,
-    approvals_of,
     assistant_id,
     decisions_of,
     left_running,
@@ -203,8 +202,8 @@ async def resume_frames(rt: Runtime, thread_id: str, run_id: str, events: AsyncI
     builder = AssistantBuilder(
         rt.catalog,
         message,
+        # No approvals: a card this run draws is a new asking, which has none yet.
         await decisions_of(rt, thread_id),
-        await approvals_of(rt, thread_id),
         titles=await tool_titles(rt),
         think_alias=rt.settings.think_harder_alias,
     )

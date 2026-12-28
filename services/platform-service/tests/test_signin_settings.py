@@ -36,9 +36,16 @@ async def test_only_a_security_team_admin_reads_or_changes_providers(signin: Sig
             await c.execute(sa.text("select team_id from members where email = :e"), {"e": f"team.admin@{signin.zone}"})
         ).scalar_one()
     other = await _headers(signin, f"team.admin@{signin.zone}", team)
-    assert (await signin.configure("sip_a", _oidc(f"a.{signin.zone}"), headers=other)).status_code == 403
-    assert (await signin.public.get("/v1/settings/sign-in/providers", headers=other)).status_code == 403
-    assert (await signin.public.delete("/v1/settings/sign-in/providers/sip_a", headers=other)).status_code == 403
+    page = "/v1/settings/sign-in"
+    for refused, words in (
+        (await signin.configure("sip_a", _oidc(f"a.{signin.zone}"), headers=other), "change how people sign in"),
+        (await signin.public.get(f"{page}/providers", headers=other), "see how people sign in"),
+        (await signin.public.delete(f"{page}/providers/sip_a", headers=other), "change how people sign in"),
+        (await signin.public.get(f"{page}/test-results/flow_1", headers=other), "test how people sign in"),
+        (await signin.public.delete(f"{page}/break-glass/usr_1", headers=other), "change the break-glass accounts"),
+    ):
+        said = refused.json()["error"]["message"]
+        assert refused.status_code == 403 and said.startswith(f"Your role cannot {words};"), refused.text
     ok = await signin.configure("sip_a", _oidc(f"a.{signin.zone}"))
     assert ok.status_code == 200, ok.text
     listed = await signin.public.get("/v1/settings/sign-in/providers", headers=signin.admin)
@@ -65,6 +72,7 @@ async def test_new_people_go_only_to_a_team_the_author_may_add_people_to(signin:
         "sip_b", _oidc(f"b.{signin.zone}", jit={"team": foreign, "role": "chat_user"}), headers=security_only
     )
     assert r.status_code == 403, r.text
+    assert r.json()["error"]["message"] == "Your role cannot add people to Lending; an Admin can."
     # A workspace admin, admin in every team, may send new people there.
     assert (
         await signin.configure("sip_b", _oidc(f"b.{signin.zone}", jit={"team": foreign, "role": "chat_user"}))

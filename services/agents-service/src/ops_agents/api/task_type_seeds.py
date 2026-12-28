@@ -11,6 +11,7 @@ from ..store.engine import AsyncEngine
 from ..store.task_types import TaskTypeStore
 from ..store.tenancy import current_tenant
 from .deps import Runtime
+from .tenant_tasks import in_own_task
 
 # Teams whose seeds this process has checked, per database and tenant; a restart checks again, which inserts nothing
 # new.
@@ -22,7 +23,9 @@ async def seeded_store(db: AsyncEngine, team: str | None = None) -> TaskTypeStor
     store = TaskTypeStore(db, team)
     key = (id(db), current_tenant(), team or acting_team())
     if key not in _seeded:
-        await store.ensure_seeds(tt.seeds())
+        # In a task of its own, so in a transaction of its own: one saved with the request would be unseen by other
+        # requests until it ends, and lost if it fails, while this process already counts the team as seeded.
+        await in_own_task(lambda: store.ensure_seeds(tt.seeds()))
         _seeded.add(key)
     return store
 

@@ -22,7 +22,7 @@ admin); demo password `northfield-demo`. No model is called.
 | 3 | She renames it Retail Lending | Ravi's team list shows the new name |
 | 4 | She archives it | Ravi's next token drops it; an invitation into it is refused; the Security team cannot be archived |
 | 5 | She restores it | Back in Ravi's next token; the workspace list shows it with 1 member and 1 admin |
-| ui | Wanjiru opens Access, then Teams, creates a team with its first admin and archives it; James opens Teams | She sees the list and every control; James sees that workspace admins manage teams and no control |
+| ui | Wanjiru opens Access, then Teams, creates a team with its first admin, opens the team switcher, and archives the team; James opens Teams | She sees the list and every control, and the switcher offers the new team with no reload; James sees that workspace admins manage teams and no control |
 
 ## Acceptance layers
 

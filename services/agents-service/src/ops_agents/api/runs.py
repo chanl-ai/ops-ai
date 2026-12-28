@@ -21,11 +21,13 @@ from ops_store import isolation
 from ops_store.isolation import Isolation
 
 from ..store.events import EventLog
-from ..store.graphs import GraphStore, ThreadRow
+from ..store.graphs import TOOLS_ALLOWED, GraphStore, ThreadRow
 from ..store.leases import Heartbeat, Leases
+from ..store.reviews import ReviewStore
 from .agent_input import as_recorded, is_agent_graph, sent_to_agent
 from .deps import Runtime
 from .event_log import designed_type
+from .option_inputs import held_steps
 from .run_person import running_for
 
 log = get_logger("ops_agents.api.runs")
@@ -195,6 +197,19 @@ async def _in_thread_team(row: Json, events: AsyncGenerator[Json]) -> AsyncGener
             await task
 
 
+def with_allowed(row: Json, graph_input: Any) -> Any:
+    """`graph_input` with the writes the thread's row keeps as allowed, for a turn of an agent's graph."""
+    tools = cast(Json, row.get("meta") or {}).get(TOOLS_ALLOWED)
+    if not tools or not is_agent_graph(str(row["graph"])):
+        return graph_input
+    if isinstance(graph_input, dict):
+        return cast(Json, graph_input) | {"tools_allowed": tools}
+    if isinstance(graph_input, Command):
+        update = cast(Json, graph_input.update or {}) | {"tools_allowed": tools}
+        return Command(resume=graph_input.resume, update=update)
+    return graph_input
+
+
 async def execute(
     rt: Runtime, row: Json, graph: Any, *, graph_input: Any, run_id: str, kind: str
 ) -> AsyncGenerator[Json]:
@@ -259,6 +274,7 @@ async def _execute(
     elif sent_to_agent(row):
         answer = graph_input.resume if isinstance(graph_input, Command) else None
         graph_input = Command(resume=answer, update=as_recorded(row))
+    graph_input = with_allowed(row, graph_input)
     events: list[Json] = []
     status = "error"
     heartbeat = Heartbeat(leases, thread_id, run_id)
@@ -341,7 +357,13 @@ async def _execute(
             async for e in stream(None, stop_for_route=False):
                 yield e
         after = await graph.aget_state(config(thread_id))
-        status = "interrupted" if pending(after) else "done"
+        waiting = pending(after)
+        status = "interrupted" if waiting else "done"
+        if waiting and (steps := held_steps(cast(Json, waiting[0]["payload"]))):
+            # Each round is approved on its own. A time limit asks again inside the same step, which writes no
+            # checkpoint, so that round has no time of its own to start from.
+            asked_at = None if kind == "timer" else after.created_at
+            await ReviewStore(store.engine).start_over(thread_id, steps, asked_at=asked_at)
         yield event("end", data={"status": status})
     except (LeaseLostError, LeaseSupersededError) as e:
         status = "lease_lost"

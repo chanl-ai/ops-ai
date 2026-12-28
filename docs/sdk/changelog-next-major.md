@@ -61,6 +61,7 @@ follow each route.
 - `PUT /v1/policies/riskBusinessLines`: 400 past 50. A caller that set more than 50 lines sends 50 or fewer. Old form works: partly.
 - `GET /v1/risk/assessment-form`; `id` on `POST /v1/risk/projects/{project_id}/assessments`; `status` and `usesAi` on `GET /v1/risk/inventory`; `sortBy=riskLevel`; the evidence reply: new route; new optional field; new fields; new sort; envelope. A client that read the evidence file directly reads `data`. Follow (done): the console's Assessment tab, Portfolio, AI inventory, project page and New project dialog. Old form works: partly: the evidence reply is wrapped.
 - Every `/v1/risk/*` route a person calls: permission. A custom role that should reach AI Risk without managing access gains `risk.manage` on the roles page. Old form works: yes, for every role that held `access.manage` at the migration.
+- `PUT /v1/policies/memoryRetentionDays`: who may change it. An account that sets it holds `settings.manage`. Old form works: partly: a caller without it gets 403.
 
 ### kb-service
 
@@ -82,6 +83,8 @@ follow each route.
 
 ### tools-service
 
+- `GET /v1/grantable-operations`, `POST /v1/mcp-links`: tools that only load knowledge. Take such a tool out of what grants it; ask `GET /v1/tools/{name}` whether a tool is one. Old form works: partly.
+- `DELETE /v1/apps/{app_id}/tools/{tool}`: a tool that only loads knowledge. Turn the app off to stop its syncs. Old form works: no.
 - `POST /v1/calls` (`search_knowledge`): body field `context`. A service sends `context`. Follow (done): agents-service for agent turns and workflow tool steps, a code run's own calls. Old form works: no for a service that searches knowledge.
 - `POST /v1/mcp-links`, `GET /v1/mcp-links`, `GET /v1/mcp-links/{link_id}`: field `knowledgeBases`. Make the link again with `knowledgeBases`. The console's link dialog does not offer it yet. Old form works: no for a link that searches knowledge.
 - `GET /v1/apps/{app}/resources`, `GET /v1/plugin-templates`; agents-service and documents-service `GET /v1/templates`, their copy routes and agents-service `POST /v1/resources/plan`: a template's `copy`, `installed` and `requires` are shared models. In the tools SDK the generated types `ResourceCopy` and `ResourceInstalled` are `CopyRef` and `Installed`. In the agents and documents SDKs a copy's `kind` is typed as all eight resource kinds (six before in agents, `document_type` alone in documents), so code that switches over it must allow the rest. In the agents SDK `detachedAt` is required on a copy, and in the agents and tools SDKs `installed.changed` and `requires.resources` are required (optional before, always sent). Follow: none; no console file or hand-written SDK noun names these types or switches on a copy's `kind`. Old form works: no for generated type names and the wider `kind`; yes on the wire.
@@ -138,11 +141,13 @@ follow each route.
 - `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`; a paused document read in a review: Approve of a read with empty required fields; the read's `reason`. Fill the fields, then Approve; read `reason` to say why nothing was read. Follow: console `apps/console/src/components/reviews/task-decision.tsx`. Old form works: no for a read with a `reason`.
 - `GET /reviews`, `GET /reviews/{thread_id}`, `GET /reviews/by-run-key/{run_key}`, `POST /reviews/{thread_id}/decision`, `POST /reviews/{thread_id}/team-account`, `GET /v1/runs/{run_id}`: a document read's `read` (`DocumentRead`): new keys on each field, a group's fields and a list's rows, the extraction id. Nothing required; a screen that sorted or filtered by `needsReview` alone can use `status` and `reads` to say why. Old form works: yes: every old key is unchanged; a read stored before them gives no `status`, `reads`, `fields` or `rows` and a null `extractionid`.
 - `GET /reviews`, `GET /reviews/{thread_id}`, `POST /reviews/{thread_id}/decision`: a workflow's Ask step waiting for a person. Filter on `kind=question` to list questions; keep ids as given instead of taking them for run ids. Old form works: partly.
+- `POST /v1/auth/step-up`, `POST /v1/auth/step-up/sso`: where a step-up comes from. With platform sign-in, ask platform-service for the step-up, as the console, the SDKs and the CLI do. Old form works: no, with platform sign-in.
 - `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: a workflow step nobody decides (Wait for, Wait, a step waiting for work or for runs it started). Answer a Wait for step through its link. Old form works: no.
 - `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: a step that has timed out, decided by the step's id. Read the run for the step it waits at. Old form works: no.
 - `GET /v1/runs/{run_id}`, `POST /v1/runs/{run_id}/steps/{step}/resume`: behaviour: the link of a waiting step. Read the link as the run's starter. Old form works: no.
 - `POST /v1/agents/{agent_id}/eval-runs`: body. Send only `cases`; another field answers 400 `validation_failed`. Old form works: no.
 - `POST /v1/workflows/definitions/validate`: body `definition`. Send the fields the definition declares. Old form works: partly.
+- `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`, `POST /v1/threads/{thread_id}/approvals`, the chat card's `actions` route: a decision or an approval can name the step it is for (`approvalId`, `approvalIds`); behaviour: inputs sent to a step that takes none. A newer SDK against an older server gets 400 for the unknown field; send inputs only to a step that declares them. Follow: none. Old form works: partly: not a newer sdk against an older server, nor inputs sent to a step with none.
 - `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: an API key answering an "Ask the person" step. Answer as the signed-in person who asked. Follow: none. Old form works: no, for an api key: 403 `not_the_asker`.
 <!-- breaking:end -->
 

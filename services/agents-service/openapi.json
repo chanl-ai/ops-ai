@@ -2759,6 +2759,17 @@
       "ApprovalInput": {
         "additionalProperties": false,
         "properties": {
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalid"
+          },
           "stepUpToken": {
             "anyOf": [
               {
@@ -2784,6 +2795,18 @@
           "app": {
             "title": "App",
             "type": "string"
+          },
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Approvalid"
           },
           "asOf": {
             "title": "Asof",
@@ -2952,7 +2975,8 @@
           "reason",
           "waitingOn",
           "canDecide",
-          "askFirst"
+          "askFirst",
+          "approvalId"
         ],
         "title": "ApprovalWidget",
         "type": "object"
@@ -4538,6 +4562,20 @@
       "BulkDecisionInput": {
         "additionalProperties": false,
         "properties": {
+          "approvalIds": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalids"
+          },
           "decision": {
             "title": "Decision",
             "type": "string"
@@ -24881,6 +24919,17 @@
             ],
             "title": "Amount"
           },
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalid"
+          },
           "conditions": {
             "anyOf": [
               {
@@ -34491,6 +34540,17 @@
               }
             ],
             "title": "Amount"
+          },
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalid"
           },
           "approvals": {
             "items": {
@@ -52107,6 +52167,7 @@
     },
     "/v1/auth/step-up": {
       "post": {
+        "description": "A step-up for the caller's password, development sign-in only.",
         "operationId": "auth_step_up",
         "parameters": [
           {
@@ -52295,7 +52356,7 @@
     },
     "/v1/auth/step-up/sso": {
       "post": {
-        "description": "The identity provider's step-up callback code. The dev mock IdP's code is the base64 of the account it\nconfirmed, so this checks that account is the caller; a real IdP adapter verifies its signed assertion instead.",
+        "description": "A step-up for the identity provider's callback code, development sign-in only. The mock provider's code is the\nbase64 of the account it confirmed, so this checks that account is the caller.",
         "operationId": "auth_sso_step_up",
         "parameters": [
           {

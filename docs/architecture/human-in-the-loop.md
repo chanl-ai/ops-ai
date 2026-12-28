@@ -29,7 +29,7 @@ code are in [identity-and-tenancy.md](identity-and-tenancy.md).
 | Any edit to the input after approval invalidates every approval of it | In code: only approvals with the current hash count |
 | The requester cannot decide | The Approvals · decide cell decides (Admin only by default, so anyone else's own request waits for someone else; register row E62), and a step's `notDecidedBy` carries the people it excludes. Today, in code for workflow reviews: `POST /reviews/{id}/decision` refuses the person recorded on the interrupt, or the workflow's process principal, with 403. In chat, the person who asked answers a write whose app asks before changes (`appsChangeWithoutAsking`, a team setting; default: no app asks, so writes run, row E49). `POST /v1/threads/{id}/approvals` runs the same decider check as decide (row E51) |
 | Step-up authenticates the approver and approves nothing by itself | In code: verified for signature, subject and five-minute age whenever the operation's approval policy sets `stepUp` (two approvers imply it) or the workspace's `stepUp` policy is on ([token facts](identity-and-tenancy.md#approval-and-step-up-token-facts)) |
-| Money needs two distinct approvers; the API collects both, then resumes once | In code: the approvals route returns a token only at two approvers and refuses the same approver twice (403); OPA refuses one |
+| Money needs two distinct approvers; the API collects both, then resumes once | In code: the approvals route returns a token only at two approvers. The same person approving again gets 403 while a second person is needed; once two have approved, either of them can send the decision again. OPA refuses one |
 | Parallel interrupts resume as one map `{interrupt id: decision}` collected by the API | Designed |
 | A timeout never approves | In code |
 | Review policies live in the workflow draft and are pinned at publish; the policy call is read only | Designed; SLA settings already live in the `human` node's config |
@@ -68,7 +68,8 @@ screen is written for one of them.
 The decision is recorded first in `review_decisions`, keyed by thread and the paused interrupt's id (the decision
 id), then the thread is resumed under a run id derived from it. If the resume fails (another run holds the lease, a
 crash) the decision stands with `resumed_at` unset, and the next decide with the same decision resumes once. A
-different decision on an already decided review answers 409 `already_decided`. When a gated call needs a token, the
+different decision on an already decided review answers 409 `already_decided`, and a decision or approval naming a
+step (`approvalId`) that is no longer the latest answers 409 `approval_changed`. When a gated call needs a token, the
 decide path records the approver through the approvals route and resumes only once enough approvers exist; until then
 the review reports `in_review` with the approvers so far.
 

@@ -1,5 +1,6 @@
 """First reads of a team's task types or case types at once, on PostgreSQL and SQL Server: the API and the worker both
-seed a team on its first read, both find none, and the second insert of each seed fails on the type key."""
+seed a team on its first read, both find none, and the second insert of each seed fails on the type key. A request
+that seeds a team commits only when it ends, or rolls back, while other requests already read the types."""
 
 from __future__ import annotations
 
@@ -24,6 +25,7 @@ from ops_agents.store.typed_records import VersionedRecords
 from ops_agents.task_types import seeds as task_seeds
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -67,11 +69,14 @@ def both_read_none(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(typed_records, "read_rows", read_then_wait)
 
 
-@pytest.mark.parametrize(
+both_kinds = pytest.mark.parametrize(
     ("first_read", "seeds"),
     [(seeded_store, task_seeds), (seeded_case_types, case_seeds)],
     ids=["task_types", "case_types"],
 )
+
+
+@both_kinds
 async def test_first_reads_at_once_seed_each_type_once(
     engine: AsyncEngine,
     both_read_none: None,
@@ -85,3 +90,25 @@ async def test_first_reads_at_once_seed_each_type_once(
         for type_id, version in wanted.items():
             detail = await store.get(type_id)
             assert (detail.published_version, [v.version for v in detail.versions]) == (version, [version]), type_id
+
+
+@both_kinds
+async def test_types_seeded_by_a_request_are_there_for_others_before_it_ends_and_if_it_fails(
+    engine: AsyncEngine,
+    first_read: Callable[[AsyncEngine, str], Awaitable[VersionedRecords]],
+    seeds: Callable[[], list[Json]],
+) -> None:
+    async def another_request() -> set[str]:
+        async with isolation.request_transaction():
+            return {r.id for r in await (await first_read(engine, TEAM)).rows()}
+
+    wanted = {str(s["id"]) for s in seeds()}
+    during: set[str] = set()
+    with tenant_scope(f"t-{uuid4().hex[:8]}"):
+        with pytest.raises(RuntimeError, match="the first request fails"):
+            async with isolation.request_transaction():
+                await first_read(engine, TEAM)
+                during = await asyncio.wait_for(asyncio.create_task(another_request()), 10)
+                raise RuntimeError("the first request fails")
+        after = await another_request()
+    assert (during, after) == (wanted, wanted)

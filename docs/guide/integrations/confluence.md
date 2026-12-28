@@ -38,7 +38,7 @@ Without the app, an agent sees an edit to a runbook only after someone exports a
 | Kind | What |
 |---|---|
 | Knowledge source | The current pages of the spaces you pick, and their attachments when you ask for them |
-| Read tools | List pages, read one page or attachment, list the pages changed since the last sync, and find spaces |
+| Loading tools | List pages, read one page or attachment, list the pages changed since the last sync, and find spaces. For syncs, previews and pickers; nobody is offered them for an agent or a workflow |
 
 ## Source options
 

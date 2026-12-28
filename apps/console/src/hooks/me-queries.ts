@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { NavGate } from '@/lib/nav';
 import type { ListParams } from '@/lib/types/query';
-import type { MemberRole, RoleCell, RoleInput } from '@/lib/types/settings';
+import type { EffectivePermission, MemberRole, RoleCell, RoleInput } from '@/lib/types/settings';
 
 import { type OptionSource } from './options-queries';
 import { usePagedQuery } from './paged-query';
@@ -180,27 +180,31 @@ export function useNavAllows(): (needs?: NavGate) => boolean | undefined {
 }
 
 /**
+ * Every permission that counts where the console acts, as the services' `can()` decides: those held in every team, those
+ * held in the acting team, and the Security team's own, which are held there whatever team the console acts in. The one
+ * list `useCanCheck` and the policies' "Changed by" read. Undefined while permissions load.
+ */
+export function useGrants(): EffectivePermission[] | undefined {
+  // The team the console acts in: the stored id when it is one of the person's teams, else their first, as useTeam does.
+  const { teamId, team } = useTeam();
+  const current = team?.id ?? teamId;
+  const { data } = useMyPermissions();
+  return data && [...(data.workspace ?? []), ...data.teams.flatMap((t) => (t.teamId === current ? t.permissions : t.permissions.filter((p) => p.securityTeamOnly)))];
+}
+
+/**
  * useCan as a function, for a list whose checks are known only as data (the sidebar's rows). `everyTeam` asks for the
  * cell held in every team at once (a `*` role), the account admin's check.
  */
 export function useCanCheck(): (area: string, action: string, everyTeam?: boolean) => boolean | undefined {
-  // The team the console acts in: the stored id when it is one of the person's teams, else their first, as useTeam does.
-  const { teamId, team } = useTeam();
-  const current = team?.id ?? teamId;
+  const grants = useGrants();
   const perms = useMyPermissions();
   const { session } = useSession();
   return (area, action, everyTeam = false) => {
     // Off platform sign-in no grid is served: a signed-in person may take every action (the mock has no roles to tell them apart).
     if (!api.teams.me) return session ? true : undefined;
-    if (!perms.data) return undefined;
-    const held = (list: { area: string; action: string }[]) => list.some((p) => p.area === area && p.action === action);
-    if (everyTeam) return held(perms.data.workspace ?? []);
-    const mine = perms.data.teams.find((t) => t.teamId === current);
-    // The Security team's actions are held in that team whatever team the console acts in.
-    const security = perms.data.teams.some((t) =>
-      t.permissions.some((p) => p.area === area && p.action === action && p.securityTeamOnly),
-    );
-    return held(perms.data.workspace ?? []) || (mine ? held(mine.permissions) : false) || security;
+    if (!perms.data || !grants) return undefined;
+    return (everyTeam ? (perms.data.workspace ?? []) : grants).some((p) => p.area === area && p.action === action);
   };
 }
 

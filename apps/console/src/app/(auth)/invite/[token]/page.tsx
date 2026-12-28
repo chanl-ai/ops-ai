@@ -72,8 +72,8 @@ export default function InvitePage() {
         </div>
       );
     if (invite.isError)
-      return invite.error instanceof ApiError && invite.error.status === 404 ? (
-        <EmptyState icon={SearchX} title="This invitation link is not valid" description="Check the link in the email, or ask the person who invited you to send a new one." action={{ label: 'Go to sign in', href: '/login' }} testId="invite-not-found" />
+      return invite.error instanceof ApiError && (invite.error.status === 404 || invite.error.status === 400) ? (
+        <EmptyState icon={SearchX} title="This invitation link is not valid" description="Check that you have the whole link, or ask the person who invited you for a new one." action={{ label: 'Go to sign in', href: '/login' }} testId="invite-not-found" />
       ) : (
         <QueryError what="the invitation" onRetry={() => invite.refetch()} error={invite.error} retrying={invite.isFetching} />
       );

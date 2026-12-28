@@ -1524,6 +1524,8 @@ class ThreadReview(Out):
     """A paused workflow or agent step as a console `Review`, pending or decided."""
 
     id: str
+    # What a decision on a chat's approval names it by; absent for a workflow run's step.
+    approval_id: str | None = None
     # Whether the caller may decide it now, by the same checks the decision route runs; absent outside Reviews.
     can_decide: bool | None = None
     # What the caller may do with it now, each by the check its own route runs (hitl_facade.with_rights): assign an

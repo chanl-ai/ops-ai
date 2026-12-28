@@ -11,6 +11,7 @@ import type { BulkResult } from '@/lib/types/domain';
 import type { DefinitionView, DiffSide, EngineDefinition, EngineRunInput, EngineRunsParams, OptionSource, StartWorkflowInput, WorkingCopySaved } from '@/lib/types/engine';
 import type { SaveBase } from '@/lib/save-base';
 import { chatRunView, FOLLOW_MS, readAgainIn, type ChatRunView, type StartedRun } from '@/lib/chat-run';
+import { PICK_LIST } from '@/lib/pick-lists';
 import { useTeamQuery } from './team-query';
 
 const ek = {
@@ -146,6 +147,7 @@ export const useEngineOptions = (source: OptionSource | undefined) =>
     queryFn: () => api.engine.options(source as Exclude<OptionSource, 'steps'>),
     // Knowledge bases are not a list the engine's option route answers (it refuses with 400); the field stays free.
     enabled: !!source && source !== 'steps' && source !== 'knowledge',
+    meta: PICK_LIST,
     staleTime: 60_000,
   });
 

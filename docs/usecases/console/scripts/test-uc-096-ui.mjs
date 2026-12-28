@@ -84,6 +84,46 @@ await withUiStack(
         check('1 James creates a knowledge base and lands on it', res?.status() === 201 && landed && title, { status: res?.status(), url: page.url(), title });
       });
 
+      // 1b. A picker keeps its choices for half a minute, and a page load empties them. So the picker is opened before
+      // the base is made, every move after that stays inside the app, and the second look comes within the half minute;
+      // in another order, or later, this step cannot fail.
+      await step('1b a base made a moment ago is offered to an agent without a reload', async () => {
+        const J = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
+        const agent = (await (await fetch(`${agents}/v1/agents`, { method: 'POST', headers: J, body: JSON.stringify({ name: `Branch desk ${TAG}`, role: 'Answers questions about branch hours' }) })).json()).data;
+        const hours = `Branch hours ${TAG}`;
+        // Moves as a click on a link does, so the lists already read stay in memory.
+        const move = async (path) => {
+          await page.evaluate((p) => window.next.router.push(p), path);
+          await page.waitForURL((u) => u.pathname === path, { timeout: 60_000 });
+        };
+        const offered = async (wait) => {
+          await page.getByTestId('agent-knowledge-picker').first().click({ timeout: 120_000 });
+          const picker = page.getByRole('dialog').last();
+          await picker.getByText(NAME).first().waitFor({ timeout: 30_000 });
+          const found = await picker.getByText(hours).first().waitFor({ timeout: wait }).then(() => true, () => false);
+          await page.keyboard.press('Escape');
+          await picker.waitFor({ state: 'detached', timeout: 30_000 });
+          return found;
+        };
+        await page.goto(`${consoleUrl}/build/agents/${agent.id}/knowledge`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('agent-knowledge-picker').first().waitFor({ timeout: 120_000 });
+        const looked = Date.now();
+        const before = await offered(1_000);
+        await move('/data/knowledge');
+        await page.getByRole('button', { name: 'New knowledge base' }).click({ timeout: 60_000 });
+        const dialog = page.getByRole('dialog', { name: 'New knowledge base' });
+        await dialog.locator('#kb-name').fill(hours);
+        const made = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/knowledge-bases'), { timeout: 60_000 }));
+        await dialog.getByTestId('kb-create').click();
+        const id = (await (await made).json()).data?.id;
+        await page.waitForURL(`**/knowledge/${id}**`, { timeout: 60_000 });
+        await move(`/build/agents/${agent.id}/knowledge`);
+        const seconds = Math.round((Date.now() - looked) / 1000);
+        const after = await offered(5_000);
+        check('1b a base made a moment ago is offered to an agent without a reload', !before && after && seconds < 30, { before, after, seconds });
+        await fetch(`${kb}/v1/knowledge-bases/${id}`, { method: 'DELETE', headers: J });
+      });
+
       // 2. Add files from the base's Sources tab: Add data source, Add source's Files kind, two PDFs, then Create and sync on the review step.
       await step('2 James adds two PDFs from the Sources tab and syncs them', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=sources`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

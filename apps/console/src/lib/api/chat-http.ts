@@ -37,12 +37,11 @@ async function* chatFrames(res: Response, seen: { has(seq: number): boolean; add
 const t = (id: string) => `/v1/threads/${encodeURIComponent(id)}`;
 
 /** A card's button as the decision of the task it holds (POST /reviews/{threadId}/decision). */
-function decisionOf(action: WidgetAction): Record<string, unknown> {
+function decisionOf(action: Exclude<WidgetAction, { type: 'submit' }>): Record<string, unknown> {
   if (action.type === 'approve') {
-    return { decision: 'approved', ...(action.forChat ? { forChat: true } : {}), ...(action.stepUpToken ? { stepUpToken: action.stepUpToken } : {}) };
+    return { decision: 'approved', approvalId: action.approvalId, ...(action.forChat ? { forChat: true } : {}), ...(action.stepUpToken ? { stepUpToken: action.stepUpToken } : {}) };
   }
-  if (action.type === 'reject') return { decision: 'rejected', reason: action.reason };
-  return { decision: 'approved', inputs: action.values };
+  return { decision: 'rejected', approvalId: action.approvalId, reason: action.reason };
 }
 
 /**
@@ -118,7 +117,9 @@ export function createChatHttp(get: Get, send: Send, qs: (p: ListParams) => stri
     },
     stop: (threadId, runId) => send('POST', `${t(threadId)}/runs/${encodeURIComponent(runId)}/cancel`),
     feedback: (threadId, messageId, feedback) => send('PATCH', `${t(threadId)}/messages/${encodeURIComponent(messageId)}`, { feedback }),
-    async widgetAction(threadId, _messageId, widgetId, action) {
+    async widgetAction(threadId, messageId, widgetId, action) {
+      // A question card is answered on its own route: nothing waits on a run, so it is no decision.
+      if (action.type === 'submit') return send('POST', `/v1/chat/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/widgets/${encodeURIComponent(widgetId)}/actions`, action);
       await send('POST', `/reviews/${encodeURIComponent(threadId)}/decision`, decisionOf(action));
       // The card as this reader now sees it, from the conversation as stored.
       for (const m of (await read(threadId)).messages ?? []) for (const w of m.widgets ?? []) if (w.id === widgetId) return w;

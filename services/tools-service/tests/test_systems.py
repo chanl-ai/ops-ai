@@ -21,7 +21,7 @@ from ops_service_kit.settings import Settings
 from ops_store import isolation
 from ops_store.team_scope import acting_as
 from ops_tools.modules.seed import ensure_platform_tools, load
-from ops_tools.plugins.host import PluginHost
+from ops_tools.plugins.host import PluginHost, agent_tools
 from ops_tools.store.app_cards import AppCards
 from ops_tools.store.connections import ConnectionStore, TokenWrite
 from ops_tools.store.egress import EgressStore
@@ -175,9 +175,7 @@ async def test_an_apps_page_is_one_answer_with_its_card_connection_tools_and_who
     assert got.status_code == 200, got.text
     page = got.json()["data"]
     assert page["card"]["id"] == f"plugin:{ID}" and page["connection"]["id"] == on.json()["data"]["connectionId"]
-    assert [t["name"] for t in page["tools"]] == [t["name"] for t in page["tools"]] and len(page["tools"]) == len(
-        desk.manifest.tools
-    )
+    assert [t["name"] for t in page["tools"]] == agent_tools(desk.manifest), page["tools"]
     assert all(t["title"] and t["access"] in ("read", "write") for t in page["tools"]), page["tools"]
     assert page["me"] == {"connected": False, "account": None, "signIns": 0} and page["peopleCount"] == 0, page
     assert page["usage"] == [] and page["skills"] == []

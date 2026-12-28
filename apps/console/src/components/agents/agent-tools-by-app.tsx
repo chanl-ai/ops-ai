@@ -194,7 +194,7 @@ export function AgentToolsByApp({
               key={id}
               wrap
               title={<code className="font-mono text-sm">{id}</code>}
-              description="No longer offered: unpublished, hidden or removed from its module."
+              description="No longer offered: unpublished, hidden, removed from its module, or used only to load knowledge."
               trailing={
                 <>
                   <Badge variant="outline" className="border-warning/40 text-warning-text">
