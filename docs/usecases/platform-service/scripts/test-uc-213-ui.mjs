@@ -82,7 +82,9 @@ await withUiStack(
 
       await page.reload({ waitUntil: 'domcontentloaded' });
       check('after a reload the provider and its verified domain are still there', (await shown(page.getByTestId(`domain-${zone}`).getByText('Verified'), 60_000)) && (await page.getByTestId(`verify-${zone}`).count()) === 0);
-      check('MFA, sessions and sign-up show below as sample data', await shown(page.getByTestId('sample-data-notice')));
+      await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => undefined);
+      const below = { notices: await page.getByTestId('sample-data-notice').count(), gates: await page.getByTestId('sample-data-gate').count() };
+      check('the page ends with the domains: no sample section below', below.notices === 0 && below.gates === 0, below);
       await page.screenshot({ path: join(SHOTS, 'uc-213-verified.png'), fullPage: true });
       await page.setViewportSize({ width: 400, height: 860 });
       const wide = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

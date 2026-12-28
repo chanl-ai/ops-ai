@@ -667,7 +667,9 @@ def create_app(
     handlers |= key_changed_handler(lambda: cast(Runtime, app.state.runtime).db)
     mount(platform_events_router(handlers, tags=()), "agents")
     mount(overview.router, "cases")
-    mount(step_up.router, "auth")
+    # Development sign-in only. With platform sign-in, platform-service re-authenticates the person.
+    if settings.auth_mode == "dev":
+        mount(step_up.router, "auth")
     mount(events.router, "threads")
     mount(timer_routes.router, "threads")
     mount(routing_routes.router, "threads")

@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { usePagedQuery } from '@/hooks/paged-query';
-import { api, invitesToCurrentTeam } from '@/lib/api';
+import { api, invitesToCurrentTeam, onlyRealRecords } from '@/lib/api';
 import type { ListParams } from '@/lib/types/query';
 import type { ApiKeyInput, DeliveryFilters, InviteInput, MemberFilters, MemberRole, NotificationSettingsInput, UsageDays, WebhookInput } from '@/lib/types/settings';
 import { useTeamQuery } from './team-query';
@@ -38,6 +38,8 @@ function useSettingsWrite<A, R>(fn: (a: A) => Promise<R>) {
 
 /** True when an invitation always goes to the team the person is working as, so the invite dialog offers no team. */
 export const useInvitesToCurrentTeam = () => invitesToCurrentTeam;
+/** True where people sign in for real, so a page leaves out the sections and actions that have only sample data behind them. */
+export const useOnlyRealRecords = () => onlyRealRecords;
 export const useInviteMembers = () => useSettingsWrite((i: InviteInput) => api.settings.members.invite(i));
 export const useSetMemberRole = () => useSettingsWrite(({ ids, role }: { ids: string[]; role: MemberRole }) => api.settings.members.setRole(ids, role));
 export const useReinviteMembers = () => useSettingsWrite((ids?: string[]) => api.settings.members.reinvite(ids));

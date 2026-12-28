@@ -40,6 +40,7 @@ from ops_contracts.errors import CODES, code_of
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ENDINGS
+from ops_store.retry import try_again
 
 from . import ai_steps
 from .definition import FALLBACK, MAPPING_PREFIX, TEXT_PATH, NodeInstance, WorkflowDefinition
@@ -151,7 +152,8 @@ def technical(e: BaseException) -> str:
 def failure_code(e: BaseException) -> str:
     """The error model's code for an exception a step raised: a deadline is `step_too_long`, a step's own refusal its
     code, a service error its code when the model knows it, an error that crossed a port (an app, tool or model call)
-    the app or tool failing, a dropped connection an outage, and anything else the engine's own fault."""
+    the app or tool failing, a dropped connection or a database that let another save go first an outage, and anything
+    else the engine's own fault."""
     if isinstance(e, TimeoutError):
         return "step_too_long"
     if isinstance(e, StepError):
@@ -162,7 +164,7 @@ def failure_code(e: BaseException) -> str:
     if is_outside(e):
         return "tool_failed"
     # A connection refused or reset (the gateway or the database restarting) is an outage a later try rides out.
-    return "unavailable" if isinstance(e, OSError) else "internal_error"
+    return "unavailable" if isinstance(e, OSError) or try_again(e) else "internal_error"
 
 
 def retry_after_of(e: BaseException) -> float | None:

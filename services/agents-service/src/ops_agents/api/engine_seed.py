@@ -17,6 +17,7 @@ from ops_service_kit.http import Json
 from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
 from ops_store import isolation
+from ops_store.retry import try_again
 
 from ..store.engine import DatabaseError
 from ..store.tenancy import LOCAL_TENANT, SEED
@@ -56,5 +57,7 @@ async def load_seed(rt: Runtime, path: Path) -> None:
                 if created or await store.serving(d.id) is None:
                     await store.go_live(d.id, version)
             except DatabaseError as e:  # a database not yet migrated to the runner's tables seeds v1 alone
+                if try_again(e):
+                    raise
                 log.warning("engine_seed_skipped", workflow=d.id, error=type(e).__name__)
                 return

@@ -797,7 +797,13 @@ class LiteLLMProvider(OpenAICompatibleProvider):
     def _router(self, model_id: str) -> Any:
         deployment = {
             "model_name": _SERVING,
-            "litellm_params": {"model": f"openai/{model_id}", "api_base": self.base_url, "max_retries": 0},
+            "litellm_params": {
+                "model": f"openai/{model_id}",
+                "api_base": self.base_url,
+                # A Responses API call goes out on LiteLLM's own client and reads its key here, so one is always given.
+                "api_key": self.api_key or "none",
+                "max_retries": 0,
+            },
         }
         router = _router_class()(
             model_list=[deployment], num_retries=self.retries, timeout=self.timeout, disable_cooldowns=True

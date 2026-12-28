@@ -29,6 +29,8 @@ export interface ActivityFilters {
   status?: string[];
   /** `type:id`, e.g. `channel:mbx_7f3a` or `workflow:levy_case`. */
   source?: string[];
+  /** A case's id: its own entries and every row about a run or chat linked to it. */
+  case?: string;
 }
 
 /** Running while the last pass is within two intervals, late after that, stopped after five or while its last pass failed. */

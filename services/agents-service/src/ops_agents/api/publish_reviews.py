@@ -266,10 +266,19 @@ async def subject_team(rt: Runtime, req: PublishRequestRow) -> str | None:
     return team
 
 
+async def require_may_open(rt: Runtime, req: PublishRequestRow, approver_teams: list[str]) -> str | None:
+    """The owning team (`subject_team`), for a caller who opens the request in the team they act in or reviews for the
+    owning team from another one. Not found for anyone else, in the words an unknown id gets."""
+    team = await subject_team(rt, req)
+    if team is not None and team not in approver_teams and not await in_acting_team(rt, req, asked_from=True):
+        raise NotFound(f"Publish request {req.id}")
+    return team
+
+
 async def require_publish_reviewer(rt: Runtime, req: PublishRequestRow, approver_teams: list[str]) -> None:
     """A reviewer or admin of the owning team decides a publish; one no team owns, a reviewer or admin of
-    any team."""
-    team = await subject_team(rt, req)
+    any team. Not found for a caller who may not open it."""
+    team = await require_may_open(rt, req, approver_teams)
     if team is not None:
         require_reviews_decide(approver_teams, team, f"the publish of {req.subject_id}")
     elif not approver_teams:
@@ -308,6 +317,7 @@ async def decide(
     reg = registry(rt)
     req = await reg.request(request_id)
     if req.kind == tool_access_reviews.KIND:
+        await require_may_open(rt, req, review_teams(approver))
         raise Conflict(
             "Tool access requests are decided in their workflow run now; open it from the module's Access tab.",
             code="decided_in_workflow",

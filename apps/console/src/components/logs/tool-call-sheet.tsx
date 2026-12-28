@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { failureWords } from '@/lib/failure-words';
 import { count, dateTime, ms } from '@/lib/format';
+import { runHref } from '@/lib/run-href';
 import type { ToolCallDetail, ToolCallRow } from '@/lib/types/governance';
 
 import { ApprovalCell, cad, CallStatusText, GATEWAY_LABEL, OperationBadge } from './log-meta';
@@ -73,7 +74,7 @@ export function ToolCallSheet({
                   : []),
                 ['Workflow', <Link key="w" href={`/build/workflows/${c.workflowId}`} className="underline-offset-4 hover:underline">{c.workflowName}</Link>],
                 ['Agent', c.agentName],
-                ['Run', <Link key="r" href={`/build/workflows/${c.workflowId}?tab=runs`} className="font-mono text-xs underline-offset-4 hover:underline">{c.runId}</Link>],
+                ['Run', <Link key="r" href={runHref(c) ?? '/build/runs'} className="font-mono text-xs underline-offset-4 hover:underline">{c.runId}</Link>],
                 ...(c.caseId ? ([['Case', <Link key="c" href={`/work/cases/${c.caseId}`} className="font-mono text-xs underline-offset-4 hover:underline">{c.caseId}</Link>]] as [string, ReactNode][]) : []),
                 ...(call?.identity ? ([['Identity', <code key="i" className="font-mono text-xs">{call.identity}</code>]] as [string, ReactNode][]) : []),
                 ...(c.step ? ([['Step', <code key="s" className="font-mono text-xs">{c.step}</code>]] as [string, ReactNode][]) : []),
