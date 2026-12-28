@@ -62,7 +62,7 @@ from ops_tools.secrets.routes import secrets_router
 from ops_tools.send_policy_routes import send_policy_router
 from ops_tools.store import CallLog
 from ops_tools.store.catalog import ToolCatalog
-from ops_tools.store.connections import ConnectionStore
+from ops_tools.store.connections import ConnectionStore, connection_tokens
 from ops_tools.store.egress import EgressStore
 from ops_tools.store.mcp_links import McpLinks
 from ops_tools.store.mocks import MockStore
@@ -143,6 +143,19 @@ def _no_dev_egress_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
     """A dev .env maps a fake bank's name with OPS_EGRESS_RESOLVE, which Settings refuses outside dev; tests build their
     own resolution and never read the stack's."""
     monkeypatch.delenv("OPS_EGRESS_RESOLVE", raising=False)
+
+
+@pytest.fixture
+async def signs_out_after(engine: AsyncEngine, tenant: str) -> AsyncIterator[list[str]]:
+    """Removes the test's sign-ins when it ends, passed or failed: the keep-alive pass reads every tenant's, so one left
+    due is refreshed, and counted, by a later test's pass. A test with a second tenant adds it to the list."""
+    tenants = [tenant]
+    yield tenants
+    for each in tenants:
+        # A scoped transaction sends the workspace; on a plain connection SQL Server's row policy would hide every row.
+        with isolation.tenant_wide("TESTS", tenant_id=each):
+            async with isolation.isolated_tx(engine, role=ROLE) as c:
+                await c.execute(connection_tokens.delete().where(connection_tokens.c.tenant_id == each))
 
 
 @pytest.fixture(autouse=True)
