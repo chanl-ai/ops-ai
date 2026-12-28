@@ -4,6 +4,7 @@ step read types through it."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import cast
@@ -36,7 +37,8 @@ async def seeded_case_types(db: AsyncEngine, team: str | None = None) -> CaseTyp
     store = CaseTypeStore(db, team)
     key = (id(db), current_tenant(), team or acting_team())
     if key not in _seeded:
-        await store.ensure_seeds(seeds())
+        # In a task of its own, so in a transaction of its own (task_type_seeds.py).
+        await asyncio.create_task(store.ensure_seeds(seeds()))
         _seeded.add(key)
     return store
 
