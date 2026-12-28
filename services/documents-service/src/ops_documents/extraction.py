@@ -28,7 +28,7 @@ import regex
 
 from ops_access import team_off, team_on
 from ops_contracts import readings as readings_contract
-from ops_contracts.field_values import FIELD_TYPES, required_empty
+from ops_contracts.field_values import FIELD_TYPES, NotAnAmountError, required_empty, typed_value
 from ops_documents import markdown, second_read
 from ops_documents.errors import (
     IdempotencyConflictError,
@@ -642,6 +642,20 @@ def _definition(fields: list[FieldDefinition], path: str) -> FieldDefinition:
         asked = shapes.children(found)
     assert found is not None
     return found
+
+
+def _definitions(request: Json, answer: Json) -> list[FieldDefinition]:
+    """The definition of each field of a read. One that proposed its own fields was asked for none: its proposal says
+    what each of them is."""
+    return fields_of(request) or [FIELD(f) for f in entries(json_object(answer.get("proposal")).get("fields"))]
+
+
+def _typed(asked: list[FieldDefinition], path: str, value: JsonValue) -> JsonValue:
+    """What a typed value for the field `path` names is kept as (`typed_value`), read before anything is changed."""
+    try:
+        return typed_value(_definition(asked, path), value)
+    except NotAnAmountError as e:
+        raise InvalidRequestError(str(e)) from e
 
 
 def _rechecked(answer: Json, request: Json) -> str:
@@ -1396,12 +1410,13 @@ class Extractor:
             raise InvalidRequestError(f"path {leaf_path} is not under the field {key}")
         no_placeholder(who, masked, value)
 
-        def change(fields: Json, request: Json) -> list[Change]:
+        def change(fields: Json, asked: list[FieldDefinition]) -> list[Change]:
             original = _one_leaf(fields, leaf_path)
+            kept = _typed(asked, leaf_path, value)
             before = dict(original)
             original.pop("rejected", None)
-            original.update(value=value, corrected=True, needsReview=False)
-            return [(leaf_path, "set", before.get("value"), value, _confidence(before), before)]
+            original.update(value=kept, corrected=True, needsReview=False)
+            return [(leaf_path, "set", before.get("value"), kept, _confidence(before), before)]
 
         return await self._change(
             who, extraction_id, change, record=record, revision=revision, value=value, masked=masked
@@ -1431,6 +1446,7 @@ class Extractor:
         no_placeholder(who, masked, [v for _, _, v in values])
         if sent and not values and not checked:
             raise InvalidRequestError(PLACEHOLDER_VALUE)
+        values = await self._as_amounts(who, extraction_id, values)
         by_record: dict[int | None, list[tuple[str, JsonValue]]] = {}
         for path, record, value in values:
             by_record.setdefault(record, []).append((path, value))
@@ -1451,10 +1467,12 @@ class Extractor:
             ):
                 raise InvalidRequestError(CONFIRM_HIDDEN)
 
-        def change_of(record: int | None, typed: list[tuple[str, JsonValue]]) -> Callable[[Json, Json], list[Change]]:
+        def change_of(
+            record: int | None, typed: list[tuple[str, JsonValue]]
+        ) -> Callable[[Json, list[FieldDefinition]], list[Change]]:
             unseen = hidden.get(record, frozenset())
 
-            def change(fields: Json, request: Json) -> list[Change]:
+            def change(fields: Json, asked: list[FieldDefinition]) -> list[Change]:
                 out: list[Change] = []
                 for path, value in typed:
                     leaf = _one_leaf(fields, path)
@@ -1483,6 +1501,26 @@ class Extractor:
                 return None
         return shown if shown is not None else await self.get(who, extraction_id)
 
+    async def _as_amounts(
+        self, who: Who, extraction_id: str, values: Sequence[tuple[str, int | None, JsonValue]]
+    ) -> Sequence[tuple[str, int | None, JsonValue]]:
+        """`values` with each text typed into a money field as its amount. All are read before the first record is
+        saved, so one that is no amount leaves every record as it was. A value sent back as it is stored was not
+        typed, and a field or record the read does not have is left for the change to refuse."""
+        if not any(isinstance(v, str) for _, _, v in values):
+            return values
+        row = await self._held(who, extraction_id)
+        if row is None or row.result is None:
+            return values
+        asked, out = _definitions(row.request, row.result), list[tuple[str, int | None, JsonValue]]()
+        for path, record, value in values:
+            try:
+                stored = _one_leaf(_fields_at(row.result, record) or {}, path).get("value")
+            except InvalidRequestError:
+                stored = value
+            out.append((path, record, value if value == stored else _typed(asked, path, value)))
+        return out
+
     async def _without_untouched(
         self, who: Who, extraction_id: str, values: Sequence[tuple[str, int | None, JsonValue]]
     ) -> Sequence[tuple[str, int | None, JsonValue]]:
@@ -1510,7 +1548,7 @@ class Extractor:
         list's path confirms everything under it."""
         masked = await self.sees_masked(who)
 
-        def change(fields: Json, request: Json) -> list[Change]:
+        def change(fields: Json, asked: list[FieldDefinition]) -> list[Change]:
             out: list[Change] = []
             for p in paths:
                 found = _results(fields, p)
@@ -1541,21 +1579,22 @@ class Extractor:
         masked = await self.sees_masked(who)
         no_placeholder(who, masked, cells)
 
-        def change(fields: Json, request: Json) -> list[Change]:
+        def change(fields: Json, asked: list[FieldDefinition]) -> list[Change]:
             listed = _a_list(fields, list_path)
             rows = a_list(listed["rows"], list_path)
             if index > len(rows):
                 raise InvalidRequestError(f"{list_path} has {len(rows)} rows; a row goes at {len(rows)} at most")
-            columns = [c["key"] for c in shapes.children(_definition(fields_of(request), list_path))]
+            columns = [c["key"] for c in shapes.children(_definition(asked, list_path))]
             if unknown := sorted(set(cells) - set(columns)):
                 raise InvalidRequestError(f"{list_path} has no column {', '.join(unknown)}")
+            typed = {c: _typed(asked, f"{list_path}[*].{c}", v) for c, v in cells.items()}
             given: Json = {
-                c: {"value": cells.get(c), "extractedValue": None, "confidence": None, "needsReview": False,
+                c: {"value": typed.get(c), "extractedValue": None, "confidence": None, "needsReview": False,
                     "citation": None, "corrected": True}
                 for c in columns
             }  # fmt: skip
             rows.insert(index, {"quote": None, "page": None, "cells": given})
-            return [(f"{list_path}[{index}]", "add_row", None, {c: cells.get(c) for c in columns}, 0.0, None)]
+            return [(f"{list_path}[{index}]", "add_row", None, {c: typed.get(c) for c in columns}, 0.0, None)]
 
         return await self._change(who, extraction_id, change, record=record, revision=revision, masked=masked)
 
@@ -1565,7 +1604,7 @@ class Extractor:
         """A row that is not on the document, taken out of its list; the correction keeps the row as its original."""
         masked = await self.sees_masked(who)
 
-        def change(fields: Json, request: Json) -> list[Change]:
+        def change(fields: Json, asked: list[FieldDefinition]) -> list[Change]:
             rows = a_list(_a_list(fields, list_path)["rows"], list_path)
             if index >= len(rows):
                 raise InvalidRequestError(f"{list_path} has no row {index}")
@@ -1580,7 +1619,7 @@ class Extractor:
         self,
         who: Who,
         extraction_id: str,
-        change: Callable[[Json, Json], list[Change]],
+        change: Callable[[Json, list[FieldDefinition]], list[Change]],
         *,
         record: int | None,
         revision: int | None,
@@ -1627,7 +1666,7 @@ class Extractor:
         # every empty required field, not the ones under the paths this call sent.
         if held and (empty := required_empty(asked, rules.plain(fields))):
             raise RequiredFieldsEmptyError(empty)
-        made = change(fields, row.request)
+        made = change(fields, _definitions(row.request, answer))
         if not made:
             # Nothing differs from what is stored (a repeat of the same typed values): no rows, no event.
             return await self._shown(who, row, masked=masked)
@@ -1666,7 +1705,7 @@ class Extractor:
                 event=await self._corrected_event(who, row, answer, first[0], record),
                 # Only a value put into a whole field teaches the type: a cell or a row has no line of its own to learn.
                 # A field whose value or quoted line its reader is not shown teaches nothing.
-                example=self._example(who, row, top, before, value, record=record)
+                example=self._example(who, row, top, before, first[3] if value is not None else None, record=record)
                 if top and before and top not in unread
                 else None,
             )

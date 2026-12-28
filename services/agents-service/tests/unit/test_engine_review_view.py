@@ -11,7 +11,7 @@ import pytest
 
 from ops_agents.api import engine_reviews
 from ops_service_kit.errors import ValidationFailed
-from ops_service_kit.http import JsonList
+from ops_service_kit.http import Json, JsonList
 
 RUN: dict[str, Any] = {"id": "wfrun_1", "workflow_id": "w", "updated_at": "now", "waiting": None}
 # Named, so the view reads no definition.
@@ -82,6 +82,49 @@ def test_a_correction_keeps_to_the_reads_fields() -> None:
         engine_reviews.correction(PAUSED, {"edited": [{"values": {"name": "A", "ssn": "1"}}]})
     with pytest.raises(ValidationFailed, match="nothing to correct"):
         engine_reviews.correction({}, {"edited": []})
+    # A text in a money field is kept as its amount, so a sum counts it; what was there before goes back untouched.
+    schema: JsonList = [
+        {"key": "name", "label": "Name", "type": "text"},
+        {"key": "amount", "label": "Amount", "type": "money"},
+    ]
+    was: JsonList = [{"values": {"name": "A", "amount": "see note"}}, {"values": {"name": "B", "amount": 1.0}}]
+    typed: engine_reviews.ReviewPayload = {
+        "draft": {"read": {"fileId": "file_1", "schema": schema, "records": was}},
+        "editable": {"path": "$.nodes.read.out.records", "value": was},
+    }
+    kept: JsonList = [{"values": {"name": "Ana", "amount": "see note"}}, {"values": {"name": "B", "amount": 2.0}}]
+    sent: JsonList = [kept[0], {"values": {"name": "B", "amount": "USD 2.00"}}]
+    assert engine_reviews.correction(typed, {"edited": sent})[0] == kept
+    with pytest.raises(ValidationFailed, match="Amount is not an amount that can be read"):
+        engine_reviews.correction(typed, {"edited": [was[0], {"values": {"name": "B", "amount": "1,284.10 DR"}}]})
+    # Under a list and a group as well: a row's cell and a group's field are money when the type says so.
+    money: Json = {"key": "amount", "label": "Amount", "type": "money"}
+    nested: JsonList = [
+        {"key": "lines", "type": "list", "fields": [money]},
+        {"key": "fee", "type": "group", "fields": [money]},
+    ]
+    read: Json = {"lines": [{"amount": 1.0}, {"amount": 2.0}], "fee": {"amount": 3.0}}
+    deep: engine_reviews.ReviewPayload = {
+        "draft": {"read": {"fileId": "file_1", "schema": nested, "records": [{"values": read}]}},
+        "editable": {"path": "$.nodes.read.out.records", "value": [{"values": read}]},
+    }
+    one: engine_reviews.ReviewPayload = {
+        "draft": {"read": {"fileId": "file_1", "schema": nested, "fields": {k: {"value": v} for k, v in read.items()}}},
+        "editable": {"path": "$.nodes.read.out.fields", "value": {k: {"value": v} for k, v in read.items()}},
+    }
+    texts: Json = {"lines": [{"amount": "1,250.50"}, {"amount": 2.0}], "fee": {"amount": "USD 3"}}
+    amounts: Json = {"lines": [{"amount": 1250.5}, {"amount": 2.0}], "fee": {"amount": 3.0}}
+    assert engine_reviews.correction(deep, {"edited": [{"values": texts}]})[0] == [{"values": amounts}]
+    scored: Json = {k: {"value": v} for k, v in amounts.items()}
+    assert engine_reviews.correction(one, {"edited": [{"values": texts}]})[0] == scored
+    assert engine_reviews.correction(one, {"edited": {k: {"value": v} for k, v in texts.items()}})[0] == scored
+    refused: JsonList = [
+        {"values": {"lines": [{"amount": "12 months"}]}},
+        {"values": {"fee": {"amount": "1,250.50 DR"}}},
+    ]
+    for bad in refused:
+        with pytest.raises(ValidationFailed, match="Amount is not an amount that can be read"):
+            engine_reviews.correction(deep, {"edited": [bad]})
 
 
 # A one-record read (a type that reads one record): `fields`, each a scored field, and no `records`. Its step is
@@ -92,8 +135,10 @@ ONE_RECORD_READ: dict[str, Any] = {
         {"key": "case_no", "label": "Case number", "type": "text", "required": True},
         {"key": "debtor_name", "label": "Debtor", "type": "text", "required": True},
         {"key": "notice_kind", "label": "Notice kind", "type": "text", "required": False},
+        {"key": "amount", "label": "Amount", "type": "money", "required": False},
     ],
     "fields": {
+        "amount": {"value": 3250.0, "extractedValue": "3,250.00", "confidence": 0.9, "needsReview": False},
         "case_no": {"value": None, "extractedValue": None, "confidence": 0.0, "needsReview": True},
         "debtor_name": {
             "value": "Harbor Pine",
@@ -120,6 +165,7 @@ def test_the_one_record_list_the_console_sends_is_put_back_on_the_reads_fields()
         "case_no": {**was["case_no"], "value": "NS-2026-01187"},
         "debtor_name": {**was["debtor_name"], "value": "Harbor Pine Ltd"},
         "notice_kind": was["notice_kind"],
+        "amount": was["amount"],
     }
     assert rest == {"note": "typed"}
 
@@ -129,10 +175,11 @@ def test_the_one_record_list_the_console_sends_is_put_back_on_the_reads_fields()
     [
         ([{"values": {"case_no": "NS-1", "ssn": "1"}}], "ssn"),
         ([{"values": {"case_no": "NS-1"}}, {"values": {"case_no": "NS-2"}}], "one record"),
+        ([{"values": {"amount": "12 months"}}], "Amount is not an amount"),
     ],
-    ids=["a field the read does not have", "two records"],
+    ids=["a field the read does not have", "two records", "no amount in a money field"],
 )
-def test_a_one_record_correction_with_an_unknown_field_or_a_second_record_is_refused(
+def test_a_one_record_correction_with_an_unknown_field_a_second_record_or_no_amount_is_refused(
     typed: JsonList, says: str
 ) -> None:
     with pytest.raises(ValidationFailed, match=says):
