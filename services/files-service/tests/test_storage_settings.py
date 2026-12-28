@@ -128,9 +128,9 @@ async def test_a_credential_value_is_never_returned(client: Client, engine: Asyn
     for r in (put, listed, view):
         assert r.status_code == 200 and SECRET not in r.text and "AKIAEXAMPLE" not in r.text, r.text
     assert [x["name"] for x in listed.json()["data"]] == ["BANK_S3"]
-    # In the caller's workspace: SQL Server's row policy shows a connection with none no row.
+    # SQL Server's row policy reads the workspace a scoped transaction sends; a plain connection sends none.
     with isolation.scope(tenant, "team_security"):
-        async with engine.connect() as conn:
+        async with isolation.isolated_tx(engine) as conn:
             sealed = (
                 await conn.execute(
                     sa.select(storage_credentials.c.sealed).where(storage_credentials.c.tenant_id == tenant)
