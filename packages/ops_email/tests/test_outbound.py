@@ -1,7 +1,7 @@
 """Mail out, by failure mode: a provider picked in code instead of settings, a send that reports success with no
 provider, a missing secret found at the first send instead of at start-up, each provider not sending what it was
 given, and a server that speaks TLS from the first byte (port 465) that is never reached, or trusted under another
-name, or whose failed connection is not told as a message that never left."""
+name, whose failed connection is not told as a message that never left, or that is spoken to in a TLS older than 1.2."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from collections.abc import Generator
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -189,16 +190,26 @@ def issue(folder: Path, host: str) -> tuple[Path, Path]:
     return folder / "ca.pem", folder / "mx.pem"
 
 
+def allow_old_tls(context: ssl.SSLContext) -> None:
+    """`context` takes TLS from 1.0 on, with the ciphers and signatures that needs, as an older default did."""
+    context.minimum_version = ssl.TLSVersion.TLSv1
+    context.set_ciphers("ALL:@SECLEVEL=0")
+
+
 class TlsMailServer(socketserver.ThreadingTCPServer):
     """A submission server that speaks TLS from the first byte, offers no STARTTLS, and takes mail only from the
-    account it knows. `heard` is every command that reached it; `mail` is what it accepted."""
+    account it knows. `heard` is every command that reached it; `mail` is what it accepted. `newest` is the newest TLS
+    it speaks."""
 
     daemon_threads = True
 
-    def __init__(self, chain: Path) -> None:
+    def __init__(self, chain: Path, newest: ssl.TLSVersion = ssl.TLSVersion.MAXIMUM_SUPPORTED) -> None:
         super().__init__(("127.0.0.1", 0), TlsMailSession)
         self.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self.tls.load_cert_chain(chain)
+        if newest is not ssl.TLSVersion.MAXIMUM_SUPPORTED:
+            allow_old_tls(self.tls)
+            self.tls.maximum_version = newest
         self.heard: list[str] = []
         self.mail: list[str] = []
 
@@ -243,8 +254,8 @@ class TlsMailSession(socketserver.BaseRequestHandler):
 
 
 @contextmanager
-def tls_mail_server(chain: Path) -> Generator[TlsMailServer]:
-    with TlsMailServer(chain) as server:
+def tls_mail_server(chain: Path, newest: ssl.TLSVersion = ssl.TLSVersion.MAXIMUM_SUPPORTED) -> Generator[TlsMailServer]:
+    with TlsMailServer(chain, newest) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
             yield server
@@ -328,3 +339,23 @@ async def test_a_tls_connection_that_fails_is_a_message_that_never_left(listenin
             assert await asyncio.to_thread(server.closed.wait, 10), "the connection was left open"
             server.shutdown()
     assert send_failure(failed.value)["code"] == code
+
+
+async def test_a_server_that_offers_only_tls_1_1_gets_no_mail(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whatever the installed Python allows by default: here its default context would take TLS 1.1."""
+    ca, chain = issue(tmp_path, MX)
+    default = ssl.create_default_context
+
+    def loose(*args: Any, **kwargs: Any) -> ssl.SSLContext:
+        context = default(*args, **kwargs)
+        allow_old_tls(context)
+        return context
+
+    monkeypatch.setenv("SSL_CERT_FILE", str(ca))
+    monkeypatch.setattr(ssl, "create_default_context", loose)
+    with tls_mail_server(chain, ssl.TLSVersion.TLSv1_1) as server:
+        try:
+            told = await implicit_tls_sender(server).send(MSG)
+        except MailNotSentError as e:
+            told = send_failure(e)["code"]
+    assert (server.heard, server.mail, told) == ([], [], "TLS_FAILED")

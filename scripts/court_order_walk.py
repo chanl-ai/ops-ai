@@ -17,7 +17,6 @@ import hashlib
 import imaplib
 import os
 import smtplib
-import ssl
 import time
 import uuid
 from collections.abc import Callable
@@ -34,7 +33,7 @@ from own_upload import own_upload_url
 from sample_team import ROOT, Refused, Session, data, hostport
 from sample_team import decide as decide_as
 
-from ops_email.outbound import implicit_tls
+from ops_email.outbound import implicit_tls, tls_context
 
 STEPS = (
     "notice sent",
@@ -409,7 +408,7 @@ class MailBox:
             with smtplib.SMTP(host, port, timeout=30) as smtp:
                 smtp.send_message(message)
             return
-        context = ssl.create_default_context()
+        context = tls_context()
         if implicit_tls(port):
             with smtplib.SMTP_SSL(host, port, timeout=30, context=context) as smtp:
                 smtp.login(self.address, self.password)
@@ -437,7 +436,7 @@ class MailBox:
     def _in_inbox(self, tag: str) -> list[Mail]:
         host, port = hostport(self.imap)
         out: list[Mail] = []
-        with imaplib.IMAP4_SSL(host, port, ssl_context=ssl.create_default_context(), timeout=30) as box:
+        with imaplib.IMAP4_SSL(host, port, ssl_context=tls_context(), timeout=30) as box:
             box.login(self.address, self.password)
             box.select("INBOX", readonly=True)
             _, ids = box.search(None, "SUBJECT", f'"{tag}"')
@@ -582,7 +581,7 @@ class Dialled(httpx.HTTPTransport):
     stack's bank answers as api.bank.test on this machine's private address."""
 
     def __init__(self, address: str, port: int, ca: Path) -> None:
-        super().__init__(verify=ssl.create_default_context(cafile=str(ca)))
+        super().__init__(verify=tls_context(str(ca)))
         self.address, self.port = address, port
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:

@@ -86,6 +86,14 @@ def implicit_tls(port: int) -> bool:
     return port == 465
 
 
+def tls_context(cafile: str | None = None) -> ssl.SSLContext:
+    """How a mail server is spoken to: TLS 1.2 or newer, whatever the installed Python allows by default, and a
+    certificate checked against `cafile` or the machine's own list."""
+    context = ssl.create_default_context(cafile=cafile)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
 class _TlsFromTheFirstByte(smtplib.SMTP):
     """smtplib's own `SMTP_SSL` checks the certificate against the address it dials; this one against `host`."""
 
@@ -94,7 +102,7 @@ class _TlsFromTheFirstByte(smtplib.SMTP):
         self.verified_host = host
 
     def _get_socket(self, host: str, port: int, timeout: float) -> ssl.SSLSocket:
-        context = ssl.create_default_context()
+        context = tls_context()
         plain = socket.create_connection((host, port), timeout)
         try:
             return context.wrap_socket(plain, server_hostname=self.verified_host)
@@ -131,7 +139,7 @@ class SmtpSender:
                 # starttls verifies the certificate against `_host`, which connect set to the address dialled.
                 s._host = self.host  # pyright: ignore[reportAttributeAccessIssue]
                 if self.starttls and not self.implicit_tls:
-                    s.starttls(context=ssl.create_default_context())
+                    s.starttls(context=tls_context())
                 if self.username:
                     s.login(self.username, password or "")
                 s.ehlo_or_helo_if_needed()
