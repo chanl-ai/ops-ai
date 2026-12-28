@@ -269,6 +269,16 @@ def render(rows: list[Row]) -> str:
         " to models-service. The LangGraph checkpointer is the workspace's own"
         " ops-checkpointer on asyncpg, so no LGPL PostgreSQL driver is installed.",
         "",
+        "## Development tools",
+        "",
+        "Programs a developer or CI runs that are not Python or Node packages. None ships in an image or runs at an"
+        " install.",
+        "",
+        "| Tool | Licence | Used for |",
+        "|---|---|---|",
+        "| oasdiff, the version `scripts/install-oasdiff.sh` pins | Apache-2.0 | Comparing the API documents with the"
+        " last release's (`scripts/api_break.py`) |",
+        "",
         "## Flagged",
         "",
         "| Package | Version | Licence | Native | Network | Why flagged |",

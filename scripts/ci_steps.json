@@ -101,6 +101,10 @@
       {"step": "image=${ImageVersion:-$( (. /etc/os-release 2>/dev/null && echo \"$ID-$VERSION_ID\") || uname -sr | tr ' ' '-')}", "no_local_twin": "Names the runner image for a cache key, which a local run has none of."},
       {"step": "echo \"OPS_MSSQL_DEB_CACHE=$(realpath -m ~/.cache/mssql-driver)\" >> \"$GITHUB_ENV\"", "no_local_twin": "Sets where the runner caches the SQL Server driver packages."},
       {"step": "uv sync --frozen --all-packages --all-groups --quiet", "twin": "uv sync --frozen --all-packages --all-groups --quiet"},
+      {
+       "step": "scripts/install-oasdiff.sh",
+       "no_local_twin": "Installs the pinned API comparison tool on the runner; `make install` does it on a machine."
+      },
       {"step": "pnpm install --frozen-lockfile", "twin": "pnpm install --frozen-lockfile"},
       {"step": "pnpm --filter @ops-ai/usecase-runner exec playwright install chromium", "no_local_twin": "Sets up a clean runner; a machine that runs ci-local has this from `make install`."},
       {"step": "pg=$(docker ps -q --filter \"publish=5477\")", "no_local_twin": "Raises the connection limit of the runner's throwaway test database; `make db-up` sets up the local one."},

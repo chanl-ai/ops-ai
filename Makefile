@@ -45,6 +45,7 @@ agent-preflight: ## A builder's first step: make agent-preflight CARD=c-1 (needs
 	@python3 scripts/agents/preflight.py "$(CARD)"
 
 install: console-install python-install ## Install the console and the Python workspace, for contributors (only the opsai command: make install-cli)
+	@bash scripts/install-oasdiff.sh || echo "install: oasdiff was not installed, so \`make checks\` cannot compare the API documents; run scripts/install-oasdiff.sh when GitHub is reachable"
 
 verify: console-verify docs-verify python-verify sdk-verify changelog-verify ## Everything a commit must pass (scripted model only)
 

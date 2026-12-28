@@ -91,13 +91,15 @@ Rule: a route that must break its contract ships as a new route or a backwards-c
 of a shape, a status code or a path is never made.
 Why: generated clients in the field still call the old shape.
 
-Today: no diff against the last release runs.
+Today: `scripts/api_break.py`, in `make checks`, compares each service's committed `openapi.json` with the newest
+release tag's (routes, fields, allowed values, status codes; not operations marked `internal`). The breaks that were
+already there are in `config/api-breaks.txt`, each with its reason.
 
 Pattern (`packages/ops_service_kit/src/ops_service_kit/http.py:78`): `operation_id` is `<tag>_<handler>`, so a path
 change leaves the SDK method name alone.
 
-Check: no check yet. Needed: an OpenAPI diff of each service against the last release tag, failing on a removed path,
-field or status.
+Check: `make checks`, entry `api-breaks`. A new break fails it, and so does a listed one that is no longer true. It
+cannot see a change of behaviour that leaves the document as it was, or a stream event no operation declares.
 
 ### AP6 An error message carries nothing a caller should not see
 

@@ -5,6 +5,7 @@
   "access-exceptions-commits": 2.0,
   "access-exceptions-self-test": 1.0,
   "api-changelog": 1.0,
+  "api-breaks": 8.0,
   "api-changes-gap": 1.0,
   "builder-watch-self-test": 1.0,
   "caddyfile": 1.0,

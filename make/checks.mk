@@ -31,7 +31,7 @@ CHECKS = \
   tests-typecheck-self-test tests-typecheck-commits \
   isolation-markings isolation-sites team-reads source-scans source-scans-listed \
   store-inventory roles-matrix sbom k8s-base caddyfile \
-  ratchet-history lint-imports sdk-drift api-changelog api-changes-gap changelog-entries console-standards known-traps \
+  ratchet-history lint-imports sdk-drift api-changelog api-changes-gap api-breaks changelog-entries console-standards known-traps \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-drafts-commits usecase-deployed \
   staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test usecase-stories merge-dropped-checks pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
@@ -132,6 +132,9 @@ check-paths.usecase-runner = ^packages/usecase-runner/|^docs/usecases/lib/
 check-run.api-changelog = $(PY) sdk/changelog_from_api_changes.py $(if $(CHECKS_WRITE),,--check)
 check-paths.api-changelog = ^docs/architecture/migration/api-changes\.md$$|^docs/sdk/changelog-next-major\.md$$|^sdk/changelog_from_api_changes\.py$$
 check-run.api-changes-gap = $(PY) sdk/api_changes_gap.py
+# What a route took or answered in the newest release it still does, or config/api-breaks.txt says why not (AP5).
+check-run.api-breaks = $(PY) scripts/api_break.py
+check-paths.api-breaks = ^services/[^/]+/openapi\.json$$|^config/api-breaks\.txt$$|^scripts/(api_break\.py|install-oasdiff\.sh)$$
 check-paths.api-changes-gap = ^services/[^/]+/openapi\.json$$|^docs/architecture/migration/api-changes\.md$$|^sdk/api_changes_gap\.py$$
 
 # A markdown image that does not load from the docs site: a relative path, raw.githubusercontent.com, or a site URL
