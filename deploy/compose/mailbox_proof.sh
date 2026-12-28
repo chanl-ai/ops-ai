@@ -1,8 +1,8 @@
 #!/bin/sh
 # Proves the mailbox demo against the release images on this machine, with the fake model and a test mailbox: starts
-# the compose proof stack (proof.sh, KEEP=1) with mailbox-demo.yaml's GreenMail and bank stand-in, prepares it as
-# staging is prepared (deploy/fly/staging/mailbox_demo.py seed), then walks it (walk): a levy notice emailed to the
-# team mailbox becomes a run, levy cases, Human Tasks and a reply in the sender's inbox. Everything it starts is
+# the compose proof stack (proof.sh, KEEP=1) with mailbox-demo.yaml's GreenMail and bank stand-in, then runs
+# the court order demo as staging runs it (deploy/fly/staging/mailbox_demo.py run --mode mail): the setup, then a notice
+# emailed to the team mailbox that becomes a run, a case per person, Human Tasks and answers in the sender's inbox. Everything it starts is
 # removed at the end; the bank's certificate, keys and the env file live in a temp folder and are never printed.
 #   sh deploy/compose/mailbox_proof.sh        BUILD=1 rebuilds the images first; KEEP=1 leaves the stack running
 set -eu
@@ -36,7 +36,8 @@ chmod 644 "$WORK/bank/"*
 OPS_DEMO_BANK_DIR=$WORK/bank
 FAKE_BANK_KEY=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 FAKE_BANK_WEBHOOK_SECRET=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
-export OPS_DEMO_BANK_DIR FAKE_BANK_KEY FAKE_BANK_WEBHOOK_SECRET
+OPS_FAKE_BANK_PORT=${OPS_FAKE_BANK_PORT:-18745}
+export OPS_FAKE_BANK_PORT OPS_DEMO_BANK_DIR FAKE_BANK_KEY FAKE_BANK_WEBHOOK_SECRET
 printf 'FAKE_BANK_KEY=%s\nFAKE_BANK_WEBHOOK_SECRET=%s\n' "$FAKE_BANK_KEY" "$FAKE_BANK_WEBHOOK_SECRET" >"$WORK/bank.env"
 
 status=0
@@ -47,13 +48,14 @@ ENV=$(sed -n 's/^proof: left running as .* (env \(.*\))$/\1/p' "$WORK/proof.log"
 [ $status = 0 ] || { echo "mailbox proof: the stack proof failed (above)"; exit 1; }
 # GreenMail and the bank answer on the compose network's private range, which egress refuses until it is listed.
 RANGE=$(docker network inspect ${PROJECT}_default -f '{{(index .IPAM.Config 0).Subnet}}')
-DEMO="uv run --quiet --project $ROOT python $ROOT/deploy/fly/staging/mailbox_demo.py"
 ORIGIN=http://localhost:$PORT
+export OPS_FAKE_BANK_HOST=127.0.0.1 OPS_EGRESS_CA_FILE="$WORK/bank/bank.crt"
+printf '%s\n' OPS_DEMO_MAILBOX=intake@demo.test OPS_DEMO_IMAP=mail.demo.test:3993 \
+  OPS_DEMO_REPLY_SMTP=smtp.demo.test:1025 OPS_DEMO_MAILBOX_PASSWORD=any OPS_DEMO_SENDER=clerk@court.example \
+  "OPS_DEMO_SENDER_SMTP=127.0.0.1:${OPS_DEMO_SMTP_PORT:-13025}" \
+  "OPS_DEMO_SENDER_MAILPIT=http://127.0.0.1:${OPS_DEMO_MAILPIT_PORT:-18025}" >"$WORK/mail.env"
 
-echo "mailbox proof: preparing $ORIGIN as staging is prepared"
-$DEMO seed --origin $ORIGIN --admin-env "$ENV" --people "$WORK/people.env" --bank https://api.bank.test \
-  --bank-env "$WORK/bank.env" --egress-range "$RANGE"
-echo "mailbox proof: walking it with a GreenMail mailbox and the fake model"
-$DEMO walk --origin $ORIGIN --admin-env "$ENV" --people "$WORK/people.env" --mailbox intake@demo.test \
-  --imap mail.demo.test:3993 --smtp smtp.demo.test:1025 --send-smtp 127.0.0.1:${OPS_DEMO_SMTP_PORT:-13025} \
-  --read-mailpit http://127.0.0.1:${OPS_DEMO_MAILPIT_PORT:-18025}
+echo "mailbox proof: the notice emailed to a GreenMail mailbox at $ORIGIN, on the fake model"
+uv run --quiet --project "$ROOT" python "$ROOT/deploy/fly/staging/mailbox_demo.py" run --mode mail --origin "$ORIGIN" \
+  --admin-env "$ENV" --people "$WORK/people.env" --bank-env "$WORK/bank.env" --mail-env "$WORK/mail.env" \
+  --egress-range "$RANGE"

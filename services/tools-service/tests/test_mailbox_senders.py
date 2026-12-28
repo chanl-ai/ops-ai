@@ -1,7 +1,8 @@
 """Replies from a mailbox's own sender, by failure mode: a reply uses another team's mailbox; a mailbox with
 no sender reports sent; an SMTP host off the egress allow-list is dialled; the sender's secret is read for the wrong
-team; a Resend reply goes out under someone else's key. agents-service's mailbox read is faked at its documented API
-(`GET /v1/channels/mailboxes?address=`); SMTP replies go to Mailpit (compose) as to any outside host."""
+team; a Resend reply goes out under someone else's key; a mailbox on port 465 is spoken to in the clear.
+agents-service's mailbox read is faked at its documented API (`GET /v1/channels/mailboxes?address=`); SMTP replies go to
+Mailpit (compose) as to any outside host."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_agents.activities.catalog import load_catalog
-from ops_email import MemorySender, OutboundMessage
+from ops_email import MemorySender, OutboundMessage, SmtpSender
 from ops_policy import context_of
 from ops_service_kit.settings import Settings
 from ops_tools.egress import EgressPolicy, OverrideResolver
@@ -155,6 +156,22 @@ async def test_the_secret_is_read_for_the_mailboxs_team(env: Env) -> None:
     sender = await env.senders.sender(env.tenant, TEAM, env.agents.mailbox["address"])
     with pytest.raises(MailboxSendRefused, match="cannot be used"):
         await sender.send(message("scoped away"))
+
+
+async def test_port_465_means_tls_from_the_first_byte_whatever_port_is_dialled(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    """The egress override dials the test server's port, so the port the mailbox names decides, never the one
+    dialled; 587 keeps STARTTLS. Nothing is sent here, so no mail server is needed."""
+    agents = Agents({"address": "desk@bank.example", "teamId": TEAM, "provider": "imap", "sender": "smtp"})
+    agents.mailbox |= {"fromAddress": "desk@bank.example", "smtpHost": HOST, "senderSecret": SECRET}
+    senders, how = build(engine, agents), dict[int, tuple[int, bool]]()
+    for named in (465, 587):
+        agents.mailbox |= {"smtpPort": named, "smtpStarttls": True}
+        sender = await senders.sender(tenant, TEAM, "desk@bank.example")
+        assert isinstance(sender, SmtpSender) and sender.starttls
+        how[named] = (sender.port, sender.implicit_tls)
+    assert how == {465: (MAILPIT_SMTP, True), 587: (MAILPIT_SMTP, False)}
 
 
 async def test_resend_sends_with_the_mailboxs_own_key(env: Env) -> None:
