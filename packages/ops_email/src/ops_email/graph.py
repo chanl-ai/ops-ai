@@ -22,7 +22,7 @@ from ops_service_kit.narrow import entries
 
 from .html_text import cap_body, html_text
 from .inbound import DeltaPage, InboundAttachment, InboundMessage, normalise_message_id, synthetic_key, text_at
-from .outbound import OutboundMessage
+from .outbound import MailNotSentError, OutboundMessage
 
 
 class _TokenReply(TypedDict):
@@ -183,10 +183,15 @@ class GraphSender:
                 for a in message.attachments
             ],
         }
+        try:
+            header = await self.token.header()
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as e:
+            # Also a token answer that is no token: a page, or a body without one.
+            raise MailNotSentError(str(e)) from e
         r = await self.http.post(
             f"/v1.0/users/{quote(self.sender)}/sendMail",
             json={"message": mail, "saveToSentItems": True},
-            headers=await self.token.header(),
+            headers=header,
         )
         r.raise_for_status()
         return message.key

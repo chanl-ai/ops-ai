@@ -46,6 +46,7 @@ from .check import (
     can,
     effective_grids,
     granted_by,
+    require_person,
     require_provisioner,
     who_can,
 )
@@ -127,6 +128,7 @@ __all__ = [
     "publish_mode",
     "reader_of",
     "requester_may_decide",
+    "require_person",
     "require_provisioner",
     "require_view",
     "scope_in",

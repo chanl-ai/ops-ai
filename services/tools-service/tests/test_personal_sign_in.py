@@ -177,6 +177,28 @@ async def test_one_persons_refused_refresh_leaves_the_connection_and_everyone_el
     assert await bearer(auth, tenant, conn, MAYA) == "Bearer at-maya"
 
 
+@pytest.mark.parametrize("whose", ["person", "team"])
+async def test_a_sign_in_system_down_for_one_renewal_ends_nobodys_sign_in(
+    engine: AsyncEngine, tenant: str, whose: str
+) -> None:
+    answers = [
+        httpx.Response(503, json={"error": "temporarily_unavailable"}),
+        httpx.Response(200, json={"access_token": "at-new", "expires_in": 3600}),
+    ]
+    store, tokens, auth = rig(engine, httpx.AsyncClient(transport=httpx.MockTransport(lambda _: answers.pop(0))))
+    conn = await connection(store, tenant, whose)
+    holder = JAMES.sub if whose == "person" else SHARED
+    spent = {"access_token": "at-old", "refresh_token": "rt-old", "expires_in": 1}
+    await tokens.store_answer(tenant, conn, spent, holder)
+    with pytest.raises(AuthFailed) as down:
+        await bearer(auth, tenant, conn, JAMES)
+    held, found = await store.token(tenant, conn, holder), await store.get(tenant, conn)
+    assert held is not None and found is not None
+    marked = (down.value.code, held.refused_at is not None, found.status)
+    assert marked == ("AUTH_FAILED", False, "healthy"), str(down.value)
+    assert await bearer(auth, tenant, conn, JAMES) == "Bearer at-new"
+
+
 class System:
     """The connected system's sign-in: answers a code with a token that names no scopes, and records token requests
     and revocations."""

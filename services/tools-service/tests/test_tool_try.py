@@ -9,7 +9,11 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from .test_calls import Gateway, gateway  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
+from ops_service_kit.settings import Settings
+
+from .conftest import no_keys
+from .test_calls import Gateway, gateway, serve_gateway  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from .test_test_run_writes import HOLD, _on_accounts, approver  # pyright: ignore[reportPrivateUsage]
 from .test_write_approval_gateway import TeamAsksReviewer
 
@@ -69,3 +73,30 @@ async def test_a_read_runs_for_real(gateway: Gateway) -> None:  # noqa: F811
     ran = await _try(gateway, "get_account", {"accountId": "A"})
     assert (ran["kind"], ran["ok"]) == ("ran", True), ran
     assert [x["path"] for x in gateway.received] == ["/v1/accounts/A"]
+
+
+TEAM_KEY = {"X-API-Key": "ok_maker.k1", "X-Team-Id": "team_platform"}
+
+
+async def test_an_api_key_tries_no_tool(
+    engine: AsyncEngine, seed: dict[str, Any], tenant: str, catalog_tools: list[dict[str, Any]]
+) -> None:
+    """A key reads as its maker and holds Tools run for the calling path: the try, whose confirm is a person's yes,
+    is not that path."""
+
+    async def made_by_an_admin(key: str) -> dict[str, Any] | None:
+        who = {"sub": "usr_maker", "email": "maker@bank.test", "name": "maker"}
+        team = {"tenantId": tenant, "teamId": "team_platform", "teamIds": ["team_platform"]}
+        key_of = {"scopes": ["read", "write"], "authMethod": "api_key", "apiKey": {"id": "key_maker"}}
+        return {**who, **team, **key_of} if key == TEAM_KEY["X-API-Key"] else None
+
+    settings = Settings()
+    services = ServiceAuth(
+        audience="tools", verifiers=service_verifiers(settings, "tools"), scopes=settings.service_scopes
+    )
+    auth = Auth(Identity(audience="tools", jwks=no_keys, introspect=made_by_an_admin, key_cache_s=0), services)
+    async with serve_gateway(engine, seed, tenant, catalog_tools, auth=auth) as g:
+        for tool, values in (("get_account", {"accountId": "A"}), ("place_hold", HOLD)):
+            r = await g.client.post(TRY, json={"tool": g.tool(tool), "input": values}, headers=TEAM_KEY)
+            assert r.status_code == 403, f"a key tried {tool}: {r.text}"
+        assert g.received == [], "a key's try reached the system"

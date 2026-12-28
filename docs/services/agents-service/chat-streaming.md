@@ -15,7 +15,7 @@ A chat reply reaches the console as server-sent events from `POST /chat/threads/
 | `start` | `userMessage`, `messageId` | First, once the turn is accepted |
 | `status` | `phase`: thinking, retrieving, calling_tool, writing, checking | As the turn moves on; `checking` is the after-answer guardrail check |
 | `tool_start`, `tool_end` | `call` | Around each tool call. `tool_start` comes again, with the same call id, once a call that waits has started a workflow run: its `output` then has the `runId` |
-| `widget`, `part` | `widget` or `part` | A tool result shaped for display, after its `tool_end` |
+| `widget`, `part` | `widget` or `part` | A tool result shaped for display, after its `tool_end`. The plan is the part with the id `wp_plan`; its rows are [below](#a-plans-rows) |
 | `text` | `delta` | Each piece of the answer as the model writes it |
 | `replace` | `text` | The answer streamed so far is replaced by `text` |
 | `citations` | `citations` | The passages the answer cites |
@@ -25,6 +25,26 @@ A chat reply reaches the console as server-sent events from `POST /chat/threads/
 | `handoff` | `to`, `toName`, `message` | A `swarm` agent handed the conversation to another agent; that agent's answer follows in the same message |
 | `done` | `message`, `modes` | The finished message, as a reload will show it, and the ways of working the turn used, in order |
 | `error` | `message`, `partial`, `code` | The turn failed; `partial` is what was built so far |
+
+## A plan's rows
+
+`part.data` of `wp_plan` is a list with one row per step, in `part` frames and in a stored message's `parts`:
+
+| Field | Holds |
+|---|---|
+| `title` | The step, then what it waits for or how it ended, after a colon |
+| `state` | `pending`, `running`, `waiting` (a person has to act), `done` or `failed` |
+| `runIds` | The workflow runs the step started; while one goes on, the step is `running` |
+| `waits` | Only while the step waits: `approval`, `answer` (a question to the person) or `account` (a sign-in to an app, or which account to use) |
+| `note` | With `waits`: the words the title ends with, for the person reading |
+
+An `answer` step is done at the person's next message. An `account` step is done once a later reply finished it, not
+because the person wrote something else. A reply that answers without calling the app is the last to show the plan;
+the step stays `waiting` there, and the next ask can have a plan of its own. A reply cut short by its step, tool or
+budget limit has not answered in this sense: the next reply still carries the plan.
+
+A step that needs a team admin (an app or a tool the team has turned off, or the team's own sign-in) is `failed` and
+"not finished" on purpose: the person in the chat cannot do it, and the card on the call says who can.
 
 ## Guarded answers and `replace`
 

@@ -110,6 +110,18 @@ with ExitStack() as stack:
     )
     check("4 each call refreshed the token and both refreshes were accepted", stats["refresh_token"] == 2, stats)
 
+    # 8. The system's sign-in is down for one renewal: that call fails, nobody has to sign in again.
+    bank_control(bank, "/oauth2/outage", method="POST")
+    down = call(gw, "uc394_read", environment="test", key="o1")
+    held = data(gw.get(path))["status"]
+    back_up = call(gw, "uc394_read", environment="test", key="o2")
+    check(
+        "8 a renewal the system could not answer fails that call alone and ends no sign-in",
+        down.get("ok") is False and down["output"]["error"]["code"] == "AUTH_FAILED" and held == "healthy",
+        (down, held),
+    )
+    check("8 the next call works without anyone signing in", back_up.get("ok") is True, back_up)
+
     # 5. Signing out stops tools at once.
     out = gw.post(f"{path}/sign-out")
     after = call(gw, "uc394_read", environment="test", key="c3")

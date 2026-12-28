@@ -164,10 +164,12 @@ async def test_the_plan_ticks_itself_each_step_gets_its_own_budget_and_the_done_
 
 class NeedsSignIn:
     async def execute(self, tool: str, arguments: Json, *, key: str, approval_token: str | None) -> ToolOutcome:
-        return ToolOutcome(False, {"error": {"code": "CONNECTION_NOT_LINKED", "message": "Sign in to Salesforce."}})
+        return ToolOutcome(
+            False, {"error": {"code": "CONNECTION_NOT_LINKED", "message": "Sign in to Salesforce."}}, asks_person=True
+        )
 
 
-async def test_a_turn_stopped_by_a_sign_in_marks_the_step_blocked() -> None:
+async def test_a_turn_stopped_by_a_sign_in_marks_the_step_waiting() -> None:
     model, _ = scripted(
         [plan_call("doing", "todo", "todo"), ToolCall("find_cases", {"q": "open conditions"})],
         "Connect Salesforce to go on.",
@@ -177,19 +179,19 @@ async def test_a_turn_stopped_by_a_sign_in_marks_the_step_blocked() -> None:
     last = [e.call for e in events if isinstance(e, ToolOutput) and e.call.tool == "plan"][-1]
     assert last.view is not None
     part = json_object(last.view["part"])
-    assert [s["state"] for s in rows(part)] == ["failed", "pending", "pending"]
+    assert [s["state"] for s in rows(part)] == ["waiting", "pending", "pending"]
     assert str(rows(part)[0]["title"]).endswith("waiting for you")
     assert planner.from_part(part) is not None
 
 
-@pytest.mark.parametrize("note", planner.PAUSES)
-def test_a_step_paused_again_in_the_next_message_shows_its_note_once(note: str) -> None:
-    first = planner.part(planner.paused(plan_of("done", "doing", "todo"), note))
+@pytest.mark.parametrize("waits", ["approval", "answer", "account", None])
+def test_a_step_paused_again_in_the_next_message_shows_its_note_once(waits: str | None) -> None:
+    first = planner.part(planner.paused(plan_of("done", "doing", "todo"), waits, "Mail"))
     carried = planner.from_part(first)
     assert carried is not None, "a paused plan goes on in the next message"
     assert carried["steps"][1]["title"] == "Step 2", f"the note became part of the step's title: {carried['steps']}"
-    again = planner.part(planner.paused(carried, note))
-    assert rows(again)[1] == {"title": f"Step 2: {note}", "state": "failed"}, rows(again)
+    again = planner.part(planner.paused(carried, waits, "Mail"))
+    assert rows(again) == rows(first), rows(again)
 
 
 async def test_an_answer_with_nothing_waiting_finishes_the_plan() -> None:
