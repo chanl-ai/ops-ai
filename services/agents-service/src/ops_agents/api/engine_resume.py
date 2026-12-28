@@ -64,7 +64,7 @@ async def enqueue_resume(
         given = await confirm(c) if confirm is not None else resume
         return cast(Json, {**payload, "resume": shown(given)}) if given is not None else None
 
-    return await RunStore(EngineTransactions(db)).answer(run_id, waiting, payload, confirm=confirmed)
+    return await RunStore(EngineTransactions(db)).answer(run_id, waiting, confirmed)
 
 
 async def withdraw_resume(db: AsyncEngine, dedupe_key: str) -> None:

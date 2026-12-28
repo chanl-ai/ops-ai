@@ -1641,7 +1641,7 @@ async def _repeats(
         return False
     options = _options(decided)
     if options and decision not in options:
-        # "approved" on a step with options names the outcome alone, as older callers send it.
+        # "approved" on a step with options names the outcome alone.
         return Finisher.LINK not in by or was.get("reason") == reason
     try:
         given = await _read_decision(

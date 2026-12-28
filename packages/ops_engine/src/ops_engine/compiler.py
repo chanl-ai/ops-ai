@@ -44,7 +44,7 @@ from ops_store.database import connection_lost
 
 from . import ai_steps
 from .definition import FALLBACK, MAPPING_PREFIX, TEXT_PATH, NodeInstance, WorkflowDefinition
-from .journal import Journal, StepRow, StepStatus, never_sent, sent_and_unanswered
+from .journal import Journal, StepRow, StepStatus, first_try, never_sent, sent_and_unanswered
 from .journal import error_of as _error_of
 from .node_types import CASE_PRIORITIES, DEFAULT_MAX_ITEMS, RETRY_BY_EFFECTS, NodeType, TypeRegistry
 from .ports import (
@@ -597,11 +597,6 @@ def connect_wait(output: Any) -> Json | None:
     }
 
 
-def _step(key: str) -> str:
-    """`run:node:iteration` of a tool key `run:node:iteration:attempt`: the step a review approved, any attempt."""
-    return key.rsplit(":", 1)[0]
-
-
 def step_accounts(value: object) -> dict[str, str]:
     """A tool step's `accounts` setting, app id to account name, keeping only named entries."""
     if not isinstance(value, Mapping):
@@ -622,7 +617,9 @@ async def gateway_call(call: NodeCall) -> Outcome:
         )
         out = cast(Mapping[str, JsonValue], env.get("out") or {})
         approved = cast(Mapping[str, JsonValue], out.get("call") or {})
-        if approved.get("tool") == call.params.get("operation") and _step(str(approved.get("step"))) == _step(call.key):
+        if approved.get("tool") == call.params.get("operation") and first_try(str(approved.get("step"))) == first_try(
+            call.key
+        ):
             arguments = dict(cast(Mapping[str, JsonValue], approved.get("input") or {}))
             # Minted here from the recorded approvals and sent at once; never written to state or the journal. Bound
             # to the key this attempt sends, so a write sent again under the next attempt's key keeps its approval.

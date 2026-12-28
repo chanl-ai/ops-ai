@@ -1,6 +1,7 @@
-"""A worker that dies in the pass that took a run past a wait, by failure mode: after a time limit, the next worker
+"""A worker lost in the pass that took a run past a wait, by failure mode: after a time limit, the next worker
 drops that row as spent and nothing carries the run on; and after the first of an agent step's two reviews, the next
-worker takes the first approval for the second write as well. On PostgreSQL with the real worker."""
+worker takes the first approval for the second write as well, or drops the second approval while the first one's row
+still waits for its next try. On PostgreSQL with the real worker."""
 
 from __future__ import annotations
 
@@ -71,36 +72,42 @@ async def test_a_run_past_its_time_limit_goes_on_when_its_worker_dies(served: Se
     assert (run["status"], run["outcome"]) == ("succeeded", "expired"), run
 
 
-class DiesOnceItWaits:
-    """The run's events, from a worker that dies as it tells that the run waits for a person."""
+class BreaksOnceItWaits:
+    """The run's events, from a pass that breaks with `how` as it tells that the run waits for a person."""
 
-    def __init__(self, events: EventPort) -> None:
-        self.events, self.died = events, False
+    def __init__(self, events: EventPort, how: BaseException) -> None:
+        self.events, self.how, self.broke = events, how, False
 
     async def append(
         self, run_id: str, team_id: str, type_: str, node: str | None, data: Any, *, generation: int | None = None
     ) -> None:
-        if type_ == "waiting_review" and not self.died:
-            self.died = True
-            raise WorkerDied
+        if type_ == "waiting_review" and not self.broke:
+            self.broke = True
+            raise self.how
         await self.events.append(run_id, team_id, type_, node, data, generation=generation)
 
 
-async def test_the_approval_of_one_write_never_approves_the_next(served: Served) -> None:
+@pytest.mark.parametrize("how", [WorkerDied(), ConnectionError("the database is restarting")], ids=["died", "cut"])
+async def test_each_of_two_writes_goes_on_with_its_own_approval(served: Served, how: BaseException) -> None:
     agents = TwoHeldWrites()
     tenant, run_id, _, w = await paused(served.engine, FLOW, agents=agents)
     assert waits_at(await run_of(served.engine, tenant, run_id)) == ("waiting", "act")
-    dying = Worker(replace(w.host, events=DiesOnceItWaits(w.host.events)))
+    breaking = Worker(replace(w.host, events=BreaksOnceItWaits(w.host.events, how)))
     assert await answered(served, tenant, run_id)
-    with pytest.raises(WorkerDied):
-        await drain(dying)
-    await its_claim_lapses(served.engine, run_id)
-    await drain(w)
+    if isinstance(how, WorkerDied):
+        with pytest.raises(WorkerDied):
+            await drain(breaking)
+        await its_claim_lapses(served.engine, run_id)
+        await drain(w)
+    else:
+        await drain(breaking)  # the first approval's row waits for its next try while the second is given
     run = await run_of(served.engine, tenant, run_id)
     # How many writes the turn was told are approved, by request: none, then the freeze alone.
     told = [len(r.approved_calls) for r in agents.requests]
-    assert (waits_at(run), told) == (("waiting", "act"), [0, 1]), run
+    assert (run["waiting"]["node"], told) == ("act", [0, 1]), run
     assert await answered(served, tenant, run_id)
+    await drain(w)
+    await due_now(served.engine, run_id, "resume")
     await drain(w)
     run = await run_of(served.engine, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("succeeded", "done"), run

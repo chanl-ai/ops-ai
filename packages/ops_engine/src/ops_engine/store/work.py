@@ -28,7 +28,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonValue
 from ops_store import Guarantee
 from ops_store.dialect import claim as claim_rows
 from ops_store.dialect import lock_key
@@ -47,20 +47,23 @@ CAP_TRIES = 3
 CANDIDATES = 16
 # A chat reply's kind of row: its run_id is the thread, its payload names the turn. The host runs it (worker.py).
 TURN = "turn"
-# The start of the dedupe key of a pause's one answer (`answer_key`).
-ANSWERED = "resume:"
 # Higher goes first. A person waits on a reply; nobody waits on one row of a batch.
 TURN_PRIORITY, RUN_PRIORITY, BATCH_PRIORITY = 10, 0, -10
 # Places a worker needs before it keeps one for a batch row; with fewer, that row would hold half of them or more.
 BATCH_PLACE_FROM = 3
 
 
+def review_of(payload: object) -> JsonValue:
+    """Which review of its pass an agent step's pause is, from the second one on: it keeps the first one's interrupt,
+    so its number tells them apart. None for any other pause."""
+    return cast(Json, payload).get("pause") if isinstance(payload, dict) else None
+
+
 def answer_key(run_id: str, waiting: Json) -> str:
     """The dedupe key of the one answer a pause takes: its run, step and pass, and for an agent step that stops for a
     second review in one pass, which review it is."""
-    payload = waiting.get("payload")
-    again = cast(Json, payload).get("pause") if isinstance(payload, dict) else None
-    return f"{ANSWERED}{run_id}:{waiting['node']}:{waiting['iteration']}" + (f":{again}" if again else "")
+    again = review_of(waiting.get("payload"))
+    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}" + (f":{again}" if again else "")
 
 
 # What a cap counts: the tenant, the key and whether the row is a chat reply (1) or a run's (0).

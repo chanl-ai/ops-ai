@@ -52,7 +52,7 @@ from .node_types import WAIT_FIXED, TypeRegistry
 from .ports import EnginePorts, EventPort, LeaseBusyError, LeasePort
 from .store import TERMINAL, DefinitionStore, RunRow, RunStore, SqlJournal, Transactions, Work, WorkQueue
 from .store.clock import now_iso
-from .store.work import TURN
+from .store.work import TURN, review_of
 
 __all__ = ["MAX_PASSES", "TURN", "Worker", "WorkerHost"]
 
@@ -99,6 +99,13 @@ PORT_CODES = {
 
 class ClaimLostError(RuntimeError):
     pass
+
+
+def _pause(interrupt: Any) -> Json:
+    """What a run waits for, as its `waiting` column holds it, from the graph's interrupt."""
+    payload = cast(Json, interrupt.value or {})
+    iteration = int(cast("str | int | float", payload.get("iteration") or 1))
+    return {"node": str(payload.get("node")), "iteration": iteration, "interruptId": interrupt.id, "payload": payload}
 
 
 def pass_wait(attempts: int, retry_after: float | None) -> float:
@@ -520,7 +527,7 @@ class Worker:
             other_pass = asked.get("iteration") is not None and asked.get("iteration") != here.get("iteration")
             decided = asked.get("payload")
             # An agent step's second review in one pass keeps the first one's interrupt; its number tells them apart.
-            other_review = isinstance(decided, dict) and cast(Json, decided).get("pause") != here.get("pause")
+            other_review = isinstance(decided, dict) and review_of(decided) != review_of(here)
             if (meant is not None and meant != waiting.id) or other_step or other_pass or other_review:
                 # Meant for a review the run has left (decided, or timed out first), or for a step it no longer waits
                 # at: resuming would decide the next pause.
@@ -529,7 +536,7 @@ class Worker:
                     # This row's last pass stopped just as the run came to wait here: it waits, for people to see.
                     await self._waiting(work, run, generation, waiting, definition)
                 return
-            taken = await self.runs.take_pause(run.id, waiting.id, work.id, generation=generation)
+            taken = await self.runs.take_pause(run.id, _pause(waiting), work.id, generation=generation)
             if not taken:
                 # An answer was accepted for this pause and waits in its own row: the time limit, or another wake,
                 # that comes to a worker first never takes its place.
@@ -584,15 +591,14 @@ class Worker:
         self, work: Work, run: RunRow, generation: int, interrupt: Any, definition: WorkflowDefinition
     ) -> None:
         payload = cast(Json, interrupt.value)
-        node = str(payload.get("node"))
-        iteration = int(cast("str | int | float", payload.get("iteration") or 1))
-        waiting = {"node": node, "iteration": iteration, "interruptId": interrupt.id, "payload": payload}
+        waiting = _pause(interrupt)
+        node, iteration = str(waiting["node"]), int(cast(int, waiting["iteration"]))
         if payload.get("kind") == "external":
             # A step parked on outside work: the row its event or callback finds it by is written with the
             # waiting state, and the callback's URL and token are derived now, never stored apart from the run.
             seconds = float(cast("str | int | float", payload.get("timeoutSeconds") or 0))
             if self.host.resume_link is not None and Finisher.LINK in definition.finished_by(node, payload):
-                waiting["payload"] = payload | {LINK: self.host.resume_link(run, waiting, seconds)}
+                waiting["payload"] = {**payload, LINK: cast(Json, self.host.resume_link(run, waiting, seconds))}
             wait = {
                 "event": payload.get("event"),
                 "key": payload.get("key"),
