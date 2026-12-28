@@ -1,5 +1,5 @@
 // uc-959 a test chat streams typed events and a turn can be stopped, ui layer:
-// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9, 11 to 14, 18, 20, 23, 27 and 33. Headless
+// docs/usecases/agents-service/a-test-chat-streams-typed-events.md, steps 6 to 9, 11 to 14, 18, 20, 23, 27, 33 and 40 to 44. Headless
 // Chromium against the console with platform sign-in, on the scripted model. Maya's chat draws the turn's plan with its
 // steps' states, a helper the agent asked with a link to that helper's own steps, and a divider where the conversation
 // was handed to another agent. Stop on a running turn calls the run's cancel route once, however often it is pressed,
@@ -8,16 +8,20 @@
 // the first one or the page is reloaded once more. A second tab sees the reply too; a page whose connection drops goes
 // on with it once back; a message refused too early keeps its Retry; and the chat can be used after the service was
 // killed mid-reply. The rare faults of a connection are in uc-1330.
-// Steps 11 to 33 have a window each and wait mostly for a held reply, so they go on side by side. Step 27 kills the
+// Steps 40 to 44, a plan step that waits for a person, are in uc959_waiting_steps.mjs.
+// Steps 11 to 44 have a window each and wait mostly for a held reply, so they go on side by side. Step 27 kills the
 // service they all use, so it comes last, alone.
 import { approvePublishRequest, asRole, check, chromium, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CANCEL, FOLLOW, HELP, MESSAGES, READ, STOPPED, WIRE, armed, chatReplies, isGet, isPost, refuseWith, seen, sideBySide, startRelay, waitFor, whole } from '../../lib/chat_replies.mjs';
 import { PRIYA, as } from '../../lib/workflow_ui.mjs';
+import { waitingSteps } from './uc959_waiting_steps.mjs';
 
 const SHOTS = evidenceDir('uc-959', 'ui');
 mkdirSync(SHOTS, { recursive: true });
+// UC_959_STEPS=waiting runs steps 40 to 44 alone.
+const WAITING_ONLY = process.env.UC_959_STEPS === 'waiting';
 const NOT_STOPPED = 'The reply could not be stopped. Try again.';
 const LOST = 'The connection is lost. Waiting for it to come back…';
 
@@ -52,8 +56,8 @@ await withUiStack(
       const planKept = (await seen(plan, 60_000)) && (await plan.count()) === 1 && (await statesOf()).join() === states.join();
       check(
         // The mode badge is not checked: a turn whose first write was refused until it planned is named direct.
-        '6 the turn shows its plan, each step with its state, and it survives a reload',
-        planShown && planKept && states.length > 1 && states.every(Boolean),
+        '6 the turn shows its plan, each step with its state, the one that waits for an approval as waiting, and it survives a reload',
+        planShown && planKept && states.length > 1 && states.every(Boolean) && states.includes('Waiting') && !states.includes('Failed'),
         { planShown, planKept, mode, states, turn: (await last(fraud))?.turn },
       );
 
@@ -444,14 +448,18 @@ await withUiStack(
       await w.close();
     };
 
+    const waiting = () => waitingSteps({ call, thread, open, admin: A, shots: SHOTS });
+
     try {
       await warmUp();
+      if (WAITING_ONLY) return await sideBySide([[['40 to 44', waiting]]]);
       await sideBySide([
         [['6 to 9', readAndStop]],
         [[11, reloaded], [12, stopAfterReload]],
         [[13, leftAndBack], [14, refusedStop]],
         [[18, twoTabs], [20, reloadedAfterStop]],
         [[23, offlineDuringReply], [33, refusedTooSoon]],
+        [['40 to 44', waiting]],
       ]);
       await sideBySide([[[27, serviceKilled]]]);
       check('no page errors', errors.length === 0, errors);

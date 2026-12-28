@@ -28,7 +28,7 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 | 5 | (api) Priya, a team admin, turns asking on; the same run is made again | It is saved (200) and the write now needs an approval token |
 | 6 | (api) Priya turns Close a record off; a run calls it | Refused TOOL_NOT_ADDED with the app, the tool's title and the app id |
 | 7 | (sdk) James reads the desk's page through the SDK | The same tools, all added, as the API answers |
-| 8 | (ui) James (member) and Priya (admin) ask the agent to close a record, at 1440 and 390 | An Allow / Deny card; Allow runs it; Allow for this chat runs the next one unasked; Deny runs nothing |
+| 8 | (ui) James (member) and Priya (admin) ask the agent to close a record, at 1440 and 390 | An Allow / Deny card; Allow runs it; Allow for this chat runs the next one unasked; Deny runs nothing. While it waits, the plan's step is Waiting and ends "waiting for your approval", and the call's own row says "Waiting for your approval"; after Allow the step ends "approved", after Deny "not approved". With a reviewer chosen instead, the step ends "waiting for a reviewer to approve" |
 | 9 | (ui) With the card decided or answered in another window: Send answer, Allow, Allow for this chat and Deny in chat (member and admin), Approve and Reject in Human Tasks, at 1440 and 390; a bulk Reject on Reviews at 1440 | Each says it was already decided or answered, and the newer card still waits; a run that no longer waits is said in those words |
 
 ## Layers
@@ -37,4 +37,4 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 |---|---|---|
 | api | `tools-service/scripts/test-uc-721-api.py` | see the latest run |
 | sdk | `tools-service/scripts/test-uc-721-sdk.py` | see the latest run |
-| ui | `tools-service/scripts/test-uc-721-ui.mjs`; `UC721_OLD_CARDS=1` runs step 9 alone, `=answer` only the refused answer | step 8 is red: it looks for Approve inside the decision form, Human Tasks has it in the task bar |
+| ui | `tools-service/scripts/test-uc-721-ui.mjs`; `UC721_OLD_CARDS=1` runs step 9 alone, `=answer` only the refused answer | see the latest run |
