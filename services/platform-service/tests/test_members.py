@@ -1,11 +1,12 @@
 """Me, teams, members and invites (P5 to P10, P13), by failure mode: a team the caller is not in, a non-admin writing,
 the last admin demoted or removed (I6), a removed member's sessions and keys still working (I10), an invite that is
-expired, used, or from a domain the tenant does not allow, and a body naming a tenant or team (I1, I5)."""
+expired, used, renewed, or from a domain the tenant does not allow, and a body naming a tenant or team (I1, I5)."""
 
 from __future__ import annotations
 
 from typing import Any
 
+import httpx
 import pytest
 import sqlalchemy as sa
 
@@ -180,14 +181,16 @@ async def test_the_roles_grid_decides_member_changes_not_the_member_row(platform
 
 async def test_invite_creates_invited_members_and_skips_existing_ones(platform: Platform) -> None:
     admin, h = await as_admin(platform)
-    body = {"emails": ["new.one@bank.test", "New.Two@bank.test", admin.email], "role": "approver"}
+    body = {"emails": ["zoe@bank.test", admin.email, "Al@bank.test"], "role": "approver"}
     r = await platform.public.post("/v1/settings/members/invite", headers=h, json=body)
     assert r.status_code == 200, r.text
     result = r.json()["data"]
-    assert len(result["updated"]) == 2 and [s["reason"] for s in result["skipped"]] == ["already_member"]
-    assert sorted(i["email"] for i in result["invites"]) == ["new.one@bank.test", "new.two@bank.test"]
+    assert [(s["email"], s["reason"]) for s in result["skipped"]] == [(admin.email, "already_member")]
+    # In the order asked, whatever order the rows were locked in.
+    assert [i["email"] for i in result["invites"]] == ["zoe@bank.test", "al@bank.test"]
+    assert [i["memberId"] for i in result["invites"]] == result["updated"]
     invited = await member_rows(platform, h, status="invited")
-    assert sorted(m["email"] for m in invited) == ["new.one@bank.test", "new.two@bank.test"]
+    assert sorted(m["email"] for m in invited) == ["al@bank.test", "zoe@bank.test"]
     assert all(m["role"] == "approver" for m in invited)
 
 
@@ -357,6 +360,39 @@ async def test_an_invite_from_a_domain_the_tenant_does_not_allow_is_refused(plat
     token = await invite_one(platform, h, "outsider@elsewhere.test")
     r = await platform.public.post(f"/v1/invites/{token}/accept", json={"name": "Out Sider"})
     assert r.status_code == 403 and r.json()["error"]["code"] == "domain_not_allowed"
+
+
+async def renew(platform: Platform, h: dict[str, str], email: str, role: str = "viewer") -> httpx.Response:
+    """The Access page's invite, which gives a person who has not joined yet a fresh link."""
+    body = {"emails": [email], "role": role, "renew": True}
+    return await platform.public.post("/v1/settings/members/invite", headers=h, json=body)
+
+
+async def accept(platform: Platform, token: str) -> httpx.Response:
+    return await platform.public.post(f"/v1/invites/{token}/accept", json={"name": "Jo Iner"})
+
+
+async def test_inviting_again_without_renew_skips_the_person_and_their_link_goes_on_working(platform: Platform) -> None:
+    _admin, h = await as_admin(platform)
+    first = await invite_one(platform, h, "kept@bank.test")
+    body = {"emails": ["kept@bank.test"], "role": "viewer"}
+    r = (await platform.public.post("/v1/settings/members/invite", headers=h, json=body)).json()["data"]
+    assert [s["reason"] for s in r["skipped"]] == ["already_invited"] and r["invites"] == []
+    assert (await accept(platform, first)).status_code == 200
+
+
+async def test_only_who_may_invite_in_the_team_renews_an_invite(platform: Platform) -> None:
+    admin, h = await as_admin(platform)
+    first = await invite_one(platform, h, "asked@bank.test")
+    builder = await join(platform, admin, "builder")
+    other = await platform.person(roles=("admin",), tenant_id=admin.tenant_id)
+    for person, code in ((builder, "admin_required"), (other, "team_forbidden")):
+        r = await renew(platform, {**(await bearer(platform, person)), "X-Team-Id": team_of(admin)}, "asked@bank.test")
+        assert r.status_code == 403 and r.json()["error"]["code"] == code, r.text
+    # In their own team the other admin's invite is one of its own; the first team's link is untouched.
+    mine = {**(await bearer(platform, other)), "X-Team-Id": team_of(other)}
+    assert (await renew(platform, mine, "asked@bank.test")).status_code == 200
+    assert (await accept(platform, first)).status_code == 200
 
 
 async def test_a_body_naming_a_tenant_or_team_is_refused(platform: Platform) -> None:

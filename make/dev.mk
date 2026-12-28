@@ -1,6 +1,6 @@
 # The local stack: compose (PostgreSQL, OPA), migrations, then the agents service, tools service and console in the
 # background. scripts/stack.sh is the process manager: logs in .logs/<svc>.log, pids in .run/<svc>.pid.
-.PHONY: stack-guard db-owner-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
+.PHONY: stack-guard db-owner-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk court-order-demo demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
 
 ##@ Stack (one per machine)
 
@@ -173,6 +173,9 @@ runner-wasm: ## Fetch the code runner's pinned Python build into .data/runner an
 
 demo-walk: ## Walk the sample team: chat, guardrail, bank reads, a write a person approves, then an emailed levy notice to the second reply (PASS/FAIL each; re-runnable)
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/sample_walk.py $(if $(NAME),--name "$(NAME)")
+
+court-order-demo: ## The court order demo: set up what is missing (FOUND, MADE or FIXED per line), then a notice walked to its end, PASS or FAIL per step, with the links to open; restarts nothing. MODE=upload (default) or mail (the notice emailed, the answer read in its sender's inbox); ENV=staging; SETUP_ONLY=1 stops after the setup; LONG=1 the six-page notice; DECIDE=console a person decides each Human Task; TEAM= another team name
+	@uv run --quiet --project $(ROOT) python $(ROOT)/deploy/fly/staging/mailbox_demo.py $(if $(filter 1,$(SETUP_ONLY)),setup,run --mode $(or $(MODE),upload) $(if $(filter 1,$(LONG)),--long) $(if $(filter console,$(DECIDE)),--decide-in-console)) --env $(or $(ENV),local) $(if $(TEAM),--team-name "$(TEAM)")
 
 demo: sample-team demo-walk ## Install the sample team, then walk it
 

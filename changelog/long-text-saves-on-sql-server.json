@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "Long texts are saved on SQL Server", "description": "On SQL Server, saving a long text, such as a long plugin setting, now works instead of failing.", "tag": "fix"}

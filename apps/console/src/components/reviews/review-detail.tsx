@@ -413,7 +413,9 @@ export function ReviewDecisionForm({
   const needed = review.approvalsNeeded ?? (review.policy.fourEyes ? 2 : 1);
   const needsSecond = needed > 1;
   const mine = (who?: string) => !!who && !!currentUser?.includes(who);
-  const alreadyApproved = review.viewerApproved ?? review.approvals.some(mine);
+  // Enough approvals on a review that still waits: its decision did not go through, so an approver may send it again.
+  const enough = review.approvals.length >= needed;
+  const alreadyApproved = !enough && (review.viewerApproved ?? review.approvals.some(mine));
   const ownPublish =
     (review.kind === 'publish_request' && mine(review.publish?.requestedBy)) || (review.kind === 'skill_publish' && mine(review.skillPublish?.requestedBy)) || (review.kind === 'template_submission' && mine(review.templateSubmission?.submittedBy)) ||
     // Maker-checker on agents covers whoever saved the version as well as whoever requested it.
@@ -448,7 +450,7 @@ export function ReviewDecisionForm({
             {isHost ? 'Refuse' : 'Reject'}
           </LoadingButton>
           <LoadingButton size="sm" isLoading={pending === 'approved'} disabled={!!pending || alreadyApproved || ownPublish || blocked || !!approveBlocked} onClick={() => submit('approved')} data-testid="review-approve">
-            {approveBlocked ? `Approve · ${approveBlocked}` : blocked ? 'Blocked by evals' : ownPublish ? (isTemplate ? 'Another platform member approves' : 'Another publisher approves') : alreadyApproved ? 'Waiting on second approver' : needsSecond ? `Approve · ${review.approvals.length + 1} of ${needed}` : isTemplate ? 'Approve and publish template' : isPublish ? 'Approve and publish' : 'Approve'}
+            {approveBlocked ? `Approve · ${approveBlocked}` : blocked ? 'Blocked by evals' : ownPublish ? (isTemplate ? 'Another platform member approves' : 'Another publisher approves') : alreadyApproved ? 'Waiting on second approver' : needsSecond && !enough ? `Approve · ${review.approvals.length + 1} of ${needed}` : isTemplate ? 'Approve and publish template' : isPublish ? 'Approve and publish' : 'Approve'}
           </LoadingButton>
     </>
   );

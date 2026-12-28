@@ -54,7 +54,7 @@ def summary(row: AuditEntryRow) -> str:
         return ROLE_LABEL.get(str(d.get(key)), str(d.get(key)))
 
     lines = {
-        "member.invite": lambda: f"Invited {email} as {role('role')}",
+        "member.invite": lambda: f"Invited {email} {'again ' if d.get('renewed') else ''}as {role('role')}",
         "member.accept": lambda: f"{email} accepted the invitation and joined",
         "member.role": lambda: f"Changed {target}'s role from {role('from')} to {role('to')}",
         "member.remove": lambda: f"Removed {target}",

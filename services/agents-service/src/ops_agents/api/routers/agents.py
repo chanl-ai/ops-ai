@@ -97,7 +97,7 @@ from ..skills import pin_problems as skill_pin_problems
 from ..team_names import team_name
 from ..timers import arm_job
 from ..workflow_registry import registry as workflow_registry
-from .tool_catalog import ToolRows, known_tools
+from .tool_catalog import ToolRows, held_loading, known_tools
 from .tool_catalog import directory_if_read as _directory
 
 # The provisioning service reaches list, read, create, change and delete with a team-scoped token; every other
@@ -560,11 +560,13 @@ async def set_governance(rt: Rt, me: Me, agent_id: str, body: GovernanceIn) -> J
 
 async def checked_tools(rt: Runtime, tool_ids: list[str], granted: list[str]) -> list[str]:
     """The grants to save: a newly added id the directory does not offer is refused; one already granted that is no
-    longer offered (stale) is dropped, so a stale grant never blocks saving the rest."""
+    longer offered (stale) is dropped, so a stale grant never blocks saving the rest. One that only loads knowledge
+    stays."""
     known = {t["id"] for t in await known_tools(rt)}
     # A plugin turned on moments ago is not in the list kept for 30 s: ask tools-service once more before refusing.
     if any(t not in known and t not in granted and not t.startswith(("workflow:", "agent:")) for t in tool_ids):
         known = {t["id"] for t in await known_tools(rt, fresh=True)}
+    known |= set(await held_loading(rt, [t for t in tool_ids if t in granted], known))
     # A workflow or agent grant already held is kept while its target is paused or unpublished (it is simply not
     # offered until it is live again); a new one must be a published workflow or agent the directory offers now.
     offered = [t for t in tool_ids if t in known or (t.startswith(("workflow:", "agent:")) and t in granted)]

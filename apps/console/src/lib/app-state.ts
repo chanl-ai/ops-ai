@@ -1,3 +1,5 @@
+import { plural } from './format.ts';
+
 /**
  * An app's state as people see it: the one table every screen reads for an app card's `appState` (GET /v1/apps), its
  * words, whether the app is on for the team, and the one next action for whoever manages the team's apps and for
@@ -39,6 +41,13 @@ export interface AppStateShown {
   /** Anyone else on the team. */
   member: AppAction;
 }
+
+/** What an app reads where its tools would be listed, when tools-service says loading knowledge is all it does. */
+export const LOADS_KNOWLEDGE = 'It loads knowledge. Add it as a source in a knowledge base; agents then answer from what it loaded.';
+
+/** How many tools an app gives agents, in words, or that it loads knowledge instead. */
+export const toolsWords = (app: { knowledgeOnly?: boolean; toolsCount: number }, count = app.toolsCount) =>
+  app.knowledgeOnly ? 'Loads knowledge' : plural(count, 'tool');
 
 /** The reason GET /v1/me/connections gives on an app whose sign-in an admin ended from Connected apps › People. */
 export const ENDED_BY_AN_ADMIN = 'Ended by an admin';

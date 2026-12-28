@@ -26,7 +26,7 @@ import { CONNECTED_APPS } from '@/lib/nav';
 
 import type { ConnectMode } from './connect-system-dialog';
 import { appPageHref } from '@/lib/app-links';
-import { appStateFor } from '@/lib/app-state';
+import { appStateFor, toolsWords } from '@/lib/app-state';
 import { APP_STATE_LOOK, AppStateBadge } from '@/components/connections/app-state-badge';
 import { AddAuthConfigButton, TurnOnButton } from '@/components/connections/app-actions';
 import { AppsTabs } from '@/components/connections/apps-tabs';
@@ -87,7 +87,7 @@ function SystemAppCard({ system, onConnect }: { system: SystemCard; onConnect: (
       logo={system.logo}
       href={appHref(system)}
       linkTestId={`card-link-${system.id}`}
-      subtitle={`${plural(system.toolsCount, 'tool')}${system.kindLabel ? ` · ${system.kindLabel}` : ''}`}
+      subtitle={`${toolsWords(system)}${system.kindLabel ? ` · ${system.kindLabel}` : ''}`}
       footState={
         state === 'connected' ? (
           <Badge variant="outline" className={STATE.connected.className} data-testid={`system-${system.id}-state`}>
@@ -167,7 +167,7 @@ const columns = (onConnect: (s: SystemCard, mode: ConnectMode) => void): ColumnD
         <div className="min-w-0">
           <div className="truncate font-medium">{row.original.name}</div>
           <div className="text-xs text-muted-foreground">
-            {plural(row.original.toolsCount, 'tool')}
+            {toolsWords(row.original)}
             {row.original.category ? ` · ${row.original.category}` : ''}
           </div>
         </div>

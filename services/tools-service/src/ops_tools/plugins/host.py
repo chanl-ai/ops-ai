@@ -22,6 +22,7 @@ import httpx
 from ops_access import tool_waits
 from ops_plugin_sdk import Manifest, Plugin
 from ops_plugin_sdk.answers import error_rule
+from ops_plugin_sdk.knowledge import loads_knowledge
 from ops_plugin_sdk.loader import Loaded, discover
 from ops_plugin_sdk.manifest import AfterSignIn, InputField, Other, Setting, SignInError, Tool
 from ops_plugin_sdk.paging import at
@@ -375,6 +376,11 @@ def plugin_on_for_team(binding: PluginBinding | None) -> bool:
     return binding is not None and binding.enabled
 
 
+def agent_tools(m: Manifest) -> list[str]:
+    """The operations of the app an agent may be given: every tool but those that only load knowledge."""
+    return [m.operation(t.name) for t in m.tools if not loads_knowledge(m, t.name)]
+
+
 def tools_added(m: Manifest, binding: PluginBinding | None) -> set[str] | None:
     """The operations the team added, by operation name; None while the binding keeps every tool added (one made
     before the catalog, or no binding). Stored as the binding's `tools_on`, by tool name."""
@@ -652,6 +658,14 @@ class PluginHost:
             return None
         tool = plugin.manifest.tool(operation.removeprefix(f"{plugin.manifest.short}_"))
         return (tool.title or None) if tool else None
+
+    def loads_knowledge(self, module: ModuleColumns, operation: str) -> bool:
+        """Whether a plugin's operation only loads knowledge (`ops_plugin_sdk.knowledge`); False for any other
+        module's."""
+        plugin = self.by_module(module)
+        return plugin is not None and loads_knowledge(
+            plugin.manifest, operation.removeprefix(f"{plugin.manifest.short}_")
+        )
 
     def display_of(self, app_id: str) -> tuple[str, str | None] | None:
         """A plugin app's title and logo from its manifest; None for any other app."""
