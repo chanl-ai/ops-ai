@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { PolicyEditor, PolicyValue } from '@/lib/types/workspace-policies';
 
-import { useCan, useGrants, useMyPermissions } from './me-queries';
+import { cellCounts, useCan, useGrants, useMyPermissions } from './me-queries';
 import { useTeam } from './use-team';
 import { useTeamQuery } from './team-query';
 
@@ -31,6 +31,8 @@ export function usePolicyEditor(): { data?: PolicyEditor; isPending: boolean } {
   if (!api.teams.me) return sample;
   const cells: PolicyEditor['cells'] = {};
   for (const p of grants ?? []) {
+    // A shared cell reaches only the records that name the person, and a policy names nobody.
+    if (!cellCounts(p)) continue;
     const cell = `${p.area}.${p.action}`;
     cells[cell] = [...new Set([...(cells[cell] ?? []), ...p.roles.map((r) => r.name)])];
   }
