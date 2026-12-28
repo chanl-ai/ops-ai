@@ -1,4 +1,4 @@
-import { plural } from '@/lib/format';
+import { plural } from './format.ts';
 
 /**
  * An app's state as people see it: the one table every screen reads for an app card's `appState` (GET /v1/apps), its
