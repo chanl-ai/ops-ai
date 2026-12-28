@@ -15,6 +15,8 @@ import { cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, ren
 import { join } from 'node:path';
 
 const MARKER = '.ops-build-complete';
+/** The TypeScript SDK's folder, from the repository's root. */
+const SDK = 'sdk/typescript';
 /** Variables whose value is the run's own address; every other NEXT_PUBLIC value (the sign-in adapter's name) is kept as given. */
 export const isUrl = (name: string) => name.endsWith('_URL');
 /** The addresses a deployed console needs, one per service; the console image refuses to start without one. */
@@ -45,8 +47,8 @@ function hashDir(dir: string, into: ReturnType<typeof createHash>): void {
 
 /**
  * The key of a build: the console's sources and config, What's new and Coming next (the repo's changelog/ and
- * roadmap.json, which next.config.ts reads into the build), the Next version and the NEXT_PUBLIC_* values built in. A
- * clean tree hashes the same as its commit.
+ * roadmap.json, which next.config.ts reads into the build), the TypeScript SDK's sources, the Next version and the
+ * NEXT_PUBLIC_* values built in. A clean tree hashes the same as its commit.
  */
 export function buildKey(appDir: string, shape: Record<string, string>): string {
   const h = createHash('sha1');
@@ -55,6 +57,9 @@ export function buildKey(appDir: string, shape: Record<string, string>): string 
   const repoRoot = join(appDir, '..', '..');
   if (existsSync(join(repoRoot, 'changelog'))) hashDir(join(repoRoot, 'changelog'), h);
   if (existsSync(join(repoRoot, 'roadmap.json'))) h.update(readFileSync(join(repoRoot, 'roadmap.json')));
+  const sdk = join(repoRoot, SDK);
+  if (existsSync(join(sdk, 'src'))) hashDir(join(sdk, 'src'), h);
+  for (const f of ['package.json', 'tsconfig.json']) if (existsSync(join(sdk, f))) h.update(readFileSync(join(sdk, f)));
   h.update(JSON.stringify(shape));
   return h.digest('hex').slice(0, 12);
 }
@@ -84,7 +89,8 @@ export async function ensureConsoleBuild(root: string, publicEnv: Record<string,
   const key = buildKey(appDir, shape);
   const dist = `node_modules/.cache/console-build-${key}`;
   const dir = join(appDir, dist);
-  const lock = `${dir}.lock`;
+  // One lock for every key: each build writes the checkout's one SDK dist, which another's `next build` would be reading.
+  const lock = join(appDir, 'node_modules/.cache/console-build-checkout.lock');
   mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
   // One run builds; a run that starts meanwhile waits for it rather than building the same thing twice.
   for (let waited = 0; !existsSync(join(dir, MARKER)); waited += 1) {
@@ -102,7 +108,11 @@ export async function ensureConsoleBuild(root: string, publicEnv: Record<string,
         Object.assign(env, shape, { OPS_CONSOLE_DIST_DIR: dist, OPS_CONSOLE_TSCONFIG: `node_modules/.cache/tsconfig-build-${key}.json`, OPS_CONSOLE_SKIP_TYPECHECK: '1', NODE_ENV: 'production' });
         writeFileSync(join(appDir, env.OPS_CONSOLE_TSCONFIG!), `${JSON.stringify({ extends: '../../tsconfig.json', include: (JSON.parse(readFileSync(join(appDir, 'tsconfig.json'), 'utf8')) as { include?: string[] }).include?.map((p) => `../../${p}`) ?? [] }, null, 2)}\n`);
         mkdirSync(logDir, { recursive: true });
-        await run(['pnpm', 'exec', 'next', 'build'], appDir, env, join(logDir, `console-build-${key}.log`));
+        const log = join(logDir, `console-build-${key}.log`);
+        // The console imports the SDK's dist, which git ignores. It is built here whatever its files' dates say: an older
+        // one would be kept under the new sources' key.
+        if (existsSync(join(root, SDK, 'src'))) await run(['pnpm', 'run', 'build'], join(root, SDK), baseEnv, log);
+        await run(['pnpm', 'exec', 'next', 'build'], appDir, env, log);
         writeFileSync(join(dir, MARKER), `${new Date().toISOString()}\n`);
         pruneOld(join(appDir, 'node_modules/.cache'), dist);
       }
