@@ -8,9 +8,9 @@ now be null or another type are breaks. An added optional property, route or all
 may hold are printed, for the release notes. Operations marked `x-ops-public: internal` are not compared.
 
 A break passes only with its line in config/api-breaks.txt: `<break> | <release compared with> | <reason>`. A line that
-is no longer true fails too. A line written against an older release still excuses its break, and once that break is
-gone the line is only named, to be deleted: tagging a release or a hotfix must not turn the next run red. The
-comparison is oasdiff's (scripts/install-oasdiff.sh); it uses no network.
+is no longer true fails too. A line excuses its break against the release it names and that release's hotfixes, not a
+later release. Once its break is gone, a line of an older release is only named, to be deleted: tagging must not turn
+the next run red. The comparison is oasdiff's (scripts/install-oasdiff.sh); it uses no network.
 """
 
 from __future__ import annotations
@@ -168,6 +168,12 @@ def _number(release: str) -> tuple[int, ...]:
     return tuple(map(int, found.groups())) if found else ()
 
 
+def _excuses(against: str, release: str) -> bool:
+    """A line written for `against` still excuses its break against `release`: the same release, or a hotfix of it."""
+    line, newest = _number(against), _number(release)
+    return () < line <= newest and line[:2] == newest[:2]
+
+
 def spent(listed: str, release: str) -> list[str]:
     """The listed breaks of a release before `release` that no longer differ from it: their lines can go."""
     return [
@@ -193,9 +199,9 @@ def problems(found: list[str], listed: str, release: str) -> list[str]:
     older = set(spent(listed, release))
     out += [f"no longer a break, delete the line: {what}" for what in lines if what not in found and what not in older]
     out += [
-        f"listed against {against}, which is not a release up to {release}: {what}"
+        f"listed against {against}, which excuses nothing against {release}: {what}"
         for what, against in lines.items()
-        if what in found and not () < _number(against) <= _number(release)
+        if what in found and not _excuses(against, release)
     ]
     return out
 

@@ -1,7 +1,7 @@
 # Breaks of the newest release's API that the check knows of, one a line: <break> | <release compared with> | <reason>.
 # `python3 scripts/api_break.py` fails on a break that is not here and on a line that is no longer true, so the list
 # only grows by a change someone writes. After a newer release is tagged, an older line that is no longer true is named, to be deleted. "found, not accepted" marks a
-# difference that was there when the check began.
+# difference that was there when the check began. A line excuses against its own release and that release's hotfixes.
 kb-service POST /v1/knowledge-bases/search request-property-removed: removed the request property `overrides` | v1.3.0 | found, not accepted: the search never read it, and a request that sets it now answers 400
 kb-service POST /v1/knowledge-bases/search request-property-removed: removed the request property `runAsId` | v1.3.0 | found, not accepted: the search never read it, and a request that sets it now answers 400
 kb-service POST /v1/knowledge-bases/search request-property-removed: removed the request property `runtime` | v1.3.0 | found, not accepted: the search never read it, and a request that sets it now answers 400

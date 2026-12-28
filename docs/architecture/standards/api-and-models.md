@@ -98,7 +98,9 @@ already there are in `config/api-breaks.txt`, each with its reason.
 Pattern (`packages/ops_service_kit/src/ops_service_kit/http.py:78`): `operation_id` is `<tag>_<handler>`, so a path
 change leaves the SDK method name alone.
 
-Check: `make checks`, entry `api-breaks`. A new break fails it, and so does a listed one that is no longer true. It
+Check: `make checks`, entry `api-breaks`. A new break fails it, and so does a line of the compared release that is no
+longer true. A line excuses its break against the release it names and that release's hotfixes, not a later one; a line
+of an older release whose break is gone is only named, to be deleted. It
 cannot see a change of behaviour that leaves the document as it was, or a stream event no operation declares.
 
 ### AP6 An error message carries nothing a caller should not see

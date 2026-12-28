@@ -163,7 +163,7 @@ def test_a_break_passes_only_with_its_line_naming_the_release_and_a_reason() -> 
     assert api_break.problems(found, f"{found[0]} | v1.3.0 | the route had no callers", "v1.3.0") == []
     for later in ("v1.4.0", "next"):
         said = api_break.problems(found, f"{found[0]} | {later} | the route had no callers", "v1.3.0")
-        assert said == [f"listed against {later}, which is not a release up to v1.3.0: {found[0]}"]
+        assert said == [f"listed against {later}, which excuses nothing against v1.3.0: {found[0]}"]
     for line in (found[0], f"{found[0]} | v1.3.0 |", f"{found[0]} |  | gone"):
         assert any("release and a reason" in p for p in api_break.problems(found, line, "v1.3.0")), line
 
@@ -228,12 +228,16 @@ def test_a_named_shape_that_may_now_be_null_loses_nothing(kind: Doc) -> None:
     assert len(breaks) == 1 and "nullable" in breaks[0], breaks
 
 
-def test_an_older_releases_lines_keep_excusing_and_the_gone_ones_do_not_fail() -> None:
-    """A hotfix tag holds none of the newer changes: the run after it must not turn red with nothing changed."""
-    line = "thing-service GET /old api-path-removed | v1.3.0 | gone"
+def test_an_older_line_excuses_through_the_hotfixes_of_its_release_and_no_further() -> None:
+    """A hotfix tag holds none of the newer changes, so the run after it must not turn red with nothing changed. A
+    later release does hold them: what goes away again after it breaks that release's callers."""
     what = "thing-service GET /old api-path-removed"
+    line = f"{what} | v1.3.0 | gone"
 
     assert api_break.problems([what], line, "v1.3.1") == []
-    assert api_break.problems([], line, "v1.10.0") == []
-    assert api_break.spent(line, "v1.10.0") == [what]
+    for later in ("v1.4.0", "v2.0.0"):
+        assert api_break.problems([what], line, later), later
+    # A line nothing needs any more is named and does not fail.
+    assert api_break.problems([], line, "v2.0.0") == []
+    assert api_break.spent(line, "v2.0.0") == [what]
     assert api_break.problems([], line, "v1.3.0") != []
