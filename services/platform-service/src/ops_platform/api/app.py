@@ -809,7 +809,8 @@ def create_public_app(
     )
     async def invite_members(_: Tx, body: InviteIn, actor: Annotated[Actor, Depends(acting_as_person)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """An invite for each person, its link's token returned this once. A member is skipped `already_member`, and a
-        person already invited `already_invited`, whose link stays as it is; `renew` gives them this invite instead."""
+        person already invited `already_invited`, whose link stays as it is; `renew` gives them this invite instead.
+        An address outside the workspace's allowed domains is skipped `domain_not_allowed`, with an empty `id`."""
         return ok(await people.invite(actor, body.emails, body.role, renew=bool(body.renew)))
 
     @app.post(

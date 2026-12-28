@@ -16,7 +16,7 @@ from typing import TypedDict
 from ops_email import MailSender, OutboundMessage
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, ServiceUnavailable, Unauthorized
 
-from .store.members import Actor, Bulk, Invite, NotTheInvitee, TeamArchivedError, TeamStore
+from .store.members import Actor, Bulk, Invite, NotTheInvitee, TeamArchivedError, TeamStore, domain_allowed
 from .store.roles import RoleStore
 from .store.signin import SignInStore
 
@@ -240,8 +240,7 @@ class Members:
             raise Conflict("This invitation has been used.", code="invite_used")
         if state == "expired":
             raise Conflict("This invitation has expired; ask an admin for a new one.", code="invite_expired")
-        domain = invite.email.rsplit("@", 1)[-1].lower()
-        if invite.allowed_domains and domain not in {d.lower() for d in invite.allowed_domains}:
+        if not domain_allowed(invite.email, invite.allowed_domains):
             raise Forbidden(
                 "This organisation does not accept members from that email domain.", code="domain_not_allowed"
             )

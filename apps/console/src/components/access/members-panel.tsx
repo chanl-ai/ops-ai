@@ -226,7 +226,8 @@ export function MembersPanel({ inviteOpen, onInviteOpenChange }: { inviteOpen: b
         onSubmit={async (input) => {
           // Someone who has not joined yet gets a fresh link, and the one they had stops working.
           const res = await invite.mutateAsync({ ...input, renew: true });
-          toastBulk(res, 'Invited', 'person');
+          // Named by address: somebody who was never a member has no id.
+          toastBulk({ updated: res.updated, skipped: res.skipped.map((s) => ({ id: s.email, reason: s.reason })) }, 'Invited', 'person');
           setLinks((res.invites ?? []).map((i) => ({ email: i.email, url: `${window.location.origin}/invite/${i.token}` })));
         }}
       />

@@ -43,6 +43,7 @@ from .tables import (
     signin_identities,
     signin_providers,
     teams,
+    tenants,
     users,
 )
 from .tenancy import INVITE_LOOKUP, TenantDb
@@ -111,6 +112,11 @@ class Invite:
     allowed_domains: list[str]
     # The hash of the link it was read by: accepting takes the row only while it still holds this one.
     token_hash: str
+
+
+def domain_allowed(email: str, allowed: Sequence[str]) -> bool:
+    """Whether a workspace takes members at this address: any address while it names no domain."""
+    return not allowed or email.rsplit("@", 1)[-1].lower() in {d.lower() for d in allowed}
 
 
 class PersonName(Out):
@@ -412,12 +418,15 @@ class TeamStore(TenantDb):
         """`invites` maps each lower-cased email to its token hash. Returns the bulk result and, per invite made, its
         member id and email, each in the order asked; the caller pairs those with the plain tokens it kept. An active
         member is skipped. A person whose invite is pending or expired is skipped too, or with `renew` gets this one
-        in its place: the new role, token and expiry, so the link before it stops working."""
+        in its place: the new role, token and expiry, so the link before it stops working. An address outside the
+        workspace's allowed domains is skipped with no member id, since its link could not be accepted."""
         bulk, made = Bulk(), list[dict[str, str]]()
         async with self.tenant_tx(actor.tenant_id) as c:
             status = (await c.execute(sa.select(teams.c.status).where(teams.c.id == actor.team_id))).scalar()
             if status != "active":
                 raise TeamArchivedError
+            domains = sa.select(tenants.c.allowed_domains).where(tenants.c.id == actor.tenant_id)
+            allowed: list[str] = (await c.execute(domains)).scalar() or []
             await lock_members(c, actor.team_id, sa.func.lower(members.c.email).in_(invites))
             # New people have no row to lock yet, so they are added in one order. When two invites add the same new
             # address at one moment, the unique email lets only the first one through.
@@ -433,6 +442,9 @@ class TeamStore(TenantDb):
                 renewed = existing is not None and existing[1] == "invited"
                 if existing is not None and renewed and not renew:
                     bulk.skip(existing[0], "already_invited", email=email)
+                    continue
+                if not domain_allowed(email, allowed):
+                    bulk.skip(existing[0] if existing is not None else "", "domain_not_allowed", email=email)
                     continue
                 values = {
                     "role": role,
