@@ -5,9 +5,10 @@ loading and reading again."""
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import cast
 
+from ops_agent_kernel.kernel import SEARCH_KNOWLEDGE
 from ops_agent_kernel.plan import from_part as plan_from_part
 from ops_contracts.chat import ChatMessage, ToolCall
 from ops_service_kit.http import Json, JsonList, JsonValue
@@ -17,11 +18,14 @@ from ops_service_kit.http import Json, JsonList, JsonValue
 KERNEL_TOOLS = frozenset({"present", "load_skill", "search_tools", "plan", "step_done", "exit", "switch_skill"})
 # The id of a reply's plan part (chat_threads.PLAN_PART).
 PLAN_PART = "wp_plan"
+# What is kept of a source a reply cited, for the next turn to number it, show it and cite it again.
+SOURCE = {"n", "document_id", "title", "section", "page", "piece_number", "version", "snippet", "file_id"}
 # What a call that waits for a person holds in place of a result (chat_threads.py). Once decided, the reply that goes on
 # holds the call with what it returned, so this one is not sent again.
 AWAITING_APPROVAL: Json = {"status": "awaiting_approval"}
 # The most a turn is sent of earlier calls, in characters of their inputs and results together: of one call, of all the
-# conversation's newest calls, kept whole, and again of the shortened ones before them.
+# conversation's newest calls, kept whole, and again of the shortened ones before them. The passages found beside the
+# earlier questions share the second.
 CALL_CHARS = 4_000
 CALLS_CHARS = 12_000
 # In a shortened call a text value of the input is cut here, and the whole input is held to INPUT_CHARS.
@@ -103,7 +107,8 @@ def _replayed(c: ToolCall) -> Json | None:
 
 def within_limit(history: list[Json]) -> list[Json]:
     """The history with its newest calls whole and, once CALLS_CHARS are used, the older ones shortened, so a long
-    conversation still says what was looked up; once those use as much again, the calls before them are left out."""
+    conversation still says what was looked up; once those use as much again, the calls before them are left out. The
+    passages found beside a question are sent whole or, once CALLS_CHARS are used, not at all."""
     left = short = CALLS_CHARS
     out: list[Json] = []
     for entry in reversed(history):
@@ -118,11 +123,21 @@ def within_limit(history: list[Json]) -> list[Json]:
             short -= _size(brief)
             if short >= 0:
                 calls.append(brief)
-        out.append({**entry, "calls": calls[::-1]} if calls else entry)
+        kept: Json = {**entry, "calls": calls[::-1]} if calls else {**entry}
+        if "knowledgeBaseIds" in kept:
+            left = max(0, left - len(_text(kept["sources"])))
+            if not left:
+                del kept["knowledgeBaseIds"]
+        out.append(kept)
     return out[::-1]
 
 
-def history_entry(m: ChatMessage) -> Json:
+def _searched(c: ToolCall) -> bool:
+    return c.name == SEARCH_KNOWLEDGE or (isinstance(c.output, dict) and bool(c.output.get("passages")))
+
+
+def history_entry(m: ChatMessage, bases: Sequence[str] = ()) -> Json:
+    """`bases`: those the turn that wrote `m` could search beside its question."""
     # `at`: when it was sent, so the next turn reads the runs that ended since the message before.
     entry: Json = {"role": m.role, "content": m.content, "at": m.at}
     if m.role != "assistant":
@@ -142,7 +157,12 @@ def history_entry(m: ChatMessage) -> Json:
     if calls := [call for c in m.tool_calls or [] if (call := _replayed(c)) is not None]:
         entry["calls"] = [*calls]
     if m.citations:
-        entry["sources"] = [{"n": c.n, "documentId": c.document_id, "snippet": c.snippet} for c in m.citations]
+        entry["sources"] = [c.model_dump(mode="json", by_alias=True, include=SOURCE) for c in m.citations]
+        # A source does not say what found it, so a reply that also searched by a call names no bases: that search may
+        # have run on others, and its own call carries what it found. The key is one a person who may not read
+        # knowledge is never shown (chat_threads.KB_KEYS).
+        if bases and not any(_searched(c) for c in m.tool_calls or []):
+            entry["knowledgeBaseIds"] = [*bases]
     drawn = next((p for p in m.parts or [] if p.id == PLAN_PART), None)
     if drawn is not None and (left := plan_from_part(drawn.wire())) is not None:
         # A plan is a TypedDict of JSON values, stored on the history as it is.

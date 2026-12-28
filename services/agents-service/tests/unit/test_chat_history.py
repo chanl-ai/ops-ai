@@ -1,7 +1,7 @@
 """What a follow-up turn is given from the reply before it, by failure mode: the skill it loaded is lost, so it loads
 again; the records it read are lost, so it searches again; a failed call or the kernel's own tools are passed on as
-calls to a system; a large result is passed whole; a long input hides the answer; many calls with long inputs fill
-the request."""
+calls to a system; a large result is passed whole; a long input hides the answer; many calls with long inputs, or
+the passages of many answers, fill the request."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import Any, cast
 
 from ops_agents.api.chat_history import CALLS_CHARS, compacted, history_entry, within_limit
 from ops_agents.api.child_runs import run_outcome
-from ops_contracts.chat import ChatMessage, LoadedSkill, ToolCall
+from ops_contracts.chat import ChatMessage, Citation, LoadedSkill, ToolCall
 from ops_engine.store import RunRow
 
 
@@ -77,6 +77,19 @@ def test_many_calls_with_long_inputs_stay_within_a_fixed_size() -> None:
     short = call("count_cases", {"open": 3})
     [entry] = within_limit([{"role": "assistant", "content": "Done.", "calls": [*replayed(short, *long[:20])]}])
     assert cast(list[dict[str, Any]], entry["calls"])[0]["output"] == {"open": 3}, entry
+
+
+def test_the_passages_of_many_answers_share_the_size_of_the_calls() -> None:
+    cited = [
+        Citation(n=n, document_id=f"itm_{n}", title="Fees", section="1", version="v1", snippet="x" * 280)
+        for n in range(1, 11)
+    ]
+    reply = ChatMessage(id="m", role="assistant", content="Done [1].", at="t", citations=cited)
+    kept = within_limit([history_entry(reply, ["kb_fees"]) for _ in range(10)])
+    given = [bool(e.get("knowledgeBaseIds")) for e in kept]
+    assert given[-1] and not given[0], given
+    assert sum(len(json.dumps(e["sources"])) for e, sent in zip(kept, given, strict=True) if sent) < CALLS_CHARS + 2_000
+    assert all(len(cast(list[Any], e["sources"])) == 10 for e in kept), "an old number is still known, to be taken out"
 
 
 async def test_a_long_thread_reads_older_turns_as_one_summary_made_once_per_ten_messages() -> None:

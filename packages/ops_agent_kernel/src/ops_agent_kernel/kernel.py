@@ -17,7 +17,14 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
-from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, renumbered, states_no_answer
+from ops_contracts.knowledge_answer import (
+    cited_numbers,
+    numbered_block,
+    only_asks,
+    refusal_only,
+    renumbered,
+    states_no_answer,
+)
 from ops_contracts.skill_run import WORKFLOW_TOOL_PREFIX, SkillRunState, grant_token
 from ops_pii import only_placeholder
 from ops_service_kit.http import Json, JsonList, JsonValue
@@ -71,6 +78,7 @@ from .ports import (
 )
 from .structured import BUDGET_CODES, refusal_code
 from .types import (
+    CITED_CHARS,
     TOOL_SEARCH_ABOVE,
     ApprovedCall,
     BaseAnswer,
@@ -83,6 +91,7 @@ from .types import (
     LoadedSkill,
     ModeName,
     Passage,
+    PastSource,
     PendingCall,
     Plan,
     RanCall,
@@ -1401,8 +1410,11 @@ EARLIER_NUMBERED = 60
 def _said_before(transcript: list[TranscriptMessage], passages: list[Passage]) -> list[TranscriptMessage]:
     """The earlier messages as this turn may cite them. The passages their calls found are numbered on from the turn's
     own, and each [n] of an earlier reply gets the number its source has now, or is taken out when the source is not
-    in this request: the same number names another passage here."""
+    in this request: the same number names another passage here. A cited passage that was found beside the question
+    stands beside it again, where that reply's model read it, also when this turn found it too: without it there the
+    model reads its earlier answer as one with no source."""
     said: list[TranscriptMessage] = []
+    asked: int | None = None
     for m in transcript:
         calls = tuple(
             replace(c, output=_with_numbers(passages, cast(Json, c.output), EARLIER_NUMBERED))
@@ -1410,19 +1422,36 @@ def _said_before(transcript: list[TranscriptMessage], passages: list[Passage]) -
             else c
             for c in m.calls
         )
-        now = {
-            s.n: next(
-                (
-                    n
-                    for n, p in enumerate(passages, 1)
-                    if s.snippet and p.document_id == s.document_id and p.text.startswith(s.snippet)
-                ),
-                None,
-            )
-            for s in m.sources
-        }
+        now: dict[int, int | None] = {}
+        found: list[tuple[int, Passage]] = []
+        for s in m.sources:
+            n = _number_of(passages, s)
+            if s.found is not None:
+                if n is None and len(passages) < EARLIER_NUMBERED:
+                    passages.append(s.found)
+                    n = len(passages)
+                if n is not None:
+                    cut = "…" if len(s.snippet) >= CITED_CHARS else ""
+                    found.append((n, replace(s.found, text=s.found.text + cut)))
+            now[s.n] = n
+        if found and asked is not None:
+            question = said[asked]
+            said[asked] = replace(question, content=f"{numbered_block(found)}\n\n{question.content}")
+        if m.role == "user":
+            asked = len(said)
         said.append(replace(m, calls=calls, content=renumbered(m.content, now)))
     return said
+
+
+def _number_of(passages: list[Passage], s: PastSource) -> int | None:
+    return next(
+        (
+            n
+            for n, p in enumerate(passages, 1)
+            if s.snippet and p.document_id == s.document_id and p.text.startswith(s.snippet)
+        ),
+        None,
+    )
 
 
 def _masked_value(arguments: Json) -> str | None:

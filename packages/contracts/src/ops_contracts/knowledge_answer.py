@@ -32,9 +32,13 @@ def escape(content: str) -> str:
 
 def knowledge_block(passages: Sequence[BlockPassage], *, first: int = 1) -> str:
     """The passages numbered from `first`, the numbers an answer cites them by."""
+    return numbered_block(list(enumerate(passages, first)))
+
+
+def numbered_block(passages: Sequence[tuple[int, BlockPassage]]) -> str:
+    """The passages under the numbers given with them."""
     rows = [
-        f"[{i}] {escape(p.title)} — {escape(p.section)} (version {p.version}): {escape(p.text)}"
-        for i, p in enumerate(passages, first)
+        f"[{i}] {escape(p.title)} — {escape(p.section)} (version {p.version}): {escape(p.text)}" for i, p in passages
     ]
     return "<knowledge>\n" + "\n".join(rows) + "\n</knowledge>"
 

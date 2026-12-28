@@ -75,16 +75,31 @@ def _carried_skills(source: Sequence[Mapping[str, JsonValue]]) -> list[Json]:
 
 
 def _said(source: Sequence[Json], held: set[str], bases: set[str] | None) -> list[TranscriptMessage]:
-    """The earlier messages with the calls this turn may be sent again: those of a tool in `held`, and a knowledge
-    search only when it names the bases it ran on and each is in `bases` (None: every base of the team)."""
+    """The earlier messages with the calls and the found passages this turn may be sent again: the calls of a tool in
+    `held`, and what a knowledge search found, by a call or beside the question, only when the bases it ran on are
+    known and each is in `bases` (None: every base of the team)."""
+
+    def readable(ran_on: JsonValue) -> bool:
+        return bases is None or (isinstance(ran_on, list) and bool(ran_on) and {str(b) for b in ran_on} <= bases)
 
     def may(call: Json) -> bool:
         if call["name"] not in held:
             return False
-        if call["name"] != SEARCH_KNOWLEDGE or bases is None:
-            return True
-        ran_on = {str(b) for b in cast(JsonList, cast(Json, call["input"]).get("collections") or [])}
-        return bool(ran_on) and ran_on <= bases
+        return call["name"] != SEARCH_KNOWLEDGE or readable(cast(Json, call["input"]).get("collections"))
+
+    def cited(s: Json, sent: bool) -> PastSource:
+        document, snippet = str(s["documentId"]), str(s["snippet"])
+        found = Passage(
+            document,
+            str(s.get("title") or ""),
+            str(s.get("section") or ""),
+            str(s.get("version") or ""),
+            snippet,
+            "",
+            cast("int | None", s.get("page")),
+            cast("int | None", s.get("pieceNumber")),
+        )
+        return PastSource(cast(int, s["n"]), document, snippet, found if sent and snippet else None)
 
     return [
         TranscriptMessage(
@@ -96,7 +111,8 @@ def _said(source: Sequence[Json], held: set[str], bases: set[str] | None) -> lis
                 if may(c)
             ),
             tuple(
-                PastSource(cast(int, s["n"]), str(s["documentId"]), str(s["snippet"]))
+                # An attached file's pages are sent with every turn while it is attached.
+                cited(s, bool(m.get("knowledgeBaseIds")) and readable(m["knowledgeBaseIds"]) and not s.get("fileId"))
                 for s in cast(list[Json], m.get("sources") or [])
             ),
         )
@@ -187,7 +203,7 @@ class AgentState(TypedDict):
     # Set by a chat run: the transcript to answer from (earlier turns minus superseded ones) and who asked, which
     # the approval carries so the reviewer's requester check can refuse the asker.
     # Each assistant entry may carry the skills that turn loaded (`skills`), its tool calls (`calls`) and what it cited
-    # (`sources`), as api/chat_history.py builds them.
+    # (`sources`, `knowledgeBaseIds`), as api/chat_history.py builds them.
     history: NotRequired[list[Json] | None]
     requested_by: NotRequired[str | None]
     # Set by a chat run only: the person in the conversation, who the agent may ask a question (kernel ask.py). A
@@ -373,6 +389,7 @@ def build(
         # another's results: all read the text only.
         shared = any(aid != a.id for aid in state.get("loop_states") or {})
         held = set[str]() if shared else {t.name for t in tools}
+        readable = set[str]() if shared else None if a.all_team_knowledge else set(bases)
         attached = [
             Passage(
                 cast(str, p["documentId"]),
@@ -401,7 +418,7 @@ def build(
             loop=a.loop_settings(),
             asker=state.get("asker") or None,
             tools=tools,
-            transcript=_said(source, held, None if a.all_team_knowledge else set(bases)),
+            transcript=_said(source, held, readable),
             carried_skills=carried,
             carried_plan=open_plan,
             carried_run=_carried_run(source),

@@ -328,13 +328,20 @@ class PastCall:
     output: Any
 
 
+# How much of a cited passage's text is stored with the reply that cites it.
+CITED_CHARS = 280
+
+
 @dataclass(frozen=True)
 class PastSource:
-    """A source an earlier reply cited as [n]: its document, and how the cited passage's text starts."""
+    """A source an earlier reply cited as [n]: its document, and how the cited passage's text starts (CITED_CHARS).
+    `found`: that start as a passage, when it was found beside the question and may be sent again; None for one a call
+    brought, which its call carries, and for one this turn may not be sent."""
 
     n: int
     document_id: str
     snippet: str
+    found: Passage | None = None
 
 
 @dataclass(frozen=True)

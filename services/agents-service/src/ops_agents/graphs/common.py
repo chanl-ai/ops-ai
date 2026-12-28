@@ -28,6 +28,7 @@ from ops_agent_kernel.events import (
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolExecutor, ToolOutcome
 from ops_agent_kernel.types import (
+    CITED_CHARS,
     Access,
     AgentSettings,
     EarlierRun,
@@ -471,7 +472,7 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                             **({"pieceNumber": r.passage.piece_number} if r.passage.piece_number else {}),
                             # An attached file opens in Files; every other passage is a knowledge item.
                             **({"fileId": r.passage.document_id} if r.passage.kb_id == ATTACHMENT_KB else {}),
-                            "snippet": r.passage.text[:280],
+                            "snippet": r.passage.text[:CITED_CHARS],
                         }
                         for r in refs
                     ],

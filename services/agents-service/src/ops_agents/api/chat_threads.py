@@ -18,7 +18,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, cast
 
-from pydantic import ConfigDict, TypeAdapter
+from pydantic import ConfigDict, Field, TypeAdapter
 
 from ops_access import can
 from ops_agent_kernel import plan as planner
@@ -150,6 +150,10 @@ class MessageDraft(ChatMessage):
     subclasses."""
 
     model_config = ConfigDict(frozen=False)
+
+    # The bases the turn could search beside its question, for the next turn's own check. Never part of a reply:
+    # `settings` names them only to a person who may read knowledge (seen_by).
+    searched_bases: list[str] = Field(default_factory=list[str], exclude=True)
 
 
 def _worth_more_thought(m: MessageDraft) -> bool:
@@ -744,6 +748,7 @@ async def _thread_messages(
         if run.kind in ASKED_KINDS and given.get("settings"):
             settings = EffectiveSettings.model_validate(given["settings"])
             reply.settings = seen_by(me, settings) if me is not None else settings
+            reply.searched_bases = settings.knowledge_base_ids
         if given.get("agent_id"):
             # Who answered, so a reload after a handover still credits the agent that wrote each reply.
             answered = rt.catalog.agent_in_flight(str(given["agent_id"]))
