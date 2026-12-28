@@ -245,6 +245,27 @@ def test_deployed_report_fails_on_a_row_marked_safe_that_is_not(tmp_path: Path) 
     assert done.returncode == 1 and "marked safe but not safe: uc-901 api" in done.stdout, done.stdout + done.stderr
 
 
+def test_deployed_report_fails_on_a_marked_ui_script_that_imports_a_local_address(tmp_path: Path) -> None:
+    """The address sits in the shared file, so the script's own text names none."""
+    area = tmp_path / "docs/usecases/area/scripts"
+    area.mkdir(parents=True)
+    (tmp_path / "docs/usecases/README.md").write_text(
+        "| Id | Service | Title | Layers | Status | Deployed |\n|---|---|---|---|---|---|\n"
+        "| uc-901 | console | t | ui | passing | safe |\n| uc-902 | console | t | ui | passing | safe |\n"
+    )
+    body = "const T = uiTarget('builder', {});\nT.cleanUp();\n"
+    (area / "test-uc-901-ui.mjs").write_text("import { agents, until } from '../../lib/workflow_ui.mjs';\n" + body)
+    (area / "test-uc-902-ui.mjs").write_text("import { until } from '../../lib/workflow_ui.mjs';\n" + body)
+    done = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/check_usecases.py"), "--root", str(tmp_path), "--deployed"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 1 and "uc-901 ui" in done.stdout, done.stdout + done.stderr
+    assert "uc-902 ui" not in done.stdout, "a helper that takes its address from the caller is fine"
+
+
 def test_deployed_report_never_calls_a_script_that_makes_the_model_answer_safe(tmp_path: Path) -> None:
     """A script that posts a chat message was reported safe, though the harness refuses it on a deployed host."""
     area = tmp_path / "docs/usecases/area/scripts"
