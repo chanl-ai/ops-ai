@@ -12,7 +12,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_access import POLICIES
+from ops_access import POLICIES, SECURITY_TEAM_ACTIONS
 from ops_access.policies import BY_KEY, KINDS
 from ops_identity import dev_service_signer
 from ops_identity.testing import service_token
@@ -99,6 +99,8 @@ async def audit(engine: AsyncEngine, t: str) -> list[tuple[str, str, dict[str, o
 
 async def test_a_new_workspace_has_every_policy_open_but_the_ai_uses_which_start_off(engine: AsyncEngine) -> None:
     assert {p.key: p.default for p in POLICIES} == DEFAULTS
+    # The console opens a policy on any grant of its cell that counts, so a team's own rule names no Security team cell.
+    assert not [p.key for p in POLICIES if p.held_in == "team" and p.changed_by in SECURITY_TEAM_ACTIONS]
     assert await PolicyStore(TenantDb(engine)).values(await tenant(engine)) == DEFAULTS
     # Per team, and no team named: no team has them until it turns them on.
     assert all(BY_KEY[k].per_team and DEFAULTS[k] == {} for k in OFF_UNTIL_ON)
