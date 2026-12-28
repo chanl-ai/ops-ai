@@ -85,8 +85,8 @@ STORED_ROLE = {name: stored for stored, name in MEMBER_ROLE_TO_BUILTIN.items()}
 
 # What the assistant tells the admin after an invite: chat shows no link, the Access page does.
 INVITE_LINK = (
-    "The link is on the Access page: invite them there again to make one to pass on, and choose their role again, "
-    "since they get the role chosen there. A link made before stops working."
+    "Make the link on the Access page: invite them there again and choose their role again, since they get the role "
+    "chosen there. A link made before stops working."
 )
 
 
@@ -99,9 +99,11 @@ def _invite(args: Json) -> tuple[str, Json]:
 def _invited(args: Json, reply: Json) -> Json:
     """Who was invited and as what, who was not and why, and where an invite's link is had."""
     emails = [i["email"] for i in cast(list[Json], reply.get("invites") or [])]
-    skipped = [{"email": s["email"], "reason": s["reason"]} for s in cast(list[Json], reply.get("skipped") or [])]
+    # The invites are made by now, so a skipped person the reply gives no email for is still answered, by the reason.
+    said = cast(list[Json], reply.get("skipped") or [])
+    skipped = [{k: s[k] for k in ("email", "reason") if s.get(k)} for s in said]
     answer = {"role": args.get("role"), "invited": emails, "notInvited": skipped}
-    pending = bool(emails) or any(s["reason"] == "already_invited" for s in skipped)
+    pending = bool(emails) or any(s.get("reason") == "already_invited" for s in skipped)
     return cast(Json, answer | ({"link": INVITE_LINK} if pending else {}))
 
 

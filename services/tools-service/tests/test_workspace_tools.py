@@ -137,6 +137,26 @@ async def test_an_invites_answer_names_who_was_invited_and_who_was_skipped_and_n
     }
 
 
+async def test_an_invites_answer_says_who_was_invited_when_a_skipped_person_comes_without_an_email() -> None:
+    reply = {
+        "updated": ["mem_1"],
+        "skipped": [{"id": "mem_2", "reason": "already_member"}],
+        "invites": [{"memberId": "mem_1", "email": "sam@bank.test", "token": "inv_one_use"}],
+    }
+    out = await runner(Upstream(reply)).run(
+        "invite_people",
+        {"emails": ["sam@bank.test", "ana@bank.test"], "role": "viewer"},
+        key="k",
+        caller=caller(person("admin", [("access", "create", "all")])),
+    )
+    assert out.ok and out.output == {
+        "role": "viewer",
+        "invited": ["sam@bank.test"],
+        "notInvited": [{"reason": "already_member"}],
+        "link": INVITE_LINK,
+    }
+
+
 def test_every_platform_tool_asks_only_for_rights_its_service_may_carry() -> None:
     """The service a tool calls refuses a token that holds a right outside this service's list."""
     asks = {o.name: o.cells for o in (*OPERATIONS, *PROMPTS.values())} | {"start_workflow": RUN_WORKFLOW}
