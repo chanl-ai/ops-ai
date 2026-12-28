@@ -38,7 +38,7 @@ settings class in `ops_service_kit`. Locally a gitignored `.env` (contract: `.en
 | `OPS_GATEWAY_URL` | unset | Set: write tools and `send_reply` go through tools-service. Unset: tools run in process |
 | `OPS_REVIEW_TOKEN_TTL_SECONDS` | 900 | Approval token lifetime |
 | `OPS_MODEL_ALIAS` | `gpt-5.5` | Chat model; a `claude-*` alias selects Anthropic |
-| `OPS_TURN_DEADLINE_SECONDS` | 120 | Upper bound on one chat turn |
+| `OPS_TURN_DEADLINE_SECONDS` | 120 | Longest one chat reply may take, its model calls, tools and waits together. At the limit the reply stops and says so. One model call still has its own limits: 60 seconds for a provider to answer, and a retry within `OPS_MODELS_CALL_DEADLINE_S` |
 | `OPS_PRICES` | `{}` | Model prices per million tokens by alias, as JSON (`{"gpt-5.5": {"input": "1.25", "output": "10"}}`). An alias with no entry costs zero |
 
 ## Health and logs

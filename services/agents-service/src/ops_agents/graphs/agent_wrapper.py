@@ -396,6 +396,7 @@ def build(
             # gets the agent's passages when they match, and finding none is not a no-answer.
             knowledge_asked=bool(chosen.get("kb_ids")) or bool(attached),
             today=today(state.get("time_zone"), at),
+            deadline_seconds=deps.turn_deadline_s,
         )
         # The agent is the actor of every call its turn makes, in the gateway's log, on the accounts it and the chat
         # chose.
@@ -511,6 +512,7 @@ def build(
                 deps, state.get("sent_at"), interrupt_from_state(state.get("pending") or {}).plan
             ),
             today=today(state.get("time_zone"), at),
+            deadline_seconds=deps.turn_deadline_s,
         )
         with (
             acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)),

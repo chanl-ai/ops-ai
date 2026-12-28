@@ -437,6 +437,7 @@ async def open_runtime(
                 apps=rt.apps_line,
                 ops=OpsReads(rt),
                 chat_files=ChatFiles(rt),
+                turn_deadline_s=settings.turn_deadline_seconds,
                 tools=directory,
                 held_agents=AgentRegistry(db),
             )

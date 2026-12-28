@@ -1,36 +1,44 @@
 """Long files in a chat, by failure mode: the list of the chat's files naming one the person may not read, or counting
 it; the list offered to an agent that reads no files; a reply that read a long file to its end still saying only part
-of it was read. files-service and documents-service are their clients' fakes."""
+of it was read; a reply ending at 120 seconds whatever the setting says, or ending at the limit without saying so.
+files-service and documents-service are their clients' fakes."""
 
 from __future__ import annotations
 
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
 
 from ops_agent_kernel.testing import ToolCall as Call
-from ops_agent_kernel.types import AttachedFile
+from ops_agent_kernel.types import AttachedFile, TurnRequest, TurnResult
 from ops_agents.api import chat_files
 from ops_agents.api.auth import Principal
 from ops_agents.api.chat_attachments import not_read_whole
 from ops_agents.api.chat_files import ChatFiles
 from ops_agents.api.child_runs import acting_for
 from ops_agents.api.deps import Runtime
-from ops_agents.graphs.common import CHAT_FILES_TOOL
+from ops_agents.graphs import agent_wrapper
+from ops_agents.graphs.common import CHAT_FILES_TOOL, kernel_turn
 from ops_agents.store.tenancy import tenant_scope
 from ops_contracts.chat import ToolCall
+from ops_service_kit.settings import Settings
 from tests.api.test_chat import new_thread
 from tests.api.test_chat_attachments import Rig, rig  # noqa: F401  # pyright: ignore[reportUnusedImport] - fixture
 from tests.api.test_chat_on_graph import stack  # noqa: F401  # pyright: ignore[reportUnusedImport] - fixture
 from tests.api.test_chat_workflow_runs import (  # noqa: F401
     AGENT,
+    WRITE,
     Lines,
+    card,
     chat,
     hold,
     model,  # pyright: ignore[reportUnusedImport] - fixture
     say,
 )
+from tests.conftest import SEED, FakeGraphModels, empty_engine, started
 
 PAGES = ["First page.", "Last page: the parties settle at 4,317.20."]
 
@@ -123,3 +131,44 @@ def test_a_reply_says_only_part_was_read_until_it_read_the_file_to_its_end(
     cut = [AttachedFile("fil_1", "paper.pdf", shown=24, length=60)]
     notes = not_read_whole(cut, [_read({"fileId": "fil_1", **a}) for a in answers])
     assert bool(notes) is said and all("Only part of paper.pdf was read" in n for n in notes), notes
+
+
+@asynccontextmanager
+async def _limited(database_url: str, seconds: float) -> AsyncGenerator[tuple[AsyncClient, Runtime]]:
+    """The service with OPS_TURN_DEADLINE_SECONDS set to `seconds`."""
+    settings = Settings(database_url=database_url, seed_dir=SEED, turn_deadline_seconds=seconds)
+    async with empty_engine(database_url) as engine, started(engine, settings, FakeGraphModels()) as (app, c):
+        yield c, app.state.runtime
+
+
+async def test_a_reply_and_the_one_that_goes_on_after_an_approval_have_the_time_the_setting_gives(
+    database_url: str,
+    model: Lines,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    given: dict[str, float] = {}
+
+    async def seen(node: str, req: TurnRequest, *rest: Any) -> TurnResult:
+        given[node] = req.deadline_seconds
+        return await kernel_turn(node, req, *rest)
+
+    monkeypatch.setattr(agent_wrapper, "kernel_turn", seen)
+    async with _limited(database_url, 200) as (c, _):
+        tid = await chat(c)
+        model.then([WRITE], "Asked for it.")
+        url, _ = card(await say(c, tid, "Ask for the document."), "approval")
+        decided = await c.post(f"/chat/threads/{tid}{url}", json={"type": "approve"})
+        assert decided.status_code == 200, decided.text
+    assert given == {"agent": 200, "resume": 200}
+
+
+async def test_a_reply_that_reaches_the_limit_ends_there_and_says_so_on_the_stream_and_when_reloaded(
+    database_url: str,
+) -> None:
+    async with _limited(database_url, 1) as (c, _):
+        tid = await chat(c)
+        events = await say(c, tid, "Say hello (hold 5 seconds)")
+        said = "The reply took longer than 1 seconds and was stopped."
+        assert events[-1]["type"] == "error" and events[-1]["message"] == said, events[-1]
+        saved = (await c.get(f"/chat/threads/{tid}")).json()["data"]["messages"][-1]
+        assert saved["error"] == said, saved

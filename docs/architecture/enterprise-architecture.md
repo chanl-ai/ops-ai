@@ -353,7 +353,7 @@ Configuration comes from the process environment through one settings class per 
 | `OPS_LEASE_TTL_SECONDS` | 15 | Time before another process takes over a stopped run |
 | `OPS_SWEEP_INTERVAL_SECONDS` | 3 | How often each process checks for expired leases |
 | `OPS_REVIEW_TOKEN_TTL_SECONDS` | 900 | Approval token lifetime |
-| `OPS_TURN_DEADLINE_SECONDS` | 120 | Upper bound on one chat turn |
+| `OPS_TURN_DEADLINE_SECONDS` | 120 | Longest one chat reply may take, its model calls, tools and waits together. At the limit the reply stops and says so. One model call still has its own limits: 60 seconds for a provider to answer, and a retry within `OPS_MODELS_CALL_DEADLINE_S` |
 | `OPS_PRICES` | empty | Model prices per million tokens by alias, used for cost and budgets |
 
 ### Health and what to watch

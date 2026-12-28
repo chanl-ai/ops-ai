@@ -28,6 +28,7 @@ from ops_agent_kernel.events import (
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolExecutor, ToolOutcome
 from ops_agent_kernel.types import (
+    TURN_DEADLINE_S,
     Access,
     AgentSettings,
     EarlierRun,
@@ -140,6 +141,8 @@ class GraphDeps:
     apps: AppsRunner | None = None
     # The Ops tools for the team's default agent; None offers none.
     ops: OpsRunner | None = None
+    # How long one chat reply may take (OPS_TURN_DEADLINE_SECONDS), its model calls, tools and waits together.
+    turn_deadline_s: float = TURN_DEADLINE_S
     # Lists the files attached in the running chat; None offers no list.
     chat_files: ChatFilesRunner | None = None
     # Which agents the run's tenant holds (the agent registry); None checks nothing (unit tests).
