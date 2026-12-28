@@ -640,11 +640,12 @@ class RunStore:
 
     async def _children_left(self, c: Any, run_id: str) -> str | None:
         """waiting when a run this one started waits on a person, running when one is otherwise unfinished. Each is
-        an EXISTS on (tenant_id, created_by, status), so a parent with many runs is not reread on every change."""
+        an EXISTS on (tenant_id, created_by, status), so a parent with many runs is not reread on every change. It
+        stands in the WHERE, since SQL Server takes no EXISTS in a select list."""
         r = engine_runs
         mine = sa.and_(r.c.tenant_id == self.tx.tenant(), team_visible(r), r.c.created_by == f"{CHILD_PREFIX}{run_id}")
         for status, among in (("waiting", ["waiting"]), ("running", ["queued", "running"])):
-            if await c.scalar(sa.select(sa.exists().where(mine, r.c.status.in_(among)))):
+            if await c.scalar(sa.select(sa.literal(1)).where(sa.exists().where(mine, r.c.status.in_(among)))):
                 return status
         return None
 

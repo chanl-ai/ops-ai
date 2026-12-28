@@ -28,6 +28,7 @@
       "tests/engine/test_answers_kept.py",
       "tests/engine/test_approved_write_sent_again.py",
       "tests/engine/test_worker_lost_after_a_wait.py",
+      "tests/engine/test_run_reaches_its_end.py",
       "tests/api/test_workflow_publish_agent_steps.py",
       "tests/api/test_agent_changes_every_field.py",
       "tests/api/test_publish_requests_left_behind.py",
