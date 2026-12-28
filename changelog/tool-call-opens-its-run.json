@@ -1,0 +1,1 @@
+{"date":"2026-12-28","title":"A tool call links to its run","description":"In the tool call log, a call from a workflow or a chat now links to the run or chat that made it.","tag":"fix"}

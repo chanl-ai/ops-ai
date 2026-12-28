@@ -131,7 +131,11 @@ await withUiStack(
         await page.getByRole('button', { name: /^Sign in/ }).first().click();
         await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
         await page.goto(`${consoleUrl}/workflows/definitions/customer_hold`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await page.locator('[data-testid="definition-node"][data-node-id="case"]').dblclick({ timeout: 60_000 });
+        // The step opens to the right of the canvas's edge. Fitted first, both presses of the double click land on it.
+        const caseStep = page.locator('[data-testid="definition-node"][data-node-id="case"]');
+        await caseStep.waitFor({ timeout: 60_000 });
+        await page.getByRole('button', { name: 'Fit to view' }).click();
+        await caseStep.dblclick({ timeout: 60_000 });
         const shown = (await page.locator('[data-field$="-priority"]').first().innerText({ timeout: 30_000 })).trim();
         check('6 the editor shows the case priority as a choice', shown === 'High', { shown });
       });

@@ -437,8 +437,9 @@ async def test_an_install_block_takes_the_dialects_key_lock_and_nothing_written_
     await asyncio.wait_for(asyncio.gather(one, two), 10)
     assert order == ["first locked", "first ends", "second locked"]
     applock = (
-        "DECLARE @granted int; EXEC @granted = sp_getapplock @Resource = 'k', @LockMode = 'Exclusive', "
-        "@LockOwner = 'Transaction', @LockTimeout = -1; "
+        "DECLARE @granted int, @wait int = @@LOCK_TIMEOUT; "
+        "EXEC @granted = sp_getapplock @Resource = 'k', @LockMode = 'Exclusive', "
+        "@LockOwner = 'Transaction', @LockTimeout = @wait; "
         "IF @granted < 0 THROW 51000, 'ops_store.lock_key: lock not granted', 1;"
     )
     refused: list[sa.Executable] = [
