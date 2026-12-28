@@ -18,7 +18,7 @@ from typing import Any, cast
 import pytest
 from httpx import AsyncClient
 
-from ops_agent_kernel import kernel
+from ops_agent_kernel import types
 from ops_agents.api import hitl_facade
 from ops_agents.api.runs import config, pending, resolve
 from ops_agents.store.reviews import ReviewStore
@@ -201,7 +201,7 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
 ) -> None:
     _twice(monkeypatch, "place_wire_hold", "reason")
 
-    class SecondStop(kernel.Interrupt):
+    class SecondStop(types.Interrupt):
         """The second stop asks in other words, as a stop on another tool would."""
 
         def __init__(self, **kw: Any) -> None:
@@ -209,7 +209,7 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
                 kw["needed"] = "Approval to run freeze_account"
             super().__init__(**kw)
 
-    monkeypatch.setattr(kernel, "Interrupt", SecondStop)
+    monkeypatch.setattr("ops_agent_kernel.kernel.Interrupt", SecondStop)
     c, rt = stack
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
     thread = str((await start(c, VIEWER))["id"])
