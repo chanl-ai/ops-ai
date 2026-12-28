@@ -743,7 +743,8 @@ def test_a_hung_sql_server_run_prints_the_hang_report_after_any_number_of_failur
     uv.write_text(f'#!/bin/sh\n[ "$2" = pytest ] || exit 0\ncat "{tmp_path}/pytest.txt"\nexit 1\n')
     uv.chmod(0o755)
     name = "The service's store tests on both databases"
-    step = next(s for s in _ci_job("store-mssql")["steps"] if s.get("name") == name)
+    action = yaml.safe_load((ROOT / ".github/actions/store-mssql/action.yml").read_text())
+    step = next(s for s in action["runs"]["steps"] if s.get("name") == name)
     env = {
         **os.environ,
         "PATH": f"{uv.parent}:{os.environ['PATH']}",
