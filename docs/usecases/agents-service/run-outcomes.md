@@ -3,8 +3,8 @@
 Status: current. Id: `uc-567`. Service: `agents-service`. Layers: api, ui.
 
 A workflow run either finishes, fails with a reason, or shows as Stuck with the reason and Retry and Cancel. A write
-step whose result is uncertain fails the run at once and is never sent again; an outage of tools-service is retried
-until it is back; a run nothing is working on is marked Stuck by the reconciler, and Retry carries it on from its last
+step whose result is uncertain fails the run at once and is never sent again; an outage of tools-service of up
+to a minute is waited out, and an approved change then goes out once under its approval; a run nothing is working on is marked Stuck by the reconciler, and Retry carries it on from its last
 recorded step without sending a recorded write twice. Human Tasks lists every waiting run, and an email whose run will
 not start is set aside so the mail after it is read, with Run again on its row.
 
@@ -18,6 +18,7 @@ not start is set aside so the mail after it is read, with Run again on its row.
 | S4 | An email whose run will not start is set aside so the mail after it is read, and Run again on Activity starts it | ui | 7-8 | 8 |
 | S5 | A write whose answer never came fails the run at once with the reason and is sent once | api | 11 | 11 |
 | S6 | A run meeting a tools-service outage waits and finishes once it is back | api | 12 | 12 |
+| S10 | An approved change whose first send meets an outage goes out under its approval, once | api | 12 | 12 |
 | S7 | A run whose worker keeps dying is Stuck, and Retry carries it on without writing twice | api | 13 | 13 |
 | S8 | Human Tasks lists a waiting run older than the newest 200 | api | 14 | 14 |
 | S9 | A set-aside email is run again once, and its kept copy is gone after | api | 15 | 15 |
@@ -47,6 +48,7 @@ not start is set aside so the mail after it is read, with Run again on its row.
 | 8 | James opens Activity, presses Run again on the set-aside row and confirms | The dialog asks first; after Confirm the page says the run started, and the run reads `succeeded` |
 | 11 | (api, a test run) A note write whose mock answer is a timeout: the call left tools-service and no answer came | The run fails at once; its error says the write may have run; Executions shows one call, failed |
 | 12 | (api) tools-service stops; a run's lookup meets the outage; tools-service starts again 3 s later | The run waits (queued or running) and then ends at Found |
+| 12 | (api) The same outage meets a hold that a person approved just before it | The hold goes out under that approval once tools-service is back, and the bank has it once |
 | 13 | (api) A run writes a note, then 7 workers in turn die on its lookup; an 8th worker with a 2 s reconciler starts; Retry | Stuck with "stopped 6 times"; after Retry it ends at Found and the bank has its note once |
 | 14 | (api) One run waits on a person, then 200 newer runs of the workflow start | Human Tasks lists the first run's task |
 | 15 | (api) Two emails to a GreenMail mailbox, the first with the failing subject; then Run again on the set-aside one, twice | 2 `start_failed` then `set_aside` for the first, `started` for the second; Run again answers 202, then 404 |

@@ -4,7 +4,7 @@ email attachments, and GreenMail for the mailbox; workers are `python -m ops_age
 starts, stops and lets die. No model call is made.
 
 A write whose answer never came fails the run at once and is not sent again; tools-service stopped mid-run and started
-again leaves the run to finish; a run whose worker keeps dying is marked Stuck and Retry carries it on without a second
+again leaves the run to finish, and an approved write goes out once; a run whose worker keeps dying is marked Stuck and Retry carries it on without a second
 write; Human Tasks lists a run older than the newest 200; and an email whose run will not start is set aside so the mail
 after it is read, then Run again starts it."""
 
@@ -100,9 +100,15 @@ REVIEW = {
     "name": "Check",
     "parameters": {"title": "Check"},
 }
+HOLD = tool("hold", "place_hold", {"account_id": "$.input.accountId", "amount": 1, "reason": "$.input.text"})
+HOLD["parameters"]["approvedBy"] = "check"
+CHECK = REVIEW | {"id": "check", "parameters": {"title": "Place the hold", "approves": "hold"}}
+# The run reads the account back at its end, so its holds are what the bank took.
+ACCOUNT = tool("account", "get_account", {"account_id": "$.input.accountId"})
 FLOWS = {
     "uncertain": flow(f"uc567_uncertain_{RUN}", [NOTE], {"ok": "noted"}),
     "outage": flow(f"uc567_outage_{RUN}", [LOOKUP], {"ok": "found"}),
+    "approved": flow(f"uc567_approved_{RUN}", [CHECK, HOLD, ACCOUNT], {"ok": "held"}),
     "stuck": flow(f"uc567_stuck_{RUN}", [NOTE, LOOKUP, NOTES], {"ok": "found"}),
     "tasks": flow(f"uc567_tasks_{RUN}", [REVIEW], {"ok": "checked"}),
 }
@@ -189,6 +195,12 @@ def notes_held(run: dict[str, Any], text: str) -> int:
     return sum(1 for n in rows if isinstance(n, dict) and n.get("text") == text) if isinstance(rows, list) else -1
 
 
+def holds_held(run: dict[str, Any], reason: str) -> int:
+    """How many holds with `reason` the bank had on the account when the run read it at its end."""
+    account = next((x for x in run.get("steps", []) if x.get("nodeId") == "account"), {}).get("output") or {}
+    return sum(1 for h in account.get("holds") or [] if h.get("reason") == reason)
+
+
 def bank_module(gw: httpx.Client, host: str) -> str:
     """The core bank's operations as one published module: reads from GET, and the note write runs at once."""
     source = {"kind": "openapi", "specUrl": f"https://{host}/openapi.json"}
@@ -256,7 +268,7 @@ def main() -> None:
         gw.post("/v1/secrets", json={"name": MAIL_SECRET, "value": "any", "teamId": "team_ops"}, headers=OPS)
         bank_module(gw, bank["host"])
         published = {k: publish(api, d) for k, d in FLOWS.items()}
-        check("setup the four workflows go live", set(published.values()) == {"approved"}, published)
+        check("setup the five workflows go live", set(published.values()) == {"approved"}, published)
 
         # 11. A note write whose answer never came (a test run, the mock times out after the call left tools-service):
         # the run fails at once with the reason, and the note is not sent again.
@@ -275,7 +287,13 @@ def main() -> None:
             [c.get("status") for c in sent],
         )
 
-        # 12. tools-service stops; a run's read meets the outage, and tools-service starts again within the backoff.
+        # 12. tools-service stops; a run's read and another run's approved hold meet the outage, and tools-service starts
+        # again within the backoff. The hold is approved while no worker runs, so its first try falls in the outage.
+        reason = f"approved {RUN}"
+        with worker("asking"):
+            approved = start(api, "approved", {"accountId": "CHQ-2219", "text": reason})
+            until(ended(api, approved, "waiting"), 60)
+        decided = api.post(f"/reviews/{approved}/decision", json={"decision": "approved"}, headers=MAYA)
         tools_on.close()
         with worker("two"):
             outage = start(api, "outage", {"customerId": "CUS-1001"})
@@ -283,11 +301,21 @@ def main() -> None:
             down = run_of(api, outage).get("status")
             gw = stack.enter_context(tools(settings, approval_rules=True))
             done = until(ended(api, outage), 120) or {}
+            until(ended(api, approved), 120)
         tries = [s for s in run_of(api, outage).get("steps", []) if s.get("nodeId") == "lookup"]
         check(
             "12 a run meeting a tools-service outage waits and finishes once it is back",
             down in ("queued", "running") and done.get("outcome") == "found",
             {"while_down": down, "status": done.get("status"), "outcome": done.get("outcome"), "lookup": tries[:2]},
+        )
+
+        held = run_of(api, approved)
+        sent = [s for s in held.get("steps", []) if s.get("nodeId") == "hold"]
+        check(
+            "12 an approved change that met the outage goes out under its approval, once",
+            decided.status_code == 200 and held.get("outcome") == "held" and holds_held(held, reason) == 1,
+            {"decided": decided.status_code, "outcome": held.get("outcome"), "holds": holds_held(held, reason)}
+            | {"tries": [(s.get("status"), s.get("error")) for s in sent]},
         )
 
         # 13. A worker that dies on the lookup every time: 7 workers in turn; the 8th leaves the run, and the reconciler
