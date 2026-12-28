@@ -15,6 +15,11 @@ the file by its number. The file is a two-page scan made by the script: no text 
 | S2 | The banker asks what a replacement card costs and the answer cites page 2 of the scan | api | 3 | 3 |
 | S3 | The scan was read once, with OCR, by documents-service | api | 4 | 4 |
 | S4 | In the console the banker attaches a one-page scan, asks about it, and sees the answer cite its page | ui | 1 | 1 |
+| S5 | The banker attaches a folder of papers, pictures and a subfolder: the papers go in once, and the pictures are named | ui | 2 | 2 |
+| S6 | A folder with nothing the chat takes, or an empty one, says so | ui | 3 | 3 |
+| S7 | A folder with more files than a message takes adds its first ones by name and names the rest | ui | 4 | 4 |
+| S8 | On a phone a full message keeps Send in view, opens to its names, and goes out | ui | 5 | 5 |
+| S9 | The connection drops while a folder uploads, and the banker sends the missing files again | ui | 6 | 6 |
 
 ## Preconditions
 

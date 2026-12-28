@@ -54,7 +54,7 @@ await withUiStack(
         const uploads = [];
         page.on('response', (r) => /\/v1\/files\/uploads/.test(r.url()) && uploads.push(`${r.request().method()} ${new URL(r.url()).pathname.replace(/fil_\w+/, 'fil_…')} ${r.status()}`));
         await page.getByTestId('chat-attach').click();
-        await page.getByRole('dialog').locator('input[type="file"]').setInputFiles({ name: NOTICE, mimeType: 'application/pdf', buffer: notice });
+        await page.getByRole('dialog').locator('input[type="file"]').first().setInputFiles({ name: NOTICE, mimeType: 'application/pdf', buffer: notice });
         await page.getByRole('dialog').locator('[data-phase="ready"]').first().waitFor({ timeout: 60_000 });
         await page.getByTestId('add-documents-submit').click();
         await page.getByTestId('chat-attached-file').first().waitFor({ timeout: 60_000 });
@@ -110,7 +110,7 @@ await withUiStack(
         await limits;
         await page.waitForTimeout(500);
         await page.getByTestId('chat-attach').click();
-        await page.getByRole('dialog').locator('input[type="file"]').setInputFiles({ name: 'bundle.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\x03\x04') });
+        await page.getByRole('dialog').locator('input[type="file"]').first().setInputFiles({ name: 'bundle.zip', mimeType: 'application/zip', buffer: Buffer.from('PK\x03\x04') });
         const chip = page.getByRole('dialog').locator('[data-phase="error"], [data-phase="blocked"]').first();
         await chip.waitFor({ timeout: 30_000 });
         const said = await chip.innerText();
