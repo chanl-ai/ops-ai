@@ -25,7 +25,7 @@ code are in [identity-and-tenancy.md](identity-and-tenancy.md).
 |---|---|
 | The approval interrupt is its own node, before any side effect, so resume never re-runs a write | In code |
 | Decide is the only door for a policy-owned interrupt; `runs` answers 409 for it | In code. `POST /reviews/{threadId}/decision` records the decision keyed by the interrupt id, then resumes; a repeat with the same decision resumes at most once (uc-008). `POST /v1/threads/{id}/runs/stream` answers 409 `resume_via_review` for a review-owned step (`services/agents-service/src/ops_agents/api/routers/graphs.py:358-363`) |
-| One signed approval token per action, bound to one call's input hash | In code ([token facts](identity-and-tenancy.md#approval-and-step-up-token-facts)) |
+| One signed approval token per action, bound to one call's input hash | In code ([token facts](identity-and-tenancy.md#approval-and-step-up-token-facts)). A plan and a question to a helper agent are no calls of the tools service, so approving one takes no token (`hitl_facade.sent_by_tools`) |
 | Any edit to the input after approval invalidates every approval of it | In code: only approvals with the current hash count |
 | The requester cannot decide | The Approvals · decide cell decides (Admin only by default, so anyone else's own request waits for someone else; register row E62), and a step's `notDecidedBy` carries the people it excludes. Today, in code for workflow reviews: `POST /reviews/{id}/decision` refuses the person recorded on the interrupt, or the workflow's process principal, with 403. In chat, the person who asked answers a write whose app asks before changes (`appsChangeWithoutAsking`, a team setting; default: no app asks, so writes run, row E49). `POST /v1/threads/{id}/approvals` runs the same decider check as decide (row E51) |
 | Step-up authenticates the approver and approves nothing by itself | In code: verified for signature, subject and five-minute age whenever the operation's approval policy sets `stepUp` (two approvers imply it) or the workspace's `stepUp` policy is on ([token facts](identity-and-tenancy.md#approval-and-step-up-token-facts)) |
@@ -71,6 +71,10 @@ crash) the decision stands with `resumed_at` unset, and the next decide with the
 different decision on an already decided review answers 409 `already_decided`. When a gated call needs a token, the
 decide path records the approver through the approvals route and resumes only once enough approvers exist; until then
 the review reports `in_review` with the approvers so far.
+
+A chat that waits on its helper agent's review shows that review. The decision is made on the helper's thread and copied
+once to the asking thread, whole: the outcome, the reason, who decided and what was asked. When the process stops
+between the two, the next decide or the sweeper finishes the copy, and the asking turn goes on.
 
 ## SLA timers
 

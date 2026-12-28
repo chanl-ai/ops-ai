@@ -128,7 +128,8 @@ on an embedded page is told nothing of it: its visitor is not told what the agen
 | Rule | Why |
 |---|---|
 | Only published workflows, only when granted | An unpublished, paused or deleted workflow is not offered, and a call to one is refused with the registry's reason |
-| The child's key is the tool call's key | A turn retried after a crash finds the same child instead of starting a second one |
+| The child's key is the tool call's key | A turn retried after a crash finds the same child instead of starting a second one. After a hand-over the key names the agent too, so two agents of one reply each get their own run |
+| The child is a test or live as the chat that started it | A test chat's workflow uses test accounts and a real chat's never does. The kind is stored with the child, so it is the same after a review, a timer or a restart (`api/run_kind.py`) |
 | The child is its own thread | Its leases, fencing, approval tokens, SLA timers and decide path are unchanged; the parent holds a reference, not its state |
 | No result is invented for a paused child | The parent turn reports the handle; the outcome arrives through the child's own thread |
 | A gated write inside a workflow's agent step is a review | The step stops at an `approval` review of that exact call (the agent wrapper's payload), shown in Cases and Reviews; decide resumes the agent and the step continues to its targets. A parent agent gets the review handle |
