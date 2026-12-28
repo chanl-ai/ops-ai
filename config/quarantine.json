@@ -56,15 +56,6 @@
       "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
     },
     {
-      "id": "uc-403",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 794,
-      "added": "2026-12-03",
-      "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
-    },
-    {
       "id": "uc-508",
       "owner": "ops-release",
       "expires": "2027-01-02",
