@@ -284,6 +284,9 @@ await withUiStack(
       for (const route of heldFirst.splice(0)) await route.fulfill(closedStream);
       const secondAsked = await waitFor(() => stops.length > 1 && followed.length > 1, 15_000);
       const keptAcross = await w.stopping.isVisible().catch(() => false);
+      // The notice can show from the stand-in's own answer before the Stop has reached the run, so the stored ending
+      // is waited for first, and the page is judged after it.
+      await waitFor(async () => { const m = await last(moving.tid); return m?.stopped === true && !m.running; }, 90_000);
       const movedNotice = await seen(page.getByText(STOPPED), 90_000);
       const movedReply = await last(moving.tid);
       await shot(page, 'taken-over');
