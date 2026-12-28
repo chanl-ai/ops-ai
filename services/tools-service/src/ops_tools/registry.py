@@ -220,7 +220,8 @@ class ToolRegistry:
 
     async def grantable(self, tenant_id: str, sees: Sees | None = None) -> list[GrantableTool]:
         """The operations an agent may be granted: every enabled operation of a published module that has not drifted,
-        the same conditions `/v1/calls` checks before it runs one. Without a module store, the agents catalogue.
+        the same conditions `/v1/calls` checks before it runs one, less the tools that only load knowledge. Without a
+        module store, the agents catalogue.
         `sees` keeps the modules one team sees (the MCP adapter lists a team's tools)."""
         if self.modules is None:
             return [
@@ -277,6 +278,9 @@ class ToolRegistry:
                 if sees is not None and not sees(module, str(op["name"])):
                     # Another team's module is reached through a grant, which names the operations it opens.
                     continue
+                if self.plugins is not None and self.plugins.loads_knowledge(module, str(op["name"])):
+                    # Only a sync, a preview, a picker or a watched folder has the source it asks for.
+                    continue
                 rows.append(
                     {
                         "name": op["name"],
@@ -304,16 +308,24 @@ class ToolRegistry:
 
     async def described(
         self, tool: str, tenant_id: str, team_id: str | None = None, sees: Sees | None = None
-    ) -> tuple[str, ApprovalPolicy | None, Json | None, float | None]:
-        """access_for, policy_for, output_schema_for and the deadline of `tool`, from one resolve: a review list asks
-        this once per tool, and resolving three times read the tool's module three times."""
+    ) -> tuple[str, ApprovalPolicy | None, Json | None, float | None, bool]:
+        """access_for, policy_for, output_schema_for, the deadline of `tool` and whether it only loads knowledge, from
+        one resolve: a review list asks this once per tool, and resolving three times read the tool's module three
+        times."""
         resolved = await self.resolve(tool, tenant_id=tenant_id, team_id=team_id, sees=sees)
         return (
             self._access(tool, resolved),
             self._policy(tool, resolved),
             self._output(resolved),
             self.deadline(resolved),
+            self.loads_knowledge(resolved),
         )
+
+    def loads_knowledge(self, resolved: Resolved | None) -> bool:
+        """Whether the operation a tool resolved to only loads knowledge (PluginHost.loads_knowledge)."""
+        if self.plugins is None or resolved is None or resolved.module is None or resolved.operation is None:
+            return False
+        return self.plugins.loads_knowledge(resolved.module, str(resolved.operation["name"]))
 
     @staticmethod
     def _access(tool: str, resolved: Resolved | None) -> str:

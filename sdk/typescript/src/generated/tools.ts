@@ -5007,6 +5007,11 @@ export interface components {
              * @default false
              */
             inChat: boolean;
+            /**
+             * Knowledgeonly
+             * @default false
+             */
+            knowledgeOnly: boolean;
             /** Logo */
             logo?: string | null;
             /**
@@ -5985,6 +5990,11 @@ export interface components {
             kind: "plugin" | "connection" | "module" | "builtin";
             /** Kindlabel */
             kindLabel?: string | null;
+            /**
+             * Knowledgeonly
+             * @default false
+             */
+            knowledgeOnly: boolean;
             /** Logo */
             logo?: string | null;
             /**
@@ -6178,6 +6188,8 @@ export interface components {
             approval: components["schemas"]["ToolApproval"];
             /** Deadlineseconds */
             deadlineSeconds: number | null;
+            /** Loadsknowledge */
+            loadsKnowledge: boolean;
             /** Name */
             name: string;
             /** Outputschema */

@@ -38,7 +38,7 @@ from .agent_registry import registry as agent_registry
 from .child_runs import published_workflows
 from .deps import Runtime
 from .platform_policies import PolicyUnread
-from .routers.tool_catalog import known_tools
+from .routers.tool_catalog import ToolEntry, held_loading, known_tools
 from .step_shapes import ServiceLookups
 from .team_names import team_name
 
@@ -165,6 +165,13 @@ async def check_content(rt: Runtime, fields: Json, *, skill_id: str | None = Non
     if any(t not in offered for t in tool_ids):
         # A tool offered moments ago is not in the list kept for 30 s: ask once more before refusing it.
         offered = {t["id"]: t for t in await known_tools(rt, fresh=True)}
+    held = {str(t["toolId"]): t for t in cast(list[Json], fields.get("tools") or [])} if skill_id else {}
+    for t, access in (await held_loading(rt, [t for t in tool_ids if t in held], offered)).items():
+        # Kept with the name and module it was saved under, as the offer no longer names them.
+        kept = held[t]
+        offered[t] = cast(
+            ToolEntry, {"id": t, "name": str(kept["name"]), "server": str(kept["module"]), "access": access}
+        )
     if isinstance(source, str):
         # A mention of a tool that is gone stays in the text and its step, where the publish check finds it; it
         # joins no scope, since no agent could hold it.
@@ -724,14 +731,18 @@ class SkillDetailView(SkillListRow):
     publishCheck: PublishCheck
 
 
-async def _directory(rt: Runtime, *, fresh: bool = False) -> tuple[dict[str, str] | None, dict[str, str]]:
+async def _directory(
+    rt: Runtime, *, fresh: bool = False, held: Sequence[str] = ()
+) -> tuple[dict[str, str] | None, dict[str, str]]:
     """The access of each tool the tools directory offers, by id (None when it cannot answer), and each tool's name by
-    its `@tool:` token, for the reader's hints."""
+    its `@tool:` token, for the reader's hints. A tool of `held`, which a stored version names, counts as offered when
+    it only loads knowledge."""
     try:
         rows = await known_tools(rt, fresh=fresh)
+        kept = await held_loading(rt, held, {str(t["id"]) for t in rows})
     except ToolsUnavailable:
         return None, {}
-    offered = {str(t["id"]): str(t["access"]) for t in rows}
+    offered = {str(t["id"]): str(t["access"]) for t in rows} | kept
     return offered, {f"@tool:{t['id']}": str(t.get("title") or t["name"]) for t in rows if ":" not in str(t["id"])}
 
 
@@ -794,11 +805,12 @@ async def read_text(
     loading: str = "on_match",
     has_parts: bool = False,
     exits: Mapping[str, str] | None = None,
+    held: Sequence[str] = (),
 ) -> skill_text.Reading:
     """The editor's read of a text it has not saved: the same reader a save runs, with what each tool returns and
-    which mentions no longer exist."""
+    which mentions no longer exist. `held` is the tools the skill's newest version keeps."""
     refs = Ref.found_in(source)
-    offered, labels = await _directory(rt)
+    offered, labels = await _directory(rt, held=held)
     bases = await _bases(rt) if any(r.kind == "knowledge" for r in refs) else None
     labels |= {f"@knowledge:{i}": n for i, n in (bases or {}).items()}
     gone = await skill_content.missing(refs, offered, bases, team_id=team_id, skills=_TeamSkills(rt))
@@ -897,7 +909,7 @@ async def detail(rt: Runtime, skill_id: str, *, fresh: bool = False) -> SkillDet
         block("too_long", too_long)
     warnings: list[Problem] = []
     if (newest.content.get("steps") or newest.content.get("source") is not None) and newest.published_at is None:
-        offered, labels = await _directory(rt, fresh=fresh)
+        offered, labels = await _directory(rt, fresh=fresh, held=tool_ids(content_of(newest.content)))
         source = newest.content.get("source")
         bases = await _bases(rt) if source is not None else None
         fields = await _fields(rt, Ref.found_in(source)) if isinstance(source, str) else None
@@ -1142,6 +1154,7 @@ async def pin(
     runs = program is not None and bool(program.targets())
     # An unreachable tools directory fails the attach as it fails a save, rather than reading every tool as a write.
     access = {str(t["id"]): str(t["access"]) for t in await known_tools(rt, fresh=fresh)} if runs else {}
+    access |= await held_loading(rt, tool_ids(content_of(v.content)), access) if runs else {}
     text = v.content.get("source") is not None
     if program is not None and (broken := skill_content.unrunnable(program, access, text=text)[0]):
         raise Unprocessable(
@@ -1185,7 +1198,8 @@ async def pin_problems(rt: Runtime, agent_spec: Json) -> list[Problem]:
     pins = cast(list[Json], agent_spec.get("skillPins") or [])
     if not any(p.get("steps") for p in pins):
         return []
-    return skill_content.pin_problems(pins, (await _directory(rt, fresh=True))[0])
+    held = [str(t) for p in pins for t in cast(list[object], p.get("toolIds") or [])]
+    return skill_content.pin_problems(pins, (await _directory(rt, fresh=True, held=held))[0])
 
 
 def check_pins_hold(agent_spec: AgentSpec) -> None:

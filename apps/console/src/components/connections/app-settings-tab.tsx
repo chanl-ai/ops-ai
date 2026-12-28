@@ -18,7 +18,7 @@ import { AddAuthConfigButton, TurnOnButton } from '@/components/connections/app-
 import { WhoSignsIn, type SignIn } from '@/components/connections/who-signs-in';
 import { type AppPage, useAppUsers, useChangeAccount, useChangeAppKind, useDeleteApp, useSetTeamApp } from '@/hooks/systems-queries';
 import type { Kind, Kinds } from '@/lib/connect-plan';
-import { addAuthConfigFirst, appStateFor } from '@/lib/app-state';
+import { addAuthConfigFirst, appStateFor, toolsWords } from '@/lib/app-state';
 import { plural } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -105,7 +105,7 @@ export function SettingsTab({
           items={[
             {
               title: 'Delete app',
-              description: `Removes ${app.card.name}, its accounts and its tools from this team. Agents using its tools stop.`,
+              description: `Removes ${app.card.name}, its accounts and its tools from this team. ${app.card.knowledgeOnly ? 'Knowledge loaded from it is no longer updated.' : 'Agents using its tools stop.'}`,
               action: 'Delete app',
               onClick: () => setDeleting(true),
               destructive: true,
@@ -197,10 +197,10 @@ function DeleteAppDialog({ app, onClose, onDeleted }: { app: AppPage; onClose: (
       open
       onOpenChange={(o) => !o && onClose()}
       title={`Delete ${app.card.name}?`}
-      consequence={`${app.card.name} leaves this team with ${plural(accounts.length, 'account')} and their secrets. Agents and workflows using its ${plural(app.tools.length, 'tool')} stop.`}
+      consequence={`${app.card.name} leaves this team with ${plural(accounts.length, 'account')} and their secrets. ${app.card.knowledgeOnly ? 'Knowledge loaded from it is no longer updated.' : `Agents and workflows using its ${toolsWords(app.card)} stop.`}`}
       details={[
         { label: 'Accounts', value: accounts.join(', ') || 'None' },
-        { label: 'Tools', value: plural(app.tools.length, 'tool') },
+        { label: 'Tools', value: toolsWords(app.card) },
       ]}
       runsNow
       note={refused ?? undefined}
@@ -241,10 +241,14 @@ function OnForTeam({ app, onTurnOn, onTurnOff }: { app: AppPage; onTurnOn: () =>
             {shown.action === 'fix_auth_config'
               ? `${app.card.appStateReason ?? ''} Add a working auth config and sign in again, or turn it off.`
               : shown.on
-                ? 'Turned off, its tools stop for this team; its accounts and the tools you added stay.'
+                ? app.card.knowledgeOnly
+                  ? 'Turned off, knowledge loaded from it is no longer updated; its accounts stay.'
+                  : 'Turned off, its tools stop for this team; its accounts and the tools you added stay.'
                 : shown.action === 'add_auth_config'
                   ? `${app.card.name} signs in through an auth config. Add one, then turn it on.`
-                  : 'Turning it on keeps its accounts and the tools you added, and signs nobody in.'}
+                  : app.card.knowledgeOnly
+                    ? 'Turning it on keeps its accounts, and signs nobody in.'
+                    : 'Turning it on keeps its accounts and the tools you added, and signs nobody in.'}
           </span>
         </span>
         {shown.on ? (

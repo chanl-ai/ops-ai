@@ -39,7 +39,7 @@ from .deps import Runtime
 from .email_trigger import EMAIL_TRIGGER, require_binding
 from .publish_policy import decide, team_document
 from .review_sla import sla_hours
-from .routers.tool_catalog import directory_tools, known_tools
+from .routers.tool_catalog import directory_tools, held_loading, known_tools
 from .schedule_clock import required_beyond_due
 
 KIND = "engine"
@@ -161,6 +161,8 @@ async def _missing_tools(rt: Runtime, definition: Json) -> list[Blocker]:
         offered = {t["id"] for t in await known_tools(rt, listed=listed)}
     if any(op not in offered for _, op in steps):
         offered = {t["id"] for t in await known_tools(rt, fresh=True)}
+        # A step that loads knowledge names its source itself, so it runs though no agent is offered the tool.
+        offered |= set(await held_loading(rt, [op for _, op in steps if op], offered))
     out: list[Blocker] = []
     for nid, op in steps:
         if op and op not in offered:

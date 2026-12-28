@@ -11,7 +11,7 @@ gateway (unit tests); it is never what a stack with tools-service runs on.
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any, Protocol, TypedDict, cast
 
@@ -107,6 +107,15 @@ async def off_operations(directory: ToolDirectory) -> list[OperationRef]:
     return list(await listed()) if listed is not None else []
 
 
+async def loading_tools(directory: ToolDirectory, names: Iterable[str]) -> dict[str, str]:
+    """The access of each of `names` that only loads knowledge. No agent is offered one, yet an agent, a skill or a
+    workflow may hold one: what is missing from the offer is asked here before it is refused. None for a directory that
+    cannot tell."""
+    asked = getattr(directory, "loading", None)
+    wanted = [n for n in dict.fromkeys(names) if ":" not in n]
+    return dict(await asked(wanted)) if asked is not None and wanted else {}
+
+
 class ToolsOperations:
     def __init__(self, tools: ServiceClient, *, ttl_s: float = 30, clock: Callable[[], float] = time.monotonic) -> None:
         """`tools` calls tools-service as this service for the current tenant (api/app.py)."""
@@ -124,6 +133,22 @@ class ToolsOperations:
         """The operations the team turned off in its app's catalog: never offered, only handed to a run that holds
         one, so its call is refused with the fix."""
         return [o for o in await self._listed() if not o.added]
+
+    async def loading(self, names: list[str]) -> dict[str, str]:
+        """The access of each of `names` tools-service says only loads knowledge, for the current team."""
+        out: dict[str, str] = {}
+        for name in names:
+            try:
+                found = cast(Json, await self.tools.get(f"/v1/tools/{segment(name)}"))
+            except ValueError:
+                continue  # no registered tool's name holds a slash
+            except (ServiceCallError, ServiceUnreachable) as e:
+                if isinstance(e, ServiceCallError) and e.status == 404:
+                    continue
+                raise ToolsUnavailable("The tools service cannot be reached. Try again shortly.") from e
+            if found.get("loadsKnowledge"):
+                out[name] = str(found["access"])
+        return out
 
     async def _listed(self) -> list[OperationRef]:
         key = (current_tenant(), current_team())

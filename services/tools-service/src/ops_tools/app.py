@@ -238,6 +238,9 @@ class ToolAccess(Out):
     output_schema: dict[str, JsonValue] | None
     # How long the gateway may take over one call, which the engine's step waits out.
     deadline_seconds: float | None
+    # Whether it only loads knowledge: nobody is offered it. A workflow step that names it runs; an agent whose skill
+    # names it is not handed it.
+    loads_knowledge: bool
 
 
 class Health(Out):
@@ -597,7 +600,7 @@ def create_gateway_app(
         on. The review service asks here how many approvers a call needs instead of reading the registry itself. Read
         under `tools:view`, as the grantable operations are; a tool of another team answers 404."""
         can(caller, "tools", "view", what="the tool's access")
-        access, policy, output, deadline = await registry.described(
+        access, policy, output, deadline, loading = await registry.described(
             name, caller.tenant_id, caller.team_id, team_view(caller)
         )
         if access == "unknown":
@@ -609,7 +612,14 @@ def create_gateway_app(
             if policy
             else ToolApproval(approvers=1, approver_team=None, step_up=False)
         )
-        found = ToolAccess(name=name, access=access, approval=approval, output_schema=output, deadline_seconds=deadline)
+        found = ToolAccess(
+            name=name,
+            access=access,
+            approval=approval,
+            output_schema=output,
+            deadline_seconds=deadline,
+            loads_knowledge=loading,
+        )
         return ok(found.model_dump(by_alias=True))
 
     @app.post("/v1/fences", tags=["gateway"], response_model=Envelope[FenceResult], responses=error_responses())

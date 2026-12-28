@@ -9670,6 +9670,11 @@
             "title": "Inchat",
             "type": "boolean"
           },
+          "knowledgeOnly": {
+            "default": false,
+            "title": "Knowledgeonly",
+            "type": "boolean"
+          },
           "logo": {
             "anyOf": [
               {
@@ -12731,6 +12736,11 @@
             ],
             "title": "Kindlabel"
           },
+          "knowledgeOnly": {
+            "default": false,
+            "title": "Knowledgeonly",
+            "type": "boolean"
+          },
           "logo": {
             "anyOf": [
               {
@@ -13346,6 +13356,10 @@
             ],
             "title": "Deadlineseconds"
           },
+          "loadsKnowledge": {
+            "title": "Loadsknowledge",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -13370,7 +13384,8 @@
           "access",
           "approval",
           "outputSchema",
-          "deadlineSeconds"
+          "deadlineSeconds",
+          "loadsKnowledge"
         ],
         "title": "ToolAccess",
         "type": "object"

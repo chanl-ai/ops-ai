@@ -2011,6 +2011,7 @@ class MyConnector(TypedDict, closed=True):
     canDo: str
     docsUrl: NotRequired[str | None]
     inChat: NotRequired[bool]
+    knowledgeOnly: NotRequired[bool]
     logo: NotRequired[str | None]
     mayManage: NotRequired[bool]
     method: NotRequired[str | None]
@@ -2138,6 +2139,7 @@ class ToolAccess(TypedDict, closed=True):
     access: str
     approval: ToolApproval
     deadlineSeconds: float | None
+    loadsKnowledge: bool
     name: str
     outputSchema: dict[str, JsonValue] | None
 
@@ -2554,6 +2556,7 @@ class SystemCard(TypedDict, closed=True):
     id: str
     kind: Literal["plugin", "connection", "module", "builtin"]
     kindLabel: NotRequired[str | None]
+    knowledgeOnly: NotRequired[bool]
     logo: NotRequired[str | None]
     managedClient: NotRequired[bool]
     mayManage: bool

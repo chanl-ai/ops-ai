@@ -204,10 +204,18 @@ def chosen_accounts(value: object) -> dict[str, str]:
     return {k: v.strip() for k, v in given.items() if isinstance(k, str) and isinstance(v, str) and v.strip()}
 
 
-def _before_policy(resolved: Resolved | None, args: Json) -> tuple[int, str, str, dict[str, Any]] | None:
+# The services that read knowledge sources, as their signed tokens name them: kb-service for a sync, a preview and a
+# source's picker, files-service for a watched folder. Agents and workflows call as service:agents.
+SOURCE_READERS = frozenset({"service:kb", "service:files"})
+
+
+def _before_policy(
+    resolved: Resolved | None, args: Json, *, loads_a_source: bool = False
+) -> tuple[int, str, str, dict[str, Any]] | None:
     """Registry checks that need no decision from OPA: a hidden operation, an unpublished or drifted module, or input
     that fails the operation's schema, or an amount over its limit, is refused before the policy is asked and before
-    anything leaves the gateway."""
+    anything leaves the gateway. `loads_a_source`: a service that reads sources calls a tool that only loads knowledge,
+    which runs while its app is on; the app's page has no place to add it."""
     if resolved is None or resolved.operation is None or resolved.module is None:
         return None
     op, module = resolved.operation, resolved.module
@@ -215,7 +223,7 @@ def _before_policy(resolved: Resolved | None, args: Json) -> tuple[int, str, str
     # from the catalog cannot help until the team takes the update.
     version_hidden = not op["enabled"] and bool(op.get("hidden_reason"))
     tools_on = module.get("tools_on")
-    if tools_on is not None and op["name"] not in tools_on and not version_hidden:
+    if tools_on is not None and op["name"] not in tools_on and not version_hidden and not loads_a_source:
         # The team has not added this tool from its app's catalog: refused before any sign-in is asked for.
         app = str(module.get("app_title") or module["display_name"])
         title = str(module.get("tool_titles", {}).get(op["name"]) or op["name"])
@@ -567,7 +575,10 @@ class GatewayCalls:
                 error = {"code": e.code, "message": e.message}
                 await record(**row, outcome="refused", latency_ms=elapsed(), error=error)
                 return Refused(call_id, e.status, e.code, [e.message])
-        early = _before_policy(resolved, args)
+        loads_a_source = (
+            caller.kind == "service" and caller.sub in SOURCE_READERS and self.registry.loads_knowledge(resolved)
+        )
+        early = _before_policy(resolved, args, loads_a_source=loads_a_source)
         if early is not None:
             status, code, reason, details = early
             if code == NOT_LINKED:
