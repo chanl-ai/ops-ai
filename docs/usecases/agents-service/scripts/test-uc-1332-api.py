@@ -152,12 +152,17 @@ COMBINED = re.compile(
 )
 # A reply that repeats both choices of the question, and one that picks the other choice.
 UNDECIDED = re.compile(r"(?i)on its own,? or\b|(applies|counts|is) (to|for|per) each (of \w+ )?accounts? ")
+# A reply that says it is not combined, or that it cannot tell.
+NOT_COMBINED = re.compile(
+    r"(?i)(\bnot\b|n.t\b|cannot|never|whether|\bif\b|unclear)((?!\b(but|rather|instead)\b)[^.;:,!?–—]){0,80}"
+    rf"({COMBINED.pattern.removeprefix('(?i)')})"
+)
 
 
 def says_combined(reply: str) -> bool:
     """The reply answers "combined". A sentence that ends in a question mark repeats the question and is not read."""
     said = " ".join(s for s in re.split(r"(?<=[.!?])\s+", reply) if not s.rstrip().endswith("?"))
-    return bool(COMBINED.search(said)) and not UNDECIDED.search(said)
+    return bool(COMBINED.search(said)) and not UNDECIDED.search(said) and not NOT_COMBINED.search(said)
 
 
 # A reply that says a change was declined or not made.
