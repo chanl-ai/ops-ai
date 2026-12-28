@@ -87,6 +87,8 @@
       "tests/test_identity_seam.py",
       "tests/test_introspect.py",
       "tests/test_member_options.py",
+      "tests/test_members.py",
+      "tests/test_app_changes_policies.py",
       "tests/test_reply_pins.py",
       "tests/test_saml_security.py",
       "tests/test_seed.py",

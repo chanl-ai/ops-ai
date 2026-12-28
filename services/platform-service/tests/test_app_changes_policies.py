@@ -11,13 +11,14 @@ import asyncio
 import json
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 
 from ops_platform.store.tables import platform_outbox
 from ops_service_kit.ids import new_id, now_iso
 
-from .conftest import SignInRig, alembic_config
+from .conftest import SignInRig, alembic_config, seed_tx
 from .test_policies import _team_admin, audit  # pyright: ignore[reportPrivateUsage]
 from .test_role_migration import _rows, _run  # pyright: ignore[reportPrivateUsage]
 
@@ -52,7 +53,7 @@ async def test_saving_an_approval_answer_reports_it_to_agents_in_the_same_transa
     team, admin = signin.admin["X-Team-Id"], signin.admin
     assert (await put(signin, "appChanges", {"ask": True, "answer": "person"}, admin)).status_code == 200
     assert (await put(signin, "stepUp", True, admin)).status_code == 200
-    async with signin.engine.connect() as c:
+    async with seed_tx(signin.engine, signin.tenant) as c:
         rows = (await c.execute(sa.select(platform_outbox).where(platform_outbox.c.tenant_id == signin.tenant))).all()
     assert [(r.name, r.team_id, r.payload) for r in rows] == [("policy.changed", team, {"key": "appChanges"})], rows
 
@@ -114,6 +115,7 @@ async def test_a_builder_cannot_loosen_an_app_below_the_team(signin: SignInRig) 
     assert (await get(signin, "appChangesByApp", admin))[team] == {SALESFORCE: {"answer": "none"}}
 
 
+@pytest.mark.postgresql_only("revisions before the SQL Server baseline are PostgreSQL history")
 def test_a_team_moves_to_the_new_default_and_keeps_only_a_policy_a_person_saved(database_url: str) -> None:
     saved, untouched = new_id("ten"), new_id("ten")
     ops, desk = new_id("team"), new_id("team")

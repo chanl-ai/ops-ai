@@ -80,7 +80,7 @@ async def test_me_names_the_user_and_every_team_with_its_role(platform: Platform
 async def test_me_names_the_workspace_by_its_own_name(platform: Platform) -> None:
     # The console's header shows this instead of a sample name.
     p = await platform.person()
-    async with platform.engine.begin() as c:
+    async with seed_tx(platform.engine, p.tenant_id) as c:
         await c.execute(sa.update(tenants).where(tenants.c.id == p.tenant_id).values(name="Northgate Credit Union"))
     me = (await platform.public.get("/v1/me", headers=await bearer(platform, p))).json()["data"]
     assert me["tenantName"] == "Northgate Credit Union", me
@@ -89,7 +89,7 @@ async def test_me_names_the_workspace_by_its_own_name(platform: Platform) -> Non
 async def test_me_names_no_workspace_rather_than_its_id(platform: Platform) -> None:
     # A blank name is null, so the header shows nothing instead of the tenant id.
     p = await platform.person()
-    async with platform.engine.begin() as c:
+    async with seed_tx(platform.engine, p.tenant_id) as c:
         await c.execute(sa.update(tenants).where(tenants.c.id == p.tenant_id).values(name=""))
     me = (await platform.public.get("/v1/me", headers=await bearer(platform, p))).json()["data"]
     assert me["tenantName"] is None, me
@@ -171,7 +171,7 @@ async def test_the_roles_grid_decides_member_changes_not_the_member_row(platform
     await grant(platform, builder, team_of(admin), "admin", expires_at="2026-01-01T00:00:00.000Z")
     expired = await platform.public.post("/v1/settings/members/invite", headers=h, json=body)
     assert expired.status_code == 403 and expired.json()["error"]["code"] == "admin_required", expired.text
-    async with platform.engine.begin() as c:
+    async with seed_tx(platform.engine, admin.tenant_id) as c:
         await c.execute(
             role_assignments.update().where(role_assignments.c.subject_id == builder.user_id).values(expires_at=None)
         )
@@ -340,9 +340,9 @@ async def test_an_account_made_after_the_check_still_needs_its_own_session(
 
 
 async def test_an_expired_invite_reads_as_expired_and_cannot_be_accepted(platform: Platform) -> None:
-    _admin, h = await as_admin(platform)
+    admin, h = await as_admin(platform)
     token = await invite_one(platform, h, "late@bank.test")
-    async with platform.engine.begin() as c:
+    async with seed_tx(platform.engine, admin.tenant_id) as c:
         await c.execute(
             members.update()
             .where(members.c.email == "late@bank.test")
@@ -358,7 +358,7 @@ async def test_an_address_outside_the_allowed_domains_is_refused_when_invited_an
 ) -> None:
     admin, h = await as_admin(platform)
     token = await invite_one(platform, h, "outsider@elsewhere.test")
-    async with platform.engine.begin() as c:
+    async with seed_tx(platform.engine, admin.tenant_id) as c:
         await c.execute(tenants.update().where(tenants.c.id == admin.tenant_id).values(allowed_domains=["bank.test"]))
     r = await platform.public.post(f"/v1/invites/{token}/accept", json={"name": "Out Sider"})
     assert r.status_code == 403 and r.json()["error"]["code"] == "domain_not_allowed"
@@ -417,13 +417,13 @@ async def test_a_body_naming_a_tenant_or_team_is_refused(platform: Platform) -> 
 
 
 async def test_member_writes_are_audited(platform: Platform) -> None:
-    _admin, h = await as_admin(platform)
+    admin, h = await as_admin(platform)
     token = await invite_one(platform, h, "audited@bank.test")
     await platform.public.post(f"/v1/invites/{token}/accept", json={"name": "Aud Ited"})
     [row] = [m for m in await member_rows(platform, h) if m["email"] == "audited@bank.test"]
     await platform.public.post("/v1/settings/members/role", headers=h, json={"ids": [row["id"]], "role": "viewer"})
     await platform.public.post("/v1/settings/members/delete", headers=h, json={"ids": [row["id"]]})
-    async with platform.engine.connect() as c:
+    async with seed_tx(platform.engine, admin.tenant_id) as c:
         actions = (
             (
                 await c.execute(
@@ -446,8 +446,11 @@ async def test_the_member_list_never_shows_another_teams_or_tenants_people(platf
     other_tenant = await platform.person(roles=("viewer",))
     outside = {other_team.email, other_tenant.email}
     ids = [f"mem_{p.user_id}" for p in (mine, other_team, other_tenant)]
-    async with platform.engine.begin() as c:
-        found = (await c.execute(sa.select(members.c.id).where(members.c.email.in_(outside)))).scalars().all()
+    found: list[str] = []
+    for p in (other_team, other_tenant):
+        async with seed_tx(platform.engine, p.tenant_id) as c:
+            found += (await c.execute(sa.select(members.c.id).where(members.c.email == p.email))).scalars().all()
+    assert len(found) == 2, found
     for params in ({}, {"role": "viewer"}, {"search": "@"}, {"ids": [*ids, *found]}):
         r = await platform.public.get("/v1/settings/members", headers=h, params=params)
         assert r.status_code == 200, r.text

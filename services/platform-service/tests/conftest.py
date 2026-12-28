@@ -99,6 +99,8 @@ BOTH_DATABASES = frozenset(
         "test_identity_seam.py",
         "test_introspect.py",
         "test_member_options.py",
+        "test_members.py",
+        "test_app_changes_policies.py",
         "test_reply_pins.py",
         "test_saml_security.py",
         "test_seed.py",
