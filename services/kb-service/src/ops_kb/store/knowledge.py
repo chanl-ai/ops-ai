@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from pydantic import BeforeValidator, JsonValue
 from sqlalchemy import RowMapping
 from sqlalchemy.dialects.postgresql import TSVECTOR
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, NoResultFound
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from ops_service_kit.errors import Conflict
@@ -1854,9 +1854,13 @@ class KnowledgeStore(Store):
 
     @staticmethod
     async def _team_of(c: AsyncConnection, table: sa.Table, tenant: str, row_id: str) -> str:
-        """The team of a base, source or document, which the rows written under it take."""
+        """The team of a base, source or document, which the rows written under it take; SourceGone for a source
+        deleted since the caller read it."""
         q = sa.select(table.c.team_id).where(table.c.tenant_id == tenant, table.c.id == row_id, team_visible(table))
-        return str((await c.execute(q)).scalar_one())
+        team = (await c.execute(q)).scalar_one_or_none()
+        if team is None:
+            raise SourceGone(row_id) if table is kb_sources else NoResultFound(f"no {table.name} row {row_id}")
+        return str(team)
 
     @staticmethod
     async def _item_team(c: AsyncConnection, tenant: str, item_id: str) -> str | None:
@@ -2202,7 +2206,8 @@ class KnowledgeStore(Store):
         await c.execute(sa.update(t).where(*waiting).values(status="superseded"))
 
     async def remove_source(self, tenant: str, source_id: str) -> bool:
-        """Deletes the source with its documents, runs and jobs, and closes the changes that waited on it."""
+        """Deletes the source with its documents, their cards, its runs and jobs, and closes the changes that waited
+        on it."""
         async with self.tx() as c:
             await self._close_changes(c, tenant, kb_changes.c.source_id == source_id)
             runs = sa.select(kb_runs.c.id).where(
@@ -2216,6 +2221,9 @@ class KnowledgeStore(Store):
             documents = sa.select(i.c.id).where(i.c.tenant_id == tenant, i.c.source_id == source_id, team_visible(i))
             await hold_items(c, tenant, (await c.execute(documents)).scalars().all())
             await _delete_pieces(c, tenant, kb_chunks.c.item_id.in_(documents))
+            # A card has no key to its document, so nothing else takes it.
+            cards = kb_item_cards.c
+            await c.execute(sa.delete(kb_item_cards).where(cards.tenant_id == tenant, cards.item_id.in_(documents)))
             q = sa.delete(kb_sources).where(kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
             return (await c.execute(q)).rowcount > 0
 
@@ -2760,6 +2768,8 @@ class KnowledgeStore(Store):
         async with self.tx() as c:
             if (await c.execute(q.values(file_id=file_id, digest=digest))).rowcount:
                 return
+            # Held, so a delete of the document comes before this or after it, never between the look and the insert.
+            await hold_items(c, tenant, [item_id])
             if (await c.execute(sa.select(v.c.version).where(*mine))).first() is not None:
                 return
             team = await self._item_team(c, tenant, item_id)
@@ -2935,18 +2945,22 @@ class KnowledgeStore(Store):
         closes the changes that waited on them."""
         if not item_ids:
             return 0
+        some, removed = [list(ids) for ids in batched(sorted(set(item_ids)), IDS_PER_STATEMENT)], 0
         async with self.tx() as c:
-            await self._close_changes(c, tenant, kb_changes.c.item_id.in_(item_ids))
+            for ids in some:
+                await self._close_changes(c, tenant, kb_changes.c.item_id.in_(ids))
             await hold_items(c, tenant, item_ids)
-            await _delete_pieces(c, tenant, kb_chunks.c.item_id.in_(item_ids))
-            for table, column in (
-                (kb_item_versions, kb_item_versions.c.item_id),
-                (kb_item_cards, kb_item_cards.c.item_id),
-                (kb_item_flags, kb_item_flags.c.item_id),
-            ):
-                await c.execute(sa.delete(table).where(table.c.tenant_id == tenant, column.in_(item_ids)))
-            q = sa.delete(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id.in_(item_ids))
-            return (await c.execute(q)).rowcount
+            for ids in some:
+                await _delete_pieces(c, tenant, kb_chunks.c.item_id.in_(ids))
+                for table, column in (
+                    (kb_item_versions, kb_item_versions.c.item_id),
+                    (kb_item_cards, kb_item_cards.c.item_id),
+                    (kb_item_flags, kb_item_flags.c.item_id),
+                ):
+                    await c.execute(sa.delete(table).where(table.c.tenant_id == tenant, column.in_(ids)))
+                q = sa.delete(kb_items).where(kb_items.c.tenant_id == tenant, kb_items.c.id.in_(ids))
+                removed += (await c.execute(q)).rowcount
+        return removed
 
     async def claim(self, tenant: str, source_id: str, *, owner: str, seconds: float, takes: str | None = None) -> bool:
         """Takes the source's sync lease for `owner` for `seconds` by the database's clock, when nobody holds it (or a

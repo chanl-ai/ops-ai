@@ -37,6 +37,7 @@ from ops_service_kit.http import (
     ListResult,
     OptionsPage,
     Out,
+    error_body,
     error_responses,
     install_error_handlers,
     ok,
@@ -130,7 +131,7 @@ from .schemas import (
 from .search import HybridRetriever
 from .service import BaseInput, ItemInput, KnowledgeService, RunView, SourceInput, SourcePatchInput, Who
 from .store import AsyncEngine, KnowledgeStore, reachable
-from .store.knowledge import heartbeats, outbox_relay
+from .store.knowledge import SourceGone, heartbeats, outbox_relay
 from .store.unit_words import UnitWordStore
 from .store.vectors import PgVectorStore
 from .tool_sources import ToolReader
@@ -390,6 +391,12 @@ def create_kb_app(
 
     app = FastAPI(title="kb-service", version="0.1.0", generate_unique_id_function=operation_id, lifespan=lifespan)
     install_error_handlers(app)
+
+    @app.exception_handler(SourceGone)
+    async def source_gone(_: Request, _e: SourceGone) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """A source deleted while a request was changing it answers as one deleted before."""
+        return JSONResponse(error_body(404, "not_found", "No source with that id."), status_code=404)
+
     install_auth(app, auth or Auth.from_settings(Settings(), audience="kb"))
     # The console calls this service from its own origin, so the browser preflights every request; without this
     # every knowledge page fails before the first byte, with no server-side error to see.

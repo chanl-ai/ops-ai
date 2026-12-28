@@ -2994,7 +2994,8 @@ class KnowledgeService:
                 only_if=waiting, late=late and waiting is not None,
             )  # fmt: skip
         except ItemSettled:
-            return settled_row(existing, {}, unchanged=True)
+            # Set aside, so the caller takes no hold in Files for a source that may be gone.
+            return replace(settled_row(existing, {}, unchanged=True), set_aside=True)
         if existing.answering_file_id not in (existing.file_id, found.file_id):
             await self._let_go_unused(who, s, [existing.answering_file_id])
         await self._settle_drafts(who, s, existing.id, chunks, _faq_of(result))

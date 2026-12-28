@@ -25,7 +25,7 @@ from ops_store.schedule import due as schedule_due
 from . import questions
 from .service import KnowledgeService, Who
 from .store import questions as stored
-from .store.knowledge import SourceRow
+from .store.knowledge import SourceGone, SourceRow
 
 log = get_logger(__name__)
 
@@ -90,6 +90,8 @@ async def run_due(service: KnowledgeService, now: datetime) -> list[str]:
                     ran.append(str(s.id))
                 except ApiError as e:
                     log.info("kb_schedule_skipped", source=s.id, code=e.code)
+                except SourceGone:
+                    log.info("kb_schedule_skipped", source=s.id, code="source_deleted")
     return ran
 
 
@@ -137,6 +139,9 @@ async def rebuild_stale(service: KnowledgeService) -> list[str]:
                     run = await service.upgrade_split(Who(tenant, SCHEDULE, str(s.team_id)), s, rebuild=rebuild)
                 except ApiError as e:
                     log.info("kb_rebuild_skipped", source=s.id, code=e.code)
+                    continue
+                except SourceGone:
+                    log.info("kb_rebuild_skipped", source=s.id, code="source_deleted")
                     continue
             if run is not None:
                 started.append(str(s.id))
