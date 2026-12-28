@@ -2,7 +2,7 @@
 // docs/usecases/console/storage-settings-per-purpose.md. Signed in through platform-service as Sam (admin on
 // team_security), against files-service. The credential's value never comes back; a chat attachment uploaded after the
 // save lands in the chat target; a target that fails its test is refused naming the purpose and the version stays.
-import { FILES_PORT, PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { FILES_PORT, PLATFORM_PORT, check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const files = `http://127.0.0.1:${FILES_PORT}`;
 const SAM = 's.adeyemi@harborpine.example';
@@ -87,15 +87,25 @@ await withUiStack(
       const after = (await (await fetch(`${files}/v1/settings/storage`, { headers: S })).json()).data;
       check('a target that fails its test is refused naming the purpose, and the saved version stays 1', refusal?.status() === 422 && /chat_attachment/.test(shown) && after.version === 1 && after.document.targets.find((t) => t.purpose === 'chat_attachment')?.backend === 'local', { status: refusal?.status(), shown, version: after.version });
 
-      // A credentials list that fails to load says so; it does not read as "No credentials yet".
+      // A credentials list that fails to load says so; it does not read as "No credentials yet". A reload shows the
+      // browser's saved copy of the list, so the failed first load is read in a browser that has saved nothing.
       const creds = '**/v1/settings/storage/credentials';
       await page.route(creds, (r) => r.abort());
       await page.reload({ waitUntil: 'domcontentloaded' });
-      const errorShown = await page.getByTestId('storage-credentials-error').waitFor({ timeout: 60_000 }).then(() => true, () => false);
-      const falseEmpty = await page.getByText('No credentials yet').count();
-      check('a failed credentials load shows an error, not "No credentials yet"', errorShown && falseEmpty === 0, { errorShown, falseEmpty });
+      const kept = await page.getByTestId('storage-credentials').getByText('BANK_S3').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      check('a reload whose credentials request fails keeps the saved list, not "No credentials yet"', kept && (await page.getByText('No credentials yet').count()) === 0, { kept });
       await page.unroute(creds);
       await page.reload({ waitUntil: 'domcontentloaded' });
+      const fresh = await consoleSignIn(browser, consoleUrl, SAM, 'northfield-demo', errors);
+      await fresh.route(creds, (r) => r.abort());
+      await fresh.goto(`${consoleUrl}/settings/storage`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      // Whichever a person sees first, the error or the empty list, is read at once: a later refetch draws the skeleton again.
+      await fresh.getByTestId('storage-credentials-error').or(fresh.getByText('No credentials yet')).first().waitFor({ timeout: 60_000 }).catch(() => undefined);
+      const errorShown = (await fresh.getByTestId('storage-credentials-error').count()) === 1;
+      const retry = await fresh.getByTestId('storage-credentials-error').getByRole('button', { name: /try again/i }).count();
+      const falseEmpty = await fresh.getByText('No credentials yet').count();
+      check('a failed credentials load shows an error with Try again, not "No credentials yet"', errorShown && retry === 1 && falseEmpty === 0, { errorShown, retry, falseEmpty });
+      await fresh.context().close();
 
       // Removing a credential asks first, naming it; the confirm removes it.
       await page.getByRole('button', { name: 'Remove BANK_S3' }).click({ timeout: 60_000 });
