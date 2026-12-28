@@ -59,6 +59,8 @@ class Upstream:
 
     steps: dict[str, list[str]] = field(default_factory=lambda: {})
     hits: list[tuple[str, str, float]] = field(default_factory=lambda: [])
+    # Each request's JSON as it arrived.
+    bodies: list[dict[str, Any]] = field(default_factory=lambda: [])
     keys: list[str | None] = field(default_factory=lambda: [])
     headers: dict[str, str] = field(default_factory=lambda: {})
     body: dict[str, Any] = field(default_factory=lambda: {"error": {"message": "refused"}})
@@ -72,6 +74,7 @@ class Upstream:
         planned = self.steps.get(model) or []
         step = planned.pop(0) if planned else "ok"
         self.hits.append((model, step, time.monotonic()))
+        self.bodies.append(sent)
         self.keys.append(request.headers.get("Authorization"))
         connect = cast("dict[str, float | None]", request.extensions.get("timeout") or {}).get("connect")
         self.connects.append(connect)
@@ -345,13 +348,51 @@ async def test_a_model_the_provider_does_not_have_is_told_apart_from_a_request_i
     assert [(c["outcome"], c["reason"]) for c in found] == [("error", code)], found
 
 
-async def test_an_extra_body_that_is_not_an_object_is_refused_not_dropped(rig: Rig) -> None:
-    body = {"model": rig.alias, "messages": [{"role": "user", "content": "Is case DSP-2210 open?"}]}
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    ("held", "named"),
+    [
+        ({"top_k": 5, "model": "gpt-other", "max_tokens": 90000}, "max_tokens, model, top_k"),
+        ({}, "extra_body"),
+        ("top_k=5", "extra_body"),
+        (None, "extra_body"),
+    ],
+)
+async def test_a_request_that_carries_extra_body_is_refused_and_told_the_fields_it_held(
+    rig: Rig, held: object, named: str, stream: bool
+) -> None:
+    body = {"model": rig.alias, "stream": stream, "messages": [{"role": "user", "content": "Is case DSP-2210 open?"}]}
     sent = {"Authorization": f"Bearer {rig.secret}", "X-Tenant-Id": "local"}
-    r = await rig.models.client.post(
-        "/v1/models/chat/completions", json={**body, "extra_body": "top_k=5", "top_k": 5}, headers=sent
+    r = await rig.models.client.post("/v1/models/chat/completions", json={**body, "extra_body": held}, headers=sent)
+    error = r.json()["error"]
+    assert (r.status_code, error["code"], len(rig.upstream.hits)) == (400, "validation_failed", 0), r.text
+    assert named in error["message"], error
+    # The fields' names only, and nothing is held or logged for a call that was never opened.
+    assert not {"gpt-other", "90000", "top_k=5"} & set(r.text.replace('"', " ").replace(",", " ").split()), r.text
+    assert await rows(rig.models, rig.key_id) == []
+
+
+async def test_settings_an_openai_client_sends_as_extra_body_reach_the_provider(rig: Rig) -> None:
+    """The OpenAI client writes its `extra_body` argument into the request as fields beside `messages`, which is how
+    an agent's saved settings are sent: the request carries no `extra_body` field of its own."""
+    from openai import AsyncOpenAI  # noqa: PLC0415
+
+    client = AsyncOpenAI(
+        base_url="http://models/v1/models",
+        api_key=rig.secret,
+        # The client's type names its own copy of httpx's class.
+        http_client=cast(Any, rig.models.client),
+        default_headers={"X-Tenant-Id": "local"},
+        max_retries=0,
     )
-    assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (400, "validation_failed", 0)
+    reply = await client.chat.completions.create(
+        model=rig.alias,
+        messages=[{"role": "user", "content": "Is case DSP-2210 open?"}],
+        extra_body={"top_k": 5, "temperature": 0.2},
+    )
+    assert reply.choices[0].message.content
+    arrived = rig.upstream.bodies[-1]
+    assert (arrived.get("top_k"), arrived.get("temperature"), "extra_body" in arrived) == (5, 0.2, False), arrived
 
 
 async def test_a_refused_key_is_not_retried_and_its_echo_never_leaves(
