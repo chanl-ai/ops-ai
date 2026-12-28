@@ -97,8 +97,8 @@ interface LeftOut {
 }
 
 /** "3 files left out: 2 not an accepted type, 1 over 10 MB"; one reason alone needs no number. */
-function leftOutLine(left: LeftOut[], maxSizeMb = 0) {
-  const words: Record<LeftOut['kind'], string> = { type: 'not an accepted type', size: `over ${maxSizeMb} MB`, empty: 'empty', room: 'no room left' };
+function leftOutLine(left: LeftOut[], maxSizeMb = 0, holder = '') {
+  const words: Record<LeftOut['kind'], string> = { type: 'not an accepted type', size: `over ${maxSizeMb} MB`, empty: 'empty', room: `more than ${holder} takes` };
   const kinds = (Object.keys(words) as LeftOut['kind'][]).map((kind) => ({ kind, files: left.filter((l) => l.kind === kind) })).filter((k) => k.files.length);
   return `${plural(left.length, 'file')} left out: ${kinds.map((k) => (kinds.length > 1 ? `${k.files.length} ${words[k.kind]}` : words[k.kind])).join(', ')}`;
 }
@@ -236,27 +236,27 @@ export function FileUpload({
       return;
     }
     const refused: LeftOut[] = [];
-    let take: File[] = [];
+    const found: File[] = [];
     let held = false;
     for (const f of files) {
       const origin = originOf(f);
       const refusal = origin ? up.refusal(f) : undefined;
       const had = origin ? up.items.find((i) => i.origin === origin) : undefined;
       if (origin && refusal) refused.push({ ...refusal, origin, path: folderPath(f)!.split('/').slice(1).join('/') });
-      else if (!had) take.push(f);
+      else if (!had) found.push(f);
       else {
         held = true;
         // Choosing the folder again after a lost connection sends what did not arrive.
         if (had.phase === 'error' && had.retryable) up.retry(had.key);
       }
     }
-    const inFolder = take.filter((f) => originOf(f)).sort((a, b) => folderPath(a)!.localeCompare(folderPath(b)!, undefined, { numeric: true }));
-    const fits = room ? Math.max(0, room.room - (take.length - inFolder.length)) : inFolder.length;
+    // A chooser answers a folder's files in any order.
+    const loose = found.filter((f) => !originOf(f));
+    const inFolder = found.filter((f) => originOf(f)).sort((a, b) => folderPath(a)!.localeCompare(folderPath(b)!, undefined, { numeric: true }));
+    const fits = room ? Math.max(0, room.room - loose.length) : inFolder.length;
     const over = inFolder.slice(fits);
-    if (over.length) {
-      take = take.filter((f) => !over.includes(f));
-      refused.push(...over.map((f) => ({ kind: 'room' as const, error: 'no room left', origin: originOf(f)!, path: folderPath(f)!.split('/').slice(1).join('/') })));
-    }
+    const take = [...loose, ...inFolder.slice(0, fits)];
+    refused.push(...over.map((f) => ({ kind: 'room' as const, error: `more than ${room!.what} takes`, origin: originOf(f)!, path: folderPath(f)!.split('/').slice(1).join('/') })));
     const taken = new Set(take.map(originOf));
     setLeftOut((now) => [...now.filter((l) => !taken.has(l.origin)), ...refused.filter((r) => !now.some((l) => l.origin === r.origin))]);
     const tooMany = room && over.length ? `This folder has ${plural(inFolder.length, 'file')} to add and ${room.what} takes ${room.max}. ${fits ? `The first ${fits} by name ${fits === 1 ? 'was' : 'were'} added.` : 'None was added.'}` : undefined;
@@ -420,7 +420,7 @@ export function FileUpload({
           <Collapsible data-testid={testId ? `${testId}-left-out` : undefined}>
             <CollapsibleTrigger className="group flex items-center gap-1 rounded-sm text-left underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
               <ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
-              {leftOutLine(leftOut, up.limit?.maxSizeMb)}
+              {leftOutLine(leftOut, up.limit?.maxSizeMb, room?.what)}
             </CollapsibleTrigger>
             <CollapsibleContent>
               <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded-md border px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" tabIndex={0} aria-label="Files left out">
