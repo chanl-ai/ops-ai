@@ -19,6 +19,7 @@ from .outbound import (
     ResendSender,
     SmtpSender,
     UnconfiguredSender,
+    implicit_tls,
 )
 
 
@@ -86,6 +87,7 @@ class EmailProviders:
                 username=s.smtp_username,
                 password=s.smtp_password.get_secret_value() if s.smtp_password else None,
                 starttls=s.smtp_starttls,
+                implicit_tls=implicit_tls(s.smtp_port),
             )
         if s.mail_provider == "resend":
             if not s.resend_api_key:

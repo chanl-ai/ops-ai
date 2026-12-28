@@ -19,7 +19,7 @@ repository's public workflows, and the badges show the latest result on the main
 You need `cosign` and the GitHub CLI (`gh`). Each command prints a verified result. If one fails, do not deploy that image.
 
 Replace `<version>` with the release number, for example `1.0.0`, and `<image>` with one of platform, agents, tools,
-models, kb, files, documents, runner, opa, proxy, console or db-scripts.
+models, kb, files, documents, converter, runner, opa, proxy, console or db-scripts.
 
 | What you want to know | Command |
 |---|---|

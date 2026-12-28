@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Install from your own build",
+  "description": "The installer's build option now builds every part and finishes. An upgrade to a version that cannot be downloaded changes nothing.",
+  "tag": "fix"
+}

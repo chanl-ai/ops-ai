@@ -63,5 +63,5 @@ regenerates its document with `uv run python scripts/check_openapi.py --write` i
 
 > [!NOTE]
 > **Databases.** Every service runs on PostgreSQL today. SQL Server 2025 support is partial: CI's `store-mssql` job
-> (`.github/workflows/ci.yml:217`) runs the store, service-kit and identity suites and each service's store and
+> (`.github/workflows/ci.yml`) runs the store and identity suites and each service's store and
 > isolation tests on SQL Server 2025, and a full install on it is not yet proven ([Azure SQL](../guide/azure-sql.md)).

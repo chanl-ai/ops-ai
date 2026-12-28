@@ -1,5 +1,7 @@
 {
-  "_note": "The store test files each service runs on PostgreSQL and SQL Server (ci.yml job store-mssql, one matrix entry per service; scripts/ci_local.py). A service with a store folder needs an entry (test_ci_plan.py).",
+  "_note": "The store test files each service runs on PostgreSQL and SQL Server (ci.yml job store-mssql, one matrix entry per service; scripts/ci_local.py). A service with a store folder needs an entry (test_ci_plan.py). `packages` names the shared packages with SQL Server tests, each of which must pass one.",
+  "packages": ["ops_store", "ops_identity"],
+  "no_sql_server_tests": { "ops_service_kit": "it holds no store, and none of its tests runs on SQL Server" },
   "services": {
     "agents-service": [
       "tests/store/test_registry_policies.py",
@@ -23,6 +25,7 @@
       "tests/engine/test_chat_turns.py",
       "tests/engine/test_runs_of_a_chat.py",
       "tests/checkpointer/test_checkpoint_long_metadata.py",
+      "tests/engine/test_run_reaches_its_end.py",
       "tests/api/test_workflow_publish_agent_steps.py",
       "tests/api/test_agent_changes_every_field.py",
       "tests/api/test_publish_requests_left_behind.py",

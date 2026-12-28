@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Workflow runs finish on SQL Server",
+  "description": "On an install that runs on SQL Server, a workflow run could show as failed after its last step passed. It now ends as succeeded.",
+  "tag": "fix"
+}

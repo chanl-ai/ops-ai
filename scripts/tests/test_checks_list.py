@@ -194,7 +194,9 @@ def test_the_both_database_run_and_the_release_proof_are_required_with_their_tri
     assert "pull_request" in TRIGGERS
     # The units ci-plan.sh's mssql_jobs picks; the run names SQL Server and fails on a skip.
     assert jobs["store-mssql"]["if"] == ("needs.plan.outputs.mssql == 'true' && needs.plan.outputs.heavy == 'true'")
-    steps = "\n".join(str(step.get("run", "")) for step in jobs["store-mssql"]["steps"])
+    assert "./.github/actions/store-mssql" in [step.get("uses") for step in jobs["store-mssql"]["steps"]]
+    action = yaml.safe_load((ROOT / ".github/actions/store-mssql/action.yml").read_text())
+    steps = "\n".join(str(step.get("run", "")) for step in action["runs"]["steps"])
     assert "OPS_MSSQL_SERVER" in steps and "mssql/server:2025-latest@sha256:" in steps and "SKIPPED" in steps
     for package in ("ops_store", "ops_service_kit", "ops_identity"):
         assert package in steps

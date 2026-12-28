@@ -56,9 +56,9 @@ the team. A team is the data boundary: another team's records answer 404 on ever
 
 | Team | Id | What it holds | Who belongs |
 |---|---|---|---|
-| Harbor & Pine Operations | `team_a0877a1d8907` | The demo: the seeded bank's agents, handbooks, skills, guardrails, workflows (the dispute intake `northfield_card_dispute_intake`; the court order workflows `*_a0877a1d`, which `mailbox_demo.py levy` makes, since `--no-levy` leaves them out of the seed), runs, cases and chats, and the court order story by mailbox | admin@, builder@ and approver@demo.example with their roles, demo@example.com (viewer), the seed's four bank staff, the first admin |
+| Harbor & Pine Operations | new after a reset; found by its name | The demo: the seeded bank's agents, handbooks, skills, guardrails, workflows (the dispute intake `northfield_card_dispute_intake`; the court order workflows `harbor_pine_operations_*`, which `make court-order-demo ENV=staging` makes, since `--no-levy` leaves them out of the seed), runs, cases and chats, and the court order story by mailbox | admin@, builder@ and approver@demo.example with their roles, demo@example.com (viewer), the seed's four bank staff, the first admin |
 | Security | `team_security` | The workspace Security team: egress, secrets, the bank module and the platform tools; test leftovers from earlier walks | The first admin, approver@example.com, admin@demo.example (admin, for the mailbox and its secret), `walk3-admin@` (admin) and `walk3-builder@` (builder), the roles accounts for team 3, once its id is typed and the seed has run |
-| Customer Operations | `team_319b708e5de1` | A test team: the first seed and probe records; its handbooks renamed "(Customer Operations test team)" | The seed's four bank staff, the first admin |
+| Customer Operations | found by its name; a reset drops it | A test team: the first seed and probe records; its handbooks renamed "(Customer Operations test team)" | The seed's four bank staff, the first admin |
 
 Walks and probes act in a test team and remove what they make where a route allows:
 
@@ -66,7 +66,7 @@ Walks and probes act in a test team and remove what they make where a route allo
 |---|---|---|
 | `deploy/fly/smoke.mjs` (run by `make stg-deploy` after the click walk; `make stg-smoke` runs it alone; `SKIP_SMOKE=1` leaves it out) | `OPS_SMOKE_TEAM` (`STG_ROLES_TEAM` in a deploy, as the roles team's admin); default the admin's first team | Deletes its agent, workflow (archived when it has runs), files, chat and approver, also when a request throws, and the approvers and agents named like its own that an earlier failed run left. Its invite changes the workspace's permission version, so every token issued before it is refused once (`permissions_changed`); the walk renews its own session right after and the console renews on the next call |
 | `docs/usecases/lib/stg_click_walk.mjs` | The first admin's first team; it only reads | None needed |
-| `scripts/team_isolation_probe.py --seed` | The team given as B (use `team_319b708e5de1`) | Deletes what it seeded; a case has no delete route and stays |
+| `scripts/team_isolation_probe.py --seed` | The team given as B (use the test team Customer Operations) | Deletes what it seeded; a case has no delete route and stays |
 
 Install or refresh the demo team with the sample team installer (every line FOUND on a second run):
 
@@ -75,7 +75,7 @@ OPS_DEMO_MEMBER_PASSWORD=<phone password> OPS_DEMO_TOOL_APPROVER_PASSWORD=<Secur
 uv run python scripts/sample_team.py install --origin https://<your-app>.fly.dev --admin-env <env file> \
   --name "Harbor & Pine Operations" --workflow-prefix northfield_ --no-levy \
   --member admin@demo.example:admin --member builder@demo.example:builder --member approver@demo.example:approver \
-  --tool-access mod_3a1fdc1ba8a4 --tool-access-team team_security \
+  --tool-access <bank-module-id> --tool-access-team team_security \
   --tool-approver approver@example.com
 ```
 
@@ -457,7 +457,8 @@ vector extension; staging has one database), then runs `stg_deploy.sh` at `origi
 every chain and makes the first admin, `grants.sql` is applied, and the role accounts and click walk run. The roles
 teams' ids in `staging-roles.env` belong to the dropped database, so the reset sets them aside
 (`staging-roles.env.before-reset`) and the seed makes "Roles team 1" and "Roles team 2" again with the same accounts. The
-demo team is not re-seeded.
+court order demo is set up again under the same team name; the rest of the demo team (the dispute story, its people) comes
+back with the installer above.
 
 The reset then leaves what the next deploy needs, and does so when the deploy or a later step is red, because the schema is
 already dropped by then. The exit status is the first failing step's.
@@ -468,6 +469,7 @@ already dropped by then. The exit status is the first failing step's.
 | Issue the model keys | `stg_model_keys.sh` (the work of `make stg-model-keys`: issues keys, sets the three secrets, restarts, waits for every process), then `stg_model_keys.sh check`. A failure of either prints one fixed message and fails the reset | The check the deploy left out, run after the keys exist. Before the provider key is saved and the smoke check runs, which both need a key models-service accepts |
 | Save the model key | One `fly ssh console` call runs `deploy/install/install_api.py secret` as the first admin, saving `OPENAI_API_KEY` as the account's provider key | The machine's shell expands the key and the admin password from its own Fly secrets, so neither reaches this computer or a log |
 | Smoke check | `stg_smoke.sh`, on its own; skipped when the deploy, the model keys or the key save already failed | It runs after the key exists |
+| Set up the court order demo | `mailbox_demo.py setup --env staging`, one line per record: FOUND, MADE, FIXED or FAIL. A FAIL makes the reset red and prints `make court-order-demo ENV=staging SETUP_ONLY=1`, which runs it again; the steps after it still run ([court order demo](../console/mailbox-demo.md)) | The drop took the team, its workflows, bank module and mailbox |
 | Replace the secret | `gh secret set STAGING_ROLES_ENV --env staging`, the new `staging-roles.env` on stdin | The CI deploy reads this secret, and it kept the dropped database's team ids, so every role seed answered 403 `team_forbidden`. Skipped, with a message, when the file holds no `STG_ROLES_TEAM` lines (the deploy stopped before the role seed), so the secret never loses its ids |
 
 If `gh` refuses (no login, or no right on the repository's `staging` environment), the reset prints
