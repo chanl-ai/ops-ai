@@ -75,7 +75,7 @@ def test_many_calls_with_long_inputs_stay_within_a_fixed_size() -> None:
     assert kept[-1]["output"] == {"saved": 59}, "the newest is kept with its result"
     # A short result before long ones is kept: a line saying it is left out would take more room.
     short = call("count_cases", {"open": 3})
-    [entry] = within_limit([{"role": "assistant", "content": "Done.", "calls": [*replayed(short, *long[:5])]}])
+    [entry] = within_limit([{"role": "assistant", "content": "Done.", "calls": [*replayed(short, *long[:20])]}])
     assert cast(list[dict[str, Any]], entry["calls"])[0]["output"] == {"open": 3}, entry
 
 

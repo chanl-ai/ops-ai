@@ -209,7 +209,10 @@ def earlier_reply(request: Request, words: str) -> str:
 async def test_a_follow_up_is_sent_the_search_as_a_call_and_its_result(desk: Desk) -> None:
     thread = await desk.chat(FRAUD, "kb_people")
     await desk.say(thread, "What is the wire limit?", [SEARCH], "It is $10,000 [1].")
-    await desk.say(thread, "Which word did you search for?", "I searched for wire.")
+    # A base that lets an answer stand without a source: the reply is not written again to add one.
+    desk.model.corrected = "I searched for wire [1]."
+    second = await desk.say(thread, "Which word did you search for?", "I searched for wire.")
+    assert second["content"] == "I searched for wire.", second["content"]
     [request] = desk.model.requests
     assert [(name, given["query"]) for name, given in calls_in(request)] == [("search_knowledge", "wire")], request
     assert str(WIRES["text"]) in json.dumps(returned(request, every=True)), request
