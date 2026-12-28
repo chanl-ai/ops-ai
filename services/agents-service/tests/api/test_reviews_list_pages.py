@@ -65,6 +65,7 @@ async def test_a_search_finds_a_task_by_the_title_its_task_type_gives_it(stack: 
     c, rt = stack
     run = await started_run(c, BUILDER, "search_title")
     payload = {
+        "kind": "review",
         "node": "review",
         "iteration": 1,
         "step_id": f"{run}:review:1",

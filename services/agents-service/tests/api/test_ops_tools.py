@@ -1,6 +1,7 @@
 """The Ops tools, by failure mode: a tool reads a record of a team the person is not in; the model passes a
 person, email or team to widen a read; the agent is offered a workflow the person may not start; an unattended turn
-uses the tools as nobody; an agent other than the team's default is offered them."""
+uses the tools as nobody; an agent other than the team's default is offered them. The tools and the cards follow the
+view cell of the record's page, and an embedded page offers the helper agents its agent was given."""
 
 from __future__ import annotations
 
@@ -41,7 +42,8 @@ from tests.api.test_team_default_agent import (  # noqa: F401
     start,  # pyright: ignore[reportUnusedImport]
     viewer,  # pyright: ignore[reportUnusedImport]
 )
-from tests.engine.test_lifecycle_rights import BUILDER, TENANT
+from tests.engine.test_lifecycle_rights import BUILDER, CHAT_USER, TENANT
+from tests.saves import save_agent
 
 AID = ops_assistant_id(TENANT, "team_ops")
 
@@ -59,6 +61,18 @@ def builder() -> Principal:
         team_ids=("team_ops",),
         role="builder",
         roles={"team_ops": "builder"},
+    )
+
+
+def chats_only() -> Principal:
+    return Principal(
+        name="cora",
+        email="cora@harborpine.example",
+        team_id="team_ops",
+        tenant_id=TENANT,
+        team_ids=("team_ops",),
+        role="chat_user",
+        roles={"team_ops": "chat_user"},
     )
 
 
@@ -315,7 +329,8 @@ async def test_a_viewer_asking_the_agent_about_a_task_reads_its_personal_data_ma
     c, rt = stack
     run = await started_run(c, BUILDER, "pii_task")
     waiting = {"node": "review", "iteration": 1, "interruptId": "i1",
-               "payload": {"node": "review", "iteration": 1, "title": "Check SSN 123-45-6789 on file"}}  # fmt: skip
+               "payload": {"kind": "review", "node": "review", "iteration": 1,
+                           "title": "Check SSN 123-45-6789 on file"}}  # fmt: skip
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
     ops = OpsReads(rt)
@@ -328,3 +343,123 @@ async def test_a_viewer_asking_the_agent_about_a_task_reads_its_personal_data_ma
     with scope(TENANT, "team_ops"), acting_for(builder()):
         real = await ops.run("get_human_task", {"taskId": run})
     assert "123-45-6789" in real.output["summary"], "whoever may decide it reads what they approve"
+
+
+async def test_the_tools_and_the_cards_follow_the_view_cell_of_the_records_page(
+    stack: Stack,  # noqa: F811 - the shared fixture
+) -> None:
+    c, rt = stack
+    case = await opened(stack, "team_ops", "Charged twice at Northwind Travel")
+    run = await started_run(c, BUILDER, "chat_only")
+    waiting = {"node": "review", "iteration": 1, "interruptId": "i1",
+               "payload": {"node": "review", "iteration": 1, "title": "Refund for Northwind Travel"}}  # fmt: skip
+    with tenant_scope(TENANT):
+        await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    asks = {
+        "find_cases": {"search": "Northwind"},
+        "get_case": {"caseId": case},
+        "my_human_tasks": {"which": "team"},
+        "get_human_task": {"taskId": run},
+        "get_run": {"runId": run},
+    }
+    read: dict[str, set[str]] = {}
+    for who, headers in (("viewer", VIEWER), ("chats only", CHAT_USER)):
+        thread = (await start(c, headers))["id"]
+        for tool, args in asks.items():
+            await say(c, thread, f"call {tool} {json.dumps(args)}", headers)
+        page = (await c.get(f"/v1/chat/threads/{thread}", headers=headers)).json()["data"]
+        messages = cast(list[dict[str, Any]], page["messages"])
+        calls = [cast(dict[str, Any], t) for m in messages for t in cast(list[Any], m.get("toolCalls") or [])]
+        read[who] = {str(t["name"]) for t in calls if json_object(t["output"]).get("cards")}
+    assert read == {"viewer": set(asks), "chats only": set()}, read
+
+    # A reply kept from before a role changed holds the references; each card is read with the reader's rights now.
+    refs: list[JsonValue] = [{"type": "case", "id": case}, {"type": "task", "id": run}, {"type": "run", "id": run}]
+    for reader, drawn in ((viewer(), True), (chats_only(), False)):
+        call = ToolCall(
+            id="c1", name="find_cases", server="ops", input={}, output={"cards": refs}, status="success", duration_ms=1
+        )
+        message = MessageDraft(id="m1", role="assistant", content="", at="2026-11-18T00:00:00Z", tool_calls=[call])
+        with scope(TENANT, "team_ops"):
+            await ops_tools.fill_cards(rt, reader, [message])
+        (filled,) = message.tool_calls or []
+        cards = [json_object(k) for k in json_list(json_object(filled.output)["cards"])]
+        assert [("view" in k) for k in cards] == [drawn] * 3, (reader.name, cards)
+
+
+async def test_a_look_up_that_was_not_offered_is_refused_when_it_is_called(stack: Stack) -> None:  # noqa: F811 - the shared fixture
+    c, rt = stack
+    case = await opened(stack, "team_ops", "Charged twice at Northwind Travel")
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    thread = (await start(c, CHAT_USER))["id"]
+    ops = OpsReads(rt)
+    with scope(TENANT, "team_ops"), acting_for(chats_only()):
+        offered = {g.name for g in await ops.offers_in("ag_branch", thread)}
+        called = await ops.run("get_case", {"caseId": case})
+    assert not offered & set(ops_tools.PAGE_OF), offered
+    assert not called.ok and "cards" not in called.output, called.output
+
+
+class AppsOff:
+    """tools-service's answer for a team that has an installed app off."""
+
+    async def cards(self, person: str | None, team: str | None) -> list[dict[str, Any]]:
+        return [{"id": "plugin:opsai.github", "name": "GitHub", "appState": "off", "appGroup": "needs_admin"}]
+
+
+async def visitor(c: Any, agent: str) -> Any:
+    """A chat of an embedded page's visitor with `agent`, as the function that sends a message and reads the calls the
+    reply made: each one's name, and its output."""
+    origin = "https://intranet.bank.example"
+    made = await c.post(
+        "/v1/widget-deployments", json={"name": "Help", "agentId": agent, "origins": [origin]}, headers=BUILDER
+    )
+    assert made.status_code == 201, made.text
+    base = f"/v1/widget/{made.json()['data']['id']}"
+    opened_ = await c.post(f"{base}/session", headers={**VIEWER, "Origin": origin})
+    assert opened_.status_code == 201, opened_.text
+    page = {"X-Widget-Session": opened_.json()["data"]["session"], "Origin": origin}
+
+    async def ask(text: str) -> list[tuple[str, str]]:
+        thread = (await c.post(f"{base}/threads", headers=page)).json()["data"]["id"]
+        sent = await c.post(f"{base}/threads/{thread}/messages", json={"content": text}, headers=page)
+        assert sent.status_code == 200, sent.text
+        data = (await c.get(f"{base}/threads/{thread}", headers=page)).json()["data"]
+        messages = cast(list[dict[str, Any]], data["messages"])
+        calls = [cast(dict[str, Any], t) for m in messages for t in cast(list[Any], m.get("toolCalls") or [])]
+        return [(str(t["name"]), json.dumps(t["output"])) for t in calls]
+
+    return ask
+
+
+async def test_the_look_ups_are_for_members_of_the_team(stack: Stack) -> None:  # noqa: F811 - the shared fixture
+    c, rt = stack
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    rt.app_states = cast(Any, AppsOff())
+    asked = 'call request_app {"app": "GitHub"}'
+    member = (await start(c, VIEWER))["id"]
+    events = await say(c, member, asked, VIEWER)
+    assert "APP_OFF_FOR_TEAM" in json.dumps(events), "a member is shown the card that asks a team admin"
+    ask = await visitor(c, "ag_branch")
+    answered = await ask(asked)
+    assert "APP_OFF_FOR_TEAM" not in json.dumps(answered), answered
+
+
+async def test_an_embedded_page_offers_the_helpers_its_agent_was_given(
+    stack: Stack,  # noqa: F811 - the shared fixture
+) -> None:
+    c, rt = stack
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    held = rt.catalog.agent("ag_branch")
+    assert held is not None
+    tools = {"toolIds": [*held.tools, "agent:ag_dispute"]}
+    saved = await save_agent(c, "ag_branch", tools, headers=BUILDER)
+    assert saved.status_code == 200, saved.text
+    version = {"version": saved.json()["data"]["version"], "note": "one helper"}
+    live = await c.post("/v1/agents/ag_branch/publish-requests", json=version, headers=BUILDER)
+    assert live.status_code in (200, 201), live.text
+    ask = await visitor(c, "ag_branch")
+    answers = {a: await ask(f'call agent__{a} {{"question": "Can I dispute it?"}}') for a in ("ag_dispute", "ag_fraud")}
+    assert '"answered"' in json.dumps(answers["ag_dispute"]).replace('\\"', '"'), answers["ag_dispute"]
+    assert '"answered"' not in json.dumps(answers["ag_fraud"]).replace('\\"', '"'), answers["ag_fraud"]

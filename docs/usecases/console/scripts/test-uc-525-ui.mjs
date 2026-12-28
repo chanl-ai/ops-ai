@@ -2,9 +2,10 @@
 // docs/usecases/console/wait-for-long-work.md. The demo stack with a worker, files-service and documents-service.
 // 1-3: a tax levy over five pages, which documents-service reads in the background: Extract from file parks instead of
 // holding a worker, documents-service reports extraction.finished, the run resumes on it, and a Decide step branches on
-// the amount it found. 4-6: a Wait for step parks and resumes on its signed callback; a forged token and a second call
-// are refused. 7: a Wait for step whose work never finishes leaves by its Timeout port, and a late callback is refused.
-// 8: the run page says what a waiting run waits for.
+// the amount it found. 4-6: a Wait for step parks and resumes on its signed callback; a forged token and a second,
+// different answer are refused. 7: a Wait for step whose work never finishes leaves by its Timeout port, and a late callback is refused.
+// 8: the run page says what a waiting run waits for. 9: a reviewer opens the waiting step's task, which says who finishes
+// it and offers no decision.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -16,6 +17,7 @@ const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const files = `http://127.0.0.1:${FILES_PORT}`;
 const PASSWORD = 'northfield-demo';
 const JAMES = 'j.richardson@harborpine.example';
+const MAYA = 'm.okafor@harborpine.example';
 const SHOTS = evidenceDir('525', 'uc');
 
 const tokenFor = async (email) =>
@@ -200,13 +202,13 @@ await withUiStack(
       });
     });
 
-    await step('6 a second callback is refused as already resumed', async () => {
-      const again = await fetch(new URL(resume.url, agents), {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${resume.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ approved: false }),
-      });
-      check('6 a second callback is refused as already resumed', again.status === 409, { status: again.status, body: (await again.text()).slice(0, 200) });
+    await step('6 the same answer again gets the first reply, and a different one is refused as already resumed', async () => {
+      const post = (approved) =>
+        fetch(new URL(resume.url, agents), { method: 'POST', headers: { Authorization: `Bearer ${resume.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ approved }) });
+      const same = await post(true);
+      const other = await post(false);
+      const code = (await other.json()).error?.code;
+      check('6 the same answer again gets the first reply, and a different one is refused as already resumed', same.status === 202 && other.status === 409 && code === 'already_resumed', { same: same.status, other: other.status, code });
     });
 
     await step('7 work that never finishes leaves by the Timeout port, and a late callback is refused', async () => {
@@ -239,6 +241,36 @@ await withUiStack(
           await page.screenshot({ path: join(SHOTS, `waiting-run-${width}.png`), fullPage: true });
         }
         check('8 the run page says what a waiting run waits for', shown);
+      } finally {
+        await browser.close();
+      }
+    });
+
+    await step('9 the task of a step that waits for an outside system says who finishes it and takes no decision', async () => {
+      const id = await start('uc525_wait');
+      await parked(id);
+      const M = { Authorization: `Bearer ${await tokenFor(MAYA)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
+      const sent = await fetch(`${agents}/reviews/${id}/decision`, { method: 'POST', headers: M, body: JSON.stringify({ decision: 'approved', reason: 'Yes' }) });
+      const refused = (await sent.json()).error;
+      const browser = await chromium.launch();
+      try {
+        const page = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, []);
+        await page.goto(`${consoleUrl}/work/tasks?review=${id}`, { waitUntil: 'domcontentloaded' });
+        const said = page.getByTestId('review-decided-by').first();
+        await said.waitFor({ timeout: 60_000 }).catch(() => null);
+        const text = ((await said.textContent().catch(() => '')) ?? '').trim();
+        const buttons = await page.getByRole('button', { name: /^(Approve|Reject)/ }).count();
+        for (const width of [1440, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          await page.waitForTimeout(600);
+          await page.screenshot({ path: join(SHOTS, `waiting-task-${width}.png`), fullPage: true });
+        }
+        const still = (await json(await fetch(`${agents}/v1/runs/${id}`, { headers: J }))).status;
+        check(
+          '9 the task of a step that waits for an outside system says who finishes it and takes no decision',
+          sent.status === 409 && refused?.code === 'not_decided_in_reviews' && text.startsWith('This step waits for an outside system') && buttons === 0 && still === 'waiting',
+          { status: sent.status, code: refused?.code, text, buttons, still },
+        );
       } finally {
         await browser.close();
       }

@@ -34721,6 +34721,17 @@
             "title": "Evidence",
             "type": "array"
           },
+          "finishedBy": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedby"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -70948,7 +70959,7 @@
     },
     "/v1/runs/{run_id}/steps/{step}/resume": {
       "post": {
-        "description": "Resumes the step parked on outside work with the posted result, which the step goes on with. No request\ntransaction: resuming queues the run for the worker, and folding that commit into the request's would change when\nthe worker sees it.",
+        "description": "Resumes the step parked on outside work with the posted result, which the step goes on with. The same result\nposted again gets the first reply, so a caller whose reply got lost sends it again. No request\ntransaction: resuming queues the run for the worker, and folding that commit into the request's would change when\nthe worker sees it.",
         "operationId": "runs_resume_step",
         "parameters": [
           {
