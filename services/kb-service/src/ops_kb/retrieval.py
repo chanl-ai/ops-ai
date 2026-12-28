@@ -272,7 +272,8 @@ class Found:
     ran: list[str]
     # Lane -> why it did not run: no_vectors, no_candidates, embedding_unavailable (with the model's code),
     # no_embedding_model, no_vector_store; the keyword lane's no_full_text (a database it cannot search)
-    # and words_not_ready (a document's words are still being filled in).
+    # and words_not_ready (a document's words are still being filled in). A lane that ran for some of the bases and
+    # not for others is here and in `ran`.
     skipped: dict[str, str]
     # Input tokens the question's embedding cost, charged to kb-service's key at models-service.
     embedding_tokens: int = 0
@@ -286,6 +287,14 @@ class Found:
     no_answer: bool = False
     # What matched and is not among the passages, best first; only for a search that asked (`Search.explain`).
     left: tuple[LeftOut, ...] = ()
+
+    def cut_short(self) -> bool:
+        """A lane did not run for a reason that passes by itself, so finding nothing does not yet show that the bases
+        hold no answer. A stack with no embedding model is not cut short: every search of it runs without that lane."""
+        return any(
+            why == "words_not_ready" or (why.startswith("embedding_unavailable") and "alias_not_found" not in why)
+            for why in self.skipped.values()
+        )
 
     def lanes_out(self) -> LanesOut:
         return {

@@ -20,6 +20,8 @@ from ops_store.dialect import (
     json_list_has_any,
     json_list_size,
     json_named_text,
+    one_of_exact,
+    one_of_texts,
 )
 from ops_store.team_scope import team_visible
 
@@ -159,9 +161,9 @@ def in_scope(kb_ids: Sequence[str], how: Narrowing, rows: Rows = FOUND) -> Condi
             rule.append(i.c.outdated_at.is_(None))
         if sc.narrows():
             if sc.collections:
-                rule.append(_one_of(s.c.collection, sc.collections))
+                rule.append(one_of_exact(s.c.collection, sc.collections))
             if sc.source_ids:
-                rule.append(i.c.source_id.in_(sc.source_ids))
+                rule.append(one_of_texts(i.c.source_id, sc.source_ids))
             if sc.tags_exclude:
                 rule += [~json_list_has_any(s.c.tags, sc.tags_exclude), json_list_size(s.c.tags) >= 0]
             if sc.tags_include:
@@ -174,11 +176,11 @@ def in_scope(kb_ids: Sequence[str], how: Narrowing, rows: Rows = FOUND) -> Condi
         bases.append(sa.and_(*rule))
     asked: list[Condition] = [sa.or_(sa.false(), *bases)]
     if how.collection:
-        asked.append(_one_of(s.c.collection, [how.collection]))
+        asked.append(one_of_exact(s.c.collection, [how.collection]))
     if how.source_ids:
-        asked.append(i.c.source_id.in_(how.source_ids))
+        asked.append(one_of_texts(i.c.source_id, how.source_ids))
     if how.item_ids:
-        asked.append(i.c.id.in_(how.item_ids))
+        asked.append(one_of_texts(i.c.id, how.item_ids))
     if how.tags:
         asked.append(json_list_has_any(s.c.tags, how.tags))
     if how.conditions:
@@ -186,10 +188,6 @@ def in_scope(kb_ids: Sequence[str], how: Narrowing, rows: Rows = FOUND) -> Condi
     if how.verified_only:
         asked.append(_currently_verified(i))
     return sa.and_(sa.true(), *asked)
-
-
-def _one_of(field: sa.ColumnElement[str], values: Sequence[str]) -> Condition:
-    return exact_text(field).in_([exact_text(sa.literal(v, sa.String())) for v in values])
 
 
 def _condition(field: sa.ColumnElement[str], op: str, value: str) -> Condition:
@@ -201,11 +199,11 @@ def _condition(field: sa.ColumnElement[str], op: str, value: str) -> Condition:
         return exact_text(sa.func.coalesce(field, "")) != exact_text(sa.literal(value, sa.String()))
     if op == "one_of":
         values = [v.strip() for v in value.split(",") if v.strip()]
-        return _one_of(field, values) if values else sa.false()
+        return one_of_exact(field, values) if values else sa.false()
     if op in ("before", "after"):
         mine, given = code_point_text(field), code_point_text(sa.literal(value, sa.String()))
         return mine < given if op == "before" else mine > given
-    return _one_of(field, [value])
+    return one_of_exact(field, [value])
 
 
 def last_copy(hit: sa.FromClause, tenant: str, kb_ids: Sequence[str], how: Narrowing) -> Condition:
@@ -235,17 +233,11 @@ def last_copy(hit: sa.FromClause, tenant: str, kb_ids: Sequence[str], how: Narro
     return hit_filter(~sa.exists(later))
 
 
-def passages(
-    tenant: str, kb_ids: Sequence[str], how: Narrowing, units: sa.FromClause = UNITS
-) -> sa.Select[*tuple[Any, ...]]:
-    """Every index unit of `units` (which holds UNITS) with the passage it stands for: the live piece of a document that
-    answers (`knowledge.ANSWERS`), in a source one of the bases reads, within its scope. The file is that of the version
-    that answers. A lane adds its own score, order and limit."""
-    link, s, i, c = FOUND
+def _documents_of(units: sa.FromClause) -> sa.Join:
+    """`units` (which holds UNITS) with the live piece of each, its document that answers and the version answering."""
+    _, _, i, c = FOUND
     u, cv = UNITS, _CURRENT
-    current_file = sa.case((cv.c.file_id == "", sa.null()), (i.c.status == "indexed", i.c.file_id), else_=cv.c.file_id)
-    overdue = sa.and_(i.c.review_by.is_not(None), i.c.review_by < db_today())
-    read = (
+    return (
         units.join(c, sa.and_(c.c.tenant_id == u.c.tenant_id, c.c.id == u.c.chunk_id, c.c.withdrawn_at.is_(None)))
         .join(i, sa.and_(i.c.tenant_id == c.c.tenant_id, i.c.id == c.c.item_id, _answers(i)))
         .outerjoin(
@@ -258,31 +250,56 @@ def passages(
                 team_visible(cv),
             ),
         )
+    )
+
+
+def _shown() -> list[sa.ColumnElement[Any]]:
+    """The columns of a passage that come from its unit, its piece and its document."""
+    _, _, i, c = FOUND
+    u, cv = UNITS, _CURRENT
+    current_file = sa.case((cv.c.file_id == "", sa.null()), (i.c.status == "indexed", i.c.file_id), else_=cv.c.file_id)
+    overdue = sa.and_(i.c.review_by.is_not(None), i.c.review_by < db_today())
+    return [
+        c.c.id.label("chunk_id"),
+        c.c.item_id,
+        c.c.version,
+        c.c.title,
+        c.c.section,
+        c.c.page,
+        c.c.page_end,
+        c.c.position,
+        c.c.text,
+        u.c.kind.label("unit_kind"),
+        u.c.text.label("unit_text"),
+        i.c.url,
+        i.c.verified,
+        current_file.label("file_id"),
+        sa.case((_currently_verified(i), sa.true()), else_=sa.false()).label("boosted"),
+        sa.case((overdue, sa.true()), else_=sa.false()).label("review_overdue"),
+        i.c.content_digest,
+        _settled_at(i),
+    ]
+
+
+def _settled_at(i: NamedFromClause[Any]) -> sa.Label[Any]:
+    return sa.func.coalesce(i.c.processed_at, i.c.created_at).label("settled_at")
+
+
+def passages(
+    tenant: str, kb_ids: Sequence[str], how: Narrowing, units: sa.FromClause = UNITS
+) -> sa.Select[*tuple[Any, ...]]:
+    """Every index unit of `units` (which holds UNITS) with the passage it stands for: the live piece of a document that
+    answers (`knowledge.ANSWERS`), in a source one of the bases reads, within its scope. The file is that of the version
+    that answers. A lane adds its own score, order and limit."""
+    link, s, i, _ = FOUND
+    u = UNITS
+    read = (
+        _documents_of(units)
         .join(link, sa.and_(link.c.tenant_id == i.c.tenant_id, link.c.source_id == i.c.source_id))
         .join(s, sa.and_(s.c.tenant_id == i.c.tenant_id, s.c.id == i.c.source_id))
     )
     return (
-        sa.select(
-            link.c.kb_id,
-            c.c.id.label("chunk_id"),
-            c.c.item_id,
-            c.c.version,
-            c.c.title,
-            c.c.section,
-            c.c.page,
-            c.c.page_end,
-            c.c.position,
-            c.c.text,
-            u.c.kind.label("unit_kind"),
-            u.c.text.label("unit_text"),
-            i.c.url,
-            i.c.verified,
-            current_file.label("file_id"),
-            sa.case((_currently_verified(i), sa.true()), else_=sa.false()).label("boosted"),
-            sa.case((overdue, sa.true()), else_=sa.false()).label("review_overdue"),
-            i.c.content_digest,
-            sa.func.coalesce(i.c.processed_at, i.c.created_at).label("settled_at"),
-        )
+        sa.select(link.c.kb_id, *_shown())
         .select_from(read)
         .where(
             u.c.tenant_id == tenant,
@@ -291,6 +308,37 @@ def passages(
             one_team(u, *FOUND),
             *(team_visible(t) for t in (u, *FOUND)),
         )
+    )
+
+
+def places(
+    tenant: str, kb_ids: Sequence[str], how: Narrowing, units: sa.FromClause = UNITS
+) -> sa.Select[*tuple[Any, ...]]:
+    """`passages` with the ids alone, and what `last_copy` compares: a lane ranks these and reads the texts of those it
+    returns (`texts_of`)."""
+    link, _, i, c = FOUND
+    u = UNITS
+    return passages(tenant, kb_ids, how, units).with_only_columns(
+        link.c.kb_id,
+        c.c.id.label("chunk_id"),
+        c.c.item_id,
+        u.c.id.label("unit_id"),
+        u.c.kind.label("unit_kind"),
+        i.c.content_digest,
+        _settled_at(i),
+    )
+
+
+def texts_of(tenant: str, best: sa.FromClause) -> sa.Select[*tuple[Any, ...]]:
+    """The passages of the units in `best`, a part of the same statement that `places` has already held to the bases'
+    scope: `best` names each unit and its base."""
+    _, _, i, c = FOUND
+    u = UNITS
+    units = best.join(u, sa.and_(u.c.tenant_id == tenant, u.c.id == best.c.unit_id))
+    return (
+        sa.select(best.c.kb_id, *_shown())
+        .select_from(_documents_of(units))
+        .where(one_team(u, i, c), *(team_visible(t) for t in (u, i, c)))
     )
 
 

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Questions to fix list only finished searches",
+  "description": "A question is no longer listed as unanswered when the embedding model was out of reach during its search.",
+  "tag": "fix"
+}

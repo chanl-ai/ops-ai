@@ -479,6 +479,8 @@ kb_units = sa.Table(
         "ix_kb_units_unsplit",
         "tenant_id",
         "id",
+        postgresql_include=["team_id"],
+        mssql_include=["team_id"],
         postgresql_where=sa.text("word_language IS NULL"),
         mssql_where=sa.text("word_language IS NULL"),
     ),
@@ -505,14 +507,16 @@ kb_unit_words = sa.Table(
         ondelete="CASCADE",
         name="fk_kb_word_unit",
     ),
-    # A search looks a question's words up here and reads nothing else of the table.
+    # A search looks a question's words up here and reads nothing else of the table. The word comes before the team,
+    # since an agent's search names no team.
     sa.Index(
         "ix_kb_unit_words_word",
         "tenant_id",
-        "team_id",
         "word",
-        postgresql_include=["unit_id", "in_heading", "in_text"],
-        mssql_include=["unit_id", "in_heading", "in_text"],
+        "team_id",
+        "unit_id",
+        postgresql_include=["in_heading", "in_text"],
+        mssql_include=["in_heading", "in_text"],
     ),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )

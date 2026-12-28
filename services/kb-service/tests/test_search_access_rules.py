@@ -7,7 +7,8 @@ the same ids and later, so a join or a filter that leaves the tenant out finds t
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import AsyncGenerator, Sequence
+from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from typing import Any
 from uuid import uuid4
@@ -33,7 +34,7 @@ from ops_kb.store.knowledge import (
 from ops_kb.store.scope import in_scope, last_copy, passages
 from ops_kb.store.vectors import _any_embedded, _coverage, _search
 from ops_kb.words import ENGLISH
-from ops_store.conformance import past_the_policies
+from ops_store.conformance import _policy_state, past_the_policies
 from ops_store.team_scope import acting_as
 
 from .test_list_routes import AT, base_row, item_row, source_row
@@ -59,6 +60,30 @@ MATCHES: dict[str, dict[str, Any]] = {
     "item": {"verified": True},
     "piece": {"metadata": {"region": "uk"}},
 }
+
+
+@asynccontextmanager
+async def rules_alone(engine: AsyncEngine, *tables: sa.Table) -> AsyncGenerator[AsyncConnection]:
+    """`past_the_policies` with the policies turned off in a transaction of its own. When one transaction turns them off
+    and goes on on SQL Server, an insert of a unit's words takes 2 to 12 s against 0.03 to 0.05 s and waits on
+    LCK_M_SCH_S, and a search takes 50 s and more. Other connections see the policies off meanwhile, so this is for a
+    database no other test reads at the same time."""
+    if engine.dialect.name != "mssql":
+        async with past_the_policies(engine, *tables) as c:
+            yield c
+        return
+
+    async def turn(state: str) -> None:
+        async with engine.begin() as c:
+            for statement in [s for t in tables for s in _policy_state(t, state)]:
+                await c.execute(sa.text(statement))
+
+    await turn("OFF")
+    try:
+        async with engine.begin() as c:
+            yield c
+    finally:
+        await turn("ON")
 
 
 class World:
@@ -144,7 +169,7 @@ async def read(
 
 async def test_a_search_returns_only_what_every_rule_lets_through(engine: AsyncEngine) -> None:
     ids = uuid4().hex[:8]
-    async with past_the_policies(engine, *TABLES) as c:
+    async with rules_alone(engine, *TABLES) as c:
         w = World(c, f"t1_{ids}", ids, "")
         await w.fill()
         # The same ids in another tenant: every document sound, and later than each of the first tenant's.
@@ -168,12 +193,15 @@ async def test_a_search_returns_only_what_every_rule_lets_through(engine: AsyncE
             == (SOUND - {"sound another team's"}) | rest | whole
         )
 
-        # What the request narrows to, on the list and on the copies: the later copy matches none of these.
+        # What the request narrows to, on the list and on the copies: the later copy matches none of these. Each list is
+        # longer than the parameters SQL Server takes in a statement.
+        more_ids = [f"none_{n}" for n in range(2200)]
         asked: dict[str, dict[str, Any]] = {
             "collection": {"collection": "Rates"},
-            "sources": {"source_ids": (w.id("s", "narrow"),)},
-            "documents": {"item_ids": (w.id("i", "narrow"),)},
-            "tags": {"tags": ("keep",)},
+            "sources": {"source_ids": (w.id("s", "narrow"), *more_ids)},
+            "documents": {"item_ids": (w.id("i", "narrow"), "with\0nul", *more_ids)},
+            "tags": {"tags": ("keep", *more_ids)},
+            "one of": {"conditions": (("region", "one_of", ",".join(["uk", *more_ids])),)},
             "conditions": {"conditions": (("region", "is", "uk"),)},
             "verified": {"verified_only": True},
         }
@@ -185,7 +213,7 @@ async def test_a_search_returns_only_what_every_rule_lets_through(engine: AsyncE
         assert found == {key: {"narrow"} for key in found}
 
         # A base's own limits, which leave the later copy out of it.
-        own = Search(scopes={w.kb: Scope(collections=("Rates",))})
+        own = Search(scopes={w.kb: Scope(collections=("Rates", *more_ids), tags_exclude=("draft", *more_ids))})
         assert [await read(c, w, [w.kb], own, once=once) for once in (False, True)] == [{"narrow"}, {"narrow"}]
 
         # A text two bases hold answers once in each: the later copy hides only its own base's.
@@ -204,7 +232,7 @@ async def test_a_search_returns_only_what_every_rule_lets_through(engine: AsyncE
 @pytest.mark.postgresql_only("the vector table, which SQL Server does not have")
 async def test_the_meaning_search_and_its_counts_keep_to_the_same_rules(engine: AsyncEngine) -> None:
     ids = uuid4().hex[:8]
-    async with past_the_policies(engine, *TABLES) as c:
+    async with rules_alone(engine, *TABLES) as c:
         w = World(c, f"t1_{ids}", ids, "", vectors=True)
         await w.fill()
         # A vector filed under another team than its unit's, and a base that holds nothing else.
@@ -248,7 +276,7 @@ async def test_the_meaning_search_and_its_counts_keep_to_the_same_rules(engine: 
 
 async def test_a_version_filed_under_another_team_does_not_name_a_passages_file(engine: AsyncEngine) -> None:
     ids = uuid4().hex[:8]
-    async with past_the_policies(engine, *TABLES) as c:
+    async with rules_alone(engine, *TABLES) as c:
         w = World(c, f"t1_{ids}", ids, "")
         await w.bases()
         # Being read again: its passages are still those of the version before, whose file they name.
@@ -278,7 +306,7 @@ async def test_tags_and_details_that_cannot_be_read_never_pass_a_limit(engine: A
     if engine.dialect.name != "mssql":
         pytest.skip("PostgreSQL refuses text that is not JSON when it is stored")
     ids = uuid4().hex[:8]
-    async with past_the_policies(engine, *TABLES) as c:
+    async with rules_alone(engine, *TABLES) as c:
         w = World(c, f"t1_{ids}", ids, "")
         await w.bases()
         for name in ("tags", "tags of no list", "details"):

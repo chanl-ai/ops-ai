@@ -3833,7 +3833,7 @@ class KnowledgeService:
             rewrite_cost=rewriting.out(), rerank_cost=reranking.out(),
         )  # fmt: skip
         await usage.record(self.store, tenant, [p.item_id for p in found.passages])
-        if not found.passages:
+        if not found.passages and not found.cut_short():
             from . import questions  # noqa: PLC0415 - questions.py builds on this module
 
             await questions.unanswered(self, tenant, bases, question)

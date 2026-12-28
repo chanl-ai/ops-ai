@@ -33,13 +33,15 @@ class HybridRetriever:
             return Found([], list(asked), [], {})
         if "keyword" in how.lanes:
             asks = [kb_id for kb_id in kb_ids if "keyword" in how.rule(kb_id).lanes]
-            why = await self.keyword.not_ready(tenant, asks, how) if asks else None
-            if why is None:
-                ran["keyword"] = await self._keyword(tenant, kb_ids, question, how)
+            waiting = await self.keyword.not_ready(tenant, asks, how)
+            # A base that waits is left out by itself: the lane is then both run, for the others, and skipped.
+            ready = [kb_id for kb_id in kb_ids if kb_id not in waiting]
+            if waiting:
+                skipped["keyword"] = next(iter(waiting.values()))
+            if len(waiting) < len(asks) or not asks:
+                ran["keyword"] = await self._keyword(tenant, ready, question, how)
                 if how.explain:
-                    every["keyword"] = await self._keyword(tenant, kb_ids, question, how, every=True)
-            else:
-                skipped["keyword"] = why
+                    every["keyword"] = await self._keyword(tenant, ready, question, how, every=True)
         if "meaning" in how.lanes:
             passed: list[MeaningHit] = []
             why, hits, tokens = await self._meaning(tenant, kb_ids, question, how, deadline, passed=passed)

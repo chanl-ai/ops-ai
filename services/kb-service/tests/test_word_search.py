@@ -1,6 +1,7 @@
 """The keyword lane on the word table, on both databases, by failure mode: it returns a passage the access rules leave
-out, or loses one they let through; a question finds, scores or declines otherwise than PostgreSQL's own search did; and
-a base whose documents wait for their words looks as if it held no answer, or tells of a document the caller may not
+out, or loses one they let through; a document the caller may not read changes the score or order of one they may; a
+question finds, scores or declines otherwise than PostgreSQL's own search did; and a base whose documents wait for their
+words looks as if it held no answer, keeps the other bases from answering, or tells of a document the caller may not
 read."""
 
 from __future__ import annotations
@@ -14,24 +15,24 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.retrieval import Scope, Search
 from ops_kb.search import HybridRetriever
-from ops_kb.store.fulltext import KeywordLane
+from ops_kb.store.fulltext import KeywordHit, KeywordLane
 from ops_kb.store.knowledge import kb_bases, kb_sources, kb_unit_words
 from ops_kb.store.word_search import WordLane, _search
 from ops_store import isolation
-from ops_store.conformance import past_the_policies
 from ops_store.team_scope import acting_as
 
 from .test_list_routes import AT
-from .test_search_access_rules import BROKEN, LATER, LEND, OPS, SOUND, TABLES, World, read
+from .test_search_access_rules import BROKEN, LATER, LEND, OPS, SOUND, TABLES, World, read, rules_alone
 
 # pyright: reportPrivateUsage=false
 
 WAITING = {"unit": {"word_language": None}}
+THEIRS = {part: {"team_id": LEND} for part in ("link", "source", "item", "piece", "unit")}
 
 
 async def test_a_word_search_keeps_to_the_access_rules(engine: AsyncEngine) -> None:
     ids = uuid4().hex[:8]
-    async with past_the_policies(engine, *TABLES, kb_unit_words) as c:
+    async with rules_alone(engine, *TABLES, kb_unit_words) as c:
         w = World(c, f"t1_{ids}", ids, "", heading="Rulebook")
         await w.fill()
         theirs = World(c, f"t2_{ids}", ids, "theirs: ", heading="Rulebook")
@@ -52,8 +53,8 @@ async def test_a_word_search_keeps_to_the_access_rules(engine: AsyncEngine) -> N
 @pytest.fixture
 async def fees(engine: AsyncEngine, tenant: str) -> AsyncIterator[World]:
     """A base of four documents, committed, one that was replaced before it had its words, and one of the
-    lending team's that waits for them."""
-    async with past_the_policies(engine, *TABLES, kb_unit_words) as c:
+    lending team's that waits for them. The other base holds one that waits."""
+    async with rules_alone(engine, *TABLES, kb_unit_words) as c:
         w = World(c, tenant, uuid4().hex[:8], "", heading="Fees")
         await w.bases()
         await w.document("wire", "Wire transfers cost 25 dollars in a branch.", AT)
@@ -61,8 +62,8 @@ async def fees(engine: AsyncEngine, tenant: str) -> AsyncIterator[World]:
         await w.document("codes", "Codes AC-90 and 4.10 are read at example.com/fees by O'Neil.", AT)
         await w.document("late", "Late mortgage payments.", AT)
         await w.document("replaced", "Wire.", AT, {"piece": {"withdrawn_at": LATER}, **WAITING})
-        lend = {part: {"team_id": LEND} for part in ("link", "source", "item", "piece")}
-        await w.document("theirs", "Mortgage.", AT, {**lend, "unit": {"team_id": LEND, **WAITING["unit"]}})
+        await w.document("theirs", "Mortgage.", AT, {**THEIRS, "unit": {"team_id": LEND, **WAITING["unit"]}})
+        await w.document("waits", "Wire transfers wait.", AT, WAITING, kb=w.other_kb)
     yield w
 
 
@@ -92,15 +93,57 @@ async def test_a_question_finds_and_declines_what_it_did_on_postgresql(engine: A
                 assert scores[0] == scores[1], question[:80]
 
 
-async def test_a_base_waiting_for_its_words_says_so_to_whoever_may_read_them(engine: AsyncEngine, fees: World) -> None:
+async def test_a_document_the_caller_may_not_read_changes_no_score_and_no_order(
+    engine: AsyncEngine, fees: World
+) -> None:
+    lane, how = WordLane(engine), Search(scopes={fees.kb: Scope()})
+
+    async def asked() -> list[list[KeywordHit]]:
+        with isolation.scope(fees.tenant, OPS):
+            return [
+                await lane.hits(fees.tenant, [fees.kb], question, threshold=0.2, limit=5, how=how)
+                for question in ("late mortgage payments", "wire transfer cost dollars", "waived mortgage charge")
+            ]
+
+    before = await asked()
+    assert all(before), before
+    async with rules_alone(engine, *TABLES, kb_unit_words) as c:
+        w = World(c, fees.tenant, fees.ids, "", heading="Late mortgage payments, wire transfer cost")
+        for n in range(3):
+            await w.document(f"lending {n}", "A waived mortgage charge. Late payments cost dollars.", LATER, THEIRS)
+        retired = {"item": {"retired_at": LATER}}
+        await w.document("retired", "A waived mortgage charge. Late payments cost dollars.", LATER, retired)
+    assert await asked() == before
+
+
+async def test_a_word_filed_under_another_team_finds_nothing(engine: AsyncEngine, fees: World) -> None:
+    """The key refuses such a row, so it is dropped here; the search names no team, as an agent's does."""
+    async with rules_alone(engine, *TABLES, kb_unit_words) as c:
+        await c.execute(sa.text("ALTER TABLE kb_unit_words DROP CONSTRAINT fk_kb_word_unit"))
+        stray = {"tenant_id": fees.tenant, "unit_id": fees.id("u", "wire"), "in_heading": 0, "in_text": 1}
+        await c.execute(sa.insert(kb_unit_words), [{**stray, "team_id": OPS, "word": "own"}])
+        await c.execute(sa.insert(kb_unit_words), [{**stray, "team_id": LEND, "word": "stray"}])
+        how, found = Search(scopes={fees.kb: Scope()}), dict[str, list[str]]()
+        for word in ("own", "stray"):
+            q = _search(fees.tenant, [fees.kb], [word], how, least=1, every=True, limit=5)
+            found[word] = [r["title"] for r in (await c.execute(q)).mappings()]
+        await c.rollback()
+    assert found == {"own": ["wire"], "stray": []}
+
+
+async def test_a_base_waiting_for_its_words_says_so_and_the_others_answer(engine: AsyncEngine, fees: World) -> None:
     retriever = HybridRetriever(engine)
     retriever.keyword = WordLane(engine)
-    how = Search(lanes=("keyword",), scopes={fees.kb: Scope()})
+    how = Search(lanes=("keyword",), scopes={fees.kb: Scope(), fees.other_kb: Scope()})
 
-    async def asks(team: str) -> tuple[list[str], dict[str, str]]:
+    async def asks(team: str, *kb_ids: str) -> tuple[list[str], list[str], dict[str, str]]:
         with isolation.scope(fees.tenant, team):
-            found = await retriever.search(fees.tenant, [fees.kb], "wire transfer cost", how)
-        return [p.title for p in found.passages], found.skipped
+            found = await retriever.search(fees.tenant, [*kb_ids], "wire transfer cost", how)
+        return [p.title for p in found.passages], found.ran, found.skipped
 
-    assert await asks(OPS) == (["wire"], {})
-    assert await asks(LEND) == ([], {"keyword": "words_not_ready"})
+    waits = {"keyword": "words_not_ready"}
+    assert await asks(OPS, fees.kb) == (["wire"], ["keyword"], {})
+    assert await asks(OPS, fees.kb, fees.other_kb) == (["wire"], ["keyword"], waits)
+    assert await asks(OPS, fees.other_kb) == ([], [], waits)
+    # The document that waits in the first base is the lending team's, which alone is told of it.
+    assert await asks(LEND, fees.kb) == ([], [], waits)

@@ -26,7 +26,7 @@ depends_on = None
 CHAIN = "kb"
 ROLE = "ops_kb_tenant"
 TABLE = "kb_unit_words"
-COUNTS = ["unit_id", "in_heading", "in_text"]
+COUNTS = ["in_heading", "in_text"]
 UNSPLIT = sa.text("word_language IS NULL")
 
 
@@ -44,7 +44,13 @@ def upgrade() -> None:
     op.add_column("kb_units", sa.Column("word_language", sa.String(32)))
     op.create_unique_constraint("uq_kb_units_team", "kb_units", ["tenant_id", "team_id", "id"])
     op.create_index(
-        "ix_kb_units_unsplit", "kb_units", ["tenant_id", "id"], postgresql_where=UNSPLIT, mssql_where=UNSPLIT
+        "ix_kb_units_unsplit",
+        "kb_units",
+        ["tenant_id", "id"],
+        postgresql_include=["team_id"],
+        mssql_include=["team_id"],
+        postgresql_where=UNSPLIT,
+        mssql_where=UNSPLIT,
     )
     op.create_table(
         TABLE,
@@ -65,7 +71,7 @@ def upgrade() -> None:
     op.create_index(
         "ix_kb_unit_words_word",
         TABLE,
-        ["tenant_id", "team_id", "word"],
+        ["tenant_id", "word", "team_id", "unit_id"],
         postgresql_include=COUNTS,
         mssql_include=COUNTS,
     )

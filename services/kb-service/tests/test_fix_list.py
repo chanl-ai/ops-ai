@@ -1,6 +1,6 @@
-"""A base's questions to fix, by failure mode: an unanswered question not listed or listed twice, personal data or the
-asker kept with it, another team reading it, a reader working it, a solved one staying open, a reported answer landing
-on the wrong base, and a forged event writing a row.
+"""A base's questions to fix, by failure mode: an unanswered question not listed or listed twice, one listed because the
+embedding model could not be reached, personal data or the asker kept with it, another team reading it, a reader working
+it, a solved one staying open, a reported answer landing on the wrong base, and a forged event writing a row.
 
 The two events agents-service sends, as these tests read them (team and tenant from the service token):
 `knowledge.answer.withheld` {kbIds, question}; `chat.answer.reported` {question, reason, cited: [{kbId, itemId}]}.
@@ -11,14 +11,17 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import dev_service_signer
 from ops_identity.testing import service_token
 
+from .conftest import kb_client
 from .test_bases_and_sources import data
 from .test_doc_trust import FEES, TEAM, as_role, base_with, builder
 from .test_ownership import _signed_in  # pyright: ignore[reportPrivateUsage]
+from .vectors_fake import ConceptEmbedder
 
 MISS = "Can I pay a mortgage in bitcoin?"
 
@@ -54,6 +57,20 @@ async def test_the_same_question_asked_five_ways_is_one_row_counted_five_with_no
         [row] = await listed(james, kb_id)
     assert (row["count"], row["kind"], row["status"]) == (5, "unanswered", "open"), row
     assert "james" not in str(row).lower(), row
+
+
+@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
+async def test_a_question_the_search_could_not_finish_is_not_listed(engine: AsyncEngine, tenant: str) -> None:
+    embedder = ConceptEmbedder()
+    async with kb_client(engine, tenant, embedder=embedder) as james:
+        kb_id, _ = await base_with(james, ("Wire fees", FEES))
+        seen: dict[str, int] = {}
+        for down in ("provider_unavailable", "alias_not_found"):
+            embedder.down = down
+            await ask(james, kb_id, MISS)
+            seen[down] = len(await listed(james, kb_id))
+    # An alias that names no model is how the stack is set up, so its searches are whole without it.
+    assert seen == {"provider_unavailable": 0, "alias_not_found": 1}
 
 
 async def test_an_email_in_a_question_is_stored_masked(engine: AsyncEngine, tenant: str) -> None:

@@ -673,27 +673,28 @@ class json_list_has_any(FunctionElement[Any]):  # noqa: N801
     def __init__(self, column: sa.ColumnElement[Any], values: Sequence[str]) -> None:
         if not values:
             raise ValueError("ops_store.dialect: json_list_has_any needs a value to look for")
-        super().__init__(column, *(exact_text(sa.literal(v, sa.String())) for v in values))
+        super().__init__(column, _text_list(values))
 
 
 @compiles(json_list_has_any, "postgresql")
 def _list_has_pg(e: json_list_has_any, c: SQLCompiler, **kw: Any) -> str:
-    col, *values = (c.process(x, **kw) for x in e.clauses.clauses)
-    return f"jsonb_exists_any(CAST({col} AS JSONB), CAST(ARRAY[{', '.join(values)}] AS TEXT[]))"
+    col, values = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"jsonb_exists_any(CAST({col} AS JSONB), {_listed_pg(values)})"
 
 
 @compiles(json_list_has_any, "mssql")
 def _list_has_mssql(e: json_list_has_any, c: SQLCompiler, **kw: Any) -> str:
-    col, *values = (c.process(x, **kw) for x in e.clauses.clauses)
+    col, values = (c.process(x, **kw) for x in e.clauses.clauses)
     # Type 1 is a JSON string.
-    held = f"j.[type] = 1 AND {_utf8_bytes('j.[value]')} IN ({', '.join(values)})"
+    held = f"j.[type] = 1 AND {_utf8_bytes('j.[value]')} IN {_listed_bytes(values)}"
     return f"EXISTS (SELECT 1 FROM {_opened(col)} j WHERE {held})"  # noqa: S608
 
 
 @compiles(json_list_has_any)
 def _list_has_other(e: json_list_has_any, c: SQLCompiler, **kw: Any) -> str:
-    col, *values = (c.process(x, **kw) for x in e.clauses.clauses)
-    return f"EXISTS (SELECT 1 FROM json_each({col}) j WHERE j.type = 'text' AND j.value IN ({', '.join(values)}))"  # noqa: S608
+    col, values = (c.process(x, **kw) for x in e.clauses.clauses)
+    listed = f"(SELECT v.value FROM json_each({values}) v)"  # noqa: S608
+    return f"EXISTS (SELECT 1 FROM json_each({col}) j WHERE j.type = 'text' AND j.value IN {listed})"  # noqa: S608
 
 
 # Text compared as Python compares it --------------------------------------------------------------------------------
@@ -736,22 +737,54 @@ def _text_other(e: exact_text | code_point_text, c: SQLCompiler, **kw: Any) -> s
     return c.process(e.clauses, **kw)
 
 
-class one_of_texts(FunctionElement[Any]):  # noqa: N801
-    """A column equal to one of `values`, sent as one parameter however many there are: SQL Server takes 2,100 in a
-    statement. The column is read as it is stored, so its index is used; its collation must compare bytes."""
+def _text_list(values: Sequence[str]) -> sa.BindParameter[str]:
+    """`values` as one JSON parameter however many there are: SQL Server takes 2,100 in a statement. A value with a NUL
+    character is left out, since PostgreSQL stores none and refuses to read one."""
+    return sa.literal(json.dumps([v for v in values if "\0" not in v]), sa.Text())
+
+
+def _listed_pg(values: str) -> str:
+    return f"ARRAY(SELECT jsonb_array_elements_text(CAST({values} AS JSONB)))"
+
+
+def _listed_bytes(values: str) -> str:
+    return f"(SELECT {_utf8_bytes('v.[value]')} FROM OPENJSON({values}) v)"  # noqa: S608
+
+
+class one_of_exact(FunctionElement[Any]):  # noqa: N801
+    """Text equal to one of `values` in every character (`exact_text`), sent as one parameter."""
 
     # A condition and not a value: see json_array_has.
     type = sa.types.NullType()
     inherit_cache = True
 
     def __init__(self, column: sa.ColumnElement[str], values: Sequence[str]) -> None:
-        super().__init__(column, sa.literal(json.dumps(list(values)), sa.Text()))
+        super().__init__(column, _text_list(values))
 
 
-@compiles(one_of_texts, "postgresql")
-def _one_of_pg(e: one_of_texts, c: SQLCompiler, **kw: Any) -> str:
+@compiles(one_of_exact, "mssql")
+def _one_exact_mssql(e: one_of_exact, c: SQLCompiler, **kw: Any) -> str:
     col, values = (c.process(x, **kw) for x in e.clauses.clauses)
-    return f"{col} = ANY (ARRAY(SELECT jsonb_array_elements_text(CAST({values} AS JSONB))))"
+    return f"{_utf8_bytes(col)} IN {_listed_bytes(values)}"
+
+
+class one_of_texts(FunctionElement[Any]):  # noqa: N801
+    """A column equal to one of `values`, sent as one parameter. The column is read as it is stored, so its index is
+    used; its collation must compare bytes, and on SQL Server a trailing space does not count (`one_of_exact`)."""
+
+    # A condition and not a value: see json_array_has.
+    type = sa.types.NullType()
+    inherit_cache = True
+
+    def __init__(self, column: sa.ColumnElement[str], values: Sequence[str]) -> None:
+        super().__init__(column, _text_list(values))
+
+
+@compiles(one_of_exact, "postgresql")
+@compiles(one_of_texts, "postgresql")
+def _one_of_pg(e: one_of_exact | one_of_texts, c: SQLCompiler, **kw: Any) -> str:
+    col, values = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"{col} = ANY ({_listed_pg(values)})"
 
 
 @compiles(one_of_texts, "mssql")
@@ -761,8 +794,9 @@ def _one_of_mssql(e: one_of_texts, c: SQLCompiler, **kw: Any) -> str:
     return f"{col} IN (SELECT {text} FROM OPENJSON({values}) j)"  # noqa: S608
 
 
+@compiles(one_of_exact)
 @compiles(one_of_texts)
-def _one_of_other(e: one_of_texts, c: SQLCompiler, **kw: Any) -> str:
+def _one_of_other(e: one_of_exact | one_of_texts, c: SQLCompiler, **kw: Any) -> str:
     col, values = (c.process(x, **kw) for x in e.clauses.clauses)
     return f"{col} IN (SELECT j.value FROM json_each({values}) j)"  # noqa: S608
 

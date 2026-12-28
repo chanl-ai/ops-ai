@@ -403,7 +403,7 @@ CREATE TABLE kb_units (
 GO
 CREATE INDEX ix_kb_units_chunk ON kb_units (tenant_id, chunk_id);
 GO
-CREATE INDEX ix_kb_units_unsplit ON kb_units (tenant_id, id) WHERE word_language IS NULL;
+CREATE INDEX ix_kb_units_unsplit ON kb_units (tenant_id, id) INCLUDE (team_id) WHERE word_language IS NULL;
 GO
 CREATE TABLE kb_unit_words (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -416,7 +416,7 @@ CREATE TABLE kb_unit_words (
 	CONSTRAINT fk_kb_word_unit FOREIGN KEY(tenant_id, team_id, unit_id) REFERENCES kb_units (tenant_id, team_id, id) ON DELETE CASCADE
 );
 GO
-CREATE INDEX ix_kb_unit_words_word ON kb_unit_words (tenant_id, team_id, word) INCLUDE (unit_id, in_heading, in_text);
+CREATE INDEX ix_kb_unit_words_word ON kb_unit_words (tenant_id, word, team_id, unit_id) INCLUDE (in_heading, in_text);
 GO
 IF SCHEMA_ID(N'ops_security') IS NULL EXEC (N'CREATE SCHEMA ops_security AUTHORIZATION dbo');
 GO

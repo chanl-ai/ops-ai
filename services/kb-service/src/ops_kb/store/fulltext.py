@@ -129,9 +129,9 @@ class KeywordLane(Store):
 
     role = ROLE
 
-    async def not_ready(self, tenant: str, kb_ids: list[str], how: Narrowing) -> str | None:
-        """Why the lane cannot answer: PostgreSQL alone carries the units' tsv column."""
-        return None if self.engine.dialect.name == "postgresql" else "no_full_text"
+    async def not_ready(self, tenant: str, kb_ids: list[str], how: Narrowing) -> dict[str, str]:
+        """The bases the lane cannot answer for, each with why: PostgreSQL alone carries the units' tsv column."""
+        return {} if self.engine.dialect.name == "postgresql" else dict.fromkeys(kb_ids, "no_full_text")
 
     async def hits(
         self,

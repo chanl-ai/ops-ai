@@ -3,14 +3,16 @@ index that leads with it: an unindexed one is a full scan that grows with the ta
 of the row it points at. An index leads with a column when the column comes first, or after only the tenant and team
 columns the table's isolation marking declares (`ops_store.schema`), which every statement already names; a table
 marked tenant-only that carries the default team column (`members`, keyed by team) counts that column too. A primary
-key or unique constraint counts. A column with none fails here by name, unless it is on the waiting list of its
-chain; that list only shrinks, and a listed column that now has an index fails too, so the entry comes off in the
+key or unique constraint counts. The team column of a key that names a row by another column as well needs no index of
+its own: the lookup is by that other column. A column with none fails here by name, unless it is on the waiting list of
+its chain; that list only shrinks, and a listed column that now has an index fails too, so the entry comes off in the
 commit that adds the index. No server is needed."""
 
 from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 import sqlalchemy as sa
 
@@ -60,8 +62,15 @@ def leads(table: sa.Table, column: str) -> bool:
     return False
 
 
+def looked_up(table: sa.Table, column: sa.Column[Any]) -> bool:
+    """Whether a foreign key finds its rows by `column`: not by the tenant or team of a key with another column."""
+    before = scope(table)
+    keys = [k for k in table.foreign_key_constraints if column.name in k.columns]
+    return any(column.name not in before or all(c.name in before for c in k.columns) for k in keys)
+
+
 def unindexed(table: sa.Table) -> set[str]:
-    needs = [c for c in table.columns if c.foreign_keys or c.info.get(LISTED_KEY)]
+    needs = [c for c in table.columns if looked_up(table, c) or c.info.get(LISTED_KEY)]
     return {f"{table.name}.{c.name}" for c in needs if not leads(table, c.name)}
 
 
@@ -119,6 +128,24 @@ def test_a_listed_column_behind_the_declared_team_column_counts_and_one_behind_a
         info={**TENANT_SCOPED, **team_owned("team")},
     )
     assert unindexed(table) == {"kinds.status"}
+
+
+def test_a_keys_team_column_needs_an_index_only_when_the_key_names_nothing_else() -> None:
+    meta = sa.MetaData()
+    of_team = ("tenant_id", "team_id")
+    sa.Table("teams", meta, *(sa.Column(c, sa.String(64), primary_key=True) for c in of_team))
+    sa.Table("parents", meta, *(sa.Column(c, sa.String(64), primary_key=True) for c in (*of_team, "id")))
+    own = ("tenant_id", "parent_id", "word", "team_id")
+    table = sa.Table(
+        "children",
+        meta,
+        *(sa.Column(c, sa.String(64), primary_key=c != "team_id") for c in own),
+        sa.ForeignKeyConstraint([*of_team, "parent_id"], ["parents.tenant_id", "parents.team_id", "parents.id"]),
+        info={**TENANT_SCOPED, **TEAM_OWNED},
+    )
+    assert unindexed(table) == set()
+    table.append_constraint(sa.ForeignKeyConstraint([*of_team], ["teams.tenant_id", "teams.team_id"]))
+    assert unindexed(table) == {"children.team_id"}
 
 
 def test_the_waiting_list_only_falls_in_the_history() -> None:

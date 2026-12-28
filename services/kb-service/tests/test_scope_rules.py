@@ -39,6 +39,9 @@ def conditions(*each: tuple[str, str, str], match: str = "all") -> Scope:
     return Scope(conditions=each, match=match)
 
 
+# More values than SQL Server takes parameters in a statement.
+MANY = tuple(f"none{n}" for n in range(3000))
+
 CASES: dict[str, Scope] = {
     "everything": Scope(),
     "a collection": Scope(collections=("Rates",)),
@@ -71,6 +74,10 @@ CASES: dict[str, Scope] = {
     "such a field left empty": conditions((ODD_NAME, "is_not", "yes")),
     "a field name with a trailing space": conditions(("region ", "is", "uk")),
     "is long": conditions(("region", "is", LONG)),
+    "thousands of collections": Scope(collections=("Rates ", *MANY)),
+    "thousands of tags kept": Scope(tags_include=("UK", *MANY), include_untagged=False),
+    "thousands of tags left out": Scope(tags_exclude=("uk ", *MANY)),
+    "one of thousands": conditions(("region", "one_of", ",".join(("UK", *MANY)))),
     "after, past the basic plane": conditions(("grade", "after", "\uf900")),
 }
 

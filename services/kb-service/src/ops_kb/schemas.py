@@ -1128,7 +1128,9 @@ class RerankOut(Out):
 
 class SkippedLane(Out):
     lane: str
-    # no_embedding_model, no_vector_store, no_vectors, or embedding_unavailable with the model's code.
+    # Meaning: no_embedding_model, no_vector_store, no_vectors, embedding_unavailable with the model's code, or
+    # no_candidates when it ran and matched nothing. Keyword: no_full_text, or words_not_ready while a document's words
+    # are still being filled in; a search of several bases may then name the lane under `ran` too, for the others.
     reason: str
 
 
