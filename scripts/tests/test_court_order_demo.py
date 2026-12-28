@@ -2,7 +2,9 @@
 is gone, or has another password, and the setup stops; a wrong password is tried until the person is locked out; a
 second run makes a second mailbox, bank module or workflow; a mailbox password that does not work is left, or made up;
 a broken step is reported green or blamed on another step; and a reply the runs call sent that never reached the
-sender's inbox.
+sender's inbox. Also: one person's answer counted twice for another's; a service's odd answer, a half-filled admin file
+or a silent install that ends in a traceback; a working mailbox secret or a mailbox connected by hand overwritten; a
+setup without a mailbox, or a notice sent from the mailbox to itself, that passes for a working demo.
 
 The setup runs against `Install`, a small HTTP server that keeps the people, secrets, mailboxes and tool modules it is
 given, as the platform does. The walk runs on `Notice`, one notice and its runs in memory, shaped by the node names of
@@ -13,6 +15,7 @@ from __future__ import annotations
 import importlib
 import json
 import re
+import socket
 import stat
 import sys
 import threading
@@ -71,6 +74,7 @@ class Install:
         self.locked: set[str] = set()
         self.secrets: dict[str, str] = {}
         self.mailboxes: list[dict[str, Any]] = []
+        self.unreachable: str | None = None  # the Test connection step that fails before the sign-in
         self.modules: list[dict[str, Any]] = []
         self.writes: list[str] = []
 
@@ -151,6 +155,8 @@ class Install:
             self.mailboxes.append({"id": f"mbx_{len(self.mailboxes)}", "teamId": TEAM, "paused": False, **body})
             return self.mailboxes[-1]
         box = next(b for b in self.mailboxes if b["id"] == parts[2])
+        if parts[-1] == "test" and self.unreachable:
+            return {"ok": False, "steps": [{"title": self.unreachable, "state": "failed"}]}
         if parts[-1] == "test":
             signed_in = self.secrets.get(box["passwordSecret"]) == MAIL_PASSWORD
             return {"ok": signed_in, "steps": [{"title": "Sign in", "state": "done" if signed_in else "failed"}]}
@@ -411,6 +417,108 @@ def test_a_mailbox_password_nobody_gave_is_asked_for_by_name_and_never_made_up(
     assert state.secrets == {}
 
 
+def test_a_working_mailbox_password_is_kept_when_the_mail_server_is_only_out_of_reach(
+    install: tuple[Install, dict[str, str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only a failed sign-in says the stored password is wrong; the one given may be the mistaken one."""
+    state, urls = install
+    state.secrets[SECRET] = MAIL_PASSWORD
+    state.mailboxes = [mailbox_at("mail.demo.test:993", "mail.demo.test:465")]
+    state.unreachable = "Use the password secret and the allowed host"
+    ensure_mailbox(urls, {"OPS_DEMO_MAILBOX_PASSWORD": "another-pw"})
+    out = capsys.readouterr().out
+    assert [line for line in said(out, "FAIL") if MAILBOX in line], out
+    assert state.secrets == {SECRET: MAIL_PASSWORD}, out
+
+
+@pytest.mark.parametrize(
+    "by_hand",
+    [{"passwordSecret": "OWN_MAILBOX_PASSWORD", "senderSecret": "OWN_MAILBOX_PASSWORD"}, {"sender": "graph"}],
+    ids=["another-secret", "another-sender"],
+)
+def test_a_mailbox_connected_by_hand_on_the_same_servers_is_left_as_it_is(
+    install: tuple[Install, dict[str, str]], capsys: pytest.CaptureFixture[str], by_hand: dict[str, str]
+) -> None:
+    state, urls = install
+    state.secrets = {SECRET: MAIL_PASSWORD, "OWN_MAILBOX_PASSWORD": MAIL_PASSWORD}
+    connected = mailbox_at("mail.demo.test:993", "mail.demo.test:465") | by_hand
+    state.mailboxes = [dict(connected)]
+    ensure_mailbox(urls, {})
+    out = capsys.readouterr().out
+    assert [w for w in state.writes if w.startswith("PATCH")] == [], out
+    assert state.mailboxes == [connected]
+    assert [line for line in said(out, "FOUND") if line.startswith(f"mailbox {MAILBOX}:")], out
+
+
+# ── The command ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "admin_file",
+    [f"OPS_BOOTSTRAP_ADMIN_EMAIL={ADMIN}\n", ""],
+    ids=["the-install-does-not-answer", "no-admin-email"],
+)
+def test_the_command_ends_with_a_failed_admin_step_and_status_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], admin_file: str
+) -> None:
+    demo = importlib.import_module("mailbox_demo")
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        closed = str(s.getsockname()[1])
+    admin_env = tmp_path / "admin.env"
+    admin_env.write_text(f"{admin_file}OPS_BOOTSTRAP_ADMIN_PASSWORD={ADMIN_PASSWORD}\n")
+    # A local origin that does not answer falls back to each service's own port, where a developer's stack may be.
+    monkeypatch.setenv("OPS_PLATFORM_PORT", closed)
+    monkeypatch.setenv("OPS_RUN_DIR", str(tmp_path))
+    where = ["--origin", f"http://127.0.0.1:{closed}", "--bank", "https://api.bank.test"]
+    files = ["--admin-env", str(admin_env), "--people", str(tmp_path / "people.env")]
+    monkeypatch.setattr(sys, "argv", ["mailbox_demo.py", "setup", *where, *files])
+    status = demo.main()
+    out = capsys.readouterr().out
+    assert [line.split(":")[0] for line in said(out, "FAIL")] == ["admin"], out
+    assert status == 1
+
+
+@pytest.mark.parametrize(
+    ("env", "command", "mode", "mailbox", "missing"),
+    [
+        ("staging", "setup", None, None, True),
+        ("local", "run", "mail", None, True),
+        ("staging", "run", "upload", None, False),
+        ("local", "setup", None, None, False),
+        ("staging", "setup", None, MAILBOX, False),
+        ("staging", "run", "mail", MAILBOX, False),
+    ],
+)
+def test_a_demo_that_needs_a_mailbox_is_not_green_without_one(
+    env: str, command: str, mode: str | None, mailbox: str | None, missing: bool
+) -> None:
+    assert importlib.import_module("mailbox_demo").missing_mailbox(env, command, mode, mailbox) is missing
+
+
+def test_a_notice_is_not_sent_from_the_mailbox_it_is_sent_to(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The mailbox's own copies of the answers would pass for answers that arrived."""
+    demo = importlib.import_module("mailbox_demo")
+    servers = {"OPS_DEMO_IMAP": "mail.demo.test:993", "OPS_DEMO_REPLY_SMTP": "mail.demo.test:465"}
+    sender = {"OPS_DEMO_SENDER": MAILBOX.title(), "OPS_DEMO_SENDER_PASSWORD": MAIL_PASSWORD}
+    place = demo.Place(
+        env="staging",
+        origin="https://demo.test",
+        admin_env=tmp_path / "admin.env",
+        people=tmp_path / "people.env",
+        bank="https://api.bank.test",
+        bank_keys={},
+        mail={"OPS_DEMO_MAILBOX": MAILBOX, **servers, **sender},
+        ranges=[],
+    )
+    with pytest.raises(demo.Halted):
+        demo.sending_box(place)
+    out = capsys.readouterr().out
+    assert [line for line in said(out, "FAIL") if "OPS_DEMO_SENDER" in line], out
+
+
 # ── The walk ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 STEPS = (
@@ -617,3 +725,55 @@ def test_a_reply_the_runs_call_sent_but_the_senders_inbox_lacks_fails_the_walk(
     assert step == "reply" and SENDER in why, lines[-1]
     assert f"{0 if arrived == 'none' else 2} of 3" in why, why
     assert failures == 1
+
+
+@pytest.mark.parametrize("missing", [HELD, UNKNOWN], ids=["the-held-person", "the-unknown-person"])
+def test_one_persons_answer_arriving_twice_does_not_stand_for_the_other_persons(
+    missing: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The inbox holds as many messages as there should be, so counting them proves nothing."""
+    walk = importlib.import_module("court_order_walk")
+
+    class Doubled(Notice):
+        def inbox(self) -> list[Any]:
+            thanks, *answers = self.mails
+            twice = [m for m in answers if (UNKNOWN in m.text) == (missing == HELD)]
+            return [thanks, *twice, *twice]
+
+    failures, lines = walked(Doubled("mail", walk.Mail), walk, capsys)
+    assert [state for state, _, _ in lines] == ["PASS"] * 8 + ["FAIL"], lines
+    _, step, why = lines[-1]
+    assert step == "reply" and [name for name in (HELD, UNKNOWN) if name in why] == [missing], lines[-1]
+    assert failures == 1
+
+
+@pytest.mark.parametrize(("odd", "at"), [("not-json", "hold at the bank"), ("a-field-short", "bank lookup")])
+def test_an_answer_the_walk_cannot_read_fails_the_step_that_asked(
+    odd: str, at: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    walk = importlib.import_module("court_order_walk")
+
+    class Odd(Notice):
+        def bank_account(self, account_id: str) -> dict[str, Any] | None:
+            if odd == "not-json":
+                return httpx.Response(200, text="<html>Starting</html>").json()
+            return super().bank_account(account_id)
+
+        def run(self, run_id: str) -> dict[str, Any]:
+            return {"id": run_id} if odd == "a-field-short" and run_id == "p1" else super().run(run_id)
+
+    failures, lines = walked(Odd("mail", walk.Mail), walk, capsys)
+    n = STEPS.index(at)
+    expected = ["PASS"] * n + ["FAIL"] + ["SKIP"] * (len(STEPS) - n - 1)
+    assert [(state, step) for state, step, _ in lines] == list(zip(expected, STEPS, strict=True))
+    assert failures == 1
+
+
+def test_a_bank_that_answers_no_json_does_not_stop_the_run_before_the_walk(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    walk = importlib.import_module("court_order_walk")
+    page_of_html = httpx.MockTransport(lambda _: httpx.Response(200, text="<html>Starting</html>"))
+    with httpx.Client(base_url="https://api.bank.test", transport=page_of_html) as bank:
+        walk.release_holds(bank)
+    assert "bank stand-in" in capsys.readouterr().out
