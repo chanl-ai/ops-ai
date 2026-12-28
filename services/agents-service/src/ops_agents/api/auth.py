@@ -328,6 +328,15 @@ def require_agent_turn(me: Principal, *, team_id: str | None, agent_team_id: str
     can(caller_of(me), "chat", "view", team=team_id or None, owner=owner, what=what)
 
 
+def require_agent_reach(me: Principal, *, agent_team_id: str | None, what: str) -> None:
+    """The agent that answers a run, checked in its own team on every message, whichever team its thread is in: a key,
+    or a person who runs workflows there, by workflows.run; anyone else by chat.run, as chat checks a message."""
+    if me.is_key or ACCESS.may(caller_of(me), "workflows", "run", team=agent_team_id or None, what=what):
+        require_runs_start(me, team_id=agent_team_id, what=what)
+        return
+    require_chat_use(me, team_id=agent_team_id)
+
+
 def require_team_account_use(me: Principal, *, team_id: str, what: str) -> None:
     """connections.run: a person who may use the team's own account of an app, as Run as the team account does in place
     of their own; admins hold it by default."""

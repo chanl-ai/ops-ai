@@ -63,6 +63,16 @@ def asker_of_thread(row: Json) -> RunPerson | None:
     return RunPerson(email) if "@" in email else None
 
 
+def requester_in_record(row: Json) -> str:
+    """Who a held change of a turn sent to an agent's own thread is asked for: the person who sent the turn, or the
+    thread's owner for a scheduled one. Empty for a turn an API key sent."""
+    meta = cast(Json, row.get("meta") or {})
+    if str(meta.get("askedBy") or "").startswith("agent:"):
+        return str(meta.get("ownerEmail") or "")
+    asker = asker_of_thread(row)
+    return (asker.email if asker is not None else None) or ""
+
+
 def run_email() -> str | None:
     """The email of the person this run acts for, None outside a run or when it names nobody."""
     run = RUN_PERSON.get()

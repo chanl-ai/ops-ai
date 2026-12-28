@@ -43,7 +43,7 @@ from ..store.team_defaults import TeamDefaults
 from .agent_registry import registry
 from .auth import caller_of
 from .chat_threads import CHAT_GRAPH
-from .child_runs import TURN_PERSON, refused_with_no_person, run_child, turn_email
+from .child_runs import TURN_PERSON, ChildRuns, refused_with_no_person, run_child, turn_email
 from .deps import Runtime
 from .runs import config, graph_store, pending, resolve
 
@@ -176,8 +176,9 @@ class AgentCalls:
 
     async def offers_in(self, asker: Asker, thread_id: str) -> list[ToolGrant]:
         """Specialists `asker` may ask on this turn: its `agent:<id>` grants, and every specialist when it is the
-        team's default, less the ones its chain refuses (already on the path, or past its depth) and the ones the
-        turn's caller may not chat with. A turn with no person follows `refused_with_no_person`."""
+        team's default (never on an embedded page), less the ones its chain refuses (already on the path, or past
+        its depth) and the ones the turn's caller may not chat with. A turn with no person follows
+        `refused_with_no_person`."""
         thread = await graph_store(self.rt).thread_row(thread_id) if thread_id else None
         if thread is None:
             return []
@@ -188,8 +189,13 @@ class AgentCalls:
         out: list[ToolGrant] = []
         seen: set[str] = set()
         granted = list(asker.grants)
-        # Every specialist is the default agent's to ask for a person only: with no person it holds its grants alone.
-        if who is not None and await TeamDefaults(self.rt.db).agent(thread.team_id) == agent_id:
+        # Every specialist is the default agent's to ask for a member of the team only: with no person, or for a
+        # visitor of an embedded page, it holds its grants alone.
+        if (
+            who is not None
+            and await TeamDefaults(self.rt.db).agent(thread.team_id) == agent_id
+            and not await ChildRuns(self.rt).on_a_page(thread.id)
+        ):
             granted = list(dict.fromkeys([*[a.id for a in self.rt.catalog.agents if a.id != agent_id], *granted]))
         # Only the agents of the thread's tenant: the catalogue holds every tenant's.
         owners = await registry(self.rt).tenant_owners({sid for sid in granted if sid != agent_id})
@@ -212,12 +218,7 @@ class AgentCalls:
     async def hand_targets(self, wanted: list[str]) -> list[str]:
         """The agents of `wanted` this turn may hand the conversation to: agents of the thread's tenant that the
         turn's caller may chat with, by the same check an ask makes. A hand-over is no call, so no chain applies."""
-        try:
-            configurable = get_config().get("configurable") or {}
-        except RuntimeError:
-            return []
-        thread_id = str(configurable.get("thread_id") or "")
-        thread = await graph_store(self.rt).thread_row(thread_id) if thread_id else None
+        thread = await self._turn_thread()
         if thread is None or not wanted:
             return []
         person = TURN_PERSON.get()
@@ -230,6 +231,25 @@ class AgentCalls:
             and (a := self.rt.catalog.agent(sid)) is not None
             and _reaches(thread, who, owners[sid] or None, a.name)
         ]
+
+    async def stays_with(self, agent: str) -> bool:
+        """Whether the conversation goes on with `agent`, which an earlier message was handed to: the turn's caller may
+        chat with it. A chat turn whose person is not known here (a spent budget continued, a reply another process
+        took over) finishes a message that passed this check, so it stays; the person's next message asks again."""
+        if TURN_PERSON.get() is None:
+            thread = await self._turn_thread()
+            if thread is not None and thread.meta_object().get("chat"):
+                return True
+        return bool(await self.hand_targets([agent]))
+
+    async def _turn_thread(self) -> StoredThread | None:
+        """The thread of the running turn, None outside a graph run."""
+        try:
+            configurable = get_config().get("configurable") or {}
+        except RuntimeError:
+            return None
+        thread_id = str(configurable.get("thread_id") or "")
+        return await graph_store(self.rt).thread_row(thread_id) if thread_id else None
 
     async def run(
         self, *, asker: Asker, agent: str, arguments: Json, key: str, parent_thread_id: str, parent_run_id: str | None

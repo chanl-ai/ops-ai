@@ -3,10 +3,12 @@
 Two stacks, one after the other. The chat: the fraud agent drafts a hold and its asker may not approve it. The
 workflow: real tools-service, platform-service and an engine worker, with platform sign-in, decide whether a run's
 starter approves their own write, asked live of platform-service's access check at the review step (agents-service)
-and again where the write is sent (tools-service). No model call is made in the workflow part."""
+and again where the write is sent (tools-service). No model call is made in the workflow part. Last, on the same
+stack, runs sent to the fraud agent's thread through the public route: whoever sent the run is its asker."""
 
 from __future__ import annotations
 
+import json
 from contextlib import ExitStack
 from typing import Any
 
@@ -22,7 +24,9 @@ from usecase_harness import (
     data,
     engine_worker,
     finish,
+    new_agent,
     platform,
+    save_agent,
     signed_in,
     sse,
     tools,
@@ -258,6 +262,64 @@ with ExitStack() as stack:
         and waive.get("port") == "refused"
         and ("own_request" in said or "someone else has to decide" in said),
         {"untick": unticked.status_code, "hold": looked.text[:200], "status": ended.get("status"), "waive": waive},
+    )
+
+    # Runs through the API, in a team where the person who asks answers.
+    person = people.put(
+        "/v1/policies/appChanges",
+        json={"value": {"ask": True, "answer": "person", "testAccountsNeverAsk": False}},
+        headers=priya,
+    )
+    james = bearer(signed_in(people, JAMES), "team_ops")
+    priya = bearer(signed_in(people, PRIYA), "team_ops")
+    made_key = people.post("/v1/api-keys", json={"name": "uc009", "scopes": ["read", "write"]}, headers=priya)
+    key = {"Authorization": f"Bearer {(data(made_key) or {}).get('secret')}"}
+    # The agent holds one write of tools-service, whose wait follows the team's setting.
+    made_agent = data(api.post("/v1/agents", json=new_agent("Replier uc009", "Replies to customers"), headers=priya)) or {}
+    agent = str(made_agent.get("id"))
+    granted = data(save_agent(api, agent, {"toolIds": ["send_reply"]}, headers=priya)) or {}
+    live = api.post(
+        f"/v1/agents/{agent}/publish-requests", json={"version": granted.get("version"), "note": "uc-009"}, headers=priya
+    )
+    check(
+        "11 Priya sets the person who asks as the one who answers, makes an API key and publishes an agent that replies",
+        person.status_code == 200 and made_key.status_code == 201 and (data(live) or {}).get("status") == "approved",
+        {"policy": person.text[:200], "key": made_key.status_code, "agent": live.text[:300]},
+    )
+    reply = {"to": "r.alvarez@example.com", "subject": "Your request", "body": "We received it."}
+
+    def sent_run(who: dict[str, str], **fields: Any) -> tuple[str, httpx.Response]:
+        opened = data(api.post("/v1/threads", json={"graph": f"agent:{agent}"}, headers=who)) or {}
+        tid = str(opened.get("threadId"))
+        given = {"message": f"call send_reply {json.dumps(reply)}", **fields}
+        return tid, api.post(f"/v1/threads/{tid}/runs/stream", json={"input": given}, headers=who)
+
+    def decides(tid: str, who: dict[str, str]) -> httpx.Response:
+        token = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"]
+        body = {"decision": "approved", "stepUpToken": token}
+        return api.post(f"/reviews/{tid}/decision", json=body, headers=who)
+
+    _, refused = sent_run(james, priority="high")
+    error = refused.json().get("error") or {} if refused.status_code == 422 else {}
+    check(
+        "12 a run with a field that is not on the list is refused (422), naming the field",
+        error.get("code") == "input_not_accepted" and (error.get("details") or {}).get("fields") == ["priority"],
+        refused.text[:300],
+    )
+    his_run, ran = sent_run(james)
+    not_hers, his_own = decides(his_run, priya), decides(his_run, james)
+    check(
+        "13 James sends the run: Priya may not answer for him (403), and he answers it himself (200)",
+        ran.status_code == 200 and not_hers.status_code == 403 and his_own.status_code == 200,
+        {"priya": not_hers.text[:200], "james": his_own.text[:200]},
+    )
+    key_run, by_key = sent_run(key)
+    itself = api.post(f"/reviews/{key_run}/decision", json={"decision": "approved"}, headers=key)
+    reviewed = decides(key_run, priya)
+    check(
+        "14 the key sends the run: the key may not answer it (403), and Priya, a reviewer of the team, does (200)",
+        by_key.status_code == 200 and itself.status_code == 403 and reviewed.status_code == 200,
+        {"run": by_key.status_code, "key": itself.text[:200], "priya": reviewed.text[:200]},
     )
 
 

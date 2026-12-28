@@ -9,7 +9,7 @@ from __future__ import annotations
 import operator
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
-from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast
+from typing import Annotated, Any, Final, Literal, NotRequired, TypedDict, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.config import get_config
@@ -141,10 +141,10 @@ class AgentState(TypedDict):
     # Absent on a published agent's own graph, which is built for one agent.
     agent_id: NotRequired[str]
     # A deployment's pinned version; absent serves the live version.
-    agent_version: NotRequired[int]
+    agent_version: NotRequired[int | None]
     # A test thread's agent: the newest version, draft included, as the chat route built it for this message.
     # Kept on the run, so the resume after an approval serves the same definition, whatever is live by then.
-    test_agent: NotRequired[Json]
+    test_agent: NotRequired[Json | None]
     message: str
     kb_ids: NotRequired[list[str]]
     messages: Annotated[list[dict[str, str]], operator.add]
@@ -158,11 +158,11 @@ class AgentState(TypedDict):
     # Set by a chat run: the transcript to answer from (earlier turns minus superseded ones) and who asked, which
     # the approval carries so the reviewer's requester check can refuse the asker.
     # Each assistant entry may carry the skills that turn loaded (`skills`) and lines for what it read (`reads`).
-    history: NotRequired[list[Json]]
-    requested_by: NotRequired[str]
+    history: NotRequired[list[Json] | None]
+    requested_by: NotRequired[str | None]
     # Set by a chat run only: the person in the conversation, who the agent may ask a question (kernel ask.py). A
     # helper's run, a schedule or a workflow step has none, so it is offered no question tool.
-    asker: NotRequired[str]
+    asker: NotRequired[str | None]
     # The person's time zone, and when the message was sent (ISO). The time is kept so a failed reply run
     # again on a later day repeats the same model calls, which are then not paid for twice; the turn after an
     # approval may come days later and is told the day it runs on.
@@ -173,20 +173,42 @@ class AgentState(TypedDict):
     writes_allowed: NotRequired[list[str]]
     # Set by a chat run: the settings the override resolver allowed for this turn, and the raw overrides it
     # resolved them from, kept on the run as they were sent.
-    settings: NotRequired[Json]
-    thread_overrides: NotRequired[Json]
-    overrides: NotRequired[Json]
+    settings: NotRequired[Json | None]
+    thread_overrides: NotRequired[Json | None]
+    overrides: NotRequired[Json | None]
     # Passages of the files attached in this thread, capped by the chat route; searched before the knowledge bases.
-    attached_passages: NotRequired[list[Json]]
+    attached_passages: NotRequired[list[Json] | None]
     # Every file attached in this thread, {fileId, name, unread?}: named to the model whether or not it was read.
-    attached_files: NotRequired[list[Json]]
+    attached_files: NotRequired[list[Json] | None]
     # Set by a chat run (api/skills.py skill_turn): kernel skills beyond the pins (team skills the agent may use, a
     # picked part filled with its inputs, carried picks) and the skills this reply carries or was picked.
-    skill_turn: NotRequired[Json]
+    skill_turn: NotRequired[Json | None]
     # The agent a hand-over left the conversation with (swarm kind), and each agent's own history, so the agent handed
     # to answers from what it was told, and the first agent's history is intact when the conversation comes back.
-    active_agent: NotRequired[str]
+    active_agent: NotRequired[str | None]
     loop_states: NotRequired[dict[str, list[Json]]]
+
+
+# The fields the server sets for one turn. A thread keeps every field it was given, so a turn that has none of one
+# writes it empty: what an earlier turn left never answers a later message.
+OF_ONE_TURN: Final = (
+    "agent_version",
+    "test_agent",
+    "history",
+    "requested_by",
+    "asker",
+    "settings",
+    "thread_overrides",
+    "overrides",
+    "attached_passages",
+    "attached_files",
+    "skill_turn",
+)
+
+
+def new_turn(given: Json) -> Json:
+    """`given`, a new turn's input, with every field of one turn it does not set written empty."""
+    return {**dict.fromkeys(OF_ONE_TURN), **given}
 
 
 def build(
@@ -220,10 +242,23 @@ def build(
         if aid and aid not in await deps.held_agents.tenant_owners({aid}):
             raise ValueError(f"Agent {aid} is not live, so it takes no new turns.")
 
+    async def within_reach(state: AgentState) -> AgentState:
+        """The state without the agent an earlier message was handed to, when the conversation does not go on with it
+        (`stays_with`): the thread's own agent answers, as it did before the hand-over."""
+        active = state.get("active_agent")
+        if not active or active == (agent_id or state.get("agent_id")) or deps.agents is None:
+            return state
+        # One that is not live is refused by agent_of, which says so.
+        if deps.catalog.agent(active) is None or await deps.agents.stays_with(active):
+            return state
+        return cast(AgentState, {**state, "active_agent": None})
+
     async def agent(state: AgentState) -> Json:
         await held(state)
+        state = await within_reach(state)
         a = agent_of(state)
-        source = cast(list[Json], state["history"] if "history" in state else state["messages"])
+        history = state.get("history")
+        source = cast(list[Json], history if history is not None else state["messages"])
         # An agent handed to on an earlier message answers from its own history, not the conversation's.
         if (active := state.get("active_agent")) and active != (agent_id or state.get("agent_id")):
             source = (state.get("loop_states") or {}).get(active) or []
@@ -240,6 +275,8 @@ def build(
                 "pending": interrupt_to_state(result.interrupt) if result.interrupt else None,
                 "reply": result.text,
                 "stop": result.stop_reason,
+                # The agent this turn ran on, for the resume after an approval and for the next message.
+                "active_agent": state.get("active_agent"),
             }
             if states:
                 # A conversation that was handed over keeps each agent's own history, this agent's included.
