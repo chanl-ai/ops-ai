@@ -808,7 +808,9 @@ def create_public_app(
         responses=ERRORS,
     )
     async def invite_members(_: Tx, body: InviteIn, actor: Annotated[Actor, Depends(acting_as_person)]) -> Any:  # pyright: ignore[reportUnusedFunction]
-        return ok(await people.invite(actor, body.emails, body.role))
+        """An invite for each person, its link's token returned this once. A member is skipped `already_member`, and a
+        person already invited `already_invited`, whose link goes on working; `renew` gives them this invite instead."""
+        return ok(await people.invite(actor, body.emails, body.role, renew=bool(body.renew)))
 
     @app.post(
         "/v1/settings/members/reinvite",

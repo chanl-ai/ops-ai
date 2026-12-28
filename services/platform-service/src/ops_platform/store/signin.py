@@ -1004,7 +1004,9 @@ class SignInStore(TenantDb):
                 )
             )
             actor = Actor(p.tenant_id, invite.team_id, user_id, request_id)
-            if not await accept_invite_on(c, actor, invite.member_id, invite.role, email, at=at, via=p.id):
+            if not await accept_invite_on(
+                c, actor, invite.member_id, invite.role, email, token_hash=invite.token_hash, at=at, via=p.id
+            ):
                 raise LinkRequired  # rolls back the person made above
         elif jit_team and p.jit_role:
             user_id, created = new_id("usr"), True
@@ -1250,6 +1252,7 @@ class PendingInvite:
     role: str
     # Set on a link invite (`TeamStore.reinvite`): the active member's own person.
     user_id: str | None
+    token_hash: str
 
 
 async def _invite(c: AsyncConnection, invite_hash: str, email: str, at: str) -> PendingInvite | None:
@@ -1279,7 +1282,7 @@ async def _invite(c: AsyncConnection, invite_hash: str, email: str, at: str) -> 
     allowed = {str(d).lower() for d in domains}
     if allowed and email.rpartition("@")[2] not in allowed:
         return None
-    return PendingInvite(str(found[0]), str(found[1]), str(found[2]), str(found[4]) if found[4] else None)
+    return PendingInvite(str(found[0]), str(found[1]), str(found[2]), str(found[4]) if found[4] else None, invite_hash)
 
 
 async def _link(

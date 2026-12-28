@@ -4351,6 +4351,18 @@
             "title": "Emails",
             "type": "array"
           },
+          "renew": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gives a person who is invited and has not joined a fresh link with this role, and ends the link they had; without it they are skipped `already_invited`",
+            "title": "Renew"
+          },
           "role": {
             "pattern": "^(admin|builder|approver|viewer|chat_user)$",
             "title": "Role",
@@ -27818,6 +27830,7 @@
     },
     "/v1/settings/members/invite": {
       "post": {
+        "description": "An invite for each person, its link's token returned this once. A member is skipped `already_member`, and a\nperson already invited `already_invited`, whose link goes on working; `renew` gives them this invite instead.",
         "operationId": "members_invite",
         "parameters": [
           {

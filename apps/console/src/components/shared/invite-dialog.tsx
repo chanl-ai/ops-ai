@@ -72,7 +72,7 @@ export function InviteDialog({
       onOpenChange={onOpenChange}
       size="md"
       title={pickTeam ? `Invite to ${team?.label ?? 'a team'}` : `Invite to ${teamName}`}
-      description="No email is sent. You get a link for each person to pass on yourself; it is shown once and works for 7 days."
+      description="No email is sent. You get a link for each person to pass on yourself; it is shown once and works for 7 days. Invite someone who has not joined yet again to get a fresh link; the one they had stops working."
       onSubmit={submit}
       footer={
         <div className="flex w-full justify-end gap-2">

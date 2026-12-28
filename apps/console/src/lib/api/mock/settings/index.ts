@@ -96,7 +96,16 @@ export function createSettingsMock({ log, me }: { log: AuditLog; me: string }): 
             // Settings → Sign-in decides which email domains may be invited; empty allows any.
             const allowed = currentSignInPolicy().allowedDomains;
             if (allowed.length && !allowed.some((d) => e.endsWith(`@${d}`))) return `Not an allowed domain in Sign-in settings (${allowed.join(', ')})`;
-            if (members.some((x) => x.email === e && x.teamId === t.id)) return `Already in ${t.name}`;
+            const known = members.map(withAcceptance).find((x) => x.email === e && x.teamId === t.id);
+            if (known?.status === 'invited' && input.renew) {
+              const row = members.find((x) => x.id === known.id)!;
+              Object.assign(row, { role: input.role, invitedAt: new Date().toISOString() });
+              row.inviteToken = linkFor(row);
+              links.push({ email: e, memberId: row.id, token: row.inviteToken });
+              log({ action: 'invited', target: { type: 'member', name: e, href: '/settings/members' }, summary: `Invited to ${t.name} again as ${ROLE_LABEL[input.role]}`, diff: [{ field: 'Role', after: ROLE_LABEL[input.role] }] });
+              return;
+            }
+            if (known) return `Already in ${t.name}`;
             const name = e.split('@')[0].split('.').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
             const invited = { id: id('mem'), name, email: e, role: input.role, teamId: t.id, team: t.name, status: 'invited' as const, needsInvite: false, linksOwnSession: false, invitedAt: new Date().toISOString() };
             const token = linkFor(invited);

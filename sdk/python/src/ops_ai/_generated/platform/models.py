@@ -446,6 +446,7 @@ Email: TypeAlias = str
 
 class InviteIn(TypedDict, closed=True):
     emails: list[Email]
+    renew: NotRequired[bool | None]
     role: str
 
 

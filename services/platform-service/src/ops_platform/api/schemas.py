@@ -325,6 +325,12 @@ class MemberOut(Out):
 class InviteIn(In):
     emails: list[Annotated[str, StringConstraints(pattern=EMAIL, max_length=320)]] = Field(min_length=1, max_length=50)
     role: str = Field(pattern=ROLE)
+    # None rather than false by default, so the TypeScript SDK's type leaves it out of what a caller must send.
+    renew: bool | None = Field(
+        default=None,
+        description="Gives a person who is invited and has not joined a fresh link with this role, and ends the link "
+        "they had; without it they are skipped `already_invited`",
+    )
 
 
 class RoleIn(In):

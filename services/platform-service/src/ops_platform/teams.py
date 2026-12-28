@@ -2,7 +2,7 @@
 
 The caller's role is read from the database on each write, not from the token, so a demoted admin loses the right
 at once rather than when their token expires. An invite token is `inv_<random>`, shown once in the invite response
-for the admin to share (no mail is sent in this slice) and stored only as its hash. An invite lasts 7 days.
+for the admin to pass on, and stored only as its hash. An invite lasts 7 days, and renewing it ends the link before it.
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ class Members:
         """Whether `user_id` is an active member of the actor's team. Membership only: it says nothing of access."""
         return await self.store.role_in(actor.tenant_id, actor.team_id, user_id) is not None
 
-    async def invite(self, actor: Actor, emails: list[str], role: str) -> InvitedView:
+    async def invite(self, actor: Actor, emails: list[str], role: str, *, renew: bool = False) -> InvitedView:
         await self.require_admin(actor, "access", "create")
         now = datetime.now(UTC)
         tokens = {e.strip().lower(): f"inv_{secrets.token_urlsafe(24)}" for e in emails}
@@ -100,6 +100,7 @@ class Members:
                 role=role,
                 expires_at=_iso(now + INVITE_TTL),
                 at=_iso(now),
+                renew=renew,
             )
         except TeamArchivedError as e:
             raise Conflict("This team is archived and takes no new members.", code="team_archived") from e

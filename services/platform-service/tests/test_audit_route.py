@@ -36,6 +36,22 @@ async def test_an_admin_reads_their_teams_entries_with_actor_request_and_target(
     assert all(e["teamId"] == h["X-Team-Id"] for e in page["data"])
 
 
+async def test_a_renewed_invite_names_the_admin_who_invited_again_and_says_so(platform: Platform) -> None:
+    admin, h = await as_admin(platform)
+    await invite_one(platform, h, "twice@bank.test", role="approver")
+    second = await join(platform, admin, "admin")
+    again = {**(await bearer(platform, second)), "X-Team-Id": h["X-Team-Id"]}
+    body = {"emails": ["twice@bank.test"], "role": "viewer", "renew": True}
+    made = await platform.public.post("/v1/settings/members/invite", headers=again, json=body)
+    assert made.status_code == 200, made.text
+    entries = {e["actorEmail"]: e for e in (await audit(platform, h, action="member.invite"))["data"]}
+    renewed, first = entries[second.email], entries[admin.email]
+    assert renewed["summary"] == "Invited twice@bank.test again as viewer" and renewed["detail"]["renewed"] is True
+    assert first["summary"] == "Invited twice@bank.test as reviewer" and "renewed" not in first["detail"]
+    link = made.json()["data"]["invites"][0]["token"]
+    assert (await platform.public.get(f"/v1/invites/{link}")).json()["data"]["invitedBy"], "the page names who invited"
+
+
 async def test_an_entry_names_its_actor_team_and_target_and_reads_as_a_sentence(platform: Platform) -> None:
     admin, h = await as_admin(platform)
     token = await invite_one(platform, h, "named@bank.test", role="approver")
