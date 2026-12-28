@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Database, Paperclip, Plus, Slash, X } from 'lucide-react';
 
 import { AttachmentPreview } from '@/components/chat/attachment-preview';
+import { FileFold } from '@/components/chat/file-fold';
 import { missingInputs, type PickedSkill, SkillChip, SkillInputsDialog, SkillMenu, toPick } from '@/components/chat/skill-menu';
 import { KbDot } from '@/components/knowledge/knowledge-meta';
 import { CaretMenu, type MenuRow } from '@/components/shared/caret-menu';
@@ -322,6 +323,14 @@ export function Composer({
   const box = React.useRef<HTMLDivElement>(null);
   // A chip's remove button leaves with the chip, so focus goes to the message box first.
   const focusText = () => box.current?.querySelector('textarea')?.focus();
+  // In the folded list the next file's button takes the focus, so a person can go on removing; the list closes with the third file.
+  const removeFile = (id: string, from: HTMLElement) => {
+    const row = from.closest('[data-testid="chat-attached-file"]');
+    const next = files.length > 3 ? (row?.nextElementSibling ?? row?.previousElementSibling)?.querySelector<HTMLElement>('[aria-label^="Remove "]') : null;
+    if (next) next.focus();
+    else focusText();
+    setFiles(files.filter((f) => f.fileId !== id));
+  };
   const [below, setBelow] = React.useState(false);
   const menuOpen = !!slash || !!typed;
   React.useLayoutEffect(() => {
@@ -397,8 +406,10 @@ export function Composer({
         open={attaching}
         onOpenChange={setAttaching}
         title="Attach files"
-        description="Upload new files, or pick ones already in Files. The agent reads them with this message."
+        description="Upload files or a whole folder, or pick files already in Files. The agent reads them with this message."
         purpose="chat_attachment"
+        folder
+        uploadTitle="Drop files or a folder here, or choose files"
         noun="file"
         isPending={adding}
         onSubmit={attach}
@@ -410,17 +421,19 @@ export function Composer({
         (skill || files.length > 0) && (
           <>
             {skill && <SkillChip label={skill.label} onRemove={() => (focusText(), setSkill(null))} />}
+            <FileFold count={files.length} testId="chat-attached-files">
             {files.map((f) => (
-              <span key={f.fileId} className="inline-flex h-6 max-w-60 items-center gap-1 rounded-md border bg-muted/40 pr-1 pl-1.5 text-xs" data-testid="chat-attached-file">
+              <span key={f.fileId} className="inline-flex h-6 max-w-60 shrink-0 items-center gap-1 rounded-md border bg-muted/40 pr-1 pl-1.5 text-xs" data-testid="chat-attached-file">
                 <Paperclip className="size-3 shrink-0 text-muted-foreground" />
                 <button type="button" className="min-w-0 truncate rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => setPreviewing(f)} aria-label={`Open ${f.name}`} data-testid="chat-attached-file-open">
                   {f.name}
                 </button>
-                <Button type="button" variant="ghost" size="icon" className="size-4 rounded-full" onClick={() => (focusText(), setFiles(files.filter((x) => x.fileId !== f.fileId)))} aria-label={`Remove ${f.name}`}>
+                <Button type="button" variant="ghost" size="icon" className="size-4 rounded-full" onClick={(e) => removeFile(f.fileId, e.currentTarget)} aria-label={`Remove ${f.name}`}>
                   <X className="size-3" />
                 </Button>
               </span>
             ))}
+            </FileFold>
           </>
         )
       }

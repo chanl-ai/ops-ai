@@ -25,6 +25,7 @@ import { shown, shownMasked } from '@/lib/masked-values';
 import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib/types/chat';
 import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
 
+import { FileFold } from './file-fold';
 import { CitationPopover, SourcesList, type OpenDocument } from './citation-popover';
 import { OpsCallCards, opsCards } from './ops-call-cards';
 import { ToolCallCard } from './tool-call-card';
@@ -78,11 +79,13 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
     );
   return (
     <div className="flex flex-col items-end gap-1">
-      {message.attachments?.map((a) => (
-        <Link key={a.fileId} href={`/data/files/${encodeURIComponent(a.fileId)}`} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:underline" data-testid="chat-message-attachment">
-          <Paperclip className="size-3" /> {a.name} · {bytes(a.size)}
-        </Link>
-      ))}
+      <FileFold count={message.attachments?.length ?? 0} testId="chat-message-attachments" align="end">
+        {message.attachments?.map((a) => (
+          <Link key={a.fileId} href={`/data/files/${encodeURIComponent(a.fileId)}`} className="inline-flex max-w-full shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:underline" data-testid="chat-message-attachment">
+            <Paperclip className="size-3 shrink-0" /> <span className="min-w-0 truncate">{a.name}</span> <span className="shrink-0">· {bytes(a.size)}</span>
+          </Link>
+        ))}
+      </FileFold>
       <ChatBubble
         from="user"
         className="max-w-[85%]"

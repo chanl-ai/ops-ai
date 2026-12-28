@@ -1,13 +1,14 @@
 'use client';
 
 import * as React from 'react';
-import { AlertCircle, CheckCircle2, Copy, FolderUp, Loader2, Paperclip, RotateCcw, ShieldOff, ShieldX, Upload, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronRight, Copy, FolderUp, Loader2, Paperclip, RotateCcw, ShieldOff, ShieldX, Upload, X } from 'lucide-react';
 
 import { fileIcon, notScanned } from '@/components/files/file-meta';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Progress } from '@/components/ui/progress';
-import { type UploadItem, useFileUpload } from '@/hooks/file-queries';
-import { bytes } from '@/lib/format';
+import { type UploadItem, type UploadRefusal, useFileUpload } from '@/hooks/file-queries';
+import { bytes, plural } from '@/lib/format';
 import type { FilePurpose } from '@/lib/types/files';
 import { cn } from '@/lib/utils';
 
@@ -33,13 +34,28 @@ export function uploadsBlocker(items: UploadItem[]): string | undefined {
   return undefined;
 }
 
-/** Hidden files a folder carries (.DS_Store, Thumbs.db) are left out rather than listed as refused. */
-const hidden = (f: File) => f.name.startsWith('.') || f.name === 'Thumbs.db' || f.name === 'desktop.ini';
+/** Where a file lies in the folder it was chosen or dropped with, such as `Loans/2026/fees.pdf`; none for a file taken by itself. */
+const droppedPaths = new WeakMap<File, string>();
+const folderPath = (f: File) => f.webkitRelativePath || droppedPaths.get(f);
+/** The same for one file each time its folder is chosen, until the file changes. */
+const originOf = (f: File) => {
+  const path = folderPath(f);
+  return path && [path, f.size, f.lastModified].join('|');
+};
 
-type Entry = { isFile: boolean; isDirectory: boolean; file?: (ok: (f: File) => void, err: (e: unknown) => void) => void; createReader?: () => { readEntries: (ok: (es: Entry[]) => void, err: (e: unknown) => void) => void } };
+/** Hidden files a folder carries (.DS_Store, Thumbs.db, what a .git folder holds) are left out rather than listed as refused. */
+const hidden = (f: File) => (folderPath(f) ?? f.name).split('/').some((part) => part.startsWith('.')) || f.name === 'Thumbs.db' || f.name === 'desktop.ini';
+
+type Entry = { isFile: boolean; isDirectory: boolean; fullPath: string; file?: (ok: (f: File) => void, err: (e: unknown) => void) => void; createReader?: () => { readEntries: (ok: (es: Entry[]) => void, err: (e: unknown) => void) => void } };
 
 async function walk(entry: Entry): Promise<File[]> {
-  if (entry.isFile && entry.file) return [await new Promise<File>((ok, err) => entry.file!(ok, err))];
+  if (entry.isFile && entry.file) {
+    const file = await new Promise<File>((ok, err) => entry.file!(ok, err));
+    // `/fees.pdf` was dropped by itself; `/Loans/fees.pdf` came with its folder.
+    const path = entry.fullPath.replace(/^\//, '');
+    if (path.includes('/')) droppedPaths.set(file, path);
+    return [file];
+  }
   if (!entry.isDirectory || !entry.createReader) return [];
   const reader = entry.createReader();
   const out: File[] = [];
@@ -63,6 +79,19 @@ export async function filesFromDrop(dt: DataTransfer): Promise<File[]> {
   if (!entries.length || entries.some((e) => !e)) return Array.from(dt.files);
   const files = (await Promise.all(entries.map((e) => walk(e!)))).flat();
   return files.filter((f) => !hidden(f));
+}
+
+/** The files of a folder that were not taken, and why. */
+interface LeftOut extends UploadRefusal {
+  origin: string;
+  path: string;
+}
+
+/** "3 files left out: 2 not an accepted type, 1 over 10 MB"; one reason alone needs no number. */
+function leftOutLine(left: LeftOut[], maxSizeMb = 0) {
+  const words: Record<UploadRefusal['kind'], string> = { type: 'not an accepted type', size: `over ${maxSizeMb} MB`, empty: 'empty' };
+  const kinds = (Object.keys(words) as UploadRefusal['kind'][]).map((kind) => ({ kind, files: left.filter((l) => l.kind === kind) })).filter((k) => k.files.length);
+  return `${plural(left.length, 'file')} left out: ${kinds.map((k) => (kinds.length > 1 ? `${k.files.length} ${words[k.kind]}` : words[k.kind])).join(', ')}`;
 }
 
 /** True when a drag carries files, not text or a link dragged from the page. */
@@ -160,12 +189,16 @@ export function FileUpload({
   const inputRef = React.useRef<HTMLInputElement>(null);
   const folderRef = React.useRef<HTMLInputElement>(null);
   const seeded = React.useRef(false);
+  // A folder's files that are not taken are named in one line, so they never hold back the rest.
+  const [leftOut, setLeftOut] = React.useState<LeftOut[]>([]);
+  // What a chosen folder came to when it added nothing.
+  const [folderNote, setFolderNote] = React.useState<string>();
   React.useEffect(() => {
     // Added after the limits load, so each file is checked against the purpose's types and size.
-    if (seeded.current || up.limitsLoading || !initialFiles?.length) return;
+    if (seeded.current || up.limitsLoading || !initialFiles) return;
     seeded.current = true;
-    up.add(initialFiles);
-  }, [initialFiles, up.limitsLoading, up.add]);
+    pickRef.current(initialFiles);
+  }, [initialFiles, up.limitsLoading]);
   React.useEffect(() => {
     if (startWith === 'folder') folderRef.current?.click();
     else if (startWith === 'files') inputRef.current?.click();
@@ -183,10 +216,43 @@ export function FileUpload({
   const rule = up.limitsLoading ? 'Loading limits…' : uploadRule(up.limit && allowed ? { allowedTypes: allowed, maxSizeMb: up.limit.maxSizeMb } : undefined, multiple);
   const pick = (list: FileList | File[] | null) => {
     const files = Array.from(list ?? []).filter((f) => !hidden(f));
-    if (!files.length) return;
-    onPick?.(files);
-    up.add(files);
+    // One file has no folder to speak of, so only a control that takes many sorts a folder's files.
+    if (!multiple) {
+      if (!files.length) return;
+      onPick?.(files);
+      up.add(files);
+      return;
+    }
+    const refused: LeftOut[] = [];
+    const take: File[] = [];
+    let held = false;
+    for (const f of files) {
+      const origin = originOf(f);
+      const refusal = origin ? up.refusal(f) : undefined;
+      const had = origin ? up.items.find((i) => i.origin === origin) : undefined;
+      if (origin && refusal) refused.push({ ...refusal, origin, path: folderPath(f)!.split('/').slice(1).join('/') });
+      else if (!had) take.push(f);
+      else {
+        held = true;
+        // Choosing the folder again after a lost connection sends what did not arrive.
+        if (had.phase === 'error' && had.retryable) up.retry(had.key);
+      }
+    }
+    setLeftOut((now) => [...now, ...refused.filter((r) => !now.some((l) => l.origin === r.origin))]);
+    setFolderNote(take.length ? undefined : held ? 'Every file of this folder that can be added is already in the list.' : files.length ? 'This folder has no file that can be added here.' : 'This folder has no files in it.');
+    if (!take.length) return;
+    onPick?.(take);
+    up.add(take, originOf);
   };
+  const pickRef = React.useRef(pick);
+  pickRef.current = pick;
+  React.useEffect(() => {
+    // A browser answers an empty folder as it answers a closed chooser: `cancel` and no files. React has no prop for it.
+    const el = folderRef.current;
+    const nothing = () => setFolderNote('No folder was added. If you chose one, it has no files in it.');
+    el?.addEventListener('cancel', nothing);
+    return () => el?.removeEventListener('cancel', nothing);
+  }, []);
 
   const input = (
     <input
@@ -226,8 +292,9 @@ export function FileUpload({
   );
 
   const listed = shown ? up.items.filter(shown) : up.items;
+  const failed = listed.filter((i) => i.phase === 'error' && i.retryable);
   const rows = (listed.length > 0 || others.length > 0) && (
-    <ul className={cn('divide-y rounded-md border', variant === 'compact' && 'border-0 divide-y-0 flex flex-wrap gap-1.5')} data-testid={testId ? `${testId}-items` : undefined}>
+    <ul className={cn('max-h-80 divide-y overflow-y-auto rounded-md border', variant === 'compact' && 'max-h-none overflow-visible border-0 divide-y-0 flex flex-wrap gap-1.5')} data-testid={testId ? `${testId}-items` : undefined}>
       {listed.map((it) => {
         const Icon = fileIcon(it.name);
         if (variant === 'compact')
@@ -324,6 +391,35 @@ export function FileUpload({
         <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => folderRef.current?.click()} disabled={disabled || up.limitsLoading}>
           <FolderUp className="size-4" /> Choose a folder
         </Button>
+      )}
+      {/* Always there, so a screen reader hears what a chosen folder came to. */}
+      <div role="status" className="text-xs text-muted-foreground empty:hidden">
+        {folderNote && <p data-testid={testId ? `${testId}-folder-note` : undefined}>{folderNote}</p>}
+        {leftOut.length > 0 && (
+          <Collapsible data-testid={testId ? `${testId}-left-out` : undefined}>
+            <CollapsibleTrigger className="group flex items-center gap-1 rounded-sm text-left underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+              <ChevronRight className="size-3 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
+              {leftOutLine(leftOut, up.limit?.maxSizeMb)}
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto rounded-md border px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" tabIndex={0} aria-label="Files left out">
+                {leftOut.map((l) => (
+                  <li key={l.origin} className="break-words">
+                    <span className="font-medium text-foreground">{l.path}</span> · {l.kind === 'type' ? 'not an accepted type' : l.error}
+                  </li>
+                ))}
+              </ul>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+      </div>
+      {failed.length > 1 && (
+        <div className="flex items-center justify-between gap-2 text-xs text-destructive-text" role="alert">
+          {plural(failed.length, 'file')} did not upload
+          <Button type="button" variant="outline" size="sm" className="h-7" onClick={() => failed.forEach((i) => up.retry(i.key))} data-testid={testId ? `${testId}-retry-all` : undefined}>
+            <RotateCcw className="size-3.5" /> Retry {plural(failed.length, 'file')}
+          </Button>
+        </div>
       )}
       {rows}
     </div>
