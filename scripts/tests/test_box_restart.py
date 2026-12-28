@@ -4,10 +4,14 @@ postmaster.pid naming a pid that another service now held."""
 
 from __future__ import annotations
 
+import fcntl
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SETUP = ROOT / "scripts" / "box-setup.sh"
@@ -219,3 +223,60 @@ echo "$*" >> {log}""",
     assert log.read_text().splitlines() == ["services start opa"]
     assert out.stdout == "" and out.stderr.strip() == "box: could not start fakebank", (out.stdout, out.stderr)
     assert not (ROOT / "scripts" / "box-services-resume.sh").exists()
+
+
+def test_a_restarted_box_puts_its_names_and_address_back_by_itself(tmp_path: Path) -> None:
+    """A restart writes a fresh /etc/hosts and drops the address, and only a box-up or a use-case run put them back."""
+    text = SETUP.read_text()
+    body = re.search(r'define_service standin-address "([^"]*)"', text)
+    assert body, "box-setup.sh defines no service for the names and the address"
+    assert re.search(r"git checkout -q.*^define_service standin-address ", text, re.S | re.M), "after the checkout"
+    repo, hosts, calls = tmp_path / "repo", tmp_path / "hosts", tmp_path / "calls"
+    service = tmp_path / "standin-address.sh"
+    service.write_text("set -e\n" + body.group(1).replace("$REPO", str(repo)) + "\n")
+    path = fake_bin(
+        tmp_path,
+        {
+            "sudo": 'exec "$@"',
+            "ip": f'echo "ip $*" >> {calls}',
+            "hostname": "echo 10.1.2.3",
+            "sleep": f'echo "sleep $*" >> {calls}',
+        },
+    )
+    env = {**os.environ, "PATH": path, "HOSTS_FILE": str(hosts)}
+
+    def start() -> subprocess.CompletedProcess[str]:
+        hosts.write_text("127.0.0.1   localhost\n")
+        calls.write_text("")
+        return subprocess.run(["bash", str(service)], env=env, capture_output=True, text=True, check=False)
+
+    # With no checkout yet it fails, so the box's service manager tries it again.
+    assert start().returncode != 0 and "sleep" not in calls.read_text()
+
+    (repo / "scripts").mkdir(parents=True)
+    (repo / "scripts" / STANDIN.name).write_text(STANDIN.read_text())
+    for _ in range(2):
+        out = start()
+        assert out.returncode == 0, out.stderr
+        assert "127.0.0.1 postgres opa # ops-ai-box" in hosts.read_text()
+        assert "10.1.2.3 mailpit greenmail api.bank.test # ops-ai-box" in hosts.read_text()
+        assert "ip addr replace 10.254.0.1/32 dev lo" in calls.read_text()
+        # It stays up once done: a service that ends is started again.
+        assert calls.read_text().splitlines()[-1] == "sleep infinity"
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="a box is Linux; this machine has no flock")
+def test_two_runs_of_the_names_script_take_turns(tmp_path: Path) -> None:
+    """The box's own start and a command from outside can run it at once, and one could read the hosts file while the
+    other was rewriting it, keeping only the box's two lines."""
+    hosts = tmp_path / "hosts"
+    hosts.write_text("127.0.0.1   localhost\n")
+    path = fake_bin(tmp_path, {"sudo": 'exec "$@"', "ip": "exit 0", "hostname": "echo 10.1.2.3"})
+    env = {**os.environ, "PATH": path, "HOSTS_FILE": str(hosts)}
+    with hosts.open() as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        with pytest.raises(subprocess.TimeoutExpired):
+            subprocess.run(["bash", str(STANDIN)], env=env, capture_output=True, timeout=3, check=False)
+        assert hosts.read_text() == "127.0.0.1   localhost\n"
+    out = subprocess.run(["bash", str(STANDIN)], env=env, capture_output=True, text=True, timeout=30, check=False)
+    assert out.returncode == 0 and "# ops-ai-box" in hosts.read_text(), out.stderr

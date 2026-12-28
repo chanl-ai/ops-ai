@@ -151,7 +151,8 @@ make -s plugins-sync >"$BOX/plugins.log" 2>&1 || { tail -15 "$BOX/plugins.log" >
 done_step
 
 # ---- side services, kept by the box so they come back after a sleep -------------------------------------------
-# The side services' host names are written by scripts/box-standin-address.sh, which sprite-lane.sh runs before this.
+# The side services' host names are written by scripts/box-standin-address.sh, which sprite-lane.sh runs before this and
+# the box runs itself at each start (the standin-address service below).
 BOX_IP=$(hostname -I | awk '{print $1}')
 [ -n "$BOX_IP" ] || die "the box has no address"
 
@@ -182,6 +183,10 @@ wait_port() { # host port seconds
 }
 
 step "side services"
+# A restart writes a fresh /etc/hosts and drops the second address. The service stays up once it has run, so it is not
+# started again for having ended; before the checkout is there it fails and is tried again.
+define_service standin-address "bash $REPO/scripts/box-standin-address.sh
+exec sleep infinity"
 if [ "$EXTERNAL_DB" = 0 ]; then
   # A reset starts a new cluster: the service roles outlive a dropped database, and a role left by an earlier
   # generation keeps its old grants, so the services run into "permission denied" on the new tables.
