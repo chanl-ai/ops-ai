@@ -1,0 +1,93 @@
+"""A tool call while the policy engine cannot be asked, by failure mode: a plain 500, or a refusal left in the call log,
+which a workflow step reads as final where it waits for a service that is away; and an assistant's call that ends as a
+protocol error with no reason."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Any, cast
+
+import httpx
+import pytest
+import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from ops_tools.modules.seed import load
+from ops_tools.opa import DECISION, OpaClient
+from ops_tools.store.calls import gateway_calls
+from ops_tools.store.modules import ModuleStore
+
+from .conftest import build_app, opa_client, owner_headers
+from .test_mcp_server import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]  (the fixture)
+
+UNAVAILABLE = (503, "unavailable")
+
+
+class Away(httpx.AsyncBaseTransport):
+    """The tests' OPA, whose decisions fail with `error` while it is set; the start-up writes go through."""
+
+    def __init__(self, opa: httpx.AsyncClient) -> None:
+        self.opa = opa
+        self.error: type[httpx.TransportError] | None = None
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if self.error is not None and request.url.path == DECISION:
+            raise self.error("the policy engine is away", request=request)
+        return await self.opa.request(
+            request.method, request.url.path, content=await request.aread(), headers={"Content-Type": "text/plain"}
+        )
+
+
+@asynccontextmanager
+async def _away_opa() -> AsyncGenerator[tuple[Away, httpx.AsyncClient]]:
+    async with opa_client() as real:
+        away = Away(real)
+        async with httpx.AsyncClient(transport=away, base_url="http://opa") as opa:
+            yield away, opa
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.ConnectError])
+async def test_a_write_is_refused_as_unavailable_and_the_same_call_runs_once_the_engine_answers(
+    engine: AsyncEngine,
+    seed: dict[str, Any],
+    tenant: str,
+    catalog_tools: list[dict[str, Any]],
+    error: type[httpx.TransportError],
+) -> None:
+    await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog_tools)
+    async with _away_opa() as (away, opa):
+        app = build_app(engine, seed, tenant, opa=opa)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="http://tools"
+            ) as client,
+        ):
+            headers = await owner_headers(engine, tenant, "open_case")
+            write = {"tool": "open_case", "input": {"subject": "Card stopped"}, "key": "k1", "runContext": {}}
+            away.error = error
+            r = await client.post("/v1/calls", json=write, headers=headers)
+            assert (r.status_code, r.json()["error"]["code"]) == UNAVAILABLE, r.text
+            async with engine.connect() as c:
+                rows = (await c.execute(sa.select(gateway_calls.c.outcome).filter_by(tenant_id=tenant))).all()
+            assert rows == [], "a workflow step reads a logged refusal as final"
+            away.error = None
+            again = await client.post("/v1/calls", json=write, headers=headers)
+            assert again.json()["data"]["decision"] == "allow", again.text
+
+
+async def test_an_assistant_reads_that_the_call_did_not_run(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def away(self: OpaClient, query: Any) -> Any:
+        raise httpx.ReadTimeout("the policy engine is away")
+
+    async with stack.running(), stack.http("ok_lending") as http, stack.client(http, "/mcp/team_lending") as c:
+        monkeypatch.setattr(OpaClient, "_decide", away)
+        before = len(stack.received)
+        out = await c.call_tool("lookup_case", {"caseId": "C-1"})
+    assert out.is_error and cast(dict[str, Any], out.structured_content)["code"] == "unavailable", out
+    assert len(stack.received) == before, "the app was called without a decision"

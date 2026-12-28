@@ -245,12 +245,15 @@ class McpAdapter:
         # Any member opens a session and lists; running any tool, a platform one included, needs tools:run.
         try:
             can(who.principal, "tools", "run", team=who.team.id, what="this team's tools")
+            return await self._run_tool(ctx, who, params)
         except ApiError as e:
             return types.CallToolResult(
                 content=[types.TextContent(type="text", text=f"{e.code}: {e.message}")],
                 structured_content={"code": e.code, "status": e.status, "message": e.message},
                 is_error=True,
             )
+
+    async def _run_tool(self, ctx: Any, who: McpCaller, params: Any) -> types.CallToolResult:
         name = str(params.name)
         if who.link is not None:
             picked = {t.name: t for t in who.link.tools}
