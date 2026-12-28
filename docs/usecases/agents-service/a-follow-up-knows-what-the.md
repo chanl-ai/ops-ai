@@ -79,7 +79,7 @@ MODE=real PROVIDER=openai APPROVED_REAL_CALLS=40 make usecase-test UC=uc-1332 LA
 
 | Model | Last run | Result |
 |---|---|---|
-| Claude Haiku 5.5 | 2026-12-28, four runs, steps 1 to 9 only | every step passed in each run, 12 of 12 follow-ups in step 8 kept their answer; 26 to 28 calls and about 0.01 USD a run. Steps 10 to 12 are not yet run on it |
+| Claude Haiku 5.5 | 2026-12-28, one run of all twelve steps, after four runs of steps 1 to 9 | every step passed in each run, 12 of 12 follow-ups in step 8 kept their answer in the first four; 26 to 33 calls and about 0.01 USD a run |
 | gpt-5.4-mini | not run yet | not run yet |
 
 ## Non-vacuous check
