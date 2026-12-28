@@ -11,7 +11,7 @@ If your organisation runs SQL Server or Azure SQL and does not run PostgreSQL, y
 
 Azure SQL Database and SQL Server 2025 are the second database that Ops AI is built for. Each service reaches the database only through its own store. The places where the two databases differ sit in one shared layer, which covers locking, queue claims, inserts that update an existing row, the clock and the tenant of a transaction. The services above the stores do not change.
 
-Continuous integration runs the store, service kit and identity suites, and each service's store and isolation tests, on SQL Server 2025 beside PostgreSQL: on full runs of the develop branch, nightly and on release tags, not on every pull request. It fails when a SQL Server case is skipped.
+Continuous integration runs the store and identity suites, and each service's store and isolation tests, on SQL Server 2025 beside PostgreSQL: on full runs of the develop branch, nightly and on release tags, not on every pull request. It fails when a SQL Server case is skipped.
 
 The Ops AI team has also applied the SQL Server scripts to a SQL Server 2025 instance with `sqlcmd`, the same way your DBA would, and compared the result with the store models and the tenant policies. That comparison runs from a source clone and is not shipped in a release, so your DBA cannot yet repeat it from a package.
 

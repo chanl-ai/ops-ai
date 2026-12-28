@@ -68,7 +68,7 @@ Pattern (`make/python.mk`): `make verify` unsets the model keys; `make test` mak
 
 Check: `make/python.mk`; `scripts/test_db.py`; `.github/actions/store-mssql`, run by job `store-mssql` of `ci.yml`
 (required through `ci-ok`) and of `verify-full.yml` (summed by its `verify` job: a run by hand, nightly and on a release
-tag, not a merge gate): the store, kit and identity suites and each service's store tests against a SQL Server
+tag, not a merge gate): the store and identity suites and each service's store tests against a SQL Server
 container, failing on a skipped SQL Server test, and when a service or a package named under `packages` in
 `scripts/mssql-store-tests.json` passes none (`ops_service_kit`, named under `no_sql_server_tests`, has no SQL Server test);
 `make uc-sql-server` for the use cases on SQL Server; `scripts/tests/test_ci_plan.py` holds

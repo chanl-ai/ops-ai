@@ -496,7 +496,7 @@ jobs:
           esac
 
   store-mssql:
-    # The store, kit and identity suites on SQL Server beside PostgreSQL: the tests that run on both databases skip
+    # The store and identity suites on SQL Server beside PostgreSQL: the tests that run on both databases skip
     # SQL Server unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (packages/ops_store/CLAUDE.md), so a run that
     # skips any of them fails here. The image is the pinned one deploy/fly/mssql/Dockerfile builds on.
     # Never on a pull request or in the merge queue (the plan prints mssql=false there, a store change included) unless
