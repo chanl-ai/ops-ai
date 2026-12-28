@@ -45,6 +45,15 @@ REFUSED_BEFORE_SENDING = frozenset(
 )
 
 
+def first_try(key: str) -> str:
+    """The key of a tool step's first try, from the key of any of its tries (run:node:iteration:attempt). A review
+    approves a write under it, before anything is sent. Any other key (an agent step's, a chat's) stays as it is."""
+    parts = key.split(":")
+    if len(parts) != 4 or not (parts[2].isdigit() and parts[3].isdigit()):
+        return key
+    return ":".join([*parts[:3], "1"])
+
+
 def never_sent(error: Any) -> bool:
     return isinstance(error, dict) and cast(Json, error).get("code") in NEVER_SENT
 

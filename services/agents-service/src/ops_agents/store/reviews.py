@@ -6,7 +6,9 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_engine.journal import first_try
 from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import now_iso
 from ops_store import Guarantee
@@ -152,6 +154,21 @@ class ReviewStore(RuntimeStore):
     async def approve(
         self, thread_id: str, step: str, approver: str, digest: str, *, distinct: bool, team_id: str | None = None
     ) -> list[str] | None:
+        """`approve_in` in a transaction of its own."""
+        async with self.tx() as c:
+            return await self.approve_in(c, thread_id, step, approver, digest, distinct=distinct, team_id=team_id)
+
+    async def approve_in(
+        self,
+        c: AsyncConnection,
+        thread_id: str,
+        step: str,
+        approver: str,
+        digest: str,
+        *,
+        distinct: bool,
+        team_id: str | None = None,
+    ) -> list[str] | None:
         """Records `approver`'s approval of the call `step` with input `digest`, replacing any earlier approval of
         theirs on the step, and returns the approvers of this exact input in order. With `distinct`, a second approval
         of the same input by the same person is refused: None, nothing written. `team_id` is the owning workflow run's
@@ -161,37 +178,36 @@ class ReviewStore(RuntimeStore):
             review_approvals.c.step == step,
             review_approvals.c.approver == approver,
         )
-        async with self.tx() as c:
-            if distinct:
-                again = await c.execute(
-                    sa.select(review_approvals.c.approver).where(
-                        *mine, review_approvals.c.input_hash == digest, team_visible(review_approvals)
-                    )
-                )
-                if again.first() is not None:
-                    return None
-            await c.execute(review_approvals.delete().where(*mine))
-            await c.execute(
-                review_approvals.insert().values(
-                    thread_id=thread_id,
-                    step=step,
-                    approver=approver,
-                    input_hash=digest,
-                    approved_at=now_iso(),
-                    team_id=team_id or _team_of(thread_id),
+        if distinct:
+            again = await c.execute(
+                sa.select(review_approvals.c.approver).where(
+                    *mine, review_approvals.c.input_hash == digest, team_visible(review_approvals)
                 )
             )
-            rows = await c.execute(
-                sa.select(review_approvals.c.approver)
-                .where(
-                    review_approvals.c.thread_id == thread_id,
-                    review_approvals.c.step == step,
-                    review_approvals.c.input_hash == digest,
-                    team_visible(review_approvals),
-                )
-                .order_by(review_approvals.c.approved_at)
+            if again.first() is not None:
+                return None
+        await c.execute(review_approvals.delete().where(*mine))
+        await c.execute(
+            review_approvals.insert().values(
+                thread_id=thread_id,
+                step=step,
+                approver=approver,
+                input_hash=digest,
+                approved_at=now_iso(),
+                team_id=team_id or _team_of(thread_id),
             )
-            return [str(r[0]) for r in rows]
+        )
+        rows = await c.execute(
+            sa.select(review_approvals.c.approver)
+            .where(
+                review_approvals.c.thread_id == thread_id,
+                review_approvals.c.step == step,
+                review_approvals.c.input_hash == digest,
+                team_visible(review_approvals),
+            )
+            .order_by(review_approvals.c.approved_at)
+        )
+        return [str(r[0]) for r in rows]
 
     async def withdraw(self, thread_id: str, step: str, approver: str) -> None:
         """Removes `approver`'s approval of the call `step`: the decision it was part of was refused."""
@@ -244,7 +260,10 @@ class ReviewStore(RuntimeStore):
         return out
 
     async def approvals_of_input(self, thread_id: str, step: str, digest: str) -> list[tuple[str, str]]:
-        """(approver, approved at) for every approval of this exact input."""
+        """(approver, approved at) for every approval of this exact input. A run's tool step is found by the step,
+        whichever try asks: its review approved it under its first try's key."""
+        if step.startswith(f"{thread_id}:"):
+            step = first_try(step)
         a = review_approvals.c
         q = sa.select(a.approver, a.approved_at).where(
             a.thread_id == thread_id, a.step == step, a.input_hash == digest, team_visible(review_approvals)

@@ -32,6 +32,7 @@ from ops_agents.activities.gateway import (
     step_grant,
 )
 from ops_checkpointer import LeaseSupersededError
+from ops_engine.journal import first_try
 from ops_engine.ports import (
     AS_TEAM_ACCOUNT,
     STEP_ACCOUNTS,
@@ -74,8 +75,9 @@ def thread_of(key: str) -> str:
 @dataclass(frozen=True)
 class ApprovalMinter:
     """Asks the gateway for a review-approved write's token in the worker, at the call, from the approvals recorded
-    for that exact input (as ApprovalRenewal does for v1), so no token is ever stored. The gateway holds the only key
-    that signs approvals and decides the call again before it mints."""
+    for that exact input (as ApprovalRenewal does for v1), so no token is ever stored. A write sent again keeps its
+    approval: the approval is found by the step, and the token names the try that is sent. The gateway holds the only
+    key that signs approvals and decides the call again before it mints."""
 
     db: AsyncEngine
     gateway: TokenMinter
@@ -84,7 +86,8 @@ class ApprovalMinter:
         digest = input_hash(call["input"])
         raw = list(cast(JsonList, approval.get("approvers") or []))
         step, approvers = str(call["step"]), [str(a) for a in raw]
-        if digest != approval.get("inputHash") or step != approval.get("step") or not approvers:
+        same_step = first_try(step) == first_try(str(approval.get("step")))
+        if digest != approval.get("inputHash") or not same_step or not approvers:
             return None  # the call is not the one approved
         rows = await ReviewStore(self.db).approvals_of_input(run_id, step, digest)
         if not set(approvers) <= {a for a, _ in rows}:
