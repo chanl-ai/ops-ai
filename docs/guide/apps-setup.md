@@ -240,7 +240,7 @@ of failing. **Human Tasks** shows a task called **Sign in to <App> to continue**
 
 ## Turn an app off
 
-On the app's **Settings** tab, **Turn off** stops the app's tools for your team. Before anything stops, a window lists every agent and workflow that uses the app's tools. The app's accounts and the resources you added stay in place. The app then reads **Available** in its header and its Settings, and pressing **Turn on** there restores it as it was, with no window and no sign-in.
+On the app's **Settings** tab, **Turn off** stops the app's tools for your team. Before anything stops, a window lists every agent and workflow that uses the app's tools; for an app that only loads knowledge it lists workflows, since no agent gets its tools. The app's accounts and the resources you added stay in place. The app then reads **Available** in its header and its Settings, and pressing **Turn on** there restores it as it was, with no window and no sign-in.
 
 ## Next
 
