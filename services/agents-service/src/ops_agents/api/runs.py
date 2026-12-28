@@ -358,9 +358,13 @@ async def _execute(
     except Exception as e:  # The run's error is the stream's last event; the checkpoint keeps the last good step.
         status = "error"
         if (passing := refusal(e)) is not None:
-            # The code lets the person retry the reply, and the message holds no SQL.
+            # The message holds no SQL. The code offers the person Retry, so only a run with a question of its own has
+            # it: that one goes on under its own keys.
+            from .chat_threads import ASKED_KINDS  # noqa: PLC0415 - chat_threads imports this module
+
             log.warning("run_let_another_save_go_first", thread=thread_id, run=run_id, error=type(e).__name__)
-            yield event("error", data={"message": passing.message, "errorCode": passing.code})
+            code: Json = {"errorCode": passing.code} if kind in ASKED_KINDS else {}
+            yield event("error", data={"message": passing.message, **code})
         else:
             yield event("error", data={"message": f"{type(e).__name__}: {e}"})
     finally:
