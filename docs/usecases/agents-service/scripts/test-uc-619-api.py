@@ -11,6 +11,7 @@ its file through the tool gateway. No real model is called."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import secrets
@@ -18,10 +19,12 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import asyncpg
 import httpx
 from steps import required
 from usecase_harness import (
     in_team,
+    pg_url,
     AGENTS_PORT,
     PLATFORM_INTERNAL_PORT,
     PLATFORM_PORT,
@@ -190,6 +193,22 @@ def joined(people: httpx.Client, admin: dict[str, str], email: str, role: str) -
     return {**required(opened, "/v1/invites/accept"), "member": made["memberId"]}
 
 
+async def _tables_holding(pattern: str) -> list[str]:
+    db = await asyncpg.connect(pg_url(driver="postgresql"))
+    try:
+        names = [r[0] for r in await db.fetch("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")]
+        found = {n: await db.fetchval(f'SELECT count(*) FROM "{n}" t WHERE t::text ~ $1', pattern) for n in names}
+    finally:
+        await db.close()
+    return sorted(n for n, rows in found.items() if rows)
+
+
+def tables_holding(text: str, more: str = "") -> list[str]:
+    """The tables of every service with a row that holds `text` followed by the pattern `more`: as text, or in the
+    bytes a chat's saved state is kept in, which PostgreSQL shows as hex."""
+    return asyncio.run(_tables_holding(f"{text}{more}|{text.encode().hex()}"))
+
+
 def from_chat() -> None:
     """An admin invites a person from chat, on services that verify platform-service's sign-in as an install runs
     them: the assistant asks first, and only a person who may invite on the Members page may do it here."""
@@ -199,9 +218,10 @@ def from_chat() -> None:
         "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
     }
     with (
+        tempfile.NamedTemporaryFile("r", prefix="uc-619-model-") as sent,
         platform() as (people, _),
         tools(signed) as gw,
-        agents(gateway_url=str(gw.base_url).rstrip("/"), env=signed) as api,
+        agents(gateway_url=str(gw.base_url).rstrip("/"), env=signed | {"OPS_USECASE_MODEL_REQUESTS": sent.name}) as api,
     ):
         owner = bearer(signed_in(people, "w.kamau@harborpine.example"))
         desk = {"name": f"Loans desk {RUN}", "admin": "p.shah@harborpine.example"}
@@ -217,7 +237,7 @@ def from_chat() -> None:
         until(lambda: (data(api.get("/v1/chat/default-agent", headers=priya)) or {}).get("agentId"), timeout=60)
         until(lambda: gw.get("/v1/apps/builtin:workspace", headers=priya).status_code == 200, timeout=60)
         email = f"n.osei.{RUN}@harborpine.example"
-        thread, card = asked(api, priya, email, "builder")
+        thread, card = asked(api, priya, email, "reviewer")
         check(
             "6 the assistant's invite waits for the admin's yes, and nobody is invited yet",
             card.get("state") == "pending" and email not in members(people, priya),
@@ -226,14 +246,28 @@ def from_chat() -> None:
         call = allowed(api, priya, thread, card)
         listed = members(people, priya).get(email)
         check(
-            "7 after the admin's yes the person is on the Members page as invited, with the role asked for",
-            call.get("status") == "success" and listed == ("invited", "builder"),
+            "7 after the admin's yes the person is on the Members page as invited, as Reviewer",
+            call.get("status") == "success" and listed == ("invited", "approver"),
             {"listed": listed, "status": call.get("status"), "answered": call["answered"]},
+        )
+        answer = call.get("output") or {}
+        given = sent.read()
+        kept, named = tables_holding("inv_", "[A-Za-z0-9_-]{20}"), tables_holding("notInvited")
+        check(
+            "8 the answer names the role and who was invited, and no service, chat or model request holds an invite's link",
+            answer.get("role") == "reviewer"
+            and len(answer.get("invited") or []) == 1
+            and answer.get("skipped") == []
+            and "notInvited" in given
+            and "inv_" not in given
+            and {"gateway_calls", "graph_runs", "thread_events"} <= set(named)
+            and kept == [],
+            {"answer": answer, "link in": kept, "answer in": named, "model": len(given)},
         )
         log = data(people.get("/v1/audit", params={"pageSize": 50}, headers=priya)) or {}
         invites = [e for e in log.get("data") or [] if e.get("action") == "member.invite"]
         check(
-            "8 the audit log names the admin who asked, not the service that made the call",
+            "9 the audit log names the admin who asked, not the service that made the call",
             len(invites) == 1 and "p.shah@harborpine.example" in json.dumps(invites),
             invites,
         )
@@ -258,7 +292,7 @@ def from_chat() -> None:
         code = (by_admin.json().get("error") or {}).get("code")
         call = allowed(api, renewed(viewer), thread, card)
         check(
-            "9 a viewer's invite: an admin cannot say yes for them, their own yes is refused, and nobody is invited",
+            "10 a viewer's invite: an admin cannot say yes for them, their own yes is refused, and nobody is invited",
             code == "not_the_asker" and refused(call),
             {"by_admin": by_admin.text[:300], "call": call, "card": card},
         )
@@ -268,7 +302,7 @@ def from_chat() -> None:
         required(people.post("/v1/settings/members/role", json=lowered, headers=priya), "/v1/settings/members/role")
         call = allowed(api, renewed(second), thread, card)
         check(
-            "10 an admin made a viewer between the ask and the yes is refused, and nobody is invited",
+            "11 an admin made a viewer between the ask and the yes is refused, and nobody is invited",
             card.get("state") == "pending" and refused(call),
             {"card": card, "call": call},
         )
@@ -284,7 +318,7 @@ def from_chat() -> None:
         }
         works = gw.get("/v1/tool-modules", headers=by_key).status_code
         check(
-            "11 an API key that reads the team's tools is refused the chat, the tool and the Members page's invite",
+            "12 an API key that reads the team's tools is refused the chat, the tool and the Members page's invite",
             works == 200
             and all(r.status_code in (401, 403) for r in tries.values())
             and wanted not in members(people, priya_now()),

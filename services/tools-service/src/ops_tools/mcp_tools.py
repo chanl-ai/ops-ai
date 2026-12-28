@@ -23,6 +23,7 @@ import httpx
 import mcp_types as types
 
 from ops_access import Access
+from ops_access.catalogue import MEMBER_ROLE_TO_BUILTIN
 from ops_agent_kernel.ports import ToolOutcome
 from ops_identity import ACTING_FOR_HEADER, ActingForTokens, Principal, ServiceClient
 from ops_policy import Ed25519Signer
@@ -59,6 +60,9 @@ class Operation:
     rate_limit_per_min: int = 60
     # A write that only makes a draft, which still needs its publish review: it does not wait as other MCP writes do.
     draft: bool = False
+    # The answer made from the arguments and the service's reply, for an operation that gives named fields of it; the
+    # chat, the call log and the model hold what it returns. None gives the reply as it is.
+    answer: Callable[[Json, Json], Json] | None = None
 
 
 def _templates(args: Json) -> tuple[str, Json]:
@@ -73,6 +77,25 @@ def _body(path: str, keep: tuple[str, ...]) -> Callable[[Json], tuple[str, Json]
 def _install(args: Json) -> tuple[str, Json]:
     rest = {k: v for k, v in args.items() if k != "resource"}
     return f"/v1/resources/{quote(str(args.get('resource') or ''), safe=':')}/copies", rest
+
+
+# The stored role a role's name stands for: people read the stored `approver` as Reviewer (ops_access.catalogue).
+STORED_ROLE = {name: stored for stored, name in MEMBER_ROLE_TO_BUILTIN.items()}
+
+
+def _invite(args: Json) -> tuple[str, Json]:
+    path, body = _body("/v1/settings/members/invite", ("emails", "role"))(args)
+    role = str(body.get("role"))
+    return path, body | {"role": STORED_ROLE.get(role, role)}
+
+
+def _invited(args: Json, reply: Json) -> Json:
+    """Who was invited and as what, and each member skipped with the reason."""
+    emails = [i["email"] for i in cast(list[Json], reply.get("invites") or [])]
+    skipped = [{"id": s["id"], "reason": s["reason"]} for s in cast(list[Json], reply.get("skipped") or [])]
+    asked = [str(e).strip().lower() for e in cast(list[Any], args.get("emails") or [])]
+    not_invited = [e for e in dict.fromkeys(asked) if e not in emails]
+    return cast(Json, {"role": args.get("role"), "invited": emails, "notInvited": not_invited, "skipped": skipped})
 
 
 KINDS = ["agent", "skill", "workflow", "guardrail", "case_type", "task_type"]
@@ -141,8 +164,9 @@ _WORKSPACE_ROUTES: dict[str, tuple[str, str, Callable[[Json], tuple[str, Json]],
         _body("/v1/agents", ("name", "role", "instructions")),
         ("agents:view", "agents:create"),
     ),
-    "invite_people": ("platform", "POST", _body("/v1/settings/members/invite", ("emails", "role")), ("access:create",)),
+    "invite_people": ("platform", "POST", _invite, ("access:create",)),
 }
+_ANSWERS = {"invite_people": _invited}
 WORKSPACE: tuple[Operation, ...] = tuple(
     Operation(
         name=t["name"],
@@ -154,6 +178,7 @@ WORKSPACE: tuple[Operation, ...] = tuple(
         read_only=t["access"] == "read",
         cells=_WORKSPACE_ROUTES[t["name"]][3],
         draft=t.get("approval_mode") == "none",
+        answer=_ANSWERS.get(t["name"]),
     )
     for t in WORKSPACE_TOOLS
 )
@@ -279,6 +304,8 @@ class PlatformTools:
         body = cast(Json, raw) if isinstance(raw, dict) else {"data": raw}
         if r.is_success:
             out: Any = body.get("data", body)
+            if o.answer is not None:
+                return ToolOutcome(True, o.answer(args, cast(Json, out)))
             return ToolOutcome(
                 True,
                 {o.wrap: out} if o.wrap else (cast(Json, out) if isinstance(out, dict) else {"result": out}),

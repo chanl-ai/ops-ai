@@ -6,6 +6,7 @@ ones."""
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx
@@ -35,12 +36,13 @@ def caller(acting: ActingForPerson | None) -> ToolCaller:
 
 
 class Upstream:
-    def __init__(self) -> None:
+    def __init__(self, data: dict[str, Any] | None = None) -> None:
         self.sent: list[httpx.Request] = []
+        self.data = data or {"id": "made"}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.sent.append(request)
-        return httpx.Response(200, json={"success": True, "data": {"id": "made"}})
+        return httpx.Response(200, json={"success": True, "data": self.data})
 
 
 def runner(up: Upstream) -> LocalToolRunner:
@@ -94,6 +96,38 @@ async def test_an_invite_goes_to_platform_with_a_proof_for_platform_only() -> No
     ]
     proof = sent.headers["X-Acting-For"]
     assert claims_of(proof, "platform")["sub"] == "dev:ana@bank.test"
+
+
+async def test_an_invite_as_reviewer_is_sent_as_the_role_the_members_route_takes() -> None:
+    up = Upstream({"updated": ["mem_1"], "skipped": [], "invites": []})
+    await runner(up).run(
+        "invite_people",
+        {"emails": ["sam@bank.test"], "role": "reviewer"},
+        key="k",
+        caller=caller(person("admin", [("access", "create", "all")])),
+    )
+    (sent,) = up.sent
+    assert json.loads(sent.content) == {"emails": ["sam@bank.test"], "role": "approver"}
+
+
+async def test_an_invites_answer_names_who_was_invited_and_who_was_skipped_and_nothing_else() -> None:
+    reply = {
+        "updated": ["mem_1"],
+        "skipped": [{"id": "mem_2", "reason": "already_member"}],
+        "invites": [{"memberId": "mem_1", "email": "sam@bank.test", "token": "inv_one_use"}],
+    }
+    out = await runner(Upstream(reply)).run(
+        "invite_people",
+        {"emails": ["Sam@bank.test", "ana@bank.test"], "role": "reviewer"},
+        key="k",
+        caller=caller(person("admin", [("access", "create", "all")])),
+    )
+    assert out.ok and out.output == {
+        "role": "reviewer",
+        "invited": ["sam@bank.test"],
+        "notInvited": ["ana@bank.test"],
+        "skipped": [{"id": "mem_2", "reason": "already_member"}],
+    }
 
 
 def test_every_platform_tool_asks_only_for_rights_its_service_may_carry() -> None:
