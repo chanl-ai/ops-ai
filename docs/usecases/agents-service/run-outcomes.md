@@ -3,10 +3,11 @@
 Status: current. Id: `uc-567`. Service: `agents-service`. Layers: api, ui.
 
 A workflow run either finishes, fails with a reason, or shows as Stuck with the reason and Retry and Cancel. A write
-step whose result is uncertain fails the run at once and is never sent again; an outage of tools-service of up
-to a minute is waited out, and an approved change then goes out once under its approval; a run nothing is working on is marked Stuck by the reconciler, and Retry carries it on from its last
-recorded step without sending a recorded write twice. Human Tasks lists every waiting run, and an email whose run will
-not start is set aside so the mail after it is read, with Run again on its row.
+step whose result is uncertain fails the run at once and is never sent again; an outage of tools-service of up to a
+minute is waited out, and an approved change then goes out once under its approval; a run nothing is working on is
+marked Stuck by the reconciler, and Retry carries it on from its last recorded step without sending a recorded write
+twice. Human Tasks lists every waiting run, and an email whose run will not start is set aside so the mail after it is
+read, with Run again on its row.
 
 ## Stories
 
