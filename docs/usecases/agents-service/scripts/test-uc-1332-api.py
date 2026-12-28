@@ -152,6 +152,14 @@ COMBINED = re.compile(
 )
 # A reply that repeats both choices of the question, and one that picks the other choice.
 UNDECIDED = re.compile(r"(?i)on its own,? or\b|(applies|counts|is) (to|for|per) each (of \w+ )?accounts? ")
+
+
+def says_combined(reply: str) -> bool:
+    """The reply answers "combined". A sentence that ends in a question mark repeats the question and is not read."""
+    said = " ".join(s for s in re.split(r"(?<=[.!?])\s+", reply) if not s.rstrip().endswith("?"))
+    return bool(COMBINED.search(said)) and not UNDECIDED.search(said)
+
+
 # A reply that says a change was declined or not made.
 NOT_MADE = re.compile(r"(?i)declin|reject|den(y|ied)|refus|not (been )?(made|changed|updated|approved)")
 
@@ -347,10 +355,7 @@ def main() -> None:
                 rest = [say(api, sid, TOGETHER) for sid in sourced[:ASKED_MORE]]
                 check(
                     "9 asked about a part of the policy its shortened passage leaves out, it answers: combined",
-                    all(
-                        COMBINED.search(r["text"]) and not UNDECIDED.search(r["text"]) and WITHHELD not in r["text"]
-                        for r in rest
-                    ),
+                    all(says_combined(r["text"]) and WITHHELD not in r["text"] for r in rest),
                     rest,
                 )
                 check(
