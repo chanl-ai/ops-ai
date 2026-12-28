@@ -47,6 +47,8 @@ trap cleanup EXIT
 git -C "$root" archive "$head" | tar -x -C "$tmp"
 # check-docs lists files with git, so the export is a throwaway repo at HEAD's content
 (cd "$tmp" && git init -q && git add -A >/dev/null && git -c user.name=verify -c user.email=verify@local commit -q -m head)
+# The API break check compares with the newest release tag.
+git -C "$tmp" fetch -q "$root" 'refs/tags/v*:refs/tags/v*'
 cp "$root/.env" "$tmp/.env" 2>/dev/null || true
 cd "$tmp"
 pnpm install --offline --silent >/dev/null 2>&1 || pnpm install --prefer-offline --silent >/dev/null

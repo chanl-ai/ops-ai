@@ -194,3 +194,42 @@ def test_the_newest_final_release_is_compared_with_and_none_at_all_fails(tmp_pat
     for tag in ("v1.3.0", "v1.10.0", "v1.9.2"):
         _git(tmp_path, "tag", tag)
     assert api_break.release_tag(tmp_path) == "v1.10.0"
+
+
+def test_a_shape_an_answer_may_no_longer_be_is_a_break() -> None:
+    def shape(name: str) -> Doc:
+        return {"type": "object", "properties": {name: {"type": "string"}}, "required": [name]}
+
+    for word in ("oneOf", "anyOf"):
+        before, after = _document(), _document()
+        _answer(before)["properties"]["extra"] = {word: [shape("a"), shape("b")]}
+        _answer(after)["properties"]["extra"] = {word: [shape("a")]}
+
+        assert api_break.compare("thing-service", before, after)[0], word
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [{"type": "string", "enum": ["x", "y"]}, {"type": "object", "properties": {"k": {"type": "string"}}}],
+    ids=["a named list of values", "a named object"],
+)
+def test_a_named_shape_that_may_now_be_null_loses_nothing(kind: Doc) -> None:
+    before, after = _document(), _document()
+    for doc, value in ((before, {"$ref": "#/components/schemas/Kind"}), (after, None)):
+        doc["components"] = {"schemas": {"Kind": kind}}
+        sent = value or {"anyOf": [{"$ref": "#/components/schemas/Kind"}, {"type": "null"}]}
+        _request(doc)["properties"]["kind"] = sent
+        _answer(doc)["properties"]["kind"] = sent
+
+    breaks = api_break.compare("thing-service", before, after)[0]
+
+    # A request takes more than before; an answer that may now be null is the one break.
+    assert len(breaks) == 1 and "nullable" in breaks[0], breaks
+
+
+def test_the_lines_of_an_older_release_do_not_fail_once_a_newer_one_is_tagged() -> None:
+    line = "thing-service GET /old api-path-removed | v1.3.0 | gone"
+
+    assert api_break.problems([], line, "v1.10.0") == []
+    assert api_break.spent(line, "v1.10.0") == ["thing-service GET /old api-path-removed"]
+    assert api_break.problems([], line, "v1.3.0") != []
