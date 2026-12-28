@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "Lists show a change made while they load", "description": "A list that was still loading when you saved something no longer keeps its old rows. Reading a notification no longer reloads every list.", "tag": "fix"}

@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
+import { PICK_LIST } from '@/lib/pick-lists';
 import type { SignInProviderInput } from '@/lib/types/sign-in';
 import { useTeamQuery } from './team-query';
 
@@ -10,7 +11,7 @@ const KEY = ['sign-in-providers'] as const;
 
 /** The workspace's sign-in providers with each domain's proof (Security team admins). */
 /** `enabled` false for whoever does not hold settings.view, which platform-service reads providers under. */
-export const useSignInProviders = (enabled = true) => useTeamQuery({ queryKey: KEY, queryFn: () => api.signInProviders.list(), retry: false, enabled });
+export const useSignInProviders = (enabled = true) => useTeamQuery({ queryKey: KEY, meta: PICK_LIST, queryFn: () => api.signInProviders.list(), retry: false, enabled });
 
 /** The secret names an OIDC provider may name; values stay in the installation's settings. */
 export const useSignInSecretNames = (enabled: boolean) => useTeamQuery({ queryKey: [...KEY, 'secret-names'], queryFn: () => api.signInProviders.secretNames(), enabled });

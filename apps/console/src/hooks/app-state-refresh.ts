@@ -11,4 +11,4 @@ import { expirePickLists } from '@/lib/pick-lists';
  */
 const APP_STATE_READS = [['systems'], ['accounts'], ['apps'], ['connections', 'mine'], ['chat', 'connectors']] as const;
 
-export const refreshAppState = (qc: QueryClient) => Promise.all([...APP_STATE_READS.map((queryKey) => qc.invalidateQueries({ queryKey })), expirePickLists(qc)]);
+export const refreshAppState = (qc: QueryClient) => Promise.all([expirePickLists(qc), ...APP_STATE_READS.map((queryKey) => qc.invalidateQueries({ queryKey }))]);
