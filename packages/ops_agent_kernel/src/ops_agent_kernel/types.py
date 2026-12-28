@@ -320,9 +320,32 @@ class KnowledgeFound(list[Passage]):
 
 
 @dataclass(frozen=True)
+class PastCall:
+    """A tool call an earlier reply made and what it answered."""
+
+    name: str
+    input: Json
+    output: Any
+
+
+@dataclass(frozen=True)
+class PastSource:
+    """A source an earlier reply cited as [n]: its document, and how the cited passage's text starts."""
+
+    n: int
+    document_id: str
+    snippet: str
+
+
+@dataclass(frozen=True)
 class TranscriptMessage:
+    """An earlier message. For a reply, `calls` are the calls the model is sent again, each with its result, before
+    the text, and `sources` what its [n] markers named: the numbers of another turn, which this turn's replace."""
+
     role: Literal["user", "assistant"]
     content: str
+    calls: tuple[PastCall, ...] = ()
+    sources: tuple[PastSource, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -460,8 +483,6 @@ class TurnRequest:
     # On-match skills an earlier turn of the conversation loaded ({skillId, version, name, matched}): this turn keeps
     # them loaded with their bodies in the system prompt, so a follow-up does not load them again.
     carried_skills: list[Json] = field(default_factory=list[Json])
-    # What earlier turns of the conversation read, one line each, so a follow-up answers from them, not a new read.
-    earlier_reads: list[str] = field(default_factory=list[str])
     # A plan an earlier turn left unfinished (a Connect card paused it): this turn goes on from its first open step.
     carried_plan: Json | None = None
     # The running-skill record the reply before this one returned (TurnResult.run): this turn goes on at its step.

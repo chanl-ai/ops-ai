@@ -17,8 +17,9 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
-from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, states_no_answer
+from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, renumbered, states_no_answer
 from ops_contracts.skill_run import WORKFLOW_TOOL_PREFIX, SkillRunState, grant_token
+from ops_pii import only_placeholder
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
 from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
@@ -89,6 +90,7 @@ from .types import (
     TokenUsage,
     ToolCallRecord,
     ToolGrant,
+    TranscriptMessage,
     TurnRequest,
     TurnResult,
 )
@@ -794,7 +796,6 @@ def _with_skills(system_prompt: str, pinned: list[Skill]) -> str:
 def _with_earlier(
     system_prompt: str,
     carried: list[Skill],
-    reads: list[str],
     plan: Plan | None = None,
     picked: list[Skill] | None = None,
     *,
@@ -802,9 +803,8 @@ def _with_earlier(
     waits: bool = False,
     withheld: list[str] | None = None,
 ) -> str:
-    """The bodies of skills picked for this reply and of skills an earlier turn loaded, the results earlier turns read
-    a plan an earlier turn left open and the runs earlier replies left going as they stand now, after the skill
-    index."""
+    """The bodies of skills picked for this reply and of skills an earlier turn loaded, a plan an earlier turn left open
+    and the runs earlier replies left going as they stand now, after the skill index."""
     parts = [f"## {s.name} (picked by the person for this reply)\n\n{s.instructions}" for s in picked or []]
     parts += [f"## {s.name} (loaded earlier in this conversation)\n\n{s.instructions}" for s in carried]
     if plan is not None:
@@ -813,9 +813,6 @@ def _with_earlier(
         parts.append(f"## {EARLIER_RUNS}\n\n" + "\n".join(f"- {r}" for r in runs))
     if withheld:
         parts.append(f"## {WITHHELD}\n\n{WITHHELD_HOW}\n\n" + "\n".join(f"- {w}" for w in withheld))
-    if reads:
-        lines = "\n".join(f"- {r}" for r in reads)
-        parts.append(f"## {EARLIER_READS}\n\n{lines}")
     return "\n\n".join([system_prompt, *parts]) if parts else system_prompt
 
 
@@ -1160,6 +1157,9 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 rec.status, rec.output = "error", {"error": NO_OWN_KNOWLEDGE}
                 return {"error": NO_OWN_KNOWLEDGE}
             arguments = own
+            # Which bases it searches stays on the record: a later turn that holds other bases leaves the result out.
+            if (seen := state.records.get(tool_call_id)) is not None:
+                seen.input = own
         # Asked again here, and before a person is asked to approve: the offer was made before this model step's
         # other calls ran, and one of them may have started or left a skill.
         if (why := state.barred(grant.name, input_hash(arguments))) is not None:
@@ -1171,6 +1171,10 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             # Only the model reads the refusal: the person sees the plan, then the call it was made for.
             state.plan_required = True
             state.unplanned.add(tool_call_id)
+            return {"error": why}
+        if (why := _masked_value(state.req, arguments)) is not None:
+            rec = state.record(tool_call_id, grant.name, arguments)
+            rec.status, rec.output = "error", {"error": why}
             return {"error": why}
         if modes.is_helper(grant) or modes.is_workspace(grant):
             state.mode("helpers" if modes.is_helper(grant) else "sandbox", modes.reason_of(arguments))
@@ -1329,7 +1333,9 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
         offered,
         gated=grant.gated,
         # A change refused for want of a plan is not asked about: its body says what to do first.
-        barred=lambda: state.barred(grant.name) or state.plan_first(grant),
+        barred=lambda arguments: (
+            state.barred(grant.name) or state.plan_first(grant) or _masked_value(state.req, arguments)
+        ),
         approved=lambda arguments: any(a.input_hash == input_hash(arguments) for a in state.req.approved_calls),
     )
 
@@ -1356,16 +1362,21 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
         for kb, a in answers.items():
             if isinstance(a, dict) and kb not in state.kb_answers:
                 state.kb_answers[str(kb)] = BaseAnswer.of(a)
+    return _with_numbers(state.passages, result)
+
+
+def _with_numbers(passages: list[Passage], result: Json, most: int | None = None) -> Json:
+    """`result` with its passages added to `passages` and numbered by their place there, up to number `most`."""
     found = result.get("passages")
     if not isinstance(found, list) or not found:
         return result
     numbered: JsonList = []
     for raw in found:
-        if not isinstance(raw, dict) or not raw.get("text"):
+        if not isinstance(raw, dict) or not raw.get("text") or (most is not None and len(passages) >= most):
             numbered.append(raw)
             continue
         p = raw
-        state.passages.append(
+        passages.append(
             Passage(
                 document_id=str(p.get("itemId") or p.get("documentId") or ""),
                 title=str(p.get("title") or ""),
@@ -1377,8 +1388,46 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
                 piece_number=piece if isinstance(piece := p.get("pieceNumber"), int) else None,
             )
         )
-        numbered.append({"n": len(state.passages), **p})
+        numbered.append({"n": len(passages), **p})
     return {**result, "passages": numbered}
+
+
+# Passages of earlier searches are numbered up to here: a marker has two digits, and this turn's searches need theirs.
+EARLIER_NUMBERED = 60
+
+
+def _said_before(transcript: list[TranscriptMessage], passages: list[Passage]) -> list[TranscriptMessage]:
+    """The earlier messages as this turn may cite them. The passages their calls found are numbered on from the turn's
+    own, and each [n] of an earlier reply gets the number its source has now, or is taken out when the source is not
+    in this request: the same number names another passage here."""
+    said: list[TranscriptMessage] = []
+    for m in transcript:
+        calls = tuple(
+            replace(c, output=_with_numbers(passages, cast(Json, c.output), EARLIER_NUMBERED))
+            if isinstance(cast(object, c.output), dict)
+            else c
+            for c in m.calls
+        )
+        now = {
+            s.n: next(
+                (
+                    n
+                    for n, p in enumerate(passages, 1)
+                    if s.snippet and p.document_id == s.document_id and p.text.startswith(s.snippet)
+                ),
+                None,
+            )
+            for s in m.sources
+        }
+        said.append(replace(m, calls=calls, content=renumbered(m.content, now)))
+    return said
+
+
+def _masked_value(req: TurnRequest, arguments: Json) -> str | None:
+    """Why a call is not sent when a value in it is only the mark masking left: a stored conversation is masked, so a
+    model that copies the value of an earlier call copies the mark. None when it may be sent."""
+    names = [k for k, v in arguments.items() if only_placeholder(v)] if req.settings.redact_pii else []
+    return MASKED_VALUE.format(names=", ".join(names)) if names else None
 
 
 async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> list[Passage]:
@@ -1591,11 +1640,12 @@ TOOL_BUDGET_SPENT = (
     "Not run: this reply has used its {cap} tool calls. Do not call another tool; answer now from the results you "
     "already have, and say in one line what you could not read."
 )
-# What a skill carried from an earlier turn was loaded for, and the heading of the reads earlier turns made.
+# What a skill carried from an earlier turn was loaded for.
 EARLIER = "earlier in this conversation"
-EARLIER_READS = (
-    "Read earlier in this conversation. Answer from these; read again only for what they do not hold, or when the "
-    "person asks for fresh data"
+# What a call answers when one of its values is only the mark left where a stored conversation had personal data.
+MASKED_VALUE = (
+    "Not run: {names} holds a mark such as [email], which stands for personal data that was hidden when this "
+    "conversation was stored. The mark is not the value. Read the record again to get it, or ask the person for it."
 )
 EARLIER_RUNS = "Runs this conversation started, read again now"
 WITHHELD = "Not available to this person"
@@ -2059,10 +2109,11 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                         yield TextDelta(KNOWLEDGE_UNAVAILABLE)
                         yield finish("completed", "final", no_answer=True)
                         return
+            said = _said_before(req.transcript, state.passages)
             ctx = assemble(
                 settings=req.settings,
                 tools=req.tools,
-                transcript=req.transcript,
+                transcript=said,
                 user_turn=req.user_turn or "",
                 passages=passages,
                 variables=req.variables,
@@ -2084,7 +2135,6 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         written = _with_earlier(
             _with_skills(system_prompt, loadable),
             state.carried,
-            req.earlier_reads,
             open_plan,
             picked,
             runs=state.earlier_runs,

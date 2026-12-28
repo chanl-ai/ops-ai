@@ -50,7 +50,7 @@ class LoopTool:
     call: Callable[[CallContext, Json], Awaitable[Any]]
     offered: Callable[[CallContext], Awaitable[bool]]
     gated: bool = False
-    barred: Callable[[], str | None] = field(default=lambda: None)
+    barred: Callable[[Json], str | None] = field(default=lambda _: None)
     # A call with these arguments a person approved before the run started: a gated one runs without stopping again.
     approved: Callable[[Json], bool] = field(default=lambda _: False)
 

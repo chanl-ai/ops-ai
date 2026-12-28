@@ -92,7 +92,7 @@ from ..auth import Principal, caller_of, principal, require_asker, require_chat_
 from ..chat_attachments import ChatAttachmentReader
 from ..chat_budget import ensure_budget, run_answer, start_answer
 from ..chat_frames import as_read
-from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry
+from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry, within_limit
 from ..chat_threads import (
     ANSWERED,
     CHAT_GRAPH,
@@ -905,7 +905,7 @@ async def _prepare_message(
         **({"agent_version": agent.version} if pinned is not None else {}),
         **({"test_agent": agent.model_dump(mode="json")} if test else {}),
         "message": question,
-        "history": [*await _compacted(rt, thread_id, meta, [history_entry(m) for m in transcript])],
+        "history": [*within_limit(await _compacted(rt, thread_id, meta, [history_entry(m) for m in transcript]))],
         "requested_by": me.email,
         "asker": me.email,
         "time_zone": known_zone(body.time_zone),

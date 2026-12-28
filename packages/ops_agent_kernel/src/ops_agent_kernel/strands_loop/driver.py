@@ -276,9 +276,9 @@ class _Gate(HookProvider):
             run.events.append(ToolEnded(call_id, False, said))
             event.cancel_tool = said
             return
-        if not spec.gated or spec.barred() is not None:
-            return
         arguments = cast(Json, dict(use.get("input") or {}))
+        if not spec.gated or spec.barred(arguments) is not None:
+            return
         if spec.approved(arguments):
             run.approved.add(call_id)
             return

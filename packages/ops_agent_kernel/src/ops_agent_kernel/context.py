@@ -5,13 +5,14 @@ whose closing delimiter is escaped so the content cannot end its own block."""
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 # The passages' numbering is shared with kb-service's query route (ops_contracts.knowledge_answer).
 from ops_contracts.knowledge_answer import escape, knowledge_block
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonList
 
 from .types import ATTACHMENT_KB, AgentSettings, AttachedFile, Passage, ToolGrant, TranscriptMessage
 
@@ -33,7 +34,7 @@ class UnknownVariableError(ValueError):
 
 @dataclass(frozen=True)
 class AssembledContext:
-    """`history` is the transcript as the loop's messages: text only, one message per turn."""
+    """`history` is the transcript as the loop's messages: a reply's calls, their results, then its text."""
 
     system_prompt: str
     history: list[Json]
@@ -75,6 +76,28 @@ def _sha(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def _messages(at: int, m: TranscriptMessage) -> list[Json]:
+    """The transcript's message number `at` as the loop's: a reply's calls, their results right after them (a provider
+    refuses a call with no result), then its text. The ids come from the place, so a conversation is sent the same
+    way each time."""
+    said: list[Json] = [{"role": m.role, "content": [{"text": m.content}]}] if m.content else []
+    if not m.calls:
+        return said
+    uses: JsonList = []
+    results: JsonList = []
+    for n, c in enumerate(m.calls):
+        call_id = f"past_{at}_{n}"
+        text = c.output if isinstance(c.output, str) else json.dumps(c.output, default=str)
+        uses.append({"toolUse": {"toolUseId": call_id, "name": c.name, "input": c.input}})
+        results.append({"toolResult": {"toolUseId": call_id, "status": "success", "content": [{"text": text}]}})
+    return [{"role": "assistant", "content": uses}, {"role": "user", "content": results}, *said]
+
+
+def _said(m: TranscriptMessage) -> str:
+    calls = [[c.name, c.input, c.output] for c in m.calls]
+    return f"{m.role}:{m.content}" + (json.dumps(calls, default=str) if calls else "")
+
+
 def assemble(
     *,
     settings: AgentSettings,
@@ -91,11 +114,7 @@ def assemble(
     # The date is last, so the text before it stays the same from one day to the next and is read from the
     # provider's cache.
     system_prompt = "\n\n".join([*stable, PLATFORM_RULES, *volatile, *([today] if today else [])])
-    history: list[Json] = [
-        {"role": "user" if m.role == "user" else "assistant", "content": [{"text": m.content}]}
-        for m in transcript
-        if m.content
-    ]
+    history = [said for at, m in enumerate(transcript) for said in _messages(at, m)]
     attached = [p for p in passages if p.kb_id == ATTACHMENT_KB]
     found = [p for p in passages if p.kb_id != ATTACHMENT_KB]
     files = attachments_block(attachments, attached) + "\n\n" if attachments else ""
@@ -104,7 +123,7 @@ def assemble(
     digest = {
         "instructions": _sha(system_prompt),
         "tools": _sha(",".join(sorted(t.name for t in tools))),
-        "transcript": _sha("\n".join(f"{m.role}:{m.content}" for m in transcript)),
+        "transcript": _sha("\n".join(_said(m) for m in transcript)),
         "attachments": _sha(files),
         "knowledge": _sha(data),
         "user_turn": _sha(user_turn),

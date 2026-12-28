@@ -246,18 +246,31 @@ async def test_a_result_is_not_sent_once_the_agent_lost_the_tool(desk: Desk) -> 
     assert ON_RECORD not in json.dumps(desk.model.requests), desk.model.requests
 
 
+async def test_a_search_is_not_sent_once_the_agent_lost_the_base_it_ran_on(desk: Desk) -> None:
+    thread = await desk.chat(FRAUD)
+    await desk.say(thread, "What is the wire limit?", [SEARCH], "It is on file.")
+    await desk.say(thread, "Anything else?", "No.")
+    assert str(WIRES["text"]) in json.dumps(desk.model.requests), "the passage is there while the agent holds the base"
+    desk.change(FRAUD, default_kb_ids=["kb_eng"])
+    await desk.say(thread, "Anything else?", "No.")
+    assert str(WIRES["text"]) not in json.dumps(desk.model.requests), desk.model.requests
+
+
 async def test_only_calls_that_ran_are_sent_again_each_once_and_with_its_result(desk: Desk) -> None:
     thread = await desk.chat(BRANCH)
-    # The same lookup twice (the second is answered from the first), then a change a reviewer refuses.
+    # The same lookup twice (the second is answered from the first), one that fails, then a change a reviewer refuses.
     asks = ToolCall("request_document", {"customerId": "CUS-4471", "document": "proof of address", "reason": "Moved"})
     await desk.say(thread, "Look up CUS-4471", [PRIYA], [PRIYA], "Priya has one open item.")
+    failed = await desk.say(thread, "And Daniel?", [ToolCall(PRIYA.name, {"query": "[email]"})], "It failed.")
+    assert [c["status"] for c in failed["toolCalls"]] == ["failed"], failed["toolCalls"]
     waiting = await desk.say(thread, "Ask for proof of address", [asks])
     assert [c["status"] for c in waiting["toolCalls"] if c["name"] == asks.name] == ["waiting"], waiting["toolCalls"]
     desk.model.then("The reviewer said no.")
     await decide(desk.client, thread, "rejected", reason="Not needed")
     await desk.say(thread, "Is it sent?", "No.")
     [request] = desk.model.requests
-    assert [name for name, _ in calls_in(request)] == [PRIYA.name], calls_in(request)
+    assert [name for name, _ in calls_in(request)] == [PRIYA.name, asks.name], calls_in(request)
+    assert "rejected" in str(returned(request, every=True)[-1]), "the model is told the change was refused"
     assert_every_call_is_answered(request)
 
 

@@ -1,38 +1,115 @@
-"""A stored message as the next turn reads it: the text, and for a reply the skills it loaded and a line for each read
-it made, so a follow-up keeps the skill and answers from the records already read instead of loading and reading again.
-"""
+"""A stored message as the next turn reads it: the text, and for a reply the skills it loaded, the tool calls it made
+with their results and the sources it cited, so a follow-up knows what was looked up and answers from it instead of
+loading and reading again."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable
-from typing import Any, cast
+from typing import cast
 
 from ops_agent_kernel.plan import from_part as plan_from_part
-from ops_contracts.chat import ChatMessage
-from ops_service_kit.http import Json, JsonList
+from ops_contracts.chat import ChatMessage, ToolCall
+from ops_service_kit.http import Json, JsonList, JsonValue
 
-# The kernel's own tools: presenting, loading a skill and searching are not reads of a system.
-KERNEL_TOOLS = frozenset(
-    {"present", "load_skill", "search_tools", "search_knowledge", "plan", "step_done", "exit", "switch_skill"}
-)
+# The kernel's own tools: what they did reaches the next turn another way (the text, the skills, the plan) or not at
+# all.
+KERNEL_TOOLS = frozenset({"present", "load_skill", "search_tools", "plan", "step_done", "exit", "switch_skill"})
 # The id of a reply's plan part (chat_threads.PLAN_PART).
 PLAN_PART = "wp_plan"
-# A read's line is cut here: enough for the ids and names a follow-up needs, never a whole result set.
-READ_CHARS = 700
-# The input keeps what the output leaves free of that, and at least this much. The output starts inside the line however
-# long the input is: for a workflow whose run had not ended, that it is not to be started again and the run's id.
-INPUT_CHARS = 200
+# The most a turn is sent of earlier calls, in characters of their inputs and results together: of one call, and of all
+# the conversation's. The newest are kept whole.
+CALL_CHARS = 4_000
+CALLS_CHARS = 12_000
+# In a shortened call a text value of the input is cut here, and the whole input is held to INPUT_CHARS.
+VALUE_CHARS = 200
+INPUT_CHARS = 1_000
+LEFT_OUT = (
+    "This call ran earlier in the conversation; its result is left out here. Look the data up again if you need it, "
+    "and never repeat a change."
+)
 
 
 def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def read_line(name: str, given: Json, output: Any) -> str:
-    answered = f" answered {json.dumps(output, ensure_ascii=False)}"
-    left = max(READ_CHARS - len(name) - 1 - len(answered), INPUT_CHARS)
-    return _cut(f"{name} {_cut(json.dumps(given, ensure_ascii=False), left)}{answered}", READ_CHARS)
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+def _size(call: Json) -> int:
+    return len(_text(call["input"])) + len(_text(call["output"]))
+
+
+def _short_value(value: JsonValue) -> JsonValue:
+    if isinstance(value, str):
+        return _cut(value, VALUE_CHARS)
+    if isinstance(value, list):
+        return [_short_value(v) for v in value]
+    return {k: _short_value(v) for k, v in value.items()} if isinstance(value, dict) else value
+
+
+def _short_input(given: Json) -> Json:
+    """The input with its long texts cut, and only the first of its fields that fit: still an object, as a call's input
+    has to be."""
+    kept: Json = {}
+    for name, value in given.items():
+        if len(_text(kept | {name: _short_value(value)})) > INPUT_CHARS:
+            break
+        kept[name] = _short_value(value)
+    return kept
+
+
+def _short_output(output: JsonValue, room: int) -> JsonValue:
+    """The result in `room` characters: a search keeps its first passages, so they can still be cited, and any other
+    result the start of its text."""
+    if len(_text(output)) <= room:
+        return output
+    found = output.get("passages") if isinstance(output, dict) else None
+    if isinstance(output, dict) and isinstance(found, list):
+        kept: JsonList = []
+        for p in found:
+            if len(_text({**output, "passages": [*kept, p]})) > room:
+                break
+            kept.append(p)
+        if kept:
+            return {**output, "passages": kept}
+    return _cut(_text(output), room)
+
+
+def _shortened(call: Json, room: int) -> Json:
+    """The one place that says what is kept of a call too long to send whole: its name, its input cut, and `room`
+    characters of its result, or with no room a line saying the result is left out."""
+    given = _short_input(cast(Json, call["input"]))
+    left = room - len(_text(given))
+    return {**call, "input": given, "output": _short_output(call["output"], left) if left > 0 else LEFT_OUT}
+
+
+def _replayed(c: ToolCall) -> Json | None:
+    """A stored call as later turns are sent it, or None for one they are not: a kernel tool's, one that did not succeed
+    or has no result (refused, failed, waiting, stopped), and a repeat answered from the call before it."""
+    if c.status != "success" or c.name in KERNEL_TOOLS or c.output is None:
+        return None
+    if isinstance(c.output, dict) and "repeatOf" in c.output:
+        return None
+    call: Json = {"name": c.name, "input": c.input, "output": c.output}
+    return call if _size(call) <= CALL_CHARS else _shortened(call, CALL_CHARS)
+
+
+def within_limit(history: list[Json]) -> list[Json]:
+    """The history with its newest calls whole and, once CALLS_CHARS are used, every older one shortened, so a long
+    conversation still says what was looked up."""
+    left = CALLS_CHARS
+    out: list[Json] = []
+    for entry in reversed(history):
+        calls: JsonList = []
+        for call in reversed(cast(list[Json], entry.get("calls") or [])):
+            fits = _size(call) <= left
+            calls.append(call if fits else min(call, _shortened(call, 0), key=_size))
+            left = left - _size(call) if fits else 0
+        out.append({**entry, "calls": calls[::-1]} if calls else entry)
+    return out[::-1]
 
 
 def history_entry(m: ChatMessage) -> Json:
@@ -52,13 +129,10 @@ def history_entry(m: ChatMessage) -> Json:
                 skill["inputs"] = {**s.inputs}
             skills.append(skill)
         entry["skills"] = skills
-    reads: JsonList = [
-        read_line(c.name, c.input, c.output)
-        for c in m.tool_calls or []
-        if c.status == "success" and c.name not in KERNEL_TOOLS and c.output is not None
-    ]
-    if reads:
-        entry["reads"] = reads
+    if calls := [call for c in m.tool_calls or [] if (call := _replayed(c)) is not None]:
+        entry["calls"] = [*calls]
+    if m.citations:
+        entry["sources"] = [{"n": c.n, "documentId": c.document_id, "snippet": c.snippet} for c in m.citations]
     drawn = next((p for p in m.parts or [] if p.id == PLAN_PART), None)
     if drawn is not None and (left := plan_from_part(drawn.wire())) is not None:
         # A plan is a TypedDict of JSON values, stored on the history as it is.
@@ -73,6 +147,7 @@ def history_entry(m: ChatMessage) -> Json:
 COMPACT_AFTER = 20
 COMPACT_STEP = 10
 SUMMARY_LEAD = "Summary of the earlier conversation:"
+SUMMARY_TOOLS = "Tools the assistant used in it:"
 SUMMARY_PROMPT = (
     "Summarise this conversation for the assistant that continues it: who asked what, what was found and decided, "
     "and what is still open, in at most 200 words of plain sentences. Keep names and figures; leave out ids, links "
@@ -86,7 +161,8 @@ async def compacted(
     summarize: Callable[[str], Awaitable[str]],
 ) -> tuple[list[Json], Json | None]:
     """The history the turn reads, and the summary to keep on the thread when a new one was made (None otherwise). The
-    summary is built from the messages' text only, never their reads, skills or plans."""
+    summary is built from the messages' text only, never their calls, skills or plans; the names of the tools used in
+    that part are added to it as they are stored, so a later question about them is not denied."""
     if len(history) <= COMPACT_AFTER:
         return history, None
     upto = (len(history) - COMPACT_STEP) // COMPACT_STEP * COMPACT_STEP
@@ -97,4 +173,7 @@ async def compacted(
         transcript = "\n".join(f"{m['role']}: {m['content']}" for m in history[:upto] if m.get("content"))
         text = (await summarize(transcript)).strip()
         made = {"upto": upto, "text": text}
-    return [{"role": "assistant", "content": f"{SUMMARY_LEAD} {text}"}, *history[upto:]], made
+    calls = [c for m in history[:upto] for c in cast(list[Json], m.get("calls") or [])]
+    used = ", ".join(dict.fromkeys(str(c["name"]) for c in calls))
+    summary = f"{SUMMARY_LEAD} {text}" + (f"\n{SUMMARY_TOOLS} {used}." if used else "")
+    return [{"role": "assistant", "content": summary}, *history[upto:]], made

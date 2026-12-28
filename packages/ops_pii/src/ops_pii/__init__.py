@@ -694,6 +694,16 @@ def holds_placeholder(text: str) -> bool:
     return any(p in text for p in PLACEHOLDERS)
 
 
+def only_placeholder(value: Any) -> bool:
+    """Whether `value`, or a value anywhere inside it, is nothing but a placeholder: it stands for data that is not
+    there, unlike text that mentions one."""
+    if isinstance(value, str):
+        return value.strip() in PLACEHOLDERS
+    if isinstance(value, dict):
+        return any(only_placeholder(v) for v in cast(dict[Any, Any], value).values())
+    return isinstance(value, list) and any(only_placeholder(v) for v in cast(list[Any], value))
+
+
 def _opened(released: str) -> int | None:
     """Where text about to be released ends on a word or field name still waiting for its value, else None: the
     earliest such start, so a quote or a bracket before a name is held with it."""
