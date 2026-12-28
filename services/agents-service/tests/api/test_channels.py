@@ -374,7 +374,7 @@ async def test_another_team_neither_reads_nor_decides_a_chat_channels_websites_r
         problems.append(f"list: {listed.status_code}, lists it: {review in listed.text}")
     for decision in ("approved", "rejected", "returned"):
         r = await decide(c, review, decision, ADMIN_B)
-        if r.status_code != 403 or r.json()["error"]["code"] != "role_required":
+        if r.status_code != 404 or r.json()["error"]["code"] != "not_found":
             problems.append(f"{decision}: {r.status_code} {r.text[:120]}")
     assert not problems, "\n".join(problems)
     kept = await c.get(f"/v1/publish-requests/{review}", headers=REVIEWER)
