@@ -18,21 +18,21 @@ role named in the console. Without platform-service the page draws sample polici
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Sam opens Policies | one card per policy (eight), no sample notice, Re-sign-in before deciding is Off (the open default) |
+| 1 | Sam opens Policies | one card for each policy the server says this page draws (`shownOn`), none for a policy another page draws, no sample notice, Re-sign-in before deciding is Off (the open default) |
 | 2 | He picks On and saves, then reloads | the server answers 200; On after the reload and in `GET /v1/policies`; he puts it back |
-| 3 | James opens Policies | "You can't see the policies" with the server's own refusal; `PUT` as James answers 403 |
-| 4 | Sam sets the per-team switch Tool writes need approval to On and reloads | 200; On for his team on the server and after the reload; he puts it back |
+| 3 | James opens Policies | the same cards; a Save only on a card whose cell `GET /v1/me/permissions` says he holds, the others off; `PUT` as James on one of those answers 403 |
+| 4 | On Settings > Approvals Sam turns on Ask before an agent changes anything in an app, a reviewer answering, and reloads | 200; on for his team on the server and after the reload; he turns it off again |
 | 5 | He opens the Publish reviews card | It draws no editor and links to Publish reviews, the one place that setting is changed |
-| 6 | He opens Apps whose writes need approval, searches for an app that is not there, then picks the team's first app by part of its name and saves | No app listed by default; the search is read from `GET /v1/systems` and an empty one says No app matches; 200, and the app's id is listed for his team on the server and after the reload |
-| 7 | In that picker, with the search empty | Mailboxes is offered: the built-in apps stay pickable here (`GET /v1/systems?include=builtin`), though the Apps grid leaves them out |
+| 6 | Under Advanced, By app, he searches for an app that is not there, then picks the team's first app by part of its name, gives it a reviewer and saves | No app listed by default; the search is read from `GET /v1/apps` and an empty one says No app matches; 200, and the app's id is listed for his team on the server and after the reload |
+| 7 | In that picker, with the search empty | Mailboxes is offered: the built-in apps stay pickable here (`GET /v1/apps`), though the Apps grid leaves them out |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| ui | `console/scripts/test-uc-170-ui.mjs` | failing one check (2026-11-03), 9 of 10: the apps card shows no "No app listed" line (the names card never draws `defaultLabel`, `apps/console/src/app/settings/policies/page.tsx:55`), and after a reload the picked app reads as its id, `builtin:document-types`; the picker's `GET /v1/apps` read answers 200 |
+| ui | `console/scripts/test-uc-170-ui.mjs` | passing, three runs in a row |
 
 ## Non-vacuous check
 
-Step 3 goes red if the page swallows the 403 into "request failed". Step 2 is the paired success on the same page.
-A person who may read but not change (no such role exists in the seed) gets locked cards from `/v1/me/permissions`.
+Step 3 goes red if a builder's cards offer a control or a Save, or if the server takes the change. Step 2 is the paired
+success on the same page.
