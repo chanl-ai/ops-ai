@@ -66,8 +66,9 @@ Why: the same answer every run, at no cost, on both supported databases.
 
 Pattern (`make/python.mk`): `make verify` unsets the model keys; `make test` makes the database.
 
-Check: `make/python.mk`; `scripts/test_db.py`; `.github/workflows/ci.yml` job `store-mssql` (the store, kit and identity
-suites against a SQL Server container, failing on a skipped SQL Server test, required through `ci-ok`);
+Check: `make/python.mk`; `scripts/test_db.py`; `.github/actions/store-mssql`, run by job `store-mssql` of `ci.yml`
+(required through `ci-ok`) and of `verify-full.yml` (required through `verify`): the store, kit and identity suites and
+each service's store tests against a SQL Server container, failing on a skipped SQL Server test or none run;
 `make uc-sql-server` for the use cases on SQL Server; `scripts/tests/test_ci_plan.py` holds
 `scripts/mssql-store-tests.json` and each service's `BOTH_DATABASES` to the same files. Needed: the service suites' both-database tests as each lane adds
 them.
