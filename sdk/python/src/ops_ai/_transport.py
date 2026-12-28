@@ -54,9 +54,12 @@ def _url(config: Config, service: str, op: Operation, path: Mapping[str, Any]) -
     return f"{base.rstrip('/')}{route}"
 
 
+REFRESH_PATH = "/v1/auth/refresh"
+
+
 def _refresh_url(config: Config) -> str:
     base = config.services.get("platform") or f"{config.base_url.rstrip('/')}{PREFIX['platform']}"
-    return f"{base.rstrip('/')}/v1/auth/refresh"
+    return f"{base.rstrip('/')}{REFRESH_PATH}"
 
 
 def _bearer(config: Config) -> str | None:

@@ -24,7 +24,16 @@ from ops_ai._io import (
 from ops_ai._workflows import PLANNED, WorkflowCheck
 from ops_ai.errors import OpsError, RunFailed, StaleBase
 
-from .common import _field, client, emit, parser, payload, refuse, short, table  # pyright: ignore[reportPrivateUsage]
+from .common import (
+    _field,  # pyright: ignore[reportPrivateUsage]
+    client,
+    emit,
+    parser,
+    payload,
+    refuse,
+    short,
+    table,
+)
 
 STARTER = """schemaVersion: 2
 id: {id}
@@ -221,9 +230,12 @@ def _dispatch(ns: argparse.Namespace) -> int:
     if ns.verb == "run":
         mode = "live" if ns.live else "test"
         if ns.event:
-            started = wf.send_test_email(ns.id, ns.event, mode=mode)
-            return _ran(ns, ops.runs.wait(started["runId"]) if ns.wait else started)
-        return _ran(ns, wf.run(ns.id, input=payload(ns.input), mode=mode, wait=ns.wait))
+            run = wf.send_test_email(ns.id, ns.event, mode=mode)
+        else:
+            run = wf.run(ns.id, input=payload(ns.input), mode=mode)
+        if ns.wait:
+            run = ops.runs.wait(run["runId"])
+        return _ran(ns, run)
     if ns.verb == "send-test-email":
         return emit(ns, wf.send_test_email(ns.id, ns.event))
     if ns.verb == "list":
