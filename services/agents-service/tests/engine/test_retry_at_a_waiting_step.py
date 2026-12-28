@@ -212,7 +212,9 @@ class Held:
                 newer.id, name="Held", definition=newer.wire(), digest=newer.digest(), now="now", by="a@x", stage="live"
             )
             rerun = frozenset(changed_since(self.flow, newer))
-            _, changed = await self.runs.redrive(self.id, onto=Repin(version, newer.digest(), rerun, newer))
+            nodes = frozenset(n.id for n in newer.nodes)
+            onto = Repin(version, newer.digest(), rerun, nodes, newer.wires())
+            _, changed = await self.runs.redrive(self.id, onto=onto)
         assert changed
 
     async def time_limits(self) -> list[float]:

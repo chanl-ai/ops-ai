@@ -2216,8 +2216,9 @@ async def _repin_to_live(rt: Runtime, run: StoredRun) -> Repin | None:
             f"Version {live.version} no longer has the step that failed, so the item cannot run on from it.",
             code="step_not_in_version",
         )
-    rerun = changed_since(parse(pinned.definition), new) if pinned else {n.id for n in new.nodes}
-    return Repin(live.version, live.digest, frozenset(rerun), new)
+    nodes = frozenset(n.id for n in new.nodes)
+    rerun = frozenset(changed_since(parse(pinned.definition), new)) if pinned else nodes
+    return Repin(live.version, live.digest, rerun, nodes, new.wires())
 
 
 class RunsFilter(In):

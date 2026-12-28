@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
 
@@ -23,9 +23,6 @@ from .tables import ENGINE_BUILD, engine_definitions, engine_runs, engine_steps,
 from .tx import Transactions
 from .work import WorkQueue
 
-if TYPE_CHECKING:  # definition.py reaches this module through node_types.py
-    from ..definition import WorkflowDefinition
-
 TERMINAL = ("succeeded", "failed", "cancelled")
 # The statuses Redrive takes a run back from.
 REDRIVABLE = ("failed", "stuck")
@@ -42,12 +39,14 @@ STARTS_OVER = "startsOver"
 @dataclass(frozen=True)
 class Repin:
     """A redrive onto another version of the run's workflow: the version and digest the run pins from now on, the
-    nodes whose recorded steps run again (definition.changed_since), and that version's definition."""
+    nodes whose recorded steps run again (definition.changed_since), and that version's nodes and wires
+    (WorkflowDefinition.wires)."""
 
     version: int
     digest: str
     rerun: frozenset[str]
-    live: WorkflowDefinition
+    nodes: frozenset[str]
+    wires: frozenset[tuple[str, str, str]]
 
 
 class StepsChangedError(RuntimeError):
@@ -708,8 +707,8 @@ class RunStore:
         stays = asked | (acted if stuck else set[str]()) | {str(x.node_id) for x in steps if waits}
         # The way out a finished step took is behind a waiting run: a step put there would never run.
         taken = {(x.node_id, x.port) for x in steps if waits and x.port and x.status != "redriven"}
-        passed = {n.target.node for n in onto.live.connections if (n.source.node, n.source.port) in taken}
-        if passed & onto.rerun or any(n in onto.rerun or onto.live.node(n) is None for n in stays):
+        passed = {target for source, port, target in onto.wires if (source, port) in taken}
+        if (passed | stays) & onto.rerun or stays - onto.nodes:
             raise StepsChangedError(f"version {onto.version} changed a step run {run.id} cannot do again")
         return not waits
 

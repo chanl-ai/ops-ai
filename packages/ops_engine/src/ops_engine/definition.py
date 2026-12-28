@@ -135,6 +135,10 @@ class WorkflowDefinition(_Model):
     def targets(self, node_id: str, port: str) -> list[str]:
         return [c.target.node for c in self.connections if c.source.node == node_id and c.source.port == port]
 
+    def wires(self) -> frozenset[tuple[str, str, str]]:
+        """Each connection as (source node, source port, target node)."""
+        return frozenset((c.source.node, c.source.port, c.target.node) for c in self.connections)
+
 
 def changed_since(old: WorkflowDefinition, new: WorkflowDefinition) -> set[str]:
     """The nodes of `new` whose recorded steps from a run of `old` no longer stand: a node that is new, whose type,
