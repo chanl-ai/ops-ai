@@ -24,8 +24,8 @@ The newest walk line of a sha decides: a later fail or dirty line undoes an earl
 A head with no clean walk of its own needs none when an earlier commit of the branch (an ancestor that origin/develop
 does not hold) has a clean pass and the two trees differ only in documentation or under changelog/; a rename or a
 deletion counts by the old name. Documentation is docs/ (the use case scripts included), and a .md that is a
-README.md, CLAUDE.md, CHANGELOG.md or CONTRIBUTING.md, or sits at the repo root, in the .claude folder or under
-changelog/. Any other .md is content the product may load, so it needs a walk. No commit after the walked one,
+README.md, CLAUDE.md, TRAPS.md, CHANGELOG.md or CONTRIBUTING.md, or sits at the repo root, in the .claude folder or
+under changelog/. Any other .md is content the product may load, so it needs a walk. No commit after the walked one,
 the head included,
 may have a failed walk that no later clean pass undid. Such a push is not held to the third-push limit, and its push
 line ends `leaned-on <sha9>`. A develop merge that brings any other file in therefore needs a walk, unless it passes
@@ -59,7 +59,7 @@ import tempfile
 from pathlib import Path
 
 MAX_PUSHES = 2  # the third push since the last walk is refused
-DOC_NAMES = ("README.md", "CLAUDE.md", "CHANGELOG.md", "CONTRIBUTING.md")
+DOC_NAMES = ("README.md", "CLAUDE.md", "TRAPS.md", "CHANGELOG.md", "CONTRIBUTING.md")
 
 
 def git(tree: str, *args: str) -> str:
@@ -459,6 +459,7 @@ def _text_since_walk_cases() -> None:
                 "changelog/a.json",
                 "services/x/README.md",
                 "services/x/CLAUDE.md",
+                "services/x/TRAPS.md",
                 "services/x/CONTRIBUTING.md",
                 "CHANGELOG.md",
                 "NOTES.md",

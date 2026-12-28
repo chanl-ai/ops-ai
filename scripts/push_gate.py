@@ -26,7 +26,7 @@ made only when a note or an approver has to be named). A `review-changes` whose 
 review's: the gate does not drop a verdict it cannot place.
 A branch with an open pull request created before GATE_FROM is exempt (OPS_GH names another gh program, tests only).
 A branch whose own commits (against the merge base with origin/develop) change only documents, or that only merges
-origin/develop, needs no card; agent guides, skills, workflow prompts, use-case pages and CLAUDE.md keep the check.
+origin/develop, needs no card; agent guides (CLAUDE.md, TRAPS.md), skills, workflow prompts, use-case pages keep it.
 Housekeeping, a diff inside .github/, scripts/, make/, Makefile and docs/ only, needs no card either, except the gate's
 own files, hooks, workflows, owner list, agent guides and use-case pages (LOCKED).
 With a card, a diff under SMALL_LINES changed lines that touches no console route or page, OpenAPI document, migration
@@ -240,11 +240,11 @@ def log_decision(branch: str, card: str, outcome: str) -> None:
 
 
 DOC_FILE = re.compile(r"(^docs/.*|.*\.md)$")
-GUARDED = re.compile(r"(^[.]claude/(agents|skills)/|^\.github/prompts/|^docs/usecases/|(^|/)CLAUDE\.md$)")
+GUARDED = re.compile(r"(^[.]claude/(agents|skills)/|^\.github/prompts/|^docs/usecases/|(^|/)(CLAUDE|TRAPS)\.md$)")
 
 
 def docs_only(files: list[str]) -> bool:
-    """True when every file is a document (docs/** or *.md), except agent guides and CLAUDE.md, which keep the gate."""
+    """True when every file is a document (docs/** or *.md) and none is an agent guide (CLAUDE.md, TRAPS.md)."""
     return all(DOC_FILE.match(f) and not GUARDED.search(f) for f in files)
 
 
@@ -256,7 +256,7 @@ LOCKED = re.compile(
     r"^\.githooks/|^\.github/(actions|workflows|rulesets|prompts)/|^\.github/CODEOWNERS$"
     r"|^scripts/(ci_ok|push_gate|box_gate|local_verify|pr_flow|walk_log|git-rules|agent-guard)\.py$"
     r"|^scripts/(changelog-check|commit-message-check|qa-fix-check)\.mjs$|^scripts/(verify-staged|install-hooks)\.sh$"
-    r"|^[.]claude/|(^|/)(CLAUDE|AGENTS)\.md$|^docs/usecases/"
+    r"|^[.]claude/|(^|/)(CLAUDE|AGENTS|TRAPS)\.md$|^docs/usecases/"
 )
 # Not counted: lockfiles, the committed OpenAPI documents and the SDKs' generated layer (`make openapi`), test fixtures
 # and changelog entries, each at the place the repository keeps them.

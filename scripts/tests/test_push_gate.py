@@ -212,6 +212,16 @@ def test_a_docs_only_branch_needs_no_card_but_an_agent_guide_does(tmp_path: Path
     assert warned(gate_head(repo, env))  # checked against the card; cl is down in this repository, so it warns
 
 
+@pytest.mark.parametrize("notes", ["packages/x/TRAPS.md", "make/TRAPS.md"])
+def test_a_push_of_only_a_trap_note_needs_its_card(tmp_path: Path, notes: str) -> None:
+    repo, env = repo_on_develop(tmp_path)
+    (repo / notes).parent.mkdir(parents=True)
+    (repo / notes).write_text("- a trigger => its fix\n" * 100)
+    git_in(repo, "add", ".")
+    git_in(repo, "commit", "-qm", "note")
+    assert warned(gate_head(repo, env))  # cl is down in this repository, so a push that needs a card warns
+
+
 def test_a_branch_that_only_merges_develop_needs_no_card(tmp_path: Path) -> None:
     repo, env = repo_on_develop(tmp_path)
     git_in(repo, "checkout", "-q", "develop")
