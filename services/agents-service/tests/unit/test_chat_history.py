@@ -1,13 +1,14 @@
 """What a follow-up turn is given from the reply before it, by failure mode: the skill it loaded is lost, so it loads
 again; the records it read are lost, so it searches again; a failed call or the kernel's own tools are passed on as
-calls to a system; a large result is passed whole; a long input hides the answer."""
+calls to a system; a large result is passed whole; a long input hides the answer; many calls with long inputs fill
+the request."""
 
 from __future__ import annotations
 
 import json
 from typing import Any, cast
 
-from ops_agents.api.chat_history import compacted, history_entry
+from ops_agents.api.chat_history import CALLS_CHARS, compacted, history_entry, within_limit
 from ops_agents.api.child_runs import run_outcome
 from ops_contracts.chat import ChatMessage, LoadedSkill, ToolCall
 from ops_engine.store import RunRow
@@ -63,6 +64,15 @@ def test_a_long_input_leaves_room_for_the_answer() -> None:
     [started] = replayed(call("workflow__monthly_report", run_outcome(run).output).model_copy(update={"input": long}))
     said = json.dumps(started["output"])
     assert "Do not start it again" in said and "wfrun_1" in said and len(json.dumps(started)) < 4_100, started
+
+
+def test_many_calls_with_long_inputs_stay_within_a_fixed_size() -> None:
+    parts = {f"part_{n}": "x" * 5_000 for n in range(10)}
+    long = [call("save_letter", {"saved": n}).model_copy(update={"input": parts}) for n in range(60)]
+    [entry] = within_limit([{"role": "assistant", "content": "Done.", "calls": [*replayed(*long)]}])
+    kept = cast(list[dict[str, Any]], entry["calls"])
+    assert len(json.dumps(kept)) < 2 * CALLS_CHARS + 2_000, len(json.dumps(kept))
+    assert kept[-1]["output"] == {"saved": 59}, "the newest is kept with its result"
 
 
 async def test_a_long_thread_reads_older_turns_as_one_summary_made_once_per_ten_messages() -> None:

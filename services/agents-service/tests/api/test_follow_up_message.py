@@ -1,8 +1,10 @@
 """What a follow-up message sends the model of the calls earlier replies made, through the chat's own routes on the real
 agent graph, by failure mode: the model is not told that it searched, so it denies it or searches again; what a tool
 returned is sent among the instructions, where text from outside reads as the operator's; an answer from an earlier
-search has no source to cite, so a base that withholds uncited answers replaces it; an old source number names another
-passage of this turn; a result stays in the conversation after the agent lost the tool; a call that never ran, or one
+search has no source to cite, so a base that withholds uncited answers replaces it, also when it only says what was
+looked up; an old source number names another passage of this turn, or earlier passages take every number this turn's
+search needs; a search stored without its bases is sent after the agent lost them; an approved change is sent twice,
+once as still waiting; a result stays in the conversation after the agent lost the tool; a call that never ran, or one
 answered by an earlier copy, is sent as a call with no result; every result of a long chat is sent whole; a masked
 value is sent to a system as if it were real; an agent the conversation comes back to reads what another looked up."""
 
@@ -16,9 +18,10 @@ from typing import Any, cast
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, last_user_text, system_text
@@ -26,6 +29,7 @@ from ops_agents.activities.catalog import SpecLoop, ToolDefinition
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
+from ops_agents.store.events import thread_events
 from ops_engine.store import metadata as engine_metadata
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
@@ -76,12 +80,16 @@ class Model:
     inner: Any
     queue: list[Line] = field(default_factory=list[Line])
     requests: list[Request] = field(default_factory=list[Request])
+    # What it answers when told that its finished reply is wrong (kernel answer_check).
+    corrected: str = ""
 
     def then(self, *lines: Line) -> None:
         self.queue[:] = lines
         self.requests.clear()
 
     def __call__(self, messages: Request, tools: list[Json]) -> Answer:
+        if self.corrected and last_user_text(messages).startswith("Your reply "):
+            return self.corrected
         if not tools or last_user_text(messages).startswith("<remember>"):
             return cast(Answer, self.inner(messages, tools))
         self.requests.append(messages)
@@ -114,6 +122,7 @@ class Desk:
     rt: Runtime
     kb: Kb
     model: Model
+    engine: AsyncEngine
 
     async def chat(self, agent: str, *kbs: str) -> str:
         made = await self.client.post("/chat/threads", json={"agentId": agent, "kbIds": list(kbs)})
@@ -170,7 +179,7 @@ async def desk(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Desk]:
             )
         )
         rt.catalog.datasets["policies"] = cast(Any, [{"topic": "wire limits", "passages": [WIRES]}])
-        yield Desk(client, rt, kb, model)
+        yield Desk(client, rt, kb, model, engine)
 
 
 def assert_every_call_is_answered(request: Request) -> None:
@@ -210,6 +219,9 @@ async def test_a_follow_up_is_sent_the_search_as_a_call_and_its_result(desk: Des
 
 async def test_an_answer_from_the_earlier_search_cites_it_beside_this_turns_own_passages(desk: Desk) -> None:
     desk.kb.answers = {"kb_people": WITHHOLDS}
+    # Too long to be sent whole again: what is kept of it can still be cited.
+    more = [{**CARDS, "itemId": f"itm_{n}", "text": f"Rule {n}. " + "x" * 1_500} for n in range(4)]
+    desk.rt.catalog.datasets["policies"] = cast(Any, [{"topic": "wire limits", "passages": [WIRES, *more]}])
     thread = await desk.chat(FRAUD, "kb_people")
     first = await desk.say(thread, "What is the wire limit?", [SEARCH], "It is $10,000 [1].")
     assert [c["documentId"] for c in first["citations"]] == ["itm_wire"], first
@@ -226,11 +238,46 @@ async def test_an_answer_from_the_earlier_search_cites_it_beside_this_turns_own_
     assert earlier_reply(request, "It is $10,000") == "It is $10,000 [2].", "[1] is the card policy in this turn"
 
 
+async def test_an_answer_that_says_what_was_looked_up_names_its_source_and_is_kept(desk: Desk) -> None:
+    desk.kb.answers = {"kb_people": WITHHOLDS}
+    thread = await desk.chat(FRAUD, "kb_people")
+    await desk.say(thread, "What is the wire limit?", [SEARCH], "It is $10,000 [1].")
+    desk.model.corrected = "I searched for wire [1]."
+    second = await desk.say(thread, "Which word did you search for?", "I searched for wire.")
+    assert second["content"] == "I searched for wire [1].", second["content"]
+    assert [c["documentId"] for c in second["citations"]] == ["itm_wire"], second["citations"]
+
+
+async def test_a_follow_up_fact_with_no_source_is_still_withheld(desk: Desk) -> None:
+    desk.kb.answers = {"kb_people": WITHHOLDS}
+    thread = await desk.chat(FRAUD, "kb_people")
+    await desk.say(thread, "What is the wire limit?", [SEARCH], "It is $10,000 [1].")
+    desk.model.corrected = "For a business it is $50,000 a day."
+    second = await desk.say(thread, "And for a business?", "For a business it is $50,000.")
+    assert second["content"] == MESSAGE, second["content"]
+
+
+async def test_a_search_after_a_long_one_is_still_numbered_so_it_can_be_cited(desk: Desk) -> None:
+    desk.kb.answers = {"kb_people": WITHHOLDS}
+    tiny = [{"text": f"p{n}"} for n in range(100)]
+    desk.rt.catalog.datasets["policies"] = cast(Any, [{"topic": "every rule", "passages": tiny}])
+    thread = await desk.chat(FRAUD, "kb_people")
+    await desk.say(thread, "List every rule", [ToolCall("search_knowledge", {"query": "every rule"})], "Here [1].")
+    desk.rt.catalog.datasets["policies"] = cast(Any, [{"topic": "wire limits", "passages": [WIRES]}])
+
+    def from_the_new_search(request: Request) -> str:
+        [found] = [p for r in returned(request) for p in cast(list[Json], cast(Json, r)["passages"])]
+        return f"It is $10,000 [{found['n']}]."
+
+    second = await desk.say(thread, "What is the wire limit?", [SEARCH], from_the_new_search)
+    assert [c["documentId"] for c in second["citations"]] == ["itm_wire"], second
+
+
 async def test_an_old_source_number_with_no_passage_behind_it_is_taken_out(desk: Desk) -> None:
     desk.kb.passages = [{**WIRES, "kbId": "kb_people"}]
     thread = await desk.chat(FRAUD, "kb_people")
     await desk.say(thread, "What is the wire limit?", "It is $10,000 [1].")
-    desk.kb.passages = [CARDS]
+    desk.kb.passages = [{**CARDS, "itemId": WIRES["itemId"]}]
     await desk.say(thread, "And a lost card?", "Five days [1].")
     [request] = desk.model.requests
     assert earlier_reply(request, "It is $10,000") == "It is $10,000."
@@ -254,6 +301,46 @@ async def test_a_search_is_not_sent_once_the_agent_lost_the_base_it_ran_on(desk:
     desk.change(FRAUD, default_kb_ids=["kb_eng"])
     await desk.say(thread, "Anything else?", "No.")
     assert str(WIRES["text"]) not in json.dumps(desk.model.requests), desk.model.requests
+
+
+@pytest.mark.parametrize("stored", [{"query": "wire"}, {"query": "wire", "allTeamKnowledgeBases": True}])
+async def test_a_search_stored_without_its_bases_is_not_sent_to_an_agent_held_to_its_own(
+    desk: Desk, stored: Json
+) -> None:
+    """Such a search ran on every base of the team, or was stored before a search named its bases."""
+
+    def as_stored(data: object) -> object:
+        if isinstance(data, list):
+            return [as_stored(d) for d in cast(list[object], data)]
+        if not isinstance(data, dict):
+            return data
+        kept = {k: as_stored(v) for k, v in cast(Json, data).items()}
+        return {**kept, "input": stored} if "input" in kept and "search_knowledge" in kept.values() else kept
+
+    thread = await desk.chat(FRAUD)
+    await desk.say(thread, "What is the wire limit?", [SEARCH], "It is on file.")
+    async with desk.engine.begin() as c:
+        for row in (await c.execute(sa.select(thread_events).where(thread_events.c.thread_id == thread))).all():
+            await c.execute(
+                sa.update(thread_events).where(thread_events.c.id == row.id).values(data=as_stored(row.data))
+            )
+    read = (await desk.client.get(f"/chat/threads/{thread}")).json()["data"]["messages"][-1]
+    assert [c["input"] for c in read["toolCalls"]] == [stored], "the reply is stored as an old one"
+    await desk.say(thread, "Anything else?", "No.")
+    assert str(WIRES["text"]) not in json.dumps(desk.model.requests), desk.model.requests
+
+
+async def test_an_approved_change_is_sent_once_with_what_it_returned(desk: Desk) -> None:
+    thread = await desk.chat(BRANCH)
+    asks = ToolCall("request_document", {"customerId": "CUS-4471", "document": "proof of address", "reason": "Moved"})
+    await desk.say(thread, "Ask for proof of address", [asks])
+    desk.model.then("It is sent.")
+    await decide(desk.client, thread, "approved")
+    await desk.say(thread, "Is it sent?", "Yes.")
+    [request] = desk.model.requests
+    assert [name for name, _ in calls_in(request)] == [asks.name], calls_in(request)
+    assert "sent to CUS-4471" in str(returned(request, every=True)), returned(request, every=True)
+    assert_every_call_is_answered(request)
 
 
 async def test_only_calls_that_ran_are_sent_again_each_once_and_with_its_result(desk: Desk) -> None:
@@ -298,6 +385,11 @@ async def test_a_masked_value_from_an_earlier_call_is_never_sent_to_a_system(des
     mentions = ToolCall("lookup_customer", {"query": "CUS-4471, who wrote [email]"})
     second = await desk.say(thread, "Again, please", [copied], [mentions], "Here it is.")
     assert [c["status"] for c in second["toolCalls"]] == ["failed", "success"], second["toolCalls"]
+    # What was stored stays hidden after the agent stops hiding, and nobody is asked to approve a change with a mark.
+    desk.change(BRANCH, redact_pii=False)
+    change = ToolCall("request_document", {"customerId": "[email]", "document": "proof of address", "reason": "Moved"})
+    third = await desk.say(thread, "Ask that person for proof of address", [copied], [change], "I need the number.")
+    assert {c["status"] for c in third["toolCalls"] if "[email]" in c["input"].values()} == {"failed"}, third
 
 
 async def test_an_agent_the_conversation_comes_back_to_is_not_sent_the_other_agents_results(desk: Desk) -> None:
