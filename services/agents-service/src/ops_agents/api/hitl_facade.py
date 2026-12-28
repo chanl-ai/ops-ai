@@ -148,7 +148,7 @@ class ChatReview(TypedDict):
     canReassign: NotRequired[bool]
     canReturn: NotRequired[bool]
     viewerApproved: NotRequired[bool]
-    # The waiting step a decision names (approval_name).
+    # The waiting step a decision names (step_name).
     approvalId: NotRequired[str]
 
 
@@ -856,7 +856,7 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
         "decidingTeam": await deciding_team(rt, cast(str | None, row.get("team_id"))),
     }
     if chat:
-        view["approvalId"] = await approval_name(rt, interrupt)
+        view["approvalId"] = step_name(await drawn_step(rt, interrupt))
     return view
 
 
@@ -1302,20 +1302,42 @@ async def queue_place(
 ALREADY_DECIDED = "This approval was already decided."
 
 
-async def approval_name(rt: Runtime, interrupt: Json) -> str:
-    """What a decision names the waiting step by (`approvalId`): the step's id, or, for a turn that waits on a helper
-    agent, the id of the step the helper waits on now, which is not the one stored when the turn paused."""
+async def drawn_step(rt: Runtime, interrupt: Json) -> Json:
+    """The paused step as a card or a task draws it. A turn that waits on a helper agent stored the helper's step as it
+    first paused; the helper may have stopped again, so its step of now is read: `nested.interruptId` names it, and the
+    sentence that quotes it says what it asks."""
     helper = _nested_thread(interrupt)
     if helper is None:
-        return str(interrupt.get("id"))
+        return interrupt
     try:
         _, graph = await resolve(rt, helper)
         waiting = pending(await graph.aget_state(config(helper)))
     except (NotFound, Conflict):
         waiting = []
-    if waiting:
-        return await approval_name(rt, waiting[0])
-    return str(cast(Json, cast(Json, interrupt["payload"])["nested"]).get("interruptId"))
+    if not waiting:
+        return interrupt
+    return asking(interrupt, await drawn_step(rt, waiting[0]))
+
+
+def asking(interrupt: Json, step: Json) -> Json:
+    """`interrupt`, a turn's pause on its helper, brought up to the helper's `step`."""
+    payload = cast(Json, interrupt["payload"])
+    nested = cast(Json, payload["nested"])
+    head = f"Approval to run {payload.get('tool')}: "
+    needed, sentence = str(payload.get("needed") or ""), str(payload.get("needed") or "")
+    if needed.startswith(head):
+        # "<the asking call>: <the helper's name>: <what the helper's step asks>" (agent_calls).
+        sentence = f"{head}{needed.removeprefix(head).split(': ', 1)[0]}: {cast(Json, step['payload']).get('needed')}"
+    said = {"action": sentence} if payload.get("action") == needed else {}
+    named = {**nested, "interruptId": step_name(step)}
+    return {**interrupt, "payload": {**payload, "needed": sentence, **said, "nested": named}}
+
+
+def step_name(step: Json) -> str:
+    """What a decision names a drawn step by (`approvalId`): its own id, or the helper's step it stands for."""
+    if _nested_thread(step) is None:
+        return str(step.get("id"))
+    return str(cast(Json, cast(Json, step["payload"])["nested"]).get("interruptId"))
 
 
 def _changed() -> Conflict:
@@ -1393,7 +1415,7 @@ async def decide(
     then resumes the thread with it. See the module docstring for the retry contract. A publish request's id is decided
     under the publish rules instead (publish_reviews.decide).
 
-    `approval_id` names the step the caller means (approval_name). A step that is neither the one waiting nor the one
+    `approval_id` names the step the caller means (step_name). A step that is neither the one waiting nor the one
     last decided is refused, after "not found" and before who may decide it. `skip_stale` (a bulk call) refuses a repeat
     too once the thread waits on another step, since the row it was picked from no longer shows that.
 

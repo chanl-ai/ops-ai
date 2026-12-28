@@ -208,9 +208,8 @@ class AssistantBuilder:
     opens: Callable[[str | None], bool] | None = None
     # Whether the reader may open a cited knowledge document (may_open_document); None with no reader.
     reads_knowledge: bool | None = None
-    # By paused step, the step its helper agent waits on now (hitl_facade.approval_name); a card without one is
-    # named by its own step, or by the helper's step as the pause stored it.
-    names: dict[str, str] = field(default_factory=dict[str, str])
+    # By paused step, the pause brought up to the helper's step the card names (hitl_facade.drawn_step).
+    drawn: dict[str, Json] = field(default_factory=dict[str, Json])
 
     def _turn(self) -> TurnBlocks:
         return self.message.turn or TurnBlocks()
@@ -283,7 +282,7 @@ class AssistantBuilder:
         return text.replace(tool, title) if title and tool else text
 
     def _approval(self, interrupt: Json) -> ApprovalWidget:
-        p = json_object(interrupt.get("payload"))
+        p = json_object((self.drawn.get(str(interrupt.get("id"))) or interrupt).get("payload"))
         definition = self.catalog.tool(str(p.get("tool")))
         tpl = definition.approval if definition else None
         args = json_object(p.get("input"))
@@ -303,7 +302,7 @@ class AssistantBuilder:
         name = (
             str(decision.review.get("helperApprovalId") or step_id)
             if decision
-            else self.names.get(step_id) or str(nested.get("interruptId") or step_id)
+            else str(nested.get("interruptId") or step_id)
         )
         return ApprovalWidget(
             id=approval_widget_id(str(interrupt.get("id"))),
@@ -684,19 +683,32 @@ async def left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
     return now is not None and now.status == "running"
 
 
-async def _helper_names(rt: Runtime, events: list[EventOut], decisions: dict[str, DecisionOut]) -> dict[str, str]:
-    """One read for each undecided card that waits on a helper agent: the helper may have stopped again."""
-    from .hitl_facade import approval_name  # noqa: PLC0415 - hitl_facade draws replies through this module
+async def _helper_steps(rt: Runtime, events: list[EventOut], decisions: dict[str, DecisionOut]) -> dict[str, Json]:
+    """Each card that waits, or waited, on a helper agent which stopped more than once, brought up to the step it names:
+    the one the helper waits on now, or the one decided last."""
+    from .hitl_facade import asking, drawn_step  # noqa: PLC0415 - hitl_facade draws replies through this module
 
-    names: dict[str, str] = {}
+    drawn: dict[str, Json] = {}
     for e in events:
         if e.type != "waiting_review":
             continue
         interrupt = json_object(e.data)
         step = str(interrupt.get("id"))
-        if step not in decisions and json_object(interrupt.get("payload")).get("nested"):
-            names[step] = await approval_name(rt, interrupt)
-    return names
+        nested = json_object(json_object(interrupt.get("payload")).get("nested"))
+        if not nested:
+            continue
+        decision = decisions.get(step)
+        if decision is None:
+            drawn[step] = await drawn_step(rt, interrupt)
+            continue
+        named = str(decision.review.get("helperApprovalId") or nested.get("interruptId"))
+        if named == str(nested.get("interruptId")):
+            continue
+        earlier = await EventLog(graph_store(rt).engine).for_threads([str(nested.get("threadId"))])
+        for found in (json_object(x.data) for x in earlier if x.type == "waiting_review"):
+            if str(found.get("id")) == named:
+                drawn[step] = asking(interrupt, found)
+    return drawn
 
 
 async def _thread_messages(
@@ -711,7 +723,7 @@ async def _thread_messages(
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
     titles = await tool_titles(rt) if runs else {}
-    names = await _helper_names(rt, events, decisions)
+    drawn = await _helper_steps(rt, events, decisions)
     per_run: dict[str, list[Any]] = {}
     superseded: set[str] = set()
     feedback: dict[str, JsonValue] = {}
@@ -759,7 +771,7 @@ async def _thread_messages(
             approvals,
             audit=audit,
             titles=titles,
-            names=names,
+            drawn=drawn,
             think_alias=rt.settings.think_harder_alias,
             opens=(lambda team, me=me: may_open_helper(me, team)) if me is not None else None,
             reads_knowledge=may_open_document(me) if me is not None else None,

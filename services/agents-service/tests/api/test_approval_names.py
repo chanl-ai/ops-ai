@@ -16,6 +16,7 @@ from typing import Any, cast
 import pytest
 from httpx import AsyncClient
 
+from ops_agent_kernel import kernel
 from ops_agents.api import hitl_facade
 from ops_agents.api.runs import config, pending, resolve
 from ops_agents.store.reviews import ReviewStore
@@ -197,6 +198,16 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _twice(monkeypatch, "place_wire_hold", "reason")
+
+    class SecondStop(kernel.Interrupt):
+        """The second stop asks in other words, as a stop on another tool would."""
+
+        def __init__(self, **kw: Any) -> None:
+            if "(again)" in str(kw["pending_call"].input):
+                kw["needed"] = "Approval to run freeze_account"
+            super().__init__(**kw)
+
+    monkeypatch.setattr(kernel, "Interrupt", SecondStop)
     c, rt = stack
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
     thread = str((await start(c, VIEWER))["id"])
@@ -219,8 +230,13 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
     assert await _named(c, REVIEWER, thread) == second
     cards = [w for w in await _parts(c, VIEWER, thread, "widgets") if w["kind"] == "approval"]
     assert [w["approvalId"] for w in cards if w["state"] == "pending"] == [second], cards
+    # The card says what the step it names would do.
+    sentence = "Approval to run agent__ag_fraud: Wire Fraud Sentinel: Approval to run freeze_account"
+    assert [(w["action"], w["summary"]) for w in cards if w["state"] == "pending"] == [(sentence, sentence)], cards
     old = await _decide(c, REVIEWER, thread, first, stepUpToken=token)
     assert old.status_code == 200 and str((await waits(helper))[0]["id"]) == second, old.text
     now = await _decide(c, REVIEWER, thread, second, stepUpToken=token)
     assert now.status_code == 200, now.text
     assert not await waits(helper) and not await waits(thread)
+    decided = [w for w in await _parts(c, VIEWER, thread, "widgets") if w["approvalId"] == second]
+    assert [w["action"] for w in decided] == [sentence], decided
