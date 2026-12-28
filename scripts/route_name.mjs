@@ -4,6 +4,8 @@
 // The console's page of an invitation, and the platform's routes under one.
 const INVITATION = /(?<=\/)(invites?)\/([^/?#\s"']+)/g;
 const TOKEN = '{token}';
+// How the services write an error's code: one word.
+const CODE = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
 
 /** The path of `address` with an invitation written `{token}`; its host and its query are left out. */
 export function route(address) {
@@ -11,9 +13,8 @@ export function route(address) {
   return path.replace(INVITATION, `$1/${TOKEN}`);
 }
 
-/** What a refused fetch says: its route, the status and the start of the reply's body, worded the same way. */
-export function refusal(r, body, limit = 300) {
-  let said = JSON.stringify(body);
-  for (const [, , token] of r.url.matchAll(INVITATION)) said = said.replaceAll(token, TOKEN);
-  return `${route(r.url)} answered ${r.status}: ${said.slice(0, limit)}`;
+/** What a refused fetch says: its route, the status and the code of the error in `body`. */
+export function refusal(r, body) {
+  const code = body?.error?.code;
+  return `${route(r.url)} answered ${r.status}: ${typeof code === 'string' && CODE.test(code) ? code : 'no error code'}`;
 }

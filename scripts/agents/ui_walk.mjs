@@ -453,8 +453,8 @@ async function walk() {
         const page = await ctx.newPage();
         // A sign-in that never leaves the login page says only "timeout"; the calls that failed say why.
         const signInFailed = [];
-        const onSignInResponse = (r) => r.status() >= 400 && signInFailed.push(`${r.status()} ${r.url()}`);
-        const onSignInFailed = (r) => signInFailed.push(`${r.failure()?.errorText ?? 'failed'} ${r.url()}`);
+        const onSignInResponse = (r) => r.status() >= 400 && signInFailed.push(`${r.status()} ${route(r.url())}`);
+        const onSignInFailed = (r) => signInFailed.push(`${r.failure()?.errorText ?? 'failed'} ${route(r.url())}`);
         page.on('response', onSignInResponse);
         page.on('requestfailed', onSignInFailed);
         try {

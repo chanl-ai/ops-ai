@@ -14,6 +14,9 @@ if TYPE_CHECKING:
 # The console's page of an invitation, and the platform's routes under one.
 INVITATION = re.compile(r"(?<=/)(invites?)/([^/?#\s\"']+)")
 TOKEN = "{token}"
+# How the services write an error's code: one word.
+CODE = re.compile(r"[A-Za-z][A-Za-z0-9_.-]{0,63}")
+NO_CODE = "no error code"
 
 
 def route(address: str) -> str:
@@ -22,9 +25,13 @@ def route(address: str) -> str:
     return INVITATION.sub(rf"\1/{TOKEN}", re.split(r"[?#]", path, maxsplit=1)[0])
 
 
-def refusal(r: httpx.Response, limit: int = 300) -> str:
-    """What a refused call says: its method, its route, the status and the start of the reply, worded the same way."""
-    said = r.text
-    for _, token in INVITATION.findall(r.request.url.path):
-        said = said.replace(token, TOKEN)
-    return f"{r.request.method} {route(r.request.url.path)} answered {r.status_code}: {said[:limit]}"
+def refusal(r: httpx.Response) -> str:
+    """What a refused call says: its method, its route, the status and the error's code."""
+    try:
+        body = r.json()
+    except ValueError:
+        body = None
+    error = body.get("error") if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    named = code if isinstance(code, str) and CODE.fullmatch(code) else NO_CODE
+    return f"{r.request.method} {route(r.request.url.path)} answered {r.status_code}: {named}"

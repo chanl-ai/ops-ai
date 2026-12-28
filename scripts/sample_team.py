@@ -97,7 +97,7 @@ def say(state: str, what: str, detail: str = "") -> None:
 
 class Refused(Exception):
     def __init__(self, r: httpx.Response) -> None:
-        super().__init__(refusal(r, 400))
+        super().__init__(refusal(r))
         self.status = r.status_code
         try:
             self.code = str((r.json().get("error") or {}).get("code") or "")
@@ -264,20 +264,23 @@ def ensure_people(admin: Session, team: str, people: list[dict[str, Any]], passw
         else:
             if member:  # an earlier run's invitation that was never accepted
                 data(on_team("platform").post("/v1/settings/members/delete", json={"ids": [member["id"]]}))
-            invited = data(
-                on_team("platform").post(
-                    "/v1/settings/members/invite", json={"emails": [email], "role": person["role"]}
-                )
-            )
-            token = (invited.get("invites") or [{}])[0].get("token")
+            token = invite(on_team, email, person["role"], f"person {person['name']}")
             if not token:
-                say("FAIL", f"person {person['name']}", f"no invitation made: {json.dumps(invited)[:300]}")
                 continue
             accept_invite(admin.urls, token, email, person["name"], password)
             say("MADE", f"person {person['name']}", f"{person['role']}, {email}")
         sessions[person["key"]] = sign_in(admin.urls, email, password, team)
         sessions[person["key"]].name = person["name"]
     return sessions
+
+
+def invite(on_team: Session, email: str, role: str, who: str) -> str | None:
+    """The token of a new invitation, or None after `who`'s FAIL line when the platform made none."""
+    r = on_team("platform").post("/v1/settings/members/invite", json={"emails": [email], "role": role})
+    token = (data(r).get("invites") or [{}])[0].get("token")
+    if not token:
+        say("FAIL", who, f"no invitation made: {refusal(r)}")
+    return token
 
 
 def accept_invite(urls: dict[str, str], token: str, email: str, name: str, password: str) -> None:
@@ -318,10 +321,8 @@ def ensure_members(admin: Session, team: str, members: list[tuple[str, str]], pa
             continue
         if member:  # an invitation never accepted, perhaps with another role
             data(on_team("platform").post("/v1/settings/members/delete", json={"ids": [member["id"]]}))
-        invited = data(on_team("platform").post("/v1/settings/members/invite", json={"emails": [email], "role": role}))
-        token = (invited.get("invites") or [{}])[0].get("token")
+        token = invite(on_team, email, role, f"member {email}")
         if not token:
-            say("FAIL", f"member {email}", f"no invitation made: {json.dumps(invited)[:300]}")
             continue
         accept_invite(admin.urls, token, email, email.split("@", 1)[0], password)
         say("MADE", f"member {email}", role)

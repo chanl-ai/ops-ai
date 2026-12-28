@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -56,41 +57,60 @@ def test_every_route_with_a_token_is_named_as_its_document_writes_it() -> None:
         assert route_name.route(template.replace("{token}", PART)) == template
 
 
-def refused(path: str, said: str) -> httpx.Response:
-    request = httpx.Request("POST", f"http://127.0.0.1:8710{path}")
-    return httpx.Response(410, json={"error": {"code": "invite_expired", "message": said}}, request=request)
+def refused(path: str, body: bytes) -> httpx.Response:
+    request = httpx.Request("POST", f"http://127.0.0.1:8710{path}?part={PART}")
+    return httpx.Response(410, content=body, request=request)
+
+
+NO_CODE = "no error code"
+# What a service, a proxy or nothing at all may send back, with the end of the message each one gives.
+REPLIES: dict[str, tuple[bytes, str]] = {
+    "a code": (json.dumps({"error": {"code": "invite_expired", "message": PART}}).encode(), "invite_expired"),
+    "no code": (json.dumps({"error": {"message": PART}}).encode(), NO_CODE),
+    "a sentence for a code": (json.dumps({"error": {"code": f"see /v1/invites/{PART}"}}).encode(), NO_CODE),
+    "an error in words": (json.dumps({"error": PART}).encode(), NO_CODE),
+    "a list": (json.dumps([PART]).encode(), NO_CODE),
+    "no JSON": (f"<html>{PART}</html>".encode(), NO_CODE),
+    "nothing": (b"", NO_CODE),
+}
 
 
 @pytest.mark.parametrize("script", ["sample_team", "demo_model", "demo_risk", "demo_salesforce"])
 def test_a_setup_script_names_the_route_that_refused(script: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DEMO_ENV", raising=False)
     data = importlib.import_module(script).data
-    answer = refused(f"/v1/invites/{PART}/accept", f"No route /v1/invites/{PART}/accept")
+    answer = refused(f"/v1/invites/{PART}/accept", REPLIES["a code"][0])
     with pytest.raises((Exception, SystemExit)) as stopped:
         data(answer) if script in ("sample_team", "demo_model") else data(answer, "person")
     said = str(stopped.value)
-    assert "POST /v1/invites/{token}/accept answered 410: " in said
-    assert "invite_expired" in said
+    assert "POST /v1/invites/{token}/accept answered 410: invite_expired" in said
     assert PART not in said
 
 
-def test_the_smoke_checks_name_the_route_that_refused() -> None:
+@pytest.mark.parametrize(("body", "end"), REPLIES.values(), ids=REPLIES)
+def test_a_refusal_holds_the_route_the_status_and_the_code(body: bytes, end: str) -> None:
+    said = route_name.refusal(refused(f"/v1/invites/{PART}/accept", body))
+    assert said == f"POST /v1/invites/{{token}}/accept answered 410: {end}"
+
+
+def test_the_smoke_checks_word_a_refusal_the_same_way() -> None:
     code = (
         "import {refusal} from './scripts/route_name.mjs';"
-        "const [url, body] = JSON.parse(process.argv[1]);"
-        "console.log(refusal({url, status: 410}, body))"
+        "const [url, replies] = JSON.parse(process.argv[1]);"
+        "const read = (t) => { try { return JSON.parse(t); } catch { return undefined; } };"
+        "console.log(JSON.stringify(replies.map((t) => refusal({url, status: 410}, read(t)))))"
     )
-    given = [f"https://ops.example.com/api/platform/v1/invites/{PART}/accept", {"error": {"message": f"gone: {PART}"}}]
+    url = f"https://ops.example.com/api/platform/v1/invites/{PART}/accept?part={PART}"
     ran = subprocess.run(
-        ["node", "--input-type=module", "-e", code, json.dumps(given)],
+        ["node", "--input-type=module", "-e", code, json.dumps([url, [b.decode() for b, _ in REPLIES.values()]])],
         cwd=ROOT,
         capture_output=True,
         text=True,
         check=False,
     )
     assert ran.returncode == 0, ran.stderr
-    said = '/api/platform/v1/invites/{token}/accept answered 410: {"error":{"message":"gone: {token}"}}'
-    assert ran.stdout.strip() == said
+    route = "/api/platform/v1/invites/{token}/accept"
+    assert json.loads(ran.stdout) == [f"{route} answered 410: {end}" for _, end in REPLIES.values()]
 
 
 def test_a_call_made_by_hand_is_printed_by_its_route(
@@ -108,6 +128,13 @@ def test_a_call_made_by_hand_is_printed_by_its_route(
     assert "GET platform/v1/invites/{token} as admin" in capsys.readouterr().out
 
 
+# A message names an address with route() and a refused call with refusal(); these are the ways around them.
+WORDED = re.compile(
+    r"\{r\.request\.url|\$\{r\.url(\(\))?\}|r\.url\(\)\.replace\(|\$\{new URL\(r\.url\(\)\)"
+    r"|(?<!new URL\()\b\w+\.uploadUrl|json\.dumps\(\w+\)\[:"
+)
+
+
 def test_no_script_words_a_refused_call_for_itself() -> None:
     """One helper names the route; `connect_model.py` is sent to a machine alone, so it holds its own line."""
     own = {ROOT / "deploy/fly/connect_model.py"}
@@ -118,6 +145,6 @@ def test_no_script_words_a_refused_call_for_itself() -> None:
         for p in scripts
         if p not in own and "tests" not in p.parts and "node_modules" not in p.parts
         for line in p.read_text().splitlines()
-        if "{r.request.url" in line or "${r.url}" in line or "r.url().replace(" in line or "${new URL(r.url())" in line
+        if WORDED.search(line)
     ]
     assert worded == []
