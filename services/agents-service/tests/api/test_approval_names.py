@@ -240,3 +240,20 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
     assert not await waits(helper) and not await waits(thread)
     decided = [w for w in await _parts(c, VIEWER, thread, "widgets") if w["approvalId"] == second]
     assert [w["action"] for w in decided] == [sentence], decided
+
+
+async def test_a_chat_with_a_helper_card_is_read_with_no_model_set_up(
+    stack: Stack,  # noqa: F811
+) -> None:
+    c, rt = stack
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    thread = str((await start(c, VIEWER))["id"])
+    await say(c, thread, ask("ag_fraud", HOLD), VIEWER)
+    named = [w["approvalId"] for w in await _parts(c, VIEWER, thread, "widgets") if w["kind"] == "approval"]
+    rt.graphs, rt.model_error = {}, "No model is configured."
+    read = await c.get(f"/chat/threads/{thread}", headers=VIEWER)
+    assert read.status_code == 200, read.text
+    messages = cast(list[dict[str, Any]], read.json()["data"]["messages"])
+    drawn = [w for m in messages for w in cast(list[dict[str, Any]], m.get("widgets") or [])]
+    cards = [w for w in drawn if w["kind"] == "approval"]
+    assert [w["approvalId"] for w in cards] == named, cards

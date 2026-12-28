@@ -56,7 +56,7 @@ from .option_inputs import apply_inputs, held_calls, is_blank
 from .review_sla import sla_hours
 from .review_text import describe_call, operations
 from .run_person import requester_in_record
-from .runs import Graph, config, definition, execute, graph_store, pending, resolve, resolve_rows
+from .runs import Graph, GraphsUnavailable, config, definition, execute, graph_store, pending, resolve, resolve_rows
 from .team_names import deciding_team
 from .tool_access import policy_of
 
@@ -1312,7 +1312,7 @@ async def drawn_step(rt: Runtime, interrupt: Json) -> Json:
     try:
         _, graph = await resolve(rt, helper)
         waiting = pending(await graph.aget_state(config(helper)))
-    except (NotFound, Conflict):
+    except (NotFound, Conflict, GraphsUnavailable):
         waiting = []
     if not waiting:
         return interrupt
