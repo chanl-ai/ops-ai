@@ -157,6 +157,29 @@ def test_each_package_with_sql_server_tests_must_pass_one(
     assert (done.returncode == 0) is green, done.stdout + done.stderr
 
 
+@pytest.mark.parametrize("unit", ["packages", "kb-service"])
+def test_a_unit_that_skipped_a_sql_server_case_is_red(tmp_path: Path, unit: str) -> None:
+    ran = "tests/test_x.py::test_y[mssql] PASSED [ 60%]"
+    skipped = "SKIPPED [1] tests/test_x.py:3: needs OPS_MSSQL_SERVER"
+    done = sql_server_step(tmp_path, unit, [ON_POSTGRESQL, ran, skipped])
+    assert done.returncode != 0, done.stdout + done.stderr
+
+
+def test_every_package_of_the_run_is_listed_but_the_one_excepted() -> None:
+    """A package dropped from the list may pass no SQL Server case unseen; one has none, and is named with why."""
+    data = json.loads((ROOT / "scripts/mssql-store-tests.json").read_text())
+    run = next(s for s in SQL_SERVER if s.get("name") == "The both-database suites")["run"]
+    looped = set(re.findall(r"for p in (.+?); do", run)[0].split())
+    assert list(data["no_sql_server_tests"]) == ["ops_service_kit"] and data["no_sql_server_tests"]["ops_service_kit"]
+    assert set(data["packages"]) == looped - set(data["no_sql_server_tests"])
+
+
+def test_a_job_cancelled_during_setup_starts_no_sql_server_and_a_failed_setup_none() -> None:
+    """The calling step runs when the job is cancelled, and `success()` alone is still true inside the action."""
+    for step in SQL_SERVER[:3]:
+        assert "success() && !cancelled()" in str(step.get("if")), step.get("name")
+
+
 def test_every_suite_of_make_verify_is_a_job_of_the_full_run(planned: list[dict]) -> None:
     services = {s for j in planned if "service" in j for s in j["service"].split()}
     pools = {j["part"] for j in planned if "service" not in j}
