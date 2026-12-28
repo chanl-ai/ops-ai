@@ -1737,16 +1737,16 @@ async def decide(
     # again, so nothing follows, and a row already taken back holds no decision to answer with.
     after = await _visible(rt, run_id)
     if answer.created and answer.row is not None and after.get("outcome") == REQUEST_REVOKED:
-        await withdraw_resume(rt.db, str(answer.row["dedupe_key"]))
+        await withdraw_resume(rt.db, answer.row.dedupe_key)
         if call is not None:
             await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
     _refuse_revoked(after)
     if answer.row is None:
         raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
-    row = answer.row
+    recorded = json_object(answer.row.payload)
     if not answer.created:
-        if _same_answer(by, DECISION(RESUME_ROW(row["payload"]).get("resume") or {}), resume):
-            return await view(rt, run, row["payload"])
+        if _same_answer(by, DECISION(RESUME_ROW(recorded).get("resume") or {}), resume):
+            return await view(rt, run, recorded)
         said = QUESTION_ANSWERED if Finisher.LINK in by else "This review was already decided."
         raise Conflict(said, code="already_decided")
     await EventLog(rt.db).append(
@@ -1764,7 +1764,7 @@ async def decide(
         # The decision is on the case's timeline too: the case reads as the issue's whole history.
         detail = {"decision": resume.get("decision"), "option": resume.get("option"), "reason": reason}
         await cases.add_event(case_id, "decision", ref=step_id(run, paused), detail=detail, by=approver.email)
-    return await view(rt, run, row["payload"], case_id=case_id or "")
+    return await view(rt, run, recorded, case_id=case_id or "")
 
 
 async def _approval_policy(rt: Runtime, approver: Principal, call: Json, step_up_token: str | None) -> WritePolicy:

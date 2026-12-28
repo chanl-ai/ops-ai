@@ -22,7 +22,7 @@ from ..journal import FAILING_PORTS, definitely_not_done, error_of
 from .clock import now_iso
 from .tables import engine_definitions, engine_runs, engine_steps, engine_waits, engine_work
 from .tx import Transactions
-from .work import WorkQueue, answer_key, review_of
+from .work import QueuedRow, WorkQueue, answer_key, review_of
 
 TERMINAL = ("succeeded", "failed", "cancelled")
 # The statuses Redrive takes a run back from.
@@ -44,7 +44,7 @@ class Answer:
     """What became of an answer to a pause (`RunStore.answer`): the pause's one answer row, and whether this answer
     wrote it. No row: the run no longer waits there, or, when `held`, the answer needs another person first."""
 
-    row: dict[str, Any] | None
+    row: QueuedRow | None
     created: bool = False
     held: bool = False
 

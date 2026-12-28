@@ -28,11 +28,12 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.http import Json, JsonValue, Out
 from ops_store import Guarantee
 from ops_store.dialect import claim as claim_rows
 from ops_store.dialect import lock_key
 from ops_store.jobs import MAX_LAPSES
+from ops_store.rows import one
 from ops_store.team_scope import any_team
 
 from .clock import db_now, now_iso
@@ -51,6 +52,17 @@ TURN = "turn"
 TURN_PRIORITY, RUN_PRIORITY, BATCH_PRIORITY = 10, 0, -10
 # Places a worker needs before it keeps one for a batch row; with fewer, that row would hold half of them or more.
 BATCH_PLACE_FROM = 3
+
+
+class QueuedRow(Out):
+    """A row of the queue as its dedupe key finds it: what was queued, and who holds it."""
+
+    id: int
+    tenant_id: str
+    dedupe_key: str
+    payload: JsonValue
+    claimed_by: str | None
+    created_at: str
 
 
 def review_of(payload: object) -> JsonValue:
@@ -353,7 +365,7 @@ class WorkQueue:
         after_seconds: float = 0.0,
         team_id: str | None = None,
         claimed: bool = False,
-    ) -> tuple[dict[str, Any], bool]:
+    ) -> tuple[QueuedRow, bool]:
         """Adds a row, or returns the one already written under `dedupe_key`. Returns (row, created). `after_seconds`
         holds the row back until then on the database's clock: a review's deadline. `team_id` names the team of a row
         with no engine run (a chat turn, whose `run_id` is its thread); a run's row reads its run's team. `claimed`
@@ -420,12 +432,11 @@ class WorkQueue:
             )
         )
 
-    async def under(self, c: AsyncConnection, dedupe_key: str) -> dict[str, Any] | None:
+    async def under(self, c: AsyncConnection, dedupe_key: str) -> QueuedRow | None:
         """The acting tenant's row under `dedupe_key`, read in the caller's transaction."""
         w = engine_work
-        found = await c.execute(w.select().where(w.c.tenant_id == self.tx.tenant(), w.c.dedupe_key == dedupe_key))
-        row = found.mappings().one_or_none()
-        return dict(row) if row is not None else None
+        named = sa.select(w.c.id, w.c.tenant_id, w.c.dedupe_key, w.c.payload, w.c.claimed_by, w.c.created_at)
+        return await one(c, named.where(w.c.tenant_id == self.tx.tenant(), w.c.dedupe_key == dedupe_key), QueuedRow)
 
     async def withdraw(self, dedupe_key: str) -> None:
         """Takes back a row whose decision was refused after it was written: it turns `refused`, so no reader of
