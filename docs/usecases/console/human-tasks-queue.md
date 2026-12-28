@@ -3,8 +3,9 @@
 Status: current. Id: `uc-460`. Service: `console` with `agents-service`. Layers: api, ui.
 
 Human Tasks is one page: the queue grouped by case on the left, the open task's evidence beside a decision panel whose
-header and Decide stay in view. The service orders and names the cases (`GET /v1/reviews?group=case`) and says which
-task is next (`/place?group=case`). Every view as a table, with bulk decisions and export, is All tasks (`/reviews/all`).
+header and Decide stay in view. The service orders and names the cases (`GET /reviews?group=case`) and says which
+task is next (`GET /reviews/{review_id}/place?group=case`). Every view as a table, with bulk decisions and export, is
+All tasks (`/reviews/all`).
 
 ## Preconditions
 
