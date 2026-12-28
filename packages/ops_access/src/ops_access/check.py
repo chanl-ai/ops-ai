@@ -385,6 +385,13 @@ PROTECTED_ACTIONS = frozenset({"edit", "delete"})
 PROTECTIONS = ("system", "managed")
 
 
+def require_person(p: Principal, message: str, *, code: str = "role_required") -> None:
+    """Refuses an API key what only a person does. A key reads as its maker, with the maker's email, so an owner or
+    asker comparison alone would take it for them: a person's own yes is never a key's."""
+    if p.kind == "api_key":
+        raise Forbidden(message, code=code)
+
+
 def require_provisioner(p: Principal, area: str) -> None:
     """Only the provisioning service sets a record's `templateId` or `protection`: a service token holding
     `<area>:provision`. A person or an API key sending either field is refused, so nobody locks a record or takes over a

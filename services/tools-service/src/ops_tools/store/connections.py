@@ -15,7 +15,7 @@ reads the winner's token.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, NotRequired, TypedDict, cast
 
@@ -40,6 +40,7 @@ from ops_store.team_scope import any_team, team_visible
 
 from .app_cards import forget_cards
 from .modules import metadata, module_operations, service_outbox, team_modules, tool_modules
+from .plugin_bindings import name_of_account, names_of_accounts, plugin_bindings
 from .team_defaults import team_defaults
 from .tenancy import ROLE
 
@@ -1071,6 +1072,10 @@ class ConnectionStore(Store):
         )  # fmt: skip
         return {**fields, "credential_id": made}
 
+    async def name_anywhere(self, tenant_id: str, connection_id: str) -> str | None:
+        """The name of an account, whichever team holds it (plugin_bindings.name_of_account)."""
+        return await name_of_account(self.tx, tenant_id, connection_id)
+
     async def _used_by(self, c: AsyncConnection, tenant_id: str, ids: list[str]) -> dict[str, list[AccountUse]]:
         """The modules pointing at each connection, joined here so a list never looks them up one by one."""
         if not ids:
@@ -1108,6 +1113,10 @@ class ConnectionStore(Store):
         )
         async with self.tx() as c:
             return await self._read(c, tenant_id, q)
+
+    async def names_anywhere(self, tenant_id: str, ids: Collection[str]) -> dict[str, str]:
+        """By id, the names of the accounts that exist, whichever team holds each (names_of_accounts)."""
+        return await names_of_accounts(self.tx, tenant_id, ids)
 
     async def by_ids(self, tenant_id: str, ids: list[str]) -> dict[str, Account]:
         """The named accounts, without the modules using them: what a module list shows of each, its base address
@@ -1305,6 +1314,10 @@ class ConnectionStore(Store):
                     oauth_states.c.tenant_id == tenant_id, oauth_states.c.connection_id == connection_id
                 )
             )
+            # A team's link to the account goes with it, so the app reads as having none and offers to connect one.
+            b = plugin_bindings.c
+            linked = (b.tenant_id == tenant_id, b.connection_id == connection_id, team_visible(plugin_bindings))
+            await c.execute(plugin_bindings.update().where(*linked).values(connection_id=None))
             event: AuditEvent = {"action": "deleted", "actor": actor, "at": at}
             await self._audit(c, tenant_id, connection_id, event, team_id=str(found.team_id))
         return held

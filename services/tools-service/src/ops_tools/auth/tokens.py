@@ -55,6 +55,36 @@ class AuthFailed(Exception):
         # refused sign-in's message is chosen by, and how the keep-alive tells an ended grant from a passing fault.
         self.provider_error: str | None = None
         self.provider_description: str | None = None
+        # The token answer's body was a JSON object, as a sign-in system's refusal is; a proxy's page is not.
+        self.answered_object = False
+
+
+# Answers that say the system cannot answer just now, not that it refuses the sign-in: by status, and by the OAuth
+# error codes for the same (RFC 6749 4.1.2.1).
+_LATER_STATUS = frozenset({408, 429})
+# The statuses that refuse a sign-in with no error named (RFC 6749 5.2), when a JSON object comes with them. Any page
+# or other body says nothing of the sign-in.
+_BARE_REFUSALS = frozenset({400, 401})
+# The codes that refuse the app and not a sign-in, its secret being wrong: RFC 6749's, and GitHub's own.
+WRONG_SECRET = ("invalid_client", "incorrect_client_credentials")
+_LATER_ERRORS = frozenset({"server_error", "temporarily_unavailable"})
+# The errors that say the grant itself ended: RFC 6749's, and GitHub's own.
+GRANT_ERRORS = ("invalid_grant", "bad_refresh_token")
+
+
+def ends_sign_in(e: AuthFailed, *, own: bool = False) -> bool:
+    """Whether the system refused the sign-in itself: an OAuth error it names, a 400 or 401 with a JSON object that
+    names none, or a signing certificate that expired. Any other answer (unreachable, overloaded, failing, a page, an
+    empty body) refuses nothing: the next renewal may work, and nobody is asked to sign in again. A wrong app secret
+    ends the team's sign-in, whose admins mend it, and never a person's `own`."""
+    if e.side != "upstream" or e.provider_error in _LATER_ERRORS or (own and e.provider_error in WRONG_SECRET):
+        return False
+    if e.status is None:
+        # Refused here before any request: the expired certificate.
+        return True
+    if e.status >= 500 or e.status in _LATER_STATUS:
+        return False
+    return e.provider_error is not None or (e.status in _BARE_REFUSALS and e.answered_object)
 
 
 @dataclass(frozen=True)
@@ -230,8 +260,9 @@ class Tokens:
             raise AuthFailed("AUTH_FAILED", f"{host} could not be reached for a token ({type(e).__name__}).") from e
         try:
             answer: Any = res.json()
+            answered_object = isinstance(answer, dict)
         except ValueError:
-            answer = {}
+            answer, answered_object = {}, False
         if res.status_code >= 400 or not isinstance(answer, dict) or not cast(Json, answer).get("access_token"):
             said = cast(Json, answer) if isinstance(answer, dict) else {}
             error, description = said.get("error"), said.get("error_description")
@@ -243,7 +274,7 @@ class Tokens:
                 side="upstream",
                 status=res.status_code,
             )
-            failed.provider_error = code
+            failed.provider_error, failed.answered_object = code, answered_object
             failed.provider_description = str(description)[:500] if isinstance(description, str) else None
             raise failed
         return cast(Json, answer)

@@ -1097,7 +1097,9 @@ async def with_summaries(rt: Runtime, rows: list[StoredThread]) -> None:
     if not missing:
         return
     msgs = await messages_of(rt, [r.id for r in missing])
-    for r in missing:
+    # One order for every list: two lists of one person write the same rows, each in one transaction, and would
+    # otherwise each wait for a row the other holds.
+    for r in sorted(missing, key=lambda r: r.id):
         rid = r.id
         s = summary(msgs[rid])
         r.meta = {**json_object(r.meta), **s}

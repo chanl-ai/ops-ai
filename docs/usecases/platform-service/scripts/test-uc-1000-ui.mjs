@@ -403,12 +403,13 @@ await run(
         for (const [path, ask] of [['/risk', 'risk-ask-corpus'], ['/risk/hub/rp_demo_card_limits', 'risk-ask-project'], ['/risk/library', 'risk-ask-library']]) {
           await page.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded' });
           await page.locator('main h1').first().waitFor({ timeout: 60_000 });
-          await page.waitForLoadState('networkidle').catch(() => {});
+          // The title is there while the page still loads: the Ask button is what says it has.
+          const button = page.getByTestId(ask);
+          const there = await button.waitFor({ timeout: 60_000 }).then(() => true, () => false);
           const text = await page.locator('main').innerText();
           const hit = text.match(OLD);
           if (hit) found.push({ path, word: hit[0] });
-          const button = page.getByTestId(ask);
-          asks[path] = (await button.count()) ? (await button.innerText()).trim() : null;
+          asks[path] = there ? (await button.innerText()).trim() : null;
         }
         await page.goto(`${consoleUrl}/risk`, { waitUntil: 'domcontentloaded' });
         await page.getByTestId('risk-new-project-button').click({ timeout: 60_000 });

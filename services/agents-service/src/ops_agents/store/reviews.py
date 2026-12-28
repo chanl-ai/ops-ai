@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import now_iso
 from ops_store import Guarantee
+from ops_store.dialect import lock_key
 from ops_store.rows import rows
 from ops_store.schema import TEAM_OWNED, TENANT_SCOPED
 from ops_store.team_scope import team_visible
@@ -170,6 +171,9 @@ class ReviewStore(RuntimeStore):
             review_approvals.c.approver == approver,
         )
         async with self.tx() as c:
+            # One approval of a step at a time. Two people approving at once would each count only their own, so
+            # neither would complete the step; one person approving twice at once would fail on the row's key.
+            await lock_key(c, f"approval:{thread_id}:{current_tenant()}:{step}")
             if distinct:
                 again = await c.execute(
                     sa.select(review_approvals.c.approver).where(
