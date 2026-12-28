@@ -245,7 +245,15 @@ def test_deployed_report_fails_on_a_row_marked_safe_that_is_not(tmp_path: Path) 
     assert done.returncode == 1 and "marked safe but not safe: uc-901 api" in done.stdout, done.stdout + done.stderr
 
 
-def test_deployed_report_fails_on_a_marked_ui_script_that_imports_a_local_address(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "line",
+    [
+        "import { agents, until } from '../../lib/workflow_ui.mjs';",
+        "import { AGENTS_PORT, check } from '@ops-ai/usecase-runner/harness';",
+        "import { maker } from '../../lib/builder_walk.mjs';",
+    ],
+)
+def test_deployed_report_fails_on_a_marked_ui_script_that_imports_a_local_address(tmp_path: Path, line: str) -> None:
     """The address sits in the shared file, so the script's own text names none."""
     area = tmp_path / "docs/usecases/area/scripts"
     area.mkdir(parents=True)
@@ -254,7 +262,7 @@ def test_deployed_report_fails_on_a_marked_ui_script_that_imports_a_local_addres
         "| uc-901 | console | t | ui | passing | safe |\n| uc-902 | console | t | ui | passing | safe |\n"
     )
     body = "const T = uiTarget('builder', {});\nT.cleanUp();\n"
-    (area / "test-uc-901-ui.mjs").write_text("import { agents, until } from '../../lib/workflow_ui.mjs';\n" + body)
+    (area / "test-uc-901-ui.mjs").write_text(f"{line}\n{body}")
     (area / "test-uc-902-ui.mjs").write_text("import { until } from '../../lib/workflow_ui.mjs';\n" + body)
     done = subprocess.run(
         [sys.executable, str(ROOT / "scripts/check_usecases.py"), "--root", str(tmp_path), "--deployed"],

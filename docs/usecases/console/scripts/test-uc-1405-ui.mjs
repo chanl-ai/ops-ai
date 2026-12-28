@@ -11,7 +11,7 @@ const AGENT = T.name('Payee checker (uc-1405)', 'label');
 const FLOW_ID = T.name('uc1405_payee');
 
 const live = async (asked) => {
-  if (asked.status !== 'approved') throw new Error(`setup: this script needs a team whose publishes go live without a review; this one's publish is ${asked.status}`);
+  if (asked.status !== 'approved') throw new Error(`this script needs a team whose publishes go live without a review; this one's publish is ${asked.status}`);
 };
 
 async function body(consoleUrl) {
@@ -23,7 +23,17 @@ async function body(consoleUrl) {
   const pause = (id, on) => fetch(`${T.agents}/v1/agents/${id}/paused`, { method: 'POST', headers: J, body: JSON.stringify({ paused: on }) });
   const isPaused = async (id) => (await (await fetch(`${T.agents}/v1/agents/${id}`, { headers: J })).json()).data?.paused;
   try {
-    const { agent, saveCopy } = await agentInWorkflow({ agents: T.agents, headers: J, names: { agent: AGENT, flowId: FLOW_ID, flow: T.name('New payee check (uc-1405)', 'label') }, approve: live });
+    // What the script needs first; a refusal is one line that says which, and nothing after it runs.
+    const made = await step('0 the agent and the workflow that runs it are live', () => agentInWorkflow({ agents: T.agents, headers: J, names: { agent: AGENT, flowId: FLOW_ID, flow: T.name('New payee check (uc-1405)', 'label') }, approve: live }));
+    if (!made) return;
+    const { agent, saveCopy } = made;
+    const isOff = await step('0 the agent is paused', async () => {
+      paused = agent.id;
+      const answer = await pause(agent.id, true);
+      if (answer.status !== 200) throw new Error(`this script needs a person who may pause an agent of the team (${answer.status})`);
+      return true;
+    });
+    if (!isOff) return;
     const page = await consoleSignIn(browser, consoleUrl, T.email, T.password, errors);
     const openPublish = async () => {
       await page.goto(`${consoleUrl}/build/workflows/definitions/${FLOW_ID}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -34,8 +44,6 @@ async function body(consoleUrl) {
 
     // The row sends the builder to the agent: the fix is a resume there and not a change to the workflow.
     await step('1 Publish lists the paused agent with Open agent and no Fix, and cannot be sent', async () => {
-      paused = agent.id;
-      const answer = await pause(agent.id, true);
       // A second problem on another step, so the dialog shows a Fix row beside the agent's row. Saved through the API:
       // this step is about the dialog, not the editor.
       const brokePut = await saveCopy(5);
@@ -57,8 +65,8 @@ async function body(consoleUrl) {
       await page.keyboard.press('Escape');
       check(
         '1 Publish lists the paused agent with Open agent and no Fix, and cannot be sent',
-        answer.status === 200 && brokePut === 200 && listed.includes(said) && listed.includes('Used by step Check payee') && opens === 1 && href === `/build/agents/${agent.id}` && rowHasNoFix && fixes >= 1 && submitOff,
-        { paused: answer.status, brokePut, listed, opens, href, rowHasNoFix, fixes, submitOff },
+        brokePut === 200 && listed.includes(said) && listed.includes('Used by step Check payee') && opens === 1 && href === `/build/agents/${agent.id}` && rowHasNoFix && fixes >= 1 && submitOff,
+        { brokePut, listed, opens, href, rowHasNoFix, fixes, submitOff },
       );
     });
 
@@ -98,7 +106,8 @@ async function body(consoleUrl) {
 try {
   await withUiStack(
     async (consoleUrl) => {
-      const was = await aiSteps(T, true);
+      const was = await step('0 AI steps are on for the team', () => aiSteps(T, true));
+      if (was === undefined) return;
       try {
         await body(consoleUrl);
       } finally {

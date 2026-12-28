@@ -235,10 +235,18 @@ await withUiStack(
         const stillOffered = await bar.getByTestId('review-approve').count();
         const live = (await (await fetch(`${agents}${flowPath}`, { headers: J })).json()).data?.liveVersion;
         await maya.close();
+        // An admin who did not make the agent starts it again from its page.
+        const admin = await consoleSignIn(browser, consoleUrl, PRIYA, PASSWORD, errors);
+        await admin.goto(`${consoleUrl}/build/agents/${payee.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await admin.getByRole('button', { name: 'More actions' }).click();
+        await admin.getByRole('menuitem', { name: /Resume agent/ }).click();
+        await admin.getByText('Resumed Payee checker (uc-761)').waitFor({ state: 'visible', timeout: 30_000 });
+        const resumed = (await (await fetch(`${agents}/v1/agents/${payee.id}`, { headers: P })).json()).data?.paused === false;
+        await admin.close();
         check(
           '20 approving a publish review in Reviews while its agent is paused is refused and the task stays open',
-          review?.status === 'pending' && paused.status === 200 && said && after?.status === 'pending' && stillOffered === 1 && live === read.liveVersion,
-          { review: review?.status, paused: paused.status, said, after: after?.status, stillOffered, live, wasLive: read.liveVersion },
+          review?.status === 'pending' && paused.status === 200 && said && after?.status === 'pending' && stillOffered === 1 && live === read.liveVersion && resumed,
+          { review: review?.status, paused: paused.status, said, after: after?.status, stillOffered, live, wasLive: read.liveVersion, resumed },
         );
       });
 

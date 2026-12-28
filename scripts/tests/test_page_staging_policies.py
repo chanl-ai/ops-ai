@@ -292,10 +292,10 @@ def test_the_sweep_deletes_a_run_s_agents_and_skills_after_the_workflow_that_run
     team = Team(
         workflows=[{"workflowId": f"{prefix}_payee", "name": f"{prefix} New payee check", "runs": "ag_1"}],
         agents=[{"id": "ag_1", "name": f"{prefix} Payee checker"}, {"id": "ag_2", "name": "Payee checker"}],
-        skills=[{"id": "sk_1", "name": f"{prefix} Card dispute"}, {"id": "sk_2", "name": "Card dispute"}],
+        skills=[{"id": "sk_1", "name": f"{prefix} Card dispute"}, {"id": "sk_2", "name": f"Copy of {prefix}"}],
     )
     assert _swept(monkeypatch, prefix, team) == [True]
-    assert team.left() == ["Payee checker", "Card dispute"], "only the run's own rows go"
+    assert team.left() == ["Payee checker", f"Copy of {prefix}"], "only the run's own rows go"
 
 
 def test_the_sweep_finds_a_run_s_row_behind_a_full_page_of_others(monkeypatch: pytest.MonkeyPatch) -> None:

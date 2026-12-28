@@ -103,7 +103,7 @@ export async function agentInWorkflow({ agents, headers, names, approve }) {
   const post = async (path, body) => {
     const r = await fetch(`${agents}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
     const answer = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(`setup: POST ${path} answered ${r.status} ${JSON.stringify(answer.error ?? answer).slice(0, 300)}`);
+    if (!r.ok) throw new Error(`POST ${path} answered ${r.status} ${JSON.stringify(answer.error ?? answer).slice(0, 300)}`);
     return answer.data;
   };
   const agent = await post('/v1/agents', { name: names.agent, role: 'Checks new payees' });
@@ -144,12 +144,13 @@ export async function agentInWorkflow({ agents, headers, names, approve }) {
  */
 export async function aiSteps(T, on) {
   const read = await fetch(`${T.platform}/v1/policies/aiSteps`, { headers: await T.headers() });
-  if (!read.ok) throw new Error(`setup: reading whether AI steps are on answered ${read.status}`);
+  if (!read.ok) throw new Error(`reading whether AI steps are on answered ${read.status}`);
   const value = (await read.json()).data?.value;
   const was = value && typeof value === 'object' ? Boolean(value[T.team]) : Boolean(value);
   if (was !== on) {
     const put = await fetch(`${T.platform}/v1/policies/aiSteps`, { method: 'PUT', headers: await T.headers(), body: JSON.stringify({ value: on }) });
-    if (!put.ok) throw new Error(`setup: this script needs AI steps ${on ? 'on' : 'off'} for the team, and the person it signs in as may not change that (${put.status})`);
+    if (put.status === 403) throw new Error(`this script needs AI steps ${on ? 'on' : 'off'} for the team, and the person it signs in as may not change that`);
+    if (!put.ok) throw new Error(`turning AI steps ${on ? 'on' : 'off'} for the team answered ${put.status}`);
   }
   return was;
 }

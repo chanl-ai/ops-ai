@@ -11,7 +11,7 @@ lists nothing.
 | Needs | How |
 |---|---|
 | A builder, and a team whose publishes go live without a review | the ui harness on its own stack, or the deployed app; signed in as James locally, or the builder role account on staging with every name prefixed and cleaned up |
-| AI steps on for the team | the script turns them on when they are off, as the builder may, and puts back what the team had. Run it one at a time with the other scripts that turn AI steps on |
+| AI steps on for the team | the script turns them on when they are off, as the builder may, and puts back what the team had. Nothing else runs beside it: the change ends every session signed in before it |
 
 ## Steps and expected results
 

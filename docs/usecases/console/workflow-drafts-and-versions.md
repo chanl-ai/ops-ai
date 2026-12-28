@@ -39,7 +39,7 @@ with no save state and no Publish.
 | 16 | The developer publishes the working copy in one call | Version 2 exists |
 | 17 | `opsai workflows save-copy`, then `diff` | The copy is saved; the diff names the changed step |
 | 18 | `opsai workflows publish --working-copy` | The next version is live with the change |
-| 20 | James publishes a change to the live New payee check workflow for review, Priya pauses the Payee checker agent its Check payee step runs, and Maya approves the review in Reviews | The error toast "Couldn’t record the decision on <review id>" says "Payee checker (uc-761) is paused. Resume it to publish."; the task stays open with Approve, and the live version does not change |
+| 20 | James publishes a change to the live New payee check workflow for review, Priya pauses the Payee checker agent its Check payee step runs, and Maya approves the review in Reviews | The error toast "Couldn’t record the decision on <review id>" says "Payee checker (uc-761) is paused. Resume it to publish."; the task stays open with Approve, and the live version does not change. Priya then resumes the agent on its page |
 | 21 | A developer exports the workflow to a file, edits and applies it, applies it again, then applies the file as it was before the first answer came | One new version; the second and third answer `unchanged` with that version |
 | 22 | The developer edits the same file and applies it, with no export between | The next version is stored and the file's `base` names it |
 | 23 | The developer edits the file and runs `opsai workflows save-copy` twice, each time once more as if the answer was lost | Every save exits 0 |
