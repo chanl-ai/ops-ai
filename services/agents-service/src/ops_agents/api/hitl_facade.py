@@ -31,14 +31,14 @@ from ops_store import isolation
 
 from ..store.cases import CaseStore
 from ..store.events import EventLog
-from ..store.graphs import RunJournal, ThreadRow
+from ..store.graphs import TOOLS_ALLOWED, RunJournal, ThreadRow
 from ..store.leases import LeaseHeldError
 from ..store.review_assignments import ReviewAssignments
 from ..store.review_sources import ReviewSources
 from ..store.reviews import DecisionOut, ReviewStore
 from ..store.timers import TimerStore
 from . import engine_reviews, publish_reviews
-from .agent_input import TOOLS_ALLOWED, sent_to_agent
+from .agent_input import sent_to_agent
 from .agent_registry import ReviewPolicy, ReviewView, registry
 from .auth import (
     Principal,

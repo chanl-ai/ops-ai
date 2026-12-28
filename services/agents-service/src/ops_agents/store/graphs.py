@@ -7,7 +7,7 @@ Column types are the portable ones (JSON, not JSONB) so the API tests run on SQL
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Final, cast
 
 import sqlalchemy as sa
 import sqlalchemy.exc
@@ -97,6 +97,10 @@ graph_runs = sa.Table(
     sa.Column("team_id", sa.String(64), nullable=False),
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
+
+
+# A thread's meta: the writes "Allow for this chat" was answered for on a repeated approval.
+TOOLS_ALLOWED: Final = "toolsAllowed"
 
 
 class RunThread(BaseModel):

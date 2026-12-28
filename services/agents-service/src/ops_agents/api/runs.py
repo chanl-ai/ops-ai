@@ -21,9 +21,9 @@ from ops_store import isolation
 from ops_store.isolation import Isolation
 
 from ..store.events import EventLog
-from ..store.graphs import GraphStore, ThreadRow
+from ..store.graphs import TOOLS_ALLOWED, GraphStore, ThreadRow
 from ..store.leases import Heartbeat, Leases
-from .agent_input import TOOLS_ALLOWED, as_recorded, is_agent_graph, sent_to_agent
+from .agent_input import as_recorded, is_agent_graph, sent_to_agent
 from .deps import Runtime
 from .event_log import designed_type
 from .run_person import running_for

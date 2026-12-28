@@ -39,7 +39,7 @@ from ops_service_kit.listing import ListQuery
 from ops_service_kit.narrow import an_object, json_object
 from ops_store import isolation
 
-from ...store.graphs import StoredThread
+from ...store.graphs import TOOLS_ALLOWED, StoredThread
 from ...store.leases import LeaseHeldError
 from ...store.thread_list import threads_page
 from .. import hitl_facade
@@ -744,6 +744,7 @@ async def publish_version(rt: Rt, me: Me, name: str, body: PublishInput) -> JSON
 SERVER_META = frozenset(
     {
         "startedBy",
+        TOOLS_ALLOWED,
         "askedBy",
         "agentId",
         "agentName",
