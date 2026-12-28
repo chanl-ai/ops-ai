@@ -75,10 +75,10 @@ the review reports `in_review` with the approvers so far.
 
 A chat that waits on its helper agent's review shows that review. The decision is made on the helper's thread and
 copied once to the asking thread, whole: the outcome, the reason, who decided and what was asked. When the process
-stops while the helper or the asking turn goes on, the sweeper takes up that run and the asking turn goes on, unless a
-person stopped it: then it ends. When it stops between the two, no run is left to take up: the chat keeps showing the
-review as open, and the same decision sent again, from Reviews or the chat, lets it go on. The helper's change is not
-sent again.
+stops while the helper or the asking turn goes on, the sweeper takes up that run and the asking turn goes on. An asking
+turn that a person stopped ends instead. When the process stops between the two, or a person stopped the helper, no run
+is left to take up: the chat keeps showing the review as open, and the same decision sent again, from Reviews or the
+chat, lets it go on. The helper's change is not sent again.
 
 ## SLA timers
 

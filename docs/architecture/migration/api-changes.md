@@ -234,7 +234,7 @@ that has not changed still gets the same answer.
 
 | Route | What changed | Before | After | What a caller must change | Old form works |
 |---|---|---|---|---|---|
-| `POST /v1/threads/{thread_id}/approvals` | a plan, and a chat that waits on its helper agent's change | an approval was asked of the tools service for the plan or for the question to the helper, and refused | a plan answers 409 `nothing_to_approve`, naming the decision route; for a helper's change the approval of that change is recorded | Decide a plan with `POST /reviews/{thread_id}/decision` | Yes |
+| `POST /v1/threads/{thread_id}/approvals` | a plan | an approval was asked of the tools service for the plan, and refused | 409 `nothing_to_approve`, naming the decision route | Decide a plan with `POST /reviews/{thread_id}/decision` | Yes |
 | `GET /reviews`, `GET /reviews/{thread_id}`, `GET /v1/overview`, `GET /v1/activity` | a decided change of a helper agent, on the chat that asked it | the chat's entry had no id, title or reason of its own, and the lists did not load with it | the decision as it was made: the outcome, the reason, who decided and what was asked | Nothing | Yes |
 | `POST /v1/threads` | `metadata.environment` | kept as sent | left out: the server writes there whether a started thread is a test or live | Use another key for your own value | No |
 | `PATCH /v1/widget/{deployment_id}/threads/{thread_id}/messages/{message_id}` | new route; the widget preflight allows `PATCH` | the embedded chat refused a rating itself | a widget session rates an answer in its own conversation; another person's is 404 | Nothing; new. `apps/embed` sends it | Yes |
