@@ -57,7 +57,7 @@ and opens no sign-in. Connecting is its own button, and the admin who turned the
 
 | Step | What happens |
 |---|---|
-| 1. On **Connected apps › Team setup**, press **Turn on** on the app's card. The app's page has the same button | An app that asks for something, such as a key or a place to sign in, opens the Turn on window. An app that asks for nothing, such as a template pack like Core or Website, turns on at once with no window, and its card reads Connected |
+| 1. On **Connected apps › Team setup**, press **Turn on** on the app's card. The app's page has the same button | An app that asks for something, such as a key or a place to sign in, opens the Turn on window. An app that asks for nothing, such as Website or a template pack like Core, turns on at once with no window, and its card reads Connected |
 | 2. For an app that asks where you sign in, such as Salesforce, pick the place: login.salesforce.com, test.salesforce.com, or your company's address (My Domain) typed as its host | The choice is saved on the app's auth config |
 | 3. Pick who signs in: **Everyone uses the team's login** or **Each person signs in** | Ops AI asks this once, when the app is first turned on |
 | 4. Keep **Give the team's assistant this app's read tools** ticked, or untick it. An app that only loads knowledge, such as Website, does not ask | The assistant gets the app's read tools when the app is saved |
@@ -74,6 +74,21 @@ If a member opens an app from **My connections** that the team has not turned on
 app's page.
 
 After turning the app on, a team admin connects the team's accounts. You can press **Add account** even before the app has any account, and the first account you add becomes the default.
+
+### Add a loading tool back
+
+A tool that only loads knowledge, such as Website's page tools, comes with its app and is not listed on the app's page. If
+your team took one out earlier, syncs, previews, pickers and watched folders still run with it while the app is on. A
+workflow step that names it is refused when you publish the workflow and when it runs. Turning the app off and on does
+not add the tool back.
+
+Someone who manages the team's apps adds it from the command line, with the app's id and the tool's name:
+
+```sh
+opsai apps add-tool plugin:opsai.web web_list_pages
+```
+
+The same call in the API is `POST /v1/apps/{app_id}/tools` with `{"tools": ["web_list_pages"]}`.
 
 ### Turn on a plugin's app
 

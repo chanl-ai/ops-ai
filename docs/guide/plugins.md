@@ -500,7 +500,9 @@ required or not (`ops_plugin_sdk.knowledge.loads_knowledge`; no field in the man
 sync, a preview, a picker or a watched folder, and runs for those while the app is on. Nobody is offered it: not for an
 agent or the assistant, not in the workflow editor, not on the team's MCP address, and the app's page does not list or
 count it. A workflow step or an outside caller that names one still runs it, with the rights they have. An agent or a
-skill that names one can be saved, but the agent is not handed the tool. To let agents use the same system, give the
+skill that names one can be saved, and a template that needs one can be installed, but the agent is not handed the
+tool. A workflow that names one is published only while the app is on and the tool is not taken out
+([how to add it back](apps-setup.md#add-a-loading-tool-back)). To let agents use the same system, give the
 plugin a tool that takes its own inputs: Salesforce's `list_articles` and `get_article`
 are named by a source, take no `source`, and stay tools for agents.
 
