@@ -454,11 +454,21 @@ async def test_a_search_stored_without_its_bases_is_not_sent_to_an_agent_held_to
 
 
 async def test_an_approved_change_is_sent_once_with_what_it_returned(desk: Desk) -> None:
+    desk.kb.answers = {"kb_people": WITHHOLDS}
+    desk.kb.passages = [{**WIRES, "text": f"{WIRES['text']} {'Limits reset at midnight. ' * 20}", "kbId": "kb_people"}]
+    desk.change(BRANCH, default_kb_ids=["kb_people"], limits=None)
     thread = await desk.chat(BRANCH)
+    await desk.say(thread, "What is the wire limit?", "It is $10,000 [1].")
+    desk.kb.passages = []
     asks = ToolCall("request_document", {"customerId": "CUS-4471", "document": "proof of address", "reason": "Moved"})
     await desk.say(thread, "Ask for proof of address", [asks])
     desk.model.then("It is sent.")
     await decide(desk.client, thread, "approved")
+    # The reply that goes on still holds the earlier passage, so it has the rules for reading one.
+    [went_on] = desk.model.requests
+    assert "shortened here" in question(went_on, "What is the wire"), went_on
+    assert "the person did not send it" in system_text(went_on), system_text(went_on)
+    assert "take back an earlier answer because the rest is not shown" in system_text(went_on), system_text(went_on)
     await desk.say(thread, "Is it sent?", "Yes.")
     [request] = desk.model.requests
     assert [name for name, _ in calls_in(request)] == [asks.name], calls_in(request)
