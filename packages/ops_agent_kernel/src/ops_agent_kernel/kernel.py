@@ -1405,9 +1405,22 @@ def _with_numbers(passages: list[Passage], result: Json, most: int | None = None
 
 # Passages of earlier searches are numbered up to here: a marker has two digits, and this turn's searches need theirs.
 EARLIER_NUMBERED = 60
-# How an earlier passage ends when only its start is kept: without it a model takes the start for all it had, and takes
-# back what it read in the rest.
+# What the instructions say of passages sent again beside an earlier question: without it a model tells the person that
+# it looked nothing up, or that they sent the passage.
+LOOKED_UP_HOW = (
+    "A <knowledge> block beside an earlier question holds what was looked up for you in the knowledge bases to answer "
+    "it; the person did not send it. Asked what you looked up, name the document and what you found there, and cite "
+    "it by its number."
+)
+# How an earlier passage ends when only its start is kept, and what the instructions then say of it: without them a
+# model takes the start for all it had, and takes back what it read in the rest.
 SHORTENED = "… (shortened here; the earlier answer was written from the whole passage)"
+SHORTENED_HOW = (
+    'A passage of an earlier question that ends with "(shortened here" shows only its start. You had the whole passage '
+    "when you wrote the answer that follows it, so what that answer says beyond the start was read there. Do not "
+    "correct, doubt or take back an earlier answer because the rest is not shown. When a new question needs the "
+    "rest, search again if you can, or say that you now have only the start."
+)
 
 
 def _said_before(transcript: list[TranscriptMessage], passages: list[Passage]) -> list[TranscriptMessage]:
@@ -2185,6 +2198,11 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             )
             digest = ctx.digest
             history, system_prompt, user_prompt = ctx.history, ctx.system_prompt, ctx.user_prompt
+            again = [s for m in req.transcript for s in m.sources if s.found]
+            if again:
+                system_prompt = f"{system_prompt}\n\n{LOOKED_UP_HOW}"
+            if any(len(s.snippet) >= CITED_CHARS for s in again):
+                system_prompt = f"{system_prompt} {SHORTENED_HOW}"
     except UnknownVariableError as e:
         yield finish("failed", "error", error=str(e))
         return
