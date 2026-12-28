@@ -26,6 +26,8 @@ from ops_contracts.chat import (
     ErrorEvent,
     PartEvent,
     StartEvent,
+    ToolEndEvent,
+    ToolStartEvent,
     WidgetEvent,
 )
 from ops_contracts.errors import run_error
@@ -89,7 +91,7 @@ async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[
                 else w
                 for w in m.widgets or []
             ]
-    messages = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
+    messages = [seen_by(me, hitl_facade.message_as_seen_by(me, m, row.team_id)) for m in messages]
     messages = [
         await plan_waits.message_as_seen_by(rt, me, row, m, later=messages[i + 1 :]) for i, m in enumerate(messages)
     ]
@@ -111,6 +113,8 @@ async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamE
         if card.state in ("pending", "awaiting_second"):
             card = card.model_copy(update={"can_decide": await hitl_facade.can_decide(rt, me, row.id)})
         return frame.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)})
+    if isinstance(frame, ToolStartEvent | ToolEndEvent):
+        return frame.model_copy(update={"call": seen_by(me, frame.call)})
     if isinstance(frame, PartEvent):
         return frame.model_copy(update={"part": await plan_waits.part_as_seen_by(rt, me, row, frame.part)})
     if isinstance(frame, DoneEvent):
