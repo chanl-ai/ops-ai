@@ -49,6 +49,7 @@
     ],
     "files-service": [
       "tests/test_isolation.py",
+      "tests/test_storage_settings.py",
       "tests/test_store.py"
     ],
     "kb-service": [

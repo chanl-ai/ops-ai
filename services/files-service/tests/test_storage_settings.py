@@ -128,16 +128,20 @@ async def test_a_credential_value_is_never_returned(client: Client, engine: Asyn
     for r in (put, listed, view):
         assert r.status_code == 200 and SECRET not in r.text and "AKIAEXAMPLE" not in r.text, r.text
     assert [x["name"] for x in listed.json()["data"]] == ["BANK_S3"]
-    async with engine.connect() as conn:
-        sealed = (
-            await conn.execute(sa.select(storage_credentials.c.sealed).where(storage_credentials.c.tenant_id == tenant))
-        ).scalar_one()
-        audit = [
-            r[0]
-            for r in await conn.execute(
-                sa.select(storage_settings_audit.c.detail).where(storage_settings_audit.c.tenant_id == tenant)
-            )
-        ]
+    # In the caller's workspace: SQL Server's row policy shows a connection with none no row.
+    with isolation.scope(tenant, "team_security"):
+        async with engine.connect() as conn:
+            sealed = (
+                await conn.execute(
+                    sa.select(storage_credentials.c.sealed).where(storage_credentials.c.tenant_id == tenant)
+                )
+            ).scalar_one()
+            audit = [
+                r[0]
+                for r in await conn.execute(
+                    sa.select(storage_settings_audit.c.detail).where(storage_settings_audit.c.tenant_id == tenant)
+                )
+            ]
     assert SECRET not in sealed and audit and all(SECRET not in d for d in audit)
     assert CredentialCipher(KEY).open(tenant, "BANK_S3", sealed)["secretAccessKey"] == SECRET
     with pytest.raises(ValueError, match="does not decrypt"):
