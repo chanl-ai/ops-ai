@@ -30,8 +30,9 @@ from ops_service_kit.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
 # The roles file's roster lines and the roster file have one owner, the staging seed.
-sys.path.insert(0, str(ROOT / "deploy" / "fly"))
+sys.path[:0] = [str(ROOT / "deploy" / "fly"), str(ROOT / "deploy" / "fly" / "staging")]
 import role_accounts  # noqa: E402
+import stg_env  # noqa: E402
 
 SEED = ROOT / "services" / "platform-service" / "seed"
 # OPS_API_TOKENS moves the cache, so a use case keeps its tokens apart from the developer's.
@@ -169,7 +170,7 @@ def _staging_file(name: str) -> dict[str, str]:
 def addresses(env: str) -> dict[str, str]:
     """Each service's base URL: the local stack's ports, or staging's one origin with /api/<service>."""
     if env == "staging":
-        app = os.environ.get("STG_APP") or _staging_file("staging.env").get("STG_APP")
+        app = stg_env.load().get("STG_APP")
         if not app:
             raise Refused("api: STG_APP is not set in ~/.config/ops-ai/staging.env")
         return {svc: f"https://{app}.fly.dev/api/{svc}" for svc in PORTS}

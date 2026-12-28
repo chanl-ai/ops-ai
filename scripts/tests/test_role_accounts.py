@@ -152,6 +152,7 @@ def roles_file(tmp: Path, monkeypatch: pytest.MonkeyPatch, roles: dict[str, str]
     for role, password in roles.items():
         lines += [f"STG_ROLE_{role.upper()}_EMAIL={role}@x", f"STG_ROLE_{role.upper()}_PASSWORD={password}"]
     (tmp / "staging-roles.env").write_text("\n".join(lines) + "\n")
+    (tmp / "staging.env").write_text("STG_APP_PREFIX=stub\nSTG_APP=stub\nSTG_DB_APP=stub-db\n")
     monkeypatch.setenv("OPS_STAGING_CONFIG", str(tmp))
 
 
