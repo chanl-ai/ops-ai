@@ -23,7 +23,6 @@ mkdir -p "$BIN" "$SVC" "$BOX/pg-run"
 
 MAILPIT_VERSION=1.27.0
 GREENMAIL_VERSION=2.1.3
-CADDY_VERSION=2.10.2
 
 step() { STEP_AT=$SECONDS; printf '[box] %s\n' "$*"; }
 done_step() { printf '[box]   %ss\n' "$((SECONDS - STEP_AT))"; }
@@ -64,9 +63,6 @@ fetch "https://repo1.maven.org/maven2/com/icegreen/greenmail-standalone/$GREENMA
 if [ ! -x "$BIN/mailpit" ]; then
   curl -fsSL "https://github.com/axllent/mailpit/releases/download/v$MAILPIT_VERSION/mailpit-linux-amd64.tar.gz" | tar -xz -C "$BIN" mailpit
 fi
-if [ ! -x "$BIN/caddy" ]; then
-  curl -fsSL "https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION/caddy_${CADDY_VERSION}_linux_amd64.tar.gz" | tar -xz -C "$BIN" caddy
-fi
 done_step
 
 # ---- the checkout ----------------------------------------------------------------------------------------------
@@ -106,6 +102,32 @@ if [ "$({ "$BIN/opa" version 2>/dev/null || true; } | sed -n 's/^Version: //p')"
 fi
 done_step
 
+step "caddy"
+# The version the image ships, so a box routes as a deployment does; a box that has another one replaces it, with a
+# release file that matches the release's own checksum list.
+install_caddy() {
+  CADDY_VERSION=$(sed -n 's/^FROM .*caddy:\([0-9][0-9.]*\)\(@sha256:[0-9a-f]*\)\{0,1\} AS caddy-image$/\1/p' deploy/fly/Dockerfile)
+  [ -n "$CADDY_VERSION" ] || die "deploy/fly/Dockerfile names no caddy-image version"
+  [ "$({ "$BIN/caddy" version 2>/dev/null || true; } | awk '{print $1}')" != "v$CADDY_VERSION" ] || return 0
+  local release=https://github.com/caddyserver/caddy/releases/download/v$CADDY_VERSION
+  local tar=caddy_${CADDY_VERSION}_linux_amd64.tar.gz new
+  # One folder, emptied first, so a download that failed leaves no more than that behind.
+  new=$BOX/caddy.new
+  rm -rf "$new"
+  mkdir "$new"
+  curl -fsSL "$release/$tar" -o "$new/$tar"
+  curl -fsSL "$release/caddy_${CADDY_VERSION}_checksums.txt" -o "$new/sums"
+  if ! (cd "$new" && awk -v f="$tar" '$2 == f' sums | shasum -a 512 -c --status -); then
+    rm -rf "$new"
+    die "$tar does not match the release's checksum; the caddy in $BIN is left as it was"
+  fi
+  tar -xzf "$new/$tar" -C "$new" caddy
+  mv "$new/caddy" "$BIN/caddy"
+  rm -rf "$new"
+}
+install_caddy
+done_step
+
 step "install"
 # pnpm comes from the version package.json pins; the shim goes beside the other box programs, since the box's global npm
 # directory is not on a login shell's PATH.
@@ -129,7 +151,8 @@ make -s plugins-sync >"$BOX/plugins.log" 2>&1 || { tail -15 "$BOX/plugins.log" >
 done_step
 
 # ---- side services, kept by the box so they come back after a sleep -------------------------------------------
-# The side services' host names are written by scripts/box-standin-address.sh, which sprite-lane.sh runs before this.
+# The side services' host names are written by scripts/box-standin-address.sh, which sprite-lane.sh runs before this and
+# the box runs itself at each start (the standin-address service below).
 BOX_IP=$(hostname -I | awk '{print $1}')
 [ -n "$BOX_IP" ] || die "the box has no address"
 
@@ -160,6 +183,10 @@ wait_port() { # host port seconds
 }
 
 step "side services"
+# A restart writes a fresh /etc/hosts and drops the second address. The service stays up once it has run, so it is not
+# started again for having ended; before the checkout is there it fails and is tried again.
+define_service standin-address "bash $REPO/scripts/box-standin-address.sh
+exec sleep infinity"
 if [ "$EXTERNAL_DB" = 0 ]; then
   # A reset starts a new cluster: the service roles outlive a dropped database, and a role left by an earlier
   # generation keeps its old grants, so the services run into "permission denied" on the new tables.
@@ -217,7 +244,8 @@ exec $REPO/.venv/bin/python -m fake_bank $REPO/.run/fake-bank"
 # The routing Caddy (deploy/fly/Caddyfile) listens on 8082. The box's public address is open to anyone with the link, and
 # Fly's own sign-in would replace the app's Authorization header on every call, so a second Caddy on 8081 (--http-port)
 # is the gate: it admits only browsers holding the ops_box cookie, which /__box?key= sets. The key stays in $BOX/key.
-define_service console-proxy "export OPS_PUBLIC_PORT=8082
+define_service console-proxy "# caddy $CADDY_VERSION
+export OPS_PUBLIC_PORT=8082
 exec caddy run --config $REPO/deploy/fly/Caddyfile --adapter caddyfile"
 cat >"$BOX/Caddyfile" <<'GATE'
 {
@@ -252,7 +280,8 @@ GATE
 if [ ! -s "$BOX/key" ]; then (umask 077; openssl rand -hex 24 >"$BOX/key"); fi
 chmod 600 "$BOX/key"
 SERVICE_ARGS="--http-port 8081" # The checksum line makes a changed gate file restart the service; define_service compares only the script.
-define_service proxy "# $(cksum <"$BOX/Caddyfile")
+define_service proxy "# caddy $CADDY_VERSION
+# $(cksum <"$BOX/Caddyfile")
 export BOX_KEY=\$(cat $BOX/key)
 exec caddy run --config $BOX/Caddyfile --adapter caddyfile"
 for p in 8181 1025 3025 8745 8082 8081; do wait_port 127.0.0.1 "$p" 60 || wait_port "$BOX_IP" "$p" 5; done

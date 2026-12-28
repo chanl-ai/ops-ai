@@ -279,7 +279,7 @@ only against a local stack. A chat that saves really writes to the org, so use a
 | `make builder-watch` | One row per worktree under `ops-ai-worktrees`: branch, minutes since the last commit, uncommitted files, processes whose working directory is in it, and a state: `running`, `dirty`, `ok` or `stalled` (uncommitted changes, no commit for `STALL_MIN` minutes, default 30, and no process). Exit 1 when any is stalled | `WATCH=<seconds>` prints only the rows whose processes, uncommitted count or state changed; `WORKTREES=<dir>` another folder |
 | `make migration` | A new Alembic revision whose id starts with the UTC minute (`20261122_1405_add_cases`), in the chain of `SVC` (default `agents`). Revisions already in the chains keep their ids; `scripts/check_migration_heads.py` still refuses a chain with two heads | `NAME`, `SVC` |
 
-`scripts/ci_steps.py --check`, in `make checks`, fails when ci.yml and the twin list disagree; `scripts/ci_local.py --self-test` plants a failing job and sees it reported red.
+`scripts/ci_steps.py --check`, in `make checks`, fails when ci.yml or an action and the twin list disagree; `scripts/ci_local.py --self-test` plants a failing job and sees it reported red.
 
 ### Test databases
 

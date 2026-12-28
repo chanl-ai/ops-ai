@@ -1,5 +1,5 @@
 {
-  "_note": "Per job in .github/workflows/ci.yml, each run: step (its name, else its first command line) and either the local command that is its twin or a no_local_twin reason. `make ci-local` (scripts/ci_local.py) runs the twins; `make checks` (scripts/ci_steps.py --check) fails when this file and ci.yml disagree.",
+  "_note": "Per job in .github/workflows/ci.yml, and per action under .github/actions, each run: step (its name, else its first command line; no two alike in one job or action) and either the local command that is its twin or a no_local_twin reason. `make ci-local` (scripts/ci_local.py) runs the twins; `make checks` (scripts/ci_steps.py --check) fails when this file, ci.yml and the actions disagree.",
   "jobs": {
     "plan": [
       {"step": "Warn when an older pull request edits the same CI file", "no_local_twin": "Lists the open pull requests and their files on GitHub and only warns; `uv run pytest scripts/tests/test_pr_flow.py` proves the warning."},
@@ -100,8 +100,8 @@
     "setup": [
       {"step": "image=${ImageVersion:-$( (. /etc/os-release 2>/dev/null && echo \"$ID-$VERSION_ID\") || uname -sr | tr ' ' '-')}", "no_local_twin": "Names the runner image for a cache key, which a local run has none of."},
       {"step": "echo \"OPS_MSSQL_DEB_CACHE=$(realpath -m ~/.cache/mssql-driver)\" >> \"$GITHUB_ENV\"", "no_local_twin": "Sets where the runner caches the SQL Server driver packages."},
-      {"step": "uv sync --frozen --all-packages --all-groups --quiet", "twin": "uv sync --frozen --all-packages --all-groups --quiet"},
-      {"step": "pnpm install --frozen-lockfile", "twin": "pnpm install --frozen-lockfile"},
+      {"step": "uv sync --frozen --all-packages --all-groups --quiet", "no_local_twin": "Sets up a clean runner; a machine that runs ci-local has this from `make install`."},
+      {"step": "pnpm install --frozen-lockfile", "no_local_twin": "Sets up a clean runner; a machine that runs ci-local has this from `make install`."},
       {"step": "pnpm --filter @ops-ai/usecase-runner exec playwright install chromium", "no_local_twin": "Sets up a clean runner; a machine that runs ci-local has this from `make install`."},
       {"step": "pg=$(docker ps -q --filter \"publish=5477\")", "no_local_twin": "Raises the connection limit of the runner's throwaway test database; `make db-up` sets up the local one."},
       {"step": "scripts/retry-network.sh -t 120 -l \"apt update\" -- sudo apt-get update -qq", "no_local_twin": "Installs system packages on the runner; a local machine gets them from its own package manager."},
