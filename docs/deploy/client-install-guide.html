@@ -1696,9 +1696,11 @@ the 300 seconds the gateway reserves for a call.</p>
 message. A program that reads the raw stream should take the token counts from the last piece that carries them and the
 end from the first <code>finish_reason</code>.</p>
 <p>A setting for the model is a field of the request itself, beside <code>messages</code>, where it is fitted to the alias&#39;s model.
-A request that carries an <code>extra_body</code> field, whatever its value, is refused with 400 <code>validation_failed</code> before the
-provider is called; the message names the fields it held and none of their values. An OpenAI client&#39;s <code>extra_body</code>
-argument is not affected: the client writes what it holds into the request as fields of their own.</p>
+A request that carries an <code>extra_body</code>, <code>extra_headers</code>, <code>extra_query</code> or <code>timeout</code> field, whatever its value, is
+refused with 400 <code>validation_failed</code> before the provider is called; the message names the field, and the fields an
+<code>extra_body</code> held, and no value. These are arguments of the OpenAI client, which is not affected: it writes what
+<code>extra_body</code> holds into the request as fields of their own and sends the others as headers, a query string and its
+own wait.</p>
 <h3 id="models-data-sensitivity">Data sensitivity</h3>
 <p>Each alias version is cleared for one level: public, internal, confidential or restricted. A call may name the level of
 the data it carries, and the gateway refuses the call when the alias is not cleared for that level. The same applies to
@@ -2482,7 +2484,7 @@ code. Read the area your use case touches, then start with the <a href="https://
 <tr><td>Versioned aliases over any OpenAI-compatible endpoint, with prices and clearance</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Model keys per caller with budgets, tenant shares, rate limits, expiry and rotation</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>A metadata-only call log</td><td><span class="b b-ok">Built</span></td></tr>
-<tr><td>Sending a call again when the provider reports it did not process it, with a 240 second deadline, and a refusal of a request that carries an <code>extra_body</code> field</td><td><span class="b b-ok">Built</span> for OpenAI-compatible connections (<a href="#models-retries">Models</a>)</td></tr>
+<tr><td>Sending a call again when the provider reports it did not process it, with a 240 second deadline, and a refusal of a request that carries an <code>extra_body</code>, <code>extra_headers</code>, <code>extra_query</code> or <code>timeout</code> field</td><td><span class="b b-ok">Built</span> for OpenAI-compatible connections (<a href="#models-retries">Models</a>)</td></tr>
 <tr><td>A data sensitivity gate per alias</td><td><span class="b b-part">Partial</span> the gate is built; callers do not yet mark each call&#39;s level</td></tr>
 <tr><td>A console page for connections and aliases</td><td><span class="b b-ok">Built</span> Settings › Workspace › Models</td></tr>
 <tr><td>Anthropic&#39;s own API, failover between providers</td><td><span class="b b-plan">Planned</span></td></tr>

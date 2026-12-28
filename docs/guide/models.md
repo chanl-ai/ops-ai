@@ -137,9 +137,11 @@ message. A program that reads the raw stream should take the token counts from t
 end from the first `finish_reason`.
 
 A setting for the model is a field of the request itself, beside `messages`, where it is fitted to the alias's model.
-A request that carries an `extra_body` field, whatever its value, is refused with 400 `validation_failed` before the
-provider is called; the message names the fields it held and none of their values. An OpenAI client's `extra_body`
-argument is not affected: the client writes what it holds into the request as fields of their own.
+A request that carries an `extra_body`, `extra_headers`, `extra_query` or `timeout` field, whatever its value, is
+refused with 400 `validation_failed` before the provider is called; the message names the field, and the fields an
+`extra_body` held, and no value. These are arguments of the OpenAI client, which is not affected: it writes what
+`extra_body` holds into the request as fields of their own and sends the others as headers, a query string and its
+own wait.
 
 ## Data sensitivity
 
