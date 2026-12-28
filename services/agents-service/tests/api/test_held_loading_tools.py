@@ -1,21 +1,27 @@
 """A tool that only loads knowledge, held by an agent, a skill or a workflow, by failure mode: what holds one is refused
-when it is saved or published, its run is handed the tool, and an agent that does not hold one can be given it; and a
-workflow is published with a step whose call the team would be refused."""
+when it is saved or published, its run is handed the tool, and an agent that does not hold one can be given it; a
+workflow is published with a step whose call the team would be refused; and a template
+that needs its app's own loading tool cannot be installed or updated."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import httpx
+import pytest
 
 from ops_agents.activities.tool_directory import CatalogTools, OperationRef, ToolDirectory, ToolsOperations, grants_for
 from ops_agents.store.tenancy import current_tenant
 from ops_identity import ServiceClient, dev_service_signer
 from ops_service_kit.settings import Settings
+from tests.conftest import scripted_model
 
 from ..conftest import SEED, FakeGraphModels, empty_engine, started
 from ..saves import save_agent, save_skill_draft
+from .role_app import ok, role_app
 from .test_engine_working_copy import WF, _publish, _published, _save, basic  # pyright: ignore[reportPrivateUsage]
+from .test_template_install import AGENT, SOURCE, TOOLS, wire
+from .test_template_update import OPS, SKILL, store
 
 LOADS = "lookup_account"
 FRAUD = "ag_fraud"
@@ -98,3 +104,32 @@ async def test_what_already_holds_a_loading_tool_still_saves_and_publishes_and_n
 
         given = await save_agent(c, "ag_branch", {"toolIds": ["lookup_customer", LOADS]})
         assert (given.status_code, given.json()["error"]["code"]) == (422, "spec_invalid"), given.text
+
+
+@pytest.mark.parametrize("kind", ["agent", "skill"])
+async def test_a_template_that_needs_its_apps_loading_tool_is_installed_and_updated(kind: str) -> None:
+    async with role_app(scripted_model()) as c:
+        rt = store(c)
+        listed: dict[str, Any] = {**{"agent": cast(dict[str, Any], AGENT), "skill": SKILL}[kind]}
+        listed |= {"requires": {"tools": [LOADS, TOOLS[0]], "bind": []}}
+
+        def shipped(template: dict[str, Any]) -> None:
+            wire(c, [template])
+            rt.tool_directory = Offered(rt.tool_directory)
+
+        shipped(listed)
+        r = await c.post(f"/v1/resources/{SOURCE}:{listed['id']}/copies", json={}, headers=OPS)
+        made = ok(r, 201)["copy"]["recordId"]
+
+        async def held() -> list[str]:
+            if kind == "agent":
+                return ok(await c.get(f"/v1/agents/{made}", headers=OPS))["toolIds"]
+            return [t["toolId"] for t in ok(await c.get(f"/v1/skills/{made}", headers=OPS))["content"]["tools"]]
+
+        assert await held() == [LOADS, TOOLS[0]]
+        later = {"version": listed["version"] + 1, "digest": "9" * 64}
+        shipped(listed | later | {"requires": {"tools": [LOADS, *TOOLS], "bind": []}})
+        url = f"/v1/resources/{SOURCE}:{listed['id']}/copies/{made}/update"
+        review = ok(await c.get(url, headers=OPS))
+        ok(await c.post(url, json={"expect": review["expect"]}, headers=OPS))
+        assert await held() == [LOADS, *TOOLS]

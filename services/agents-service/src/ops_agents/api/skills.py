@@ -97,11 +97,14 @@ class _TeamSkills:
         ]
 
 
-async def check_content(rt: Runtime, fields: Json, *, skill_id: str | None = None, team_id: str = "") -> Json:
+async def check_content(
+    rt: Runtime, fields: Json, *, skill_id: str | None = None, team_id: str = "", brought: JsonList | None = None
+) -> Json:
     """A version's content, normalised; refused when the model could never choose it, it names a tool the directory
     does not offer, or its steps could not run. The tools are kept as references with the directory's names and
     access. `skill_id` is the skill being saved (None for a new one) and `team_id` the team that owns it: a step may
-    run only another published skill of that team."""
+    run only another published skill of that team. `brought`: the tools a template needs that only load knowledge, each
+    as a version keeps it; they stand though nobody is offered them, as those the saved skill holds do."""
     name = tidy(str(fields.get("name") or ""))
     loading = str(fields.get("loading") or "on_match")
     use_when = str(fields.get("useWhen") or "").strip()
@@ -165,7 +168,8 @@ async def check_content(rt: Runtime, fields: Json, *, skill_id: str | None = Non
     if any(t not in offered for t in tool_ids):
         # A tool offered moments ago is not in the list kept for 30 s: ask once more before refusing it.
         offered = {t["id"]: t for t in await known_tools(rt, fresh=True)}
-    held = {str(t["toolId"]): t for t in cast(list[Json], fields.get("tools") or [])} if skill_id else {}
+    saved = cast(list[Json], fields.get("tools") or []) if skill_id else []
+    held = {str(t["toolId"]): t for t in [*saved, *cast(list[Json], brought or [])]}
     for t, loads in (await held_loading(rt, [t for t in tool_ids if t in held], offered)).items():
         # Kept with the name and module it was saved under, as the offer no longer names them.
         kept = held[t]

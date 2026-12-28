@@ -71,7 +71,7 @@ from .agents import require_known_alias
 from .engine import DefinitionInput, create_definition, definitions
 from .skills import SkillCreateInput
 from .template_types import OfferedTemplate
-from .tool_catalog import known_tools
+from .tool_catalog import held_loading, known_tools
 
 router = APIRouter(prefix="/v1/templates")
 # Add to team in the screen's words: a resource is an agent, skill or workflow an app brings, copied into the
@@ -486,11 +486,19 @@ def _spec_of(t: OfferedTemplate, name: str, model: str, tools: list[str], bases:
     return cast(Json, spec)
 
 
+async def _loading_needed(rt: Runtime, t: OfferedTemplate) -> list[str]:
+    """The tools the template needs that only load knowledge. They are offered to nobody, so the copy holds them because
+    its template does: no run of an agent is handed one."""
+    wanted = list(t["requires"]["tools"])
+    offered = {x["id"] for x in await known_tools(rt, fresh=True)} if wanted else set[str]()
+    return list(await held_loading(rt, wanted, offered))
+
+
 async def _make_agent(rt: Runtime, me: Principal, team: str, t: OfferedTemplate, body: InstallInput) -> str:
     """The agent create route's spec, through its checks: the tools offered to the team (400 `unknown_tool`), the
     team's knowledge bases (422 `unknown_knowledge_base`) and a served model alias (422 `unknown_model_alias`)."""
     b = t.get("body") or {}
-    tools = await agent_routes.checked_tools(rt, list(t["requires"]["tools"]), [])
+    tools = await agent_routes.checked_tools(rt, list(t["requires"]["tools"]), await _loading_needed(rt, t))
     await agent_routes.check_knowledge(rt, body.knowledge_bases, [])
     model = body.model_alias or str(b.get("model") or "")
     await require_known_alias(rt, model)
@@ -524,7 +532,9 @@ async def _skill_content(rt: Runtime, team: str, t: OfferedTemplate | Json, name
             code="template_invalid",
             details={"fields": fields_wrong},
         ) from e
-    return await check_content(rt, fields.model_dump(by_alias=True))
+    # A template needs only its own app's tools (the plugin SDK checks it), so the app is each one's module.
+    brought: JsonList = [{"toolId": x, "name": x, "module": t["plugin"]["title"]} for x in await _loading_needed(rt, t)]
+    return await check_content(rt, fields.model_dump(by_alias=True), brought=brought)
 
 
 async def _make_skill(rt: Runtime, me: Principal, team: str, t: OfferedTemplate, body: InstallInput) -> str:
@@ -968,14 +978,14 @@ async def _newest_type(rt: Runtime, kind: str, record_id: str) -> tuple[Json, bo
 async def _template_body(rt: Runtime, team: str, kind: str, t: OfferedTemplate, yours: Json) -> Json:
     """The template's body now, made through the kind's create checks, with the copy's bindings in place."""
     if kind == "agent":
-        wanted = list(t["requires"]["tools"])
+        wanted, loading = list(t["requires"]["tools"]), await _loading_needed(rt, t)
         try:
-            tools = await agent_routes.checked_tools(rt, wanted, [])
+            tools = await agent_routes.checked_tools(rt, wanted, loading)
         except ValidationFailed as e:
             # The add check's refusal, as the update's 422: the request is well formed, and the template asks for a
             # tool the team cannot call (a plugin off for it, or one no longer offered). Nothing is saved.
             known = {x["id"] for x in await known_tools(rt, fresh=True)}
-            missing = [x for x in wanted if x not in known] or wanted
+            missing = [x for x in wanted if x not in known and x not in loading] or wanted
             raise Unprocessable(
                 f"{t['title']} version {t['version']} needs tools your team cannot call: {', '.join(missing)}. Turn on "
                 "the app that brings them, then take the update.",
