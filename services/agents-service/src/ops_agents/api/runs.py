@@ -23,7 +23,7 @@ from ops_store.isolation import Isolation
 from ..store.events import EventLog
 from ..store.graphs import GraphStore, ThreadRow
 from ..store.leases import Heartbeat, Leases
-from .agent_input import as_recorded, is_agent_graph, sent_to_agent
+from .agent_input import TOOLS_ALLOWED, as_recorded, is_agent_graph, sent_to_agent
 from .deps import Runtime
 from .event_log import designed_type
 from .run_person import running_for
@@ -195,6 +195,19 @@ async def _in_thread_team(row: Json, events: AsyncGenerator[Json]) -> AsyncGener
             await task
 
 
+def with_allowed(row: Json, graph_input: Any) -> Any:
+    """`graph_input` with the writes the thread's row keeps as allowed, for a turn of an agent's graph."""
+    tools = cast(Json, row.get("meta") or {}).get(TOOLS_ALLOWED)
+    if not tools or not is_agent_graph(str(row["graph"])):
+        return graph_input
+    if isinstance(graph_input, dict):
+        return cast(Json, graph_input) | {"tools_allowed": tools}
+    if isinstance(graph_input, Command):
+        update = cast(Json, graph_input.update or {}) | {"tools_allowed": tools}
+        return Command(resume=graph_input.resume, update=update)
+    return graph_input
+
+
 async def execute(
     rt: Runtime, row: Json, graph: Any, *, graph_input: Any, run_id: str, kind: str
 ) -> AsyncGenerator[Json]:
@@ -259,6 +272,7 @@ async def _execute(
     elif sent_to_agent(row):
         answer = graph_input.resume if isinstance(graph_input, Command) else None
         graph_input = Command(resume=answer, update=as_recorded(row))
+    graph_input = with_allowed(row, graph_input)
     events: list[Json] = []
     status = "error"
     heartbeat = Heartbeat(leases, thread_id, run_id)

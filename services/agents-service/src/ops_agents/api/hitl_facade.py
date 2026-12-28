@@ -38,7 +38,7 @@ from ..store.review_sources import ReviewSources
 from ..store.reviews import DecisionOut, ReviewStore
 from ..store.timers import TimerStore
 from . import engine_reviews, publish_reviews
-from .agent_input import sent_to_agent
+from .agent_input import TOOLS_ALLOWED, sent_to_agent
 from .agent_registry import ReviewPolicy, ReviewView, registry
 from .auth import (
     Principal,
@@ -904,7 +904,7 @@ HELPER_APPROVAL = "helperApprovalId"
 
 def _decider_fields(row: Json, payload: Json) -> Json:
     """`requester` is kept because the thread's row names whoever sent its latest message, by then maybe another."""
-    kept = {k: payload[k] for k in ("ask_first", "requested_by", "reviewer_role") if payload.get(k) is not None}
+    kept = {k: payload[k] for k in ("ask_first", "requested_by", "reviewer_role", "tool") if payload.get(k) is not None}
     return {**kept, "requester": requester_of(row, payload)}
 
 
@@ -1499,6 +1499,11 @@ async def decide(
         asked = None if current else cast(str | None, step.get("requester"))
         await check_thread_decider(rt, approver, row, step, [], requester=asked)
         _check_same(recorded, decision)
+        # "Allow for this chat" on a card approved elsewhere: later turns of this chat stop asking for that app too.
+        if for_chat and recorded.decision == "approved" and step.get("ask_first") and step.get("tool"):
+            kept = cast(list[JsonValue], cast(Json, row.get("meta") or {}).get(TOOLS_ALLOWED) or [])
+            tools: list[JsonValue] = list(dict.fromkeys([*kept, str(step["tool"])]))
+            await graph_store(rt).merge_meta(thread_id, {TOOLS_ALLOWED: tools}, updated_at=now_iso())
         if recorded.resumed_at is None and current:
             await _resume(rt, thread_id, recorded)
         return await get_review(rt, thread_id)

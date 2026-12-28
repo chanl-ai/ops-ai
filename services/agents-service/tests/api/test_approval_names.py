@@ -7,6 +7,7 @@
 - a helper that stops a second time is decided under the step it waits on now;
 - a late decision, overtaken between its read and its write, is answered as already decided;
 - the approval route and the card's own route take the name too;
+- "Allow for this chat" is kept when the approval it came with is a repeat.
 """
 
 from __future__ import annotations
@@ -285,3 +286,15 @@ async def test_the_cards_own_route_takes_the_step_the_caller_holds(chat: AsyncCl
     repeat = await chat.post(url, json={"type": "approve", "approvalId": first}, headers=JAMES)
     assert repeat.status_code == 200, repeat.text
     assert await _states(chat, JAMES, thread) == ["approved", "pending"]
+
+
+async def test_allow_for_this_chat_is_kept_on_a_repeated_approval(chat: AsyncClient) -> None:  # noqa: F811
+    thread, card, _ = await _ask(chat, JAMES)
+    assert card is not None
+    first = str(card["approvalId"])
+    assert (await _decide(chat, JAMES, thread, first)).status_code == 200
+    repeat = await _decide(chat, JAMES, thread, first, forChat=True)
+    assert repeat.status_code == 200, repeat.text
+    _, again, _ = await _ask(chat, JAMES, thread)
+    assert again is None, again
+    assert (await _calls(chat, JAMES, thread)).count("success") == 2

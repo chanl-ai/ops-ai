@@ -171,6 +171,8 @@ class AgentState(TypedDict):
     # The apps the person answered "Allow for this chat" for (module id, else server name): kept by the thread's
     # checkpoint, so later turns of this chat only stop asking before their changes.
     writes_allowed: NotRequired[list[str]]
+    # Writes this chat was allowed to make on an approval that was repeated; their apps are asked about no more.
+    tools_allowed: NotRequired[list[str]]
     # Set by a chat run: the settings the override resolver allowed for this turn, and the raw overrides it
     # resolved them from, kept on the run as they were sent.
     settings: NotRequired[Json | None]
@@ -409,12 +411,15 @@ def build(
 
     async def asked(state: AgentState, grants: list[ToolGrant], allowed: list[str] | None = None) -> list[ToolGrant]:
         """The grants with each write its app asks the person about made to pause (ask_first)."""
+        catalog = await operations()
+        kept = state.get("tools_allowed") or []
+        apps = [app_of(o) for o in catalog if o.name in kept]
         return ask_first(
             grants,
-            await operations(),
+            catalog,
             person=state.get("requested_by"),
             live=turn_environment(state) == LIVE,
-            allowed=[*(state.get("writes_allowed") or []), *(allowed or [])],
+            allowed=[*(state.get("writes_allowed") or []), *apps, *(allowed or [])],
         )
 
     async def approval(state: AgentState) -> Json:

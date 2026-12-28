@@ -63,6 +63,10 @@ def as_recorded(row: Json) -> Json:
     return {**dict.fromkeys(f for f in OF_ONE_TURN if f not in _KEPT), "requested_by": requester_in_record(row)}
 
 
+# A thread's meta: the writes "Allow for this chat" was answered for on a repeated approval.
+TOOLS_ALLOWED: Final = "toolsAllowed"
+
+
 def turn_input(graph: str, given: Json, *, person: str, sent_at: object = None) -> Json:
     """The graph's input: the caller's fields, and the two the server knows. `person` is who sent the run, empty for a
     key; `sent_at` is the time a recovered run first had, the server's clock when there is none."""
