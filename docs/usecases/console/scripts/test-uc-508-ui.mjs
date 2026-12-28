@@ -99,13 +99,19 @@ await withUiStack(
           const task = await json(await fetch(`${agents}/reviews/${encodeURIComponent(reviewId)}`, { headers: maya }));
           const preview = (task?.task?.regions ?? []).find((r) => r.region === 'write_preview')?.data ?? {};
           await mayaPage.goto(`${consoleUrl}/reviews/${encodeURIComponent(reviewId)}`, { waitUntil: 'domcontentloaded' });
-          await mayaPage.getByTestId('task-body').waitFor({ timeout: 60_000 });
-          const body = (await mayaPage.getByTestId('task-body').innerText()).replace(/\s+/g, ' ');
+          await mayaPage.getByTestId('task-decide').waitFor({ timeout: 60_000 });
+          // The panel's question says the change in a sentence; the task under it shows the fields the question does not.
+          const body = (await mayaPage.getByTestId('decision-panel').innerText()).replace(/\s+/g, ' ');
           await mayaPage.screenshot({ path: join(SHOTS, 'human-task-1280.png'), fullPage: true });
+          // A task with evidence draws it beside the panel; its words are the person's too.
+          const evidence = (await mayaPage.getByTestId('evidence-pane').allInnerTexts()).join(' ');
           const labels = (preview.fields ?? []).map((f) => f.label);
+          // As the page compares them: spacing, case and a number's commas and empty decimals aside.
+          const plain = (v) => String(v).replace(/\s+/g, ' ').replace(/,/g, '').replace(/\.0+(?!\d)/g, '').toLowerCase();
+          const said = (v) => plain(body).includes(plain(v));
           check(
             "3 Maya's Human Task says what the hold changes in the operation's words",
-            labels.length > 0 && !!preview.sentence && !labels.some((l) => NAMES.test(l) || l.includes('_')) && !NAMES.test(body),
+            labels.length > 0 && !!preview.sentence && said(preview.sentence) && preview.fields.every((f) => said(f.value)) && !labels.some((l) => NAMES.test(l) || l.includes('_')) && !NAMES.test(`${body} ${evidence}`),
             { labels, sentence: preview.sentence, body: body.slice(0, 600) },
           );
         } finally {
@@ -139,10 +145,6 @@ await withUiStack(
         const before = await json(await fetch(`${agents}/v1/cases/${caseId}`, { headers: james }));
         const noted = await fetch(`${agents}/v1/cases/${caseId}/events`, { method: 'POST', headers: james, body: JSON.stringify({ kind: 'note', text: 'Called the customer about the hold.' }) });
         await page.goto(`${consoleUrl}/cases`, { waitUntil: 'domcontentloaded' });
-        // First response is one of the columns the table hides until a person shows it from View.
-        await page.getByRole('button', { name: 'View' }).click();
-        await page.getByRole('menuitemcheckbox', { name: /response/i }).click();
-        await page.keyboard.press('Escape');
         await shot('cases');
         const cell = page.locator('tr', { hasText: "Marcus Bell's account" }).getByTestId('case-response').first();
         await cell.waitFor({ timeout: 30_000 });

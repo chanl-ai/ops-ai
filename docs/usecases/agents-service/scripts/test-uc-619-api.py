@@ -186,6 +186,12 @@ def members(people: httpx.Client, who: dict[str, str]) -> dict[str, tuple[str, s
     return {str(m["email"]): (str(m["status"]), str(m["role"])) for m in got.get("data") or []}
 
 
+def member_id(people: httpx.Client, who: dict[str, str], email: str) -> str | None:
+    """The member id of `email`, read as the chat's card reads the addresses: from the team's people, as `who`."""
+    got = data(people.get("/v1/settings/members", params={"pageSize": 50}, headers=who)) or {}
+    return next((str(m["id"]) for m in got.get("data") or [] if m["email"] == email), None)
+
+
 def joined(people: httpx.Client, admin: dict[str, str], email: str, role: str) -> dict[str, Any]:
     """A person the admin invited on the Access page, who opened their link: their session, and their member id."""
     invited = people.post("/v1/settings/members/invite", json={"emails": [email], "role": role}, headers=admin)
@@ -255,9 +261,11 @@ def from_chat() -> None:
         given = sent.read()
         kept, named = tables_holding("inv_", "[A-Za-z0-9_-]{20}"), tables_holding("notInvited")
         check(
-            "8 the answer names the role and who was invited, and no service, chat or model request holds an invite's link",
-            answer.get("role") == "reviewer"
-            and len(answer.get("invited") or []) == 1
+            "8 the answer names the role and who was invited, by member id beside a masked email, and no service, chat or "
+            "model request holds an invite's link",
+            answer.get("role") == "Reviewer"
+            and [i.get("memberId") for i in answer.get("invited") or []] == [member_id(people, priya, email)]
+            and email not in json.dumps(call)
             and answer.get("notInvited") == []
             and "notInvited" in given
             and "inv_" not in given
@@ -280,9 +288,10 @@ def from_chat() -> None:
             return bearer(session, team)
 
         def refused(call: dict[str, Any]) -> bool:
-            """The Access page's own refusal of a person who may not invite, and nobody on the list."""
+            """The Access page's own refusal of a person who may not invite, in its words, and nobody on the list."""
             error = (call.get("output") or {}).get("error") or {}
-            return error.get("code") == "admin_required" and wanted not in members(people, priya)
+            said = "Your role cannot invite people to this team; an Admin can." in json.dumps(error)
+            return error.get("code") == "admin_required" and said and wanted not in members(people, priya)
 
         wanted = f"a.friend.{RUN}@harborpine.example"
         viewer = joined(people, priya, f"v.mensah.{RUN}@harborpine.example", "viewer")
@@ -335,11 +344,12 @@ def from_chat() -> None:
         thread, card = asked(api, priya, waiting, "viewer")
         answer = allowed(api, priya, thread, card).get("output") or {}
         # The chat keeps the answer with emails masked; the assistant's model reads them.
-        told = re.search(rf'{re.escape(waiting)}[\\"]*, *[\\"]*reason[\\"]*: *[\\"]*already_invited', sent.read())
+        told = re.search(rf"{re.escape(waiting)}[^}}]*was invited before and hasn't joined yet", sent.read())
         opened = people.post(f"/v1/invites/{first}/accept", json={"name": "Kofi Addo"})
         check(
             "13 a person already invited is skipped, the answer says so and where a link is had, and theirs still works",
-            [x.get("reason") for x in answer.get("notInvited") or []] == ["already_invited"]
+            [x.get("reason") for x in answer.get("notInvited") or []]
+            == ["was invited before and hasn't joined yet"]
             and told is not None
             and "choose their role again" in str(answer.get("link"))
             and opened.status_code == 200,

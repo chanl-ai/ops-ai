@@ -73,7 +73,9 @@ class Policies:
         if policy and policy.shown_on == "risk" and not self.risk_area():
             raise ValidationFailed(f"{key} is not a policy", code="policy_value")
         area, action = policy.changed_by if policy else ("settings", "manage")
-        await self.members.require_admin(actor, area, action, in_team=bool(policy and policy.held_in == "team"))
+        await self.members.require_admin(
+            actor, area, action, in_team=bool(policy and policy.held_in == "team"), doing="change this setting"
+        )
         if key == "requesterMayDecide":
             # Checked after the cell, so only someone who may change approval rules learns where it went.
             # Approve own requests is the Approvals · decide cell from 1.2.0; the stored value stays, false, for a

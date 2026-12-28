@@ -45,6 +45,8 @@ from .teams import Members
 
 # The membership roles a first SSO sign-in may give; admin is never one.
 JIT_ROLES = SIGNIN_ROLES
+# What a refusal says of the person who may not set up sign-in.
+CHANGE = "change how people sign in"
 
 
 # The replies below are what the routes send as they are (`ok()` writes the dict), so each key is in reply order.
@@ -354,12 +356,12 @@ class SignInSettings:
 
     async def read_metadata(self, actor: Actor, *, url: str | None, xml: str | None) -> MetadataReply:
         """What a provider's metadata says, for the admin to check before saving; saves nothing."""
-        await self.members.require_admin(actor, "settings", "manage")
+        await self.members.require_admin(actor, "settings", "manage", doing=CHANGE)
         return metadata_out(await self._reader().read(url, xml))
 
     async def refresh(self, actor: Actor, provider_id: str) -> ProviderReply:
         """Reads the provider's metadata URL now, as the daily watch does."""
-        await self.members.require_admin(actor, "settings", "manage")
+        await self.members.require_admin(actor, "settings", "manage", doing=CHANGE)
         p = await self.store.provider(actor.tenant_id, provider_id)
         if p is None or p.kind != "saml" or not p.config.get("metadataUrl"):
             raise NotFound("sign-in provider with a metadata URL")
@@ -376,27 +378,27 @@ class SignInSettings:
         return provider_out(p, self.public_url, self.console_url)
 
     async def list(self, actor: Actor) -> list[ProviderReply]:
-        await self.members.require_admin(actor, "settings", "view")
+        await self.members.require_admin(actor, "settings", "view", doing="see how people sign in")
         return [self._out(p) for p in await self.store.providers(actor.tenant_id)]
 
     async def secret_names(self, actor: Actor) -> list[str]:
         """The names a provider may give as `clientSecretRef`: the workspace's saved secrets, never their values."""
-        await self.members.require_admin(actor, "settings", "view")
+        await self.members.require_admin(actor, "settings", "view", doing="see how people sign in")
         return sorted(await self.secrets.names(actor.tenant_id))
 
     async def secrets_listed(self, actor: Actor) -> list[SecretReply]:
-        await self.members.require_admin(actor, "settings", "view")
+        await self.members.require_admin(actor, "settings", "view", doing="see how people sign in")
         return [_secret_out(r) for r in await self.secrets.listed(actor.tenant_id)]
 
     async def save_secret(self, actor: Actor, name: str, value: str) -> SecretReply:
         """Creates or replaces a secret a provider names; the value is sealed and never returned."""
-        await self.members.require_admin(actor, "settings", "manage")
+        await self.members.require_admin(actor, "settings", "manage", doing=CHANGE)
         saved = await self.secrets.save(actor.tenant_id, name, value, by=actor.user_id, request_id=actor.request_id)
         return _secret_out(saved)
 
     async def delete_secret(self, actor: Actor, name: str) -> None:
         """409 `secret_in_use` while a provider names it, so a sign-in never loses its secret by surprise."""
-        await self.members.require_admin(actor, "settings", "manage")
+        await self.members.require_admin(actor, "settings", "manage", doing=CHANGE)
         users = [
             p.id
             for p in await self.store.providers(actor.tenant_id)
@@ -414,7 +416,7 @@ class SignInSettings:
     async def verify_domain(self, actor: Actor, domain: str) -> ProviderReply:
         """Checks the claim's TXT record and marks it verified; 422 `domain_unverified` with what DNS held when the
         record is absent, 409 `domain_taken` when another workspace verified the domain first."""
-        await self.members.require_admin(actor, "settings", "manage")
+        await self.members.require_admin(actor, "settings", "manage", doing=CHANGE)
         claim = await self.store.claim(actor.tenant_id, domain)
         if claim is None:
             raise NotFound("sign-in domain")
@@ -444,7 +446,7 @@ class SignInSettings:
         return self._out(saved)
 
     async def save(self, actor: Actor, provider_id: str, body: Json) -> ProviderReply:
-        await self.members.require_admin(actor, "settings", "manage")
+        await self.members.require_admin(actor, "settings", "manage", doing=CHANGE)
         kind = str(body["kind"])
         config = self._config(kind, body, await self.secrets.names(actor.tenant_id))
         certificates = await self._certificates(config) if kind == "saml" else None
@@ -471,11 +473,11 @@ class SignInSettings:
         # Each team this provider sends people to adds members to it, so each takes that team's own right to add them.
         targets: set[str] = {str(r["team"]) for r in rules} | ({str(team)} if team else set[str]())
         for linked in sorted(targets):
-            if not await self.store.team_exists(actor.tenant_id, linked):
+            name = await self.store.team_name(actor.tenant_id, linked)
+            if name is None:
                 raise NotFound("team")
-            await self.members.require_admin(
-                Actor(actor.tenant_id, linked, actor.user_id, actor.request_id), "access", "create"
-            )
+            there = Actor(actor.tenant_id, linked, actor.user_id, actor.request_id)
+            await self.members.require_admin(there, "access", "create", doing=f"add people to {name}")
         if await self.store.verified_elsewhere(actor.tenant_id, domains):
             raise Conflict("Another workspace has verified one of these domains.", code="domain_taken")
         before = await self.store.provider(actor.tenant_id, provider_id)
@@ -524,7 +526,7 @@ class SignInSettings:
         return self._out(saved)
 
     async def delete(self, actor: Actor, provider_id: str) -> None:
-        await self.members.require_admin(actor, "settings", "manage")
+        await self.members.require_admin(actor, "settings", "manage", doing=CHANGE)
         await self._keep_a_way_in(await self.store.provider(actor.tenant_id, provider_id), False)
         gone = await self.store.delete_provider(
             actor.tenant_id, provider_id, actor=actor.user_id, at=_iso(datetime.now(UTC)), request_id=actor.request_id
