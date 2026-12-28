@@ -496,11 +496,35 @@ async def emptied(engine: AsyncEngine) -> None:
     the database is this make run's alone (make/env.mk), or this worker's copy of it in a parallel run, and each process
     runs one test at a time; the migrations seed no
     rows but their version tables, which are not in the metadata. A connection an earlier test left open in a
-    transaction would hold the truncate forever, so it waits 5 s and fails naming the lock."""
+    transaction would hold the truncate forever, so it waits 5 s and fails naming the lock. On SQL Server, where the
+    database is the test module's own, the rows of the tables it has are deleted with its row policies off."""
+    if engine.dialect.name == "mssql":
+        await _emptied_on_sql_server(engine)
+        return
     names = ", ".join(f'"{t.name}"' for t in [*metadata.sorted_tables, *engine_metadata.sorted_tables])
     async with engine.begin() as c:
         await c.execute(sa.text("set local lock_timeout = '5s'"))
         await c.execute(sa.text(f"truncate {names} restart identity cascade"))
+
+
+async def _emptied_on_sql_server(engine: AsyncEngine) -> None:
+    """A referenced table cannot be truncated there, so children first; and a delete without a tenant sees no row while
+    the policies hold."""
+    async with engine.begin() as c:
+        await c.execute(sa.text("SET LOCK_TIMEOUT 5000"))
+        found = await c.execute(
+            sa.text("SELECT SCHEMA_NAME(schema_id), name FROM sys.security_policies WHERE is_enabled = 1")
+        )
+        policies = [f"[{schema}].[{name}]" for schema, name in found.all()]
+        held = {str(name) for name in (await c.execute(sa.text("SELECT name FROM sys.tables"))).scalars()}
+        for policy in policies:
+            await c.execute(sa.text(f"ALTER SECURITY POLICY {policy} WITH (STATE = OFF)"))
+        for t in [*reversed(engine_metadata.sorted_tables), *reversed(metadata.sorted_tables)]:
+            if t.name in held:
+                await c.execute(t.delete())
+        for policy in policies:
+            await c.execute(sa.text(f"ALTER SECURITY POLICY {policy} WITH (STATE = ON)"))
+        await c.execute(sa.text("SET LOCK_TIMEOUT -1"))  # the pool hands this connection to the app next
 
 
 def stopped_clock(monkeypatch: pytest.MonkeyPatch, *modules: str) -> list[float]:
