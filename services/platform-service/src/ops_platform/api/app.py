@@ -876,7 +876,7 @@ def create_public_app(
         403 `admin_required`. The filters are declared here so a bad value is refused; ListQuery reads the same keys
         as its filters."""
         del builtin, can_decide_reviews
-        await people.require_admin(actor, "access", "view")
+        await people.require_admin(actor, "access", "view", doing="see the roles")
         return ok(await roles.list(actor.tenant_id, q))
 
     @app.get("/v1/roles/{role_id}", name="read", tags=["roles"], response_model=Envelope[RoleDetail], responses=ERRORS)
@@ -889,7 +889,7 @@ def create_public_app(
         """One role and its grid: every area and action in the catalogue, with the scope it grants or null, and
         whether the caller may change it (`canEdit`: a workspace admin, for any role but Admin, Owner and Security
         admin)."""
-        await people.require_admin(acting_actor, "access", "view")
+        await people.require_admin(acting_actor, "access", "view", doing="see the roles")
         role = await roles.get(str(claims["tenant_id"]), role_id)
         actor = Actor(str(claims["tenant_id"]), "*", str(claims["sub"]), new_id("req"))
         locked: str | None = None
@@ -1425,7 +1425,7 @@ def create_public_app(
     ) -> Any:
         """Starts a test sign-in: the admin signs in at the provider as themself, in a new tab, and the result is read
         from `GET /v1/settings/sign-in/test-results/{flowId}`. Runs while the provider is off; signs nobody in."""
-        await people.require_admin(actor, "settings", "manage")
+        await people.require_admin(actor, "settings", "manage", doing="test how people sign in")
         started = await sso.start_test(actor.tenant_id, provider_id, user_id=actor.user_id)
         return ok({"redirectUrl": started.redirect_url, "flowId": started.flow_id})
 
@@ -1441,7 +1441,7 @@ def create_public_app(
     ) -> Any:
         """What a test sign-in got back: email, name and groups, or the check that failed. 404 to anyone but the admin
         who started it."""
-        await people.require_admin(actor, "settings", "manage")
+        await people.require_admin(actor, "settings", "manage", doing="test how people sign in")
         result = await signin_store.test_result(actor.tenant_id, flow_id, actor.user_id)
         if result is None:
             raise NotFound("sign-in test")
@@ -1579,7 +1579,7 @@ def create_public_app(
     ) -> Any:
         """Who holds the role and in which team, on the shared list contract by name, searched on name and email:
         what deleting it would take from them. A workspace admin's."""
-        await people.require_admin(actor, "access", "view")
+        await people.require_admin(actor, "access", "view", doing="see who holds a role")
         return ok(await roles.store.holders(actor.tenant_id, role_id, q))
 
     @app.get(

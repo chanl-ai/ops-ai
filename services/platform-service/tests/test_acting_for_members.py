@@ -120,6 +120,11 @@ async def test_a_viewers_invite_through_tools_is_refused_and_makes_nothing(rig: 
     for path, body, words in ask:
         said = await rig.public.post(path, headers=h, json=body)
         assert said.json()["error"]["message"] == f"Your role cannot {words}; an Admin can.", said.text
+    chat_user = await rig.platform.person(roles=("chat_user",))
+    h = {**await bearer(rig.platform, chat_user), "X-Team-Id": team_of(chat_user, "chat_user")}
+    for path in ("/v1/roles", "/v1/roles/viewer"):
+        said = await rig.public.get(path, headers=h)
+        assert said.json()["error"]["message"].startswith("Your role cannot see the roles;"), said.text
     assert await rig.invited(viewer.tenant_id, "sam@bank.test") == []
 
 
