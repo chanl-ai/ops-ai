@@ -13,6 +13,7 @@ import { SavedViewTabs } from '@/components/shared/saved-view-tabs';
 import { useCaseRecords } from '@/hooks/case-record-queries';
 import { useMe } from '@/hooks/me-queries';
 import { useListParams } from '@/hooks/use-list-params';
+import { useTeam } from '@/hooks/use-team';
 import type { CaseRecordFilters, CaseStatus } from '@/lib/types/case-records';
 import { serverPagination } from '@/components/shared/server-pagination';
 
@@ -31,13 +32,21 @@ const SORT_COLUMNS = { subject: 'subject', status: 'status', assignee: 'assignee
 /**
  * Cases: the team's customer issues (agents-service /v1/cases), each with who it is for, who owns it and the
  * time left to its two deadlines. The server filters and orders them, soonest resolution deadline first. Workflow runs
- * are under Workflows › Runs; an old `/work/cases?run=` link is sent there.
+ * are under Workflows › Runs; an old `/work/cases?run=` link is sent there. A case page links here with
+ * `?customer=<id>` for one customer's cases, the closed ones too; the toolbar's Reset clears it. A new address or team
+ * starts the list afresh, so one customer's rows never stand under another's name.
  */
 export default function CasesPage() {
-  const router = useRouter();
   const search = useSearchParams();
+  const { teamId } = useTeam();
+  return <CaseList key={`${teamId}?${search}`} search={search} />;
+}
+
+function CaseList({ search }: { search: ReturnType<typeof useSearchParams> }) {
+  const router = useRouter();
   const me = useMe().data?.user.email;
-  const [view, setView] = React.useState<View>('open');
+  const customerId = search.get('customer') || undefined;
+  const [view, setView] = React.useState<View>(customerId ? 'all' : 'open');
   const list = useListParams<{ status?: string[]; priority?: string[] }>('subject', undefined, undefined, SORT_COLUMNS);
 
   const legacy = search.get('run') ?? search.get('parent');
@@ -52,9 +61,12 @@ export default function CasesPage() {
     priority: (list.params.filters?.priority as CaseRecordFilters['priority']) || undefined,
     assignee: view === 'mine' ? me : undefined,
     overdue: view === 'overdue' || undefined,
+    customerId,
   };
   const query = useCaseRecords({ page: list.pagination.page, pageSize: list.pagination.pageSize, sortBy: list.params.sortBy, sortOrder: list.params.sortOrder, ...filters });
   const rows = query.data?.data ?? [];
+  // The customer's name, from any one of their cases, whatever the view and filters leave in the list.
+  const customer = useCaseRecords({ page: 1, pageSize: 1, customerId }, !!customerId).data?.data[0]?.customerName ?? customerId;
 
   if (legacy) return <PageLayout icon={Mail} title="Cases"><PageSkeleton statCards={0} tableRows={4} /></PageLayout>;
   return (
@@ -98,11 +110,12 @@ export default function CasesPage() {
               { column: 'status', title: 'Status', options: STATUS_OPTIONS },
               { column: 'priority', title: 'Priority', options: PRIORITY_OPTIONS },
             ]}
+            externalFilters={customer ? [{ id: 'customer', label: 'Customer', value: customer, href: '/work/cases', onClear: () => router.push('/work/cases') }] : []}
             onColumnFiltersChange={list.onColumnFiltersChange}
             hideViewSwitcher
             serverPagination={serverPagination(list, query)}
             serverSorting={list.serverSort}
-            emptyState={<ListEmpty icon={Mail} noun={EMPTY[view].noun} filtered={!!(list.params.search || chosen?.length || filters.priority?.length)} onClear={list.reset} description={EMPTY[view].description} />}
+            emptyState={<ListEmpty icon={Mail} noun={EMPTY[view].noun} filtered={!!(list.params.search || chosen?.length || filters.priority?.length || customerId)} onClear={customerId ? () => router.push('/work/cases') : list.reset} description={EMPTY[view].description} />}
           />
         </div>
       )}

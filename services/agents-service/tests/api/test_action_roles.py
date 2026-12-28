@@ -207,8 +207,11 @@ async def test_a_publish_is_decided_by_a_reviewer_of_the_owning_team(stack: tupl
     )
     assert req.status_code == 201, req.text
     url = f"/v1/publish-requests/{req.json()['data']['id']}/decision"
-    wrong = [await c.post(url, json={"decision": "approved"}, headers=h) for h in (VIEWER, KEY, OTHER_REVIEWER)]
+    wrong = [await c.post(url, json={"decision": "approved"}, headers=h) for h in (VIEWER, KEY)]
     assert all(refused(r) for r in wrong), [r.text for r in wrong]
+    # A reviewer of another team does not see the request at all.
+    outside = await c.post(url, json={"decision": "approved"}, headers=OTHER_REVIEWER)
+    assert outside.status_code == 404, outside.text
     assert (await c.post(url, json={"decision": "approved"}, headers=REVIEWER)).status_code == 200
 
 

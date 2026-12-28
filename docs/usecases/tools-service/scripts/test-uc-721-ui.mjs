@@ -196,7 +196,7 @@ await withUiStack(
 
       if (tag === 'member-1440') await beingSent(page, () => page.getByTestId('ask-first-card').last().getByTestId('ask-first-allow').click(), `${tag} chat card`);
 
-      for (const [button, elsewhere, label] of [['ask-first-allow', 'rejected', 'Allow'], ['ask-first-allow-chat', 'rejected', 'Allow for this chat'], ['ask-first-deny', 'approved', 'Deny']]) {
+      for (const [button, elsewhere, label] of [['ask-first-allow', 'rejected', 'Allow'], ['ask-first-deny', 'approved', 'Deny']]) {
         const card = page.getByTestId('ask-first-card').last();
         await card.getByTestId(button).waitFor({ timeout: 60_000 });
         await decideElsewhere(H, thread, elsewhere);
@@ -266,6 +266,9 @@ await withUiStack(
         await page.goto(`${consoleUrl}/govern/reviews`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const row = page.getByRole('row').filter({ hasText: WRITE });
         await row.first().getByRole('checkbox').click({ timeout: 60_000 });
+        await page.getByRole('button', { name: /^Approve/ }).last().waitFor({ timeout: 30_000 });
+        const offered = (await page.locator('main').getByRole('button').allInnerTexts()).map(FLAT).filter(Boolean);
+        check(`9 ${tag}: Reviews filters by risk and type, not workflow, and offers no bulk Reassign`, offered.some((t) => /^Risk/.test(t)) && offered.some((t) => /^Type/.test(t)) && offered.some((t) => /^Reject/.test(t)) && !offered.some((t) => /^(Workflow|Reassign)/.test(t)), offered);
         await decideElsewhere(R, thread, 'approved');
         await sendElsewhere(H, thread, writeCall());
         await page.getByRole('button', { name: /^Reject/ }).last().click();
@@ -297,6 +300,7 @@ await withUiStack(
         await shot(page, `person-card-${tag}`);
         const buttons = shown ? await card.getByRole('button').allInnerTexts() : [];
         check(`2 ${tag}: the asker sees an Allow / Deny card and nothing has run`, shown && (await ran()).length === expected && buttons.some((b) => /^Deny$/.test(b)) && buttons.some((b) => /^Allow$/.test(b)), { shown, buttons, runs: (await ran()).length });
+        check(`2 ${tag}: the card offers Allow and Deny and nothing else`, buttons.map(FLAT).sort().join() === 'Allow,Deny', buttons);
         // The plan's step and the tool row wait for the same person as the card.
         const planOf = async (nth) => page.locator('[data-testid="widget"][data-shape="steps"]').nth(nth).locator('li').evaluateAll((steps) => steps.map((li) => `${li.querySelector('svg[aria-label]')?.getAttribute('aria-label') ?? ''} | ${li.textContent.trim()}`)).catch(() => []);
         const waits = await planOf(0);
@@ -348,19 +352,20 @@ await withUiStack(
       }
 
       if (!ONLY_OLD) {
-        // "Allow for this chat" on a card that waits runs that change; the next change in the chat asks again.
+        // Allow on a card that waits runs that change; the next change in the chat asks again.
         const before = (await ran()).length;
         const { page } = await ask(JAMES, 'member', SIZES[0]);
-        await page.getByTestId('ask-first-allow-chat').last().click();
+        await page.getByTestId('ask-first-allow').last().click();
         await until(async () => (await ran()).length > before, 60);
-        await page.getByTestId('approval-waiting-on').last().waitFor({ timeout: 30_000 }).catch(() => undefined);
+        // The answered card keeps no button, so the Allow awaited below is the next card's.
+        await page.getByTestId('ask-first-allow').waitFor({ state: 'detached', timeout: 60_000 });
         const box = page.getByRole('textbox', { name: /Message|Ask/ }).first();
         await box.fill(`call ${WRITE} ${JSON.stringify({ accountId: 'CHQ-2219' })}`);
         await page.locator('button[aria-label="Send"]').first().click();
         const asked = await page.getByTestId('ask-first-allow').last().waitFor({ timeout: 90_000 }).then(() => true, () => false);
-        await shot(page, 'person-allowed-for-chat-member-1440');
+        await shot(page, 'person-asked-again-member-1440');
         const runs = (await ran()).length - before;
-        check('8 member-1440: after Allow for this chat the next change asks again, and writes nothing before the yes', asked && runs === 1, { asked, runs });
+        check('8 member-1440: after Allow the next change asks again, and writes nothing before the yes', asked && runs === 1, { asked, runs });
         expected = (await ran()).length;
         await page.context().close();
       }
@@ -397,7 +402,7 @@ await withUiStack(
           const step = await page.locator('[data-testid="widget"][data-shape="steps"] li').evaluateAll((steps) => steps.map((li) => li.textContent.trim()));
           check(`7 ${size.name}: with a role chosen the plan step says a reviewer, and the role is not named`, step.some((s) => s.endsWith(': waiting for a reviewer to approve')), step);
           const own = await page.getByTestId('ask-first-card').count();
-          const buttons = await page.getByRole('button', { name: /^(Allow|Deny|Approve|Reject|Allow for this chat)$/ }).count();
+          const buttons = await page.getByRole('button', { name: /^(Allow|Deny|Approve|Reject)$/ }).count();
           check(`7 ${size.name}: the asker is told it waits and gets no decision`, waiting && own === 0 && buttons === 0 && (await ran()).length === expected, { waiting, ownCard: own, buttons, runs: (await ran()).length });
           if (size.name === '1440') {
             const priya = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);

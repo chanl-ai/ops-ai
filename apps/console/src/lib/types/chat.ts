@@ -86,10 +86,8 @@ export interface ApprovalWidget extends WidgetBase {
   waitingOn?: string;
   /** Whether the reader may decide it now, by the decision route's checks (agents-service); absent from the mock. */
   canDecide?: boolean;
-  /** The app asks before changes: the person who asked answers it, with Allow, Deny and Allow for this chat. */
+  /** The app asks before changes: the person who asked answers it, with Allow or Deny. */
   askFirst?: boolean;
-  /** An ask-first card offers "Allow for this chat" unless this is false (a test run has no chat to allow). */
-  allowForChat?: boolean;
   reason?: string;
 }
 

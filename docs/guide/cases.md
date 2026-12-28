@@ -53,8 +53,8 @@ A case holds everything a colleague needs to pick the work up.
 
 <!-- site: cards -->
 - **Owned by one team**: Each case belongs to one team, and only members of that team who have the Cases permission can open it.
-- **One page of facts**: The case page shows the subject, status, priority, owner and customer, along with two clocks, one for first response and one for resolution. Below them come the fields the workflow set, in the order the case type gives them.
-- **History in plain words**: Each event reads as a sentence such as "Maria approved the hold" rather than a run id. The case shows the five newest events, and **View all** opens the full activity.
+- **One page of facts**: The case page shows the subject, status, priority, owner and customer, along with one clock: the deadline the case type names, or the time left to resolve the case. Below them come the fields the workflow set, in the order the case type gives them.
+- **History in plain words**: Each event reads as a sentence such as "Maria approved the hold" rather than a run id. The case shows its activity, newest first, which you can narrow to **People**, **Automation** or **Email**. **All runs** and **All emails** open Activity with this case's rows alone, and **Show all** there goes back to everything the team did.
 - **Waiting work in view**: The case lists the Human Tasks it waits on, along with linked files, runs, emails and other cases. When an action has been drafted, such as a hold waiting for approval, the case shows its progress. Someone approves it on its Human Task, where step-up and two-person rules apply.
 - **A versioned case type**: The case type names the fields and sets their order. Builders edit case types themselves, and no case type needs code.
 
@@ -62,7 +62,7 @@ A case holds everything a colleague needs to pick the work up.
 
 | Action | Who | Where |
 |---|---|---|
-| Assign to yourself or someone else | People who may edit the team's cases | The case's header, or the Cases list |
+| Assign to yourself | People who may edit the team's cases | The case's header, or the Cases list |
 | Change status, priority or deadlines | The same. Closing or reopening needs the Cases manage permission and is always a person, never a run | The case's header |
 | Add a note | The same | The case, or `opsai cases note` |
 | Open a case | A workflow's **Open case** step, or another system through the API | Workflows, or the HTTP API |

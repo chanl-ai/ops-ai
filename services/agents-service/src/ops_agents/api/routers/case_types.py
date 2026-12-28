@@ -4,8 +4,8 @@ Every member of the tenant reads every type. Creating, saving and publishing one
 (`workflows.create`, `workflows.edit`, `workflows.publish`) in the owning team; a seeded type is a system record, and a
 team copies it to change it. A case pins the version it was opened with.
 
-Every route answers in one request transaction (`Tx`), the seeding of the tenant's types included: they touch this
-service's database only."""
+Every route answers in one request transaction (`Tx`): they touch this service's database only. A team's first read
+saves its seeded types in a transaction of its own."""
 
 from __future__ import annotations
 
