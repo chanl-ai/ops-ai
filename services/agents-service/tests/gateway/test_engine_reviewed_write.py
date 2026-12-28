@@ -32,7 +32,6 @@ from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_identity import ActingForTokens, ServiceCallError, ServiceClient, dev_service_signer
 from ops_service_kit.settings import Settings
-from ops_tools.opa import OpaClient
 from tests.conftest import FakeGraphModels, emptied, fixture_knowledge, scripted_model, signed_in, with_sign_in
 
 from .conftest import REVIEW_KEY, SEED, Gateway
@@ -223,7 +222,7 @@ async def test_a_write_the_policy_engine_could_not_decide_is_logged_and_read_as_
     tools = worker.host.ports.tools
     assert tools is not None
 
-    async def away(self: OpaClient, query: Any) -> Any:
+    async def away(query: Any) -> Any:
         raise httpx.ConnectError("the policy engine is away")
 
     async def sent(key: str) -> ToolResult:
@@ -232,7 +231,7 @@ async def test_a_write_the_policy_engine_could_not_decide_is_logged_and_read_as_
     undecided, decided = f"{run_id}:note:1:1", f"{run_id}:note:1:2"
     with tenant_scope("local"):
         with monkeypatch.context() as m:
-            m.setattr(OpaClient, "_decide", away)
+            m.setattr(gateway.opa, "_decide", away)
             with pytest.raises(ServiceCallError):
                 await sent(undecided)
         assert (await sent(decided)).refused
