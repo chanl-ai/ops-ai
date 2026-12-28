@@ -73,7 +73,7 @@ export function createPlatformAccessHttp(
   return {
     members: {
       list: (p) => get(`/settings/members?${qs(p)}`),
-      invite: (i) => send('POST', '/settings/members/invite', { emails: i.emails, role: i.role }),
+      invite: (i) => send('POST', '/settings/members/invite', { emails: i.emails, role: i.role, renew: i.renew }),
       setRole: (ids, role) => send('POST', '/settings/members/role', { ids, role }),
       remove: (ids) => send('POST', '/settings/members/delete', { ids }),
       reinvite: (ids) => send('POST', '/settings/members/reinvite', ids ? { ids } : {}),

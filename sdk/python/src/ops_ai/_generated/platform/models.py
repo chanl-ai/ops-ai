@@ -446,6 +446,7 @@ Email: TypeAlias = str
 
 class InviteIn(TypedDict, closed=True):
     emails: list[Email]
+    renew: NotRequired[bool | None]
     role: str
 
 
@@ -466,6 +467,12 @@ class InvitePreview(TypedDict, closed=True):
     team: str
     teamId: str
     token: str
+
+
+class InviteSkip(TypedDict, closed=True):
+    email: str
+    id: str
+    reason: str
 
 
 class JitOut(TypedDict, closed=True):
@@ -1676,7 +1683,7 @@ class InventoryEntry(TypedDict, closed=True):
 
 class InviteBulkOut(TypedDict, closed=True):
     invites: list[InviteLink]
-    skipped: list[Skip]
+    skipped: list[InviteSkip]
     updated: list[str]
 
 
