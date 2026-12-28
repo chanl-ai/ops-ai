@@ -76,6 +76,8 @@ class Install:
         self.secrets: dict[str, str] = {}
         self.mailboxes: list[dict[str, Any]] = []
         self.unreachable: str | None = None  # the Test connection step that fails before the sign-in
+        self.at_sign_in: str | None = None  # what fails the sign-in when it is not the password
+        self.refusal = "[AUTHENTICATIONFAILED] Authentication failed."  # how the mail server refuses a password
         self.modules: list[dict[str, Any]] = []
         self.writes: list[str] = []
 
@@ -146,6 +148,9 @@ class Install:
         return {"name": body["name"]}
 
     def mail(self, method: str, parts: list[str], _: dict[str, str], body: dict[str, Any]) -> Any:
+        if parts[0] == "channels" and len(parts) == 2 and method == "PATCH":
+            next(b for b in self.mailboxes if b["id"] == parts[1]).update(body)
+            return {"id": parts[1]}
         if parts[:2] != ["channels", "mailboxes"]:
             return None
         if len(parts) == 2 and method == "GET":
@@ -159,8 +164,10 @@ class Install:
         if parts[-1] == "test" and self.unreachable:
             return {"ok": False, "steps": [{"title": self.unreachable, "state": "failed"}]}
         if parts[-1] == "test":
-            signed_in = self.secrets.get(box["passwordSecret"]) == MAIL_PASSWORD
-            return {"ok": signed_in, "steps": [{"title": "Sign in", "state": "done" if signed_in else "failed"}]}
+            signed_in = self.secrets.get(box["passwordSecret"]) == MAIL_PASSWORD and self.at_sign_in is None
+            why = None if signed_in else self.refusal if self.at_sign_in is None else self.at_sign_in
+            steps = [{"title": "Sign in", "state": "done" if signed_in else "failed"}]
+            return {"ok": signed_in, "steps": steps, "error": why}
         box.update(body)
         return box
 
@@ -430,6 +437,82 @@ def test_a_working_mailbox_password_is_kept_when_the_mail_server_is_only_out_of_
     out = capsys.readouterr().out
     assert [line for line in said(out, "FAIL") if MAILBOX in line], out
     assert state.secrets == {SECRET: MAIL_PASSWORD}, out
+
+
+@pytest.mark.parametrize(
+    "why",
+    [
+        "tools-service refused test on legal@demo.test: 504 tools-service answered 504: upstream request timeout",
+        "command: LOGIN => The server took too long",
+        "socket error: EOF",
+        "tools-service refused test on legal@demo.test: 503 tools-service is not available",
+        "[UNAVAILABLE] Temporary authentication failure",
+        "[LIMIT] Login failed: too many connections",
+        "",
+    ],
+    ids=["gateway-time-out", "time-out", "dropped", "service-down", "sign-in-server-down", "too-many", "no-reason"],
+)
+def test_a_working_mailbox_password_is_kept_when_the_sign_in_fails_for_another_reason(
+    install: tuple[Install, dict[str, str]], capsys: pytest.CaptureFixture[str], why: str
+) -> None:
+    state, urls = install
+    state.secrets[SECRET] = MAIL_PASSWORD
+    state.mailboxes = [mailbox_at("mail.demo.test:993", "mail.demo.test:465")]
+    state.at_sign_in = why
+    ensure_mailbox(urls, {"OPS_DEMO_MAILBOX_PASSWORD": "another-pw"})
+    out = capsys.readouterr().out
+    assert state.secrets == {SECRET: MAIL_PASSWORD}, out
+    assert [line for line in said(out, "FAIL") if MAILBOX in line and why in line], out
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        "[AUTHENTICATIONFAILED] Invalid credentials (Failure)",
+        "LOGIN failed.",
+        "LOGIN failed. Invalid login/password for user id legal",
+        "Login failed: authentication failure",
+    ],
+)
+def test_a_password_the_mail_server_refuses_in_its_own_words_is_replaced(
+    install: tuple[Install, dict[str, str]], capsys: pytest.CaptureFixture[str], refusal: str
+) -> None:
+    state, urls = install
+    state.secrets[SECRET] = "old-mailbox-pw"
+    state.mailboxes = [mailbox_at("mail.demo.test:993", "mail.demo.test:465")]
+    state.refusal = refusal
+    ensure_mailbox(urls, {"OPS_DEMO_MAILBOX_PASSWORD": MAIL_PASSWORD})
+    assert state.secrets == {SECRET: MAIL_PASSWORD}, capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("stored", "works"), [(MAIL_PASSWORD, True), ("wrong-pw", False)], ids=["works", "refused"])
+def test_a_connected_mailbox_is_tested_and_left_as_it_is_without_the_levy_story(
+    install: tuple[Install, dict[str, str]], capsys: pytest.CaptureFixture[str], stored: str, works: bool
+) -> None:
+    """Another server and paused: `--no-levy` changes none of it, and says so when the mailbox cannot be opened."""
+    state, urls = install
+    state.secrets[SECRET] = stored
+    connected = mailbox_at("mail.old.test:993", "mail.old.test:587") | {"paused": True}
+    state.mailboxes = [dict(connected)]
+    ensure_mailbox(urls, {"OPS_DEMO_MAILBOX_PASSWORD": MAIL_PASSWORD}, keep=True)
+    out = capsys.readouterr().out
+    assert state.writes == [] and state.mailboxes == [connected] and state.secrets == {SECRET: stored}, out
+    failed = [line for line in said(out, "FAIL") if MAILBOX in line and "Channels > Email" in line]
+    assert (len(failed), len(sample_team.FAILED)) == ((0, 0) if works else (1, 1)), out
+    assert [line for line in said(out, "FOUND") if MAILBOX in line and "left as it is" in line] or not works, out
+
+
+def test_a_moved_and_resumed_mailbox_is_named_with_what_it_was(
+    install: tuple[Install, dict[str, str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, urls = install
+    state.secrets[SECRET] = MAIL_PASSWORD
+    state.mailboxes = [mailbox_at("mail.old.test:993", "mail.demo.test:587") | {"paused": True}]
+    ensure_mailbox(urls, {})
+    fixed = " ".join(said(capsys.readouterr().out, "FIXED"))
+    assert "imapHost mail.old.test to mail.demo.test" in fixed, fixed
+    assert "smtpPort 587 to 465" in fixed, fixed
+    assert "was paused" in fixed, fixed
 
 
 @pytest.mark.parametrize(

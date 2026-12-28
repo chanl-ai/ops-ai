@@ -8,6 +8,8 @@ import sys
 from pathlib import Path
 
 DEFAULT_PREFIX = "<your-app>"
+# The names that must start with the prefix, as stg_env.sh checks them.
+CHECKED = ("STG_APP", "STG_DB_APP")
 
 
 def load() -> dict[str, str]:
@@ -19,8 +21,14 @@ def load() -> dict[str, str]:
         key, sep, value = line.partition("=")
         if sep and key.startswith("STG_"):
             values[key.strip()] = value.strip()
-    values = {key: os.environ.get(key) or value for key, value in values.items()}
-    values.setdefault("STG_APP_PREFIX", DEFAULT_PREFIX)
+    # A value already in the environment wins, whether or not the file names it; a blank one is no value.
+    named = {key: os.environ.get(key, "").strip() for key in {*values, "STG_APP_PREFIX", *CHECKED}}
+    values |= {key: value for key, value in named.items() if value}
+    values["STG_APP_PREFIX"] = values.get("STG_APP_PREFIX") or DEFAULT_PREFIX
+    # Staging tooling only ever touches apps with the configured prefix, wherever the name came from.
+    for name in CHECKED:
+        if name in values and not values[name].startswith(values["STG_APP_PREFIX"]):
+            sys.exit(f"staging: {name} must start with {values['STG_APP_PREFIX']}")
     return values
 
 

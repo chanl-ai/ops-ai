@@ -41,6 +41,9 @@ from ops_models.connection_settings import ModelConnectionSettings
 from ops_models.seed import install_connection
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "deploy" / "fly" / "staging"))
+import stg_env  # noqa: E402
+
 PLATFORM = os.environ.get("OPS_PLATFORM_URL") or f"http://127.0.0.1:{os.environ.get('OPS_PLATFORM_PORT', '8710')}"
 MODELS = os.environ.get("OPS_MODELS_URL") or f"http://127.0.0.1:{os.environ.get('OPS_MODELS_PORT', '8730')}"
 FAKE_PORT = os.environ.get("OPS_FAKE_OPENAI_PORT", "8746")
@@ -124,16 +127,12 @@ def staging_gateway() -> tuple[str, str]:
             f"demo-model: {key_file} holds no model key; make one with "
             "make model-key-create ENV=staging NAME=<name> CAP=<usd> RATE=<per minute>"
         )
-    found: dict[str, str] = {}
-    staging_env = conf / "staging.env"
-    for line in staging_env.read_text().splitlines() if staging_env.is_file() else []:
-        name, sep, value = line.partition("=")
-        if sep:
-            found[name.strip()] = value.strip().strip('"').strip("'")
-    app = os.environ.get("STG_APP") or found.get("STG_APP")
-    host = (os.environ.get("STG_URL") or (f"https://{app}.fly.dev" if app else "")).rstrip("/")
+    host = (os.environ.get("STG_URL") or "").rstrip("/")
     if not host:
-        raise SystemExit(f"demo-model: {staging_env} names no staging app (STG_APP); set STG_URL or STG_APP")
+        app = stg_env.load().get("STG_APP")
+        if not app:
+            raise SystemExit(f"demo-model: {conf / 'staging.env'} names no staging app (STG_APP); set it or STG_URL")
+        host = f"https://{app}.fly.dev"
     return f"{host}/api/models/v1/models", key
 
 

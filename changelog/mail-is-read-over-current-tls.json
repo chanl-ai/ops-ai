@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Mailboxes are read over TLS 1.2 or newer",
+  "description": "Reading a connected mailbox now uses TLS 1.2 or newer, as sending from it already does.",
+  "tag": "improved"
+}

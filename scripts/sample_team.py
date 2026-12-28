@@ -728,8 +728,19 @@ def hostport(value: str) -> tuple[str, int]:
     return host, int(port)
 
 
-# How a failed sign-in reads when the mail server did not answer, which says nothing about the password.
-UNREACHABLE = ("[Errno", "timed out", "TimeoutError", "[SSL")
+# How a mail server says that the password itself is wrong (RFC 5530's code, or its own words). A sign-in that failed
+# for any other reason, or that the server puts down to itself, says nothing about the password.
+PASSWORD_REFUSED = re.compile(
+    r"\[AUTHENTICATIONFAILED\]|authentication fail(ed|ure)|login failed|invalid (login|credentials|password)",
+    re.IGNORECASE,
+)
+SERVERS_OWN_TROUBLE = re.compile(
+    r"\[(UNAVAILABLE|LIMIT|INUSE|SERVERBUG|CONTACTADMIN)\]|temporar|too many", re.IGNORECASE
+)
+
+
+def refuses_the_password(why: str) -> bool:
+    return bool(PASSWORD_REFUSED.search(why)) and not SERVERS_OWN_TROUBLE.search(why)
 
 
 def security_admin(admin: Session) -> Session:
@@ -764,18 +775,45 @@ def stopped_reading(box: dict[str, Any]) -> bool:
     return datetime.now(UTC) - datetime.fromisoformat(read) > timedelta(seconds=90)
 
 
+def mailbox_test(lead: Session, box: dict[str, Any]) -> tuple[bool, str, bool]:
+    """Whether the mailbox works, what the test said, and whether the server refused the password."""
+    result = data(lead("agents").post(f"/v1/channels/mailboxes/{box['id']}/test"))
+    ran, why = result.get("steps") or [], str(result.get("error") or "")
+    steps = ", ".join(f"{x['title']}: {x['state']}" for x in ran)
+    at_sign_in = any(x["title"] == "Sign in" and x["state"] == "failed" for x in ran)
+    refused = at_sign_in and refuses_the_password(why)
+    return bool(result.get("ok")), f"{steps}{f' ({why})' if why else ''}", refused
+
+
 def ensure_mailbox(
-    admin: Session, lead: Session, env: dict[str, str], spec: dict[str, Any], *, password_required: bool = False
+    admin: Session,
+    lead: Session,
+    env: dict[str, str],
+    spec: dict[str, Any],
+    *,
+    password_required: bool = False,
+    keep: bool = False,
 ) -> str | None:
     """The team's legal orders mailbox on Channels > Email, as an admin connects one: its password a Secrets-page
     secret only the team may use (set by a Security admin), then Test connection. A mailbox on other servers than the
     ones named is moved to them, and a secret the server refuses is replaced by the password given, if one is.
-    `password_required` refuses to invent a password: only the dev mail fakes take any."""
+    `password_required` refuses to invent a password: only the dev mail fakes take any. `keep` leaves a mailbox already
+    connected at the address as it is, its servers, its pause and its password included, and only tests it."""
     # The manifest's hosts are the dev mail fakes; OPS_DEMO_* in the env file names another install's servers.
     address = env.get("OPS_DEMO_MAILBOX") or spec.get("address")
     if not address:
         say("SKIP", "mailbox", "no address in the manifest or OPS_DEMO_MAILBOX")
         return None
+    boxes = items(data(lead("agents").get("/v1/channels/mailboxes")))
+    box = next((b for b in boxes if b["address"].lower() == address.lower()), None)
+    if keep and box is not None:
+        works, steps, _ = mailbox_test(lead, box)
+        if works:
+            say("FOUND", f"mailbox {address}", f"{box['id']}, left as it is")
+        else:
+            todo = "correct its servers or its password on Channels > Email, then run this again"
+            say("FAIL", f"mailbox {address} test", f"{steps}; {box['id']} was left as it is: {todo}")
+        return address
     imap_host, imap_port = hostport(env.get("OPS_DEMO_IMAP") or spec["imap"])
     smtp_host, smtp_port = hostport(env.get("OPS_DEMO_REPLY_SMTP") or spec["replySmtp"])
     tls = env["OPS_DEMO_MAIL_TLS"] != "0" if "OPS_DEMO_MAIL_TLS" in env else bool(spec.get("tls"))
@@ -794,8 +832,6 @@ def ensure_mailbox(
         "smtpPort": smtp_port,
         "smtpStarttls": tls,
     }
-    boxes = items(data(lead("agents").get("/v1/channels/mailboxes")))
-    box = next((b for b in boxes if b["address"].lower() == address.lower()), None)
     if box is None:
         signs_in = {"passwordSecret": secret, "sender": "smtp", "fromAddress": address, "senderSecret": secret}
         body = {"name": spec["name"], "address": address, "provider": "imap", **servers, **signs_in}
@@ -803,29 +839,21 @@ def ensure_mailbox(
         say("MADE", f"mailbox {address}", str(box["id"]))
     elif moved := {k: v for k, v in servers.items() if box.get(k) != v}:
         data(lead("agents").patch(f"/v1/channels/mailboxes/{box['id']}", json=moved))
-        say("FIXED", f"mailbox {address}", f"{box['id']}: {', '.join(moved)}")
+        changes = ", ".join(f"{k} {box.get(k)} to {v}" for k, v in moved.items())
+        say("FIXED", f"mailbox {address}", f"{box['id']}: {changes}")
     else:
         say("FOUND", f"mailbox {address}", str(box["id"]))
     if box.get("paused"):
         data(lead("agents").patch(f"/v1/channels/{box['id']}", json={"paused": False}))
-        say("FIXED", f"mailbox {address}", "resumed")
+        say("FIXED", f"mailbox {address}", "it was paused and reads mail again")
 
-    def tested() -> tuple[bool, str, bool]:
-        """Whether the mailbox works, what the test said, and whether the server refused the password."""
-        result = data(lead("agents").post(f"/v1/channels/mailboxes/{box['id']}/test"))
-        ran, why = result.get("steps") or [], str(result.get("error") or "")
-        steps = ", ".join(f"{x['title']}: {x['state']}" for x in ran)
-        at_sign_in = any(x["title"] == "Sign in" and x["state"] == "failed" for x in ran)
-        refused = at_sign_in and not any(sign in why for sign in UNREACHABLE)
-        return bool(result.get("ok")), f"{steps}{f' ({why})' if why else ''}", refused
-
-    works, steps, refused = tested()
+    works, steps, refused = mailbox_test(lead, box)
     unread = "nothing had read it" if works and stopped_reading(box) else ""
     if refused and password:
         # The value never comes back, so a refused secret is the only sign that the server's password changed.
         body = {"value": password}
         data(security_admin(admin)("tools").post(f"/v1/secrets/{secret}/rotate?teamId={team_id}", json=body))
-        works, steps, _ = tested()
+        works, steps, _ = mailbox_test(lead, box)
         if works:
             say("FIXED", f"secret {secret}", "the mailbox refused the stored password; it takes the one given")
             unread = "refused before"
@@ -1449,7 +1477,7 @@ def install(args: argparse.Namespace) -> int:
         ensure_code_modules(builder, security, spec["codeModules"])
     ensure_document_types(builder, spec)
     names = {f"agent:{k}": v for k, v in agents.items()} | ids_by_key(spec)
-    mailbox = ensure_mailbox(admin, lead, env, spec["mailbox"])
+    mailbox = ensure_mailbox(admin, lead, env, spec["mailbox"], keep=args.no_levy)
     ensure_workflows(builder, approver, team_workflows(spec, no_levy=args.no_levy), names, mailbox)
     dispute = next(wf for wf in spec["workflows"] if wf["key"] == "dispute")
     MODELS.scripted_now()
@@ -1508,8 +1536,8 @@ def main() -> int:
     cmd.add_argument(
         "--no-levy",
         action="store_true",
-        help="leave out the levy story's workflows and code module: their read runs on the documents model, a real one "
-        "on staging; make court-order-demo makes them there",
+        help="leave out the levy story's workflows and code module, whose read runs on the documents model, a real one "
+        "on staging (make court-order-demo makes them there); a mailbox connected at the demo address stays as it is",
     )
     return install(ap.parse_args())
 
