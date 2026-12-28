@@ -83,14 +83,15 @@ await withUiStack(
         await page.getByRole('button', { name: /^Sign in/ }).first().click();
         await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
         await page.goto(`${consoleUrl}/reviews`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        const row = page.getByRole('row').filter({ hasText: 'Marcus Bell' }).first();
+        const row = page.locator(`[data-testid^="queue-item-${held.id}"]`).first();
         await row.waitFor({ timeout: 60_000 });
         await row.click();
         // A held write is a typed write_approval task: it decides by its type's own actions.
         const form = page.getByTestId('option-decision-form');
         await form.waitFor({ timeout: 30_000 });
         const decided = page.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 60_000 });
-        await form.getByTestId('decide-approve').click();
+        await form.getByTestId('option-approve').click();
+        await page.getByTestId('decide').click();
         const dialog = page.getByRole('dialog', { name: 'Confirm it is you' });
         await dialog.waitFor({ timeout: 15_000 });
         await page.locator('#reauth-secret').fill(PASSWORD);
