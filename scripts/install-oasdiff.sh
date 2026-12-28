@@ -13,21 +13,20 @@ case "$(uname -s)-$(uname -m)" in
 esac
 folder=${OPS_TOOLS_DIR:-$HOME/.cache/ops-ai}/oasdiff-$VERSION
 [ "${1:-}" != --where ] || { printf '%s\n' "$folder/oasdiff"; exit 0; }
-[ ! -x "$folder/oasdiff" ] || exit 0
+# A file that cannot run (half written, or another machine's) is not installed.
+[ "$("$folder/oasdiff" --version 2>/dev/null | awk '{print $NF}')" != "$VERSION" ] || exit 0
 
 tar=oasdiff_${VERSION}_$platform.tar.gz
 mkdir -p "$folder"
-new=$folder/download
-rm -rf "$new"
-mkdir "$new"
+# Each run downloads into a folder of its own, so two at once do not write over each other.
+new=$(mktemp -d "$folder/download.XXXXXX")
+trap 'rm -rf "$new"' EXIT
 "$(dirname "$0")/retry-network.sh" -t 60 -l "oasdiff download" -- \
   curl -fsSL "https://github.com/oasdiff/oasdiff/releases/download/v$VERSION/$tar" -o "$new/$tar"
 if ! printf '%s  %s\n' "$sum" "$new/$tar" | shasum -a 256 -c --status -; then
-  rm -rf "$new"
   echo "install-oasdiff: $tar does not match its pinned checksum; nothing was installed" >&2
   exit 1
 fi
 tar -xzf "$new/$tar" -C "$new" oasdiff
 mv "$new/oasdiff" "$folder/oasdiff"
-rm -rf "$new"
 echo "install-oasdiff: oasdiff $VERSION in $folder"
