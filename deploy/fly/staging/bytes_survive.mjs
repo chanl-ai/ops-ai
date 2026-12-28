@@ -5,10 +5,12 @@
 //   OPS_SMOKE_EMAIL=... OPS_SMOKE_PASSWORD=... node deploy/fly/staging/bytes_survive.mjs <origin> get <id> <sha256>
 import { createHash, randomBytes } from 'node:crypto';
 
+import { refusal } from '../../../scripts/route_name.mjs';
+
 const [origin, verb, id, want] = [process.argv[2]?.replace(/\/$/, ''), process.argv[3], process.argv[4], process.argv[5]];
 const data = async (r) => {
   const body = await r.json().catch(() => ({}));
-  if (body.data === undefined) throw new Error(`${r.url} answered ${r.status}: ${JSON.stringify(body).slice(0, 300)}`);
+  if (body.data === undefined) throw new Error(refusal(r, body));
   return body.data;
 };
 const session = await data(

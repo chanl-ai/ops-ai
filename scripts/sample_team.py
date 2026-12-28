@@ -43,6 +43,7 @@ from typing import Any, cast
 import httpx
 from dev_egress import HOSTS, host_ip, private_address
 from own_upload import own_upload_url
+from route_name import refusal
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -96,7 +97,7 @@ def say(state: str, what: str, detail: str = "") -> None:
 
 class Refused(Exception):
     def __init__(self, r: httpx.Response) -> None:
-        super().__init__(f"{r.request.method} {r.request.url.path} answered {r.status_code}: {r.text[:400]}")
+        super().__init__(refusal(r, 400))
         self.status = r.status_code
         try:
             self.code = str((r.json().get("error") or {}).get("code") or "")

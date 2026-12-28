@@ -14,6 +14,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, w
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { route } from '../route_name.mjs';
+
 if (process.argv.includes('--self-test')) {
   const { selfTest } = await import('./self-test.mjs');
   process.exit(await selfTest());
@@ -305,7 +307,7 @@ try {
   page.on('pageerror', (e) => problem('high', `page error: ${e.message.slice(0, 200)}`));
   // The browser logs "Failed to load resource" for each failed request, which the response listener already names.
   page.on('console', (m) => m.type() === 'error' && !/^Failed to load resource/.test(m.text()) && problem('high', `console error: ${m.text().slice(0, 240)}`));
-  page.on('response', (r) => r.status() >= 400 && problem(r.status() >= 500 ? 'high' : 'medium', `request failed: HTTP ${r.status()} ${r.request().method()} ${new URL(r.url()).pathname.slice(0, 160)}`));
+  page.on('response', (r) => r.status() >= 400 && problem(r.status() >= 500 ? 'high' : 'medium', `request failed: HTTP ${r.status()} ${r.request().method()} ${route(r.url()).slice(0, 160)}`));
 
   const steps = [
     ...(plan.start ? [{ kind: 'goto', ...plan.start, timeout: 60_000, after: 0 }] : []),

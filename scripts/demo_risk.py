@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from route_name import refusal
 
 STAGING = os.environ.get("DEMO_ENV") == "staging"
 CONF = Path(os.environ.get("OPS_STAGING_CONFIG") or Path.home() / ".config" / "ops-ai")
@@ -154,7 +155,7 @@ def say(status: str, what: str) -> None:
 
 def data(r: httpx.Response, what: str, ok: tuple[int, ...] = (200, 201)) -> Any:
     if r.status_code not in ok:
-        sys.exit(f"FAIL  {what}: {r.request.method} {r.request.url.path} answered {r.status_code}: {r.text[:300]}")
+        sys.exit(f"FAIL  {what}: {refusal(r)}")
     return r.json().get("data") if r.content else None
 
 
