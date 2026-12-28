@@ -660,10 +660,12 @@ class Activity:
         async with tenant_tx(self.engine) as c:
             if steps:
                 s = engine_steps
-                key = sa.tuple_(s.c.run_id, s.c.node_id, s.c.iteration, s.c.attempt)
-                q = sa.select(s.c.run_id, s.c.node_id, s.c.iteration, s.c.attempt, s.c.input).where(
-                    s.c.tenant_id == current_tenant(), key.in_(steps)
+                key = (s.c.run_id, s.c.node_id, s.c.iteration, s.c.attempt)
+                # One AND per call: SQL Server compares no rows. A page's 100 calls stay under its 2,100 parameters.
+                asked = sa.or_(
+                    *(sa.and_(*(column == value for column, value in zip(key, step, strict=True))) for step in steps)
                 )
+                q = sa.select(*key, s.c.input).where(s.c.tenant_id == current_tenant(), asked)
                 for run_id, node, iteration, attempt, given in (await c.execute(q)).all():
                     g = json_object(given)
                     out[f"{run_id}:{node}:{iteration}:{attempt}"] = {
