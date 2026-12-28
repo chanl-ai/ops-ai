@@ -351,7 +351,9 @@ class Intake:
     async def set_level(self, actor: Actor, project_id: str, body: RiskLevelIn) -> RiskLevelOut:
         if not self.stored:
             raise _sample_refusal()
-        await self.people.require_admin(actor, "team", "manage", in_team=True)
+        await self.people.require_admin(
+            actor, "team", "manage", in_team=True, doing="set a project's risk level in this team"
+        )
         done = await self.store.set_level(
             actor.tenant_id, actor.team_id, project_id, body.risk_level, body.reason, at=now_iso(),
             actor=actor.user_id, request_id=actor.request_id,

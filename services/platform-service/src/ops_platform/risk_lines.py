@@ -53,7 +53,7 @@ class BusinessLines:
 
     async def add(self, actor: Actor, name: str) -> tuple[int, BusinessLinesOut]:
         """201 with the team's lines when the name was added; 200 when the team already has it (any case)."""
-        await self.people.require_admin(actor, "team", "manage", in_team=True)
+        await self.people.require_admin(actor, "team", "manage", in_team=True, doing="add a business line to this team")
         name = " ".join(name.split())
         if not name:
             raise ValidationFailed("name: write the business line's name.", details={"field": "name"})

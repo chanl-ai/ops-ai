@@ -93,7 +93,7 @@ from ..store.teams import TeamAdminStore
 from ..store.workspace import WorkspaceStore
 from ..team_admin import TeamAdmin
 from ..team_usage import AgentsUsage, UsageReader, team_usage
-from ..teams import Members
+from ..teams import DOING, Members
 from ..tenants import install_account
 from ..workspace_lifecycle import WorkspaceLifecycle
 from .risk_routes import install_risk_decision_route, install_risk_routes
@@ -793,7 +793,7 @@ def create_public_app(
         ids: Annotated[list[str] | None, Query()] = None,
     ) -> Any:
         # A person deciding a task picks who it goes to; anyone who may decide reviews in the team may list its people.
-        await people.require_admin(actor, "reviews", "decide")
+        await people.require_admin(actor, "reviews", "decide", doing="pick from this team's people")
         offset, window = options_window(cursor, limit)
         rows = await team_store.people_options(
             actor.tenant_id, actor.team_id, search=search, ids=ids or [], offset=offset, limit=window
@@ -914,7 +914,16 @@ def create_public_app(
         p, access = await RoleStore(store.db).live(actor.tenant_id, actor.user_id)
         # `from_any_team`: the token-less caller acts in no team, so each of theirs is asked by name.
         team = next((t for t in p.team_ids if access.may(p, "access", "view", team=t, from_any_team=True)), ANY_TEAM)
-        access.can(p, "access", "view", team=team, what="this team", code="admin_required", from_any_team=True)
+        access.can(
+            p,
+            "access",
+            "view",
+            team=team,
+            what="this team",
+            code="admin_required",
+            from_any_team=True,
+            doing=DOING["access", "view"],
+        )
 
     async def others_access(actor: Actor, person_id: str) -> None:
         """Another person's roles and grants are read with access.view; one's own need no cell."""
@@ -1280,7 +1289,7 @@ def create_public_app(
     async def list_policies(_: Tx, actor: Annotated[Actor, Depends(acting)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """Every policy with its value and open default; whoever holds access.view where the request acts reads them
         (every membership role but Chat user: 403 `admin_required`)."""
-        await people.require_admin(actor, "access", "view")
+        await people.require_admin(actor, "access", "view", doing="see this workspace's policies")
         return ok(await policies.list(actor))
 
     @app.get("/v1/policies/{key}", tags=["policies"], response_model=Envelope[PolicyOut], responses=ERRORS)
@@ -1301,7 +1310,7 @@ def create_public_app(
             rows = await policies.for_tenant(svc.tenant_id)
         else:
             actor = await acting(await claims_of(request, token), x_team_id)
-            await people.require_admin(actor, "access", "view")
+            await people.require_admin(actor, "access", "view", doing="see this workspace's policies")
             rows = await policies.list(actor)
         row = next((r for r in rows if r["key"] == key), None)
         if row is None:
@@ -1501,7 +1510,7 @@ def create_public_app(
         `admin_holds_every_cell` for Admin, 409 `role_set_by_rule` for Owner and Security admin, 400 `owner_only` for
         workspace.manage on another built-in role, 400 `builtin_role_empty` for an empty list on a built-in role (reset
         it instead), 400 `unknown_cell` for a cell outside the catalogue."""
-        await people.require_admin(actor, "access", "manage")
+        await people.require_admin(actor, "access", "manage", doing="change a role")
         cells: list[Grant] = [(c.area, c.action, c.scope) for c in body.permissions]
         edited = await roles.edit(actor.tenant_id, role_id, cells, by=actor.user_id, request_id=actor.request_id)
         return ok(edited | {"canEdit": True})
@@ -1518,7 +1527,7 @@ def create_public_app(
         """A custom role, from scratch (`permissions`) or as a copy of another (`copyOf`), less the cells a custom role
         may not hold: secrets, egress and Security-team ones (400 `not_for_custom_roles` when given; named in
         `leftOut` when copied). A workspace admin's (access.manage); audited; 409 `name_taken`."""
-        await people.require_admin(actor, "access", "manage")
+        await people.require_admin(actor, "access", "manage", doing="create a role")
         cells: list[Grant] | None = (
             [(c.area, c.action, c.scope) for c in body.permissions] if body.permissions is not None else None
         )
@@ -1543,7 +1552,7 @@ def create_public_app(
         actor: Annotated[Actor, Depends(on_workspace)],
     ) -> Any:
         """A custom role's name and description; a built-in role keeps its own (409 `builtin_role`). Audited."""
-        await people.require_admin(actor, "access", "manage")
+        await people.require_admin(actor, "access", "manage", doing="rename a role")
         description = body.description.strip() if body.description is not None else None
         renamed = await roles.rename(
             actor.tenant_id,
@@ -1593,7 +1602,7 @@ def create_public_app(
         """Who the role can be given to in the team the request acts in: its active people and the workspace's groups,
         one searched list by name; each value is `person:<user id>` or `group:<group id>`. Whoever may give roles there
         (access.manage)."""
-        await people.require_admin(actor, "access", "manage")
+        await people.require_admin(actor, "access", "manage", doing="give a role")
         offset, window = options_window(cursor, limit)
         rows = await roles.store.holder_options(
             actor.tenant_id, actor.team_id, search=search, ids=ids or [], offset=offset, limit=window
@@ -1616,7 +1625,7 @@ def create_public_app(
     ) -> Any:
         """Gives a custom role to a person or a group in the team the request acts in: an admin of that team or a
         workspace admin (access.manage there). Audited as `role.grant`; applies on each holder's next request."""
-        await people.require_admin(actor, "access", "manage")
+        await people.require_admin(actor, "access", "manage", doing="give a role")
         given = await roles.give(
             actor.tenant_id, role_id, body.kind, body.id, actor.team_id, by=actor.user_id, request_id=actor.request_id
         )
@@ -1658,7 +1667,7 @@ def create_public_app(
     ) -> Any:
         """Gives a person a custom role in the team the request acts in, one of theirs: an admin of that team or a
         workspace admin (access.manage there). Audited; applies on their next request."""
-        await people.require_admin(actor, "access", "manage")
+        await people.require_admin(actor, "access", "manage", doing="give a role")
         given = await roles.grant(
             actor.tenant_id, person_id, body.role_id, actor.team_id, by=actor.user_id, request_id=actor.request_id
         )
@@ -1677,7 +1686,7 @@ def create_public_app(
         if row is None or row.subject_id != person_id:
             raise NotFound("No such role given to this person.")
         actor = Actor(tenant, row.team_id, str(claims["sub"]), new_id("req"))
-        await people.require_admin(actor, "access", "manage")
+        await people.require_admin(actor, "access", "manage", doing="take a role away")
         await roles.store.ungrant(tenant, grant_id, by=actor.user_id, request_id=actor.request_id)
         return Response(status_code=204)
 
@@ -1690,7 +1699,7 @@ def create_public_app(
     ) -> Response:
         """Deletes a custom role. While anyone holds it, 409 `role_in_use` names them, unless `moveTo` names the role
         their assignments move to. A built-in role is not deleted (409 `builtin_role`). Audited."""
-        await people.require_admin(actor, "access", "manage")
+        await people.require_admin(actor, "access", "manage", doing="delete a role")
         await roles.delete(actor.tenant_id, role_id, move_to=move_to, by=actor.user_id, request_id=actor.request_id)
         return Response(status_code=204)
 
@@ -1701,7 +1710,7 @@ def create_public_app(
         _: Tx, role_id: Annotated[str, Path(pattern=RECORD_ID)], actor: Annotated[Actor, Depends(on_workspace)]
     ) -> Any:
         """Reset to default: a built-in role's cells back to the ones it ships with. Audited; 400 `not_builtin`."""
-        await people.require_admin(actor, "access", "manage")
+        await people.require_admin(actor, "access", "manage", doing="reset a role")
         return ok(
             (await roles.reset(actor.tenant_id, role_id, by=actor.user_id, request_id=actor.request_id))
             | {"canEdit": True}
@@ -1978,7 +1987,7 @@ def create_public_app(
         if not readers.signs(token):
             claims = await claims_of(request, token)
             actor = Actor(str(claims["tenant_id"]), ANY_TEAM, str(claims["sub"]), new_id("req"))
-            await people.require_admin(actor, "access", "manage")
+            await people.require_admin(actor, "access", "manage", doing="see every team's API keys")
             return ok(await keys.summaries(actor.tenant_id))
         svc = await service_of(token)
         if "settings:view" not in svc.scopes:

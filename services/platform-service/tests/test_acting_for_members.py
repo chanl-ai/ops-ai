@@ -17,6 +17,7 @@ from ops_platform.store.tables import audit_entries, members
 from ops_policy import Ed25519Signer, mint, verify
 
 from .conftest import CALLER, DEMO_PASSWORD, Person, Platform, seed_tx
+from .test_members import bearer
 
 TOOLS = Ed25519Signer.generate("svc-tools-1")
 SERVICES = ServiceAuth(
@@ -106,6 +107,19 @@ async def test_a_viewers_invite_through_tools_is_refused_and_makes_nothing(rig: 
     team = team_of(viewer, "viewer")
     r = await rig.invite(viewer, team, await rig.proof(viewer, team), "sam@bank.test")
     assert r.status_code == 403 and r.json()["error"]["code"] == "admin_required", r.text
+    assert r.json()["error"]["message"] == "Your role cannot invite people to this team; an Admin can."
+    # The same check guards every page a team admin runs: each refusal names what was asked.
+    h = {**await bearer(rig.platform, viewer), "X-Team-Id": team}
+    ask = (
+        ("/v1/settings/members/role", {"ids": ["mem_1"], "role": "admin"}, "change roles in this team"),
+        ("/v1/settings/members/delete", {"ids": ["mem_1"]}, "remove people from this team"),
+        ("/v1/api-keys", {"name": "Desk", "scopes": ["read"], "expiresInDays": 1}, "make API keys for this team"),
+    )
+    # A job of the whole workspace shares its right with others and is named as itself.
+    ask += (("/v1/settings/teams", {"name": "Loans", "admin": viewer.email}, "create a team"),)
+    for path, body, words in ask:
+        said = await rig.public.post(path, headers=h, json=body)
+        assert said.json()["error"]["message"] == f"Your role cannot {words}; an Admin can.", said.text
     assert await rig.invited(viewer.tenant_id, "sam@bank.test") == []
 
 
