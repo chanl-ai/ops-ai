@@ -103,6 +103,13 @@ class Walk:
             p["key"]: sign_in(self.urls, p["email"], env["OPS_DEMO_PASSWORD"], self.team) for p in self.spec["people"]
         }
         self.agents: dict[str, str] = {}
+        key = os.environ.get("FAKE_BANK_KEY") or "dev-bank-key"
+        self.bank = httpx.Client(
+            base_url=court_order_walk.DEV_BANK,
+            headers={"X-Api-Key": key},
+            transport=court_order_walk.dev_bank(),
+            timeout=60,
+        )
 
     def install(self) -> None:
         lead = self.people["lead"]
@@ -185,14 +192,6 @@ class Walk:
             named_id = next(w["id"] for w in self.spec["workflows"] if w["key"] == key)
             return next((x for x in listed if x == named_id or x.endswith(f"_{named_id}")), named_id)
 
-        key = os.environ.get("FAKE_BANK_KEY") or "dev-bank-key"
-        bank = httpx.Client(
-            base_url=court_order_walk.DEV_BANK,
-            headers={"X-Api-Key": key},
-            transport=court_order_walk.dev_bank(),
-            timeout=60,
-        )
-        court_order_walk.release_holds(bank)
         failed = court_order_walk.walk(
             court_order_walk.Install(
                 mode="mail",
@@ -200,7 +199,7 @@ class Walk:
                 approver=self.people["approver"],
                 intake_workflow=workflow("levy_mail"),
                 document_workflow=workflow("levy_reply_document"),
-                bank=bank,
+                bank=self.bank,
                 mailbox=self.spec["mailbox"]["address"],
                 sending=court_order_walk.MailBox("clerk@court.example", a.send_smtp, mailpit=a.mailpit),
                 wait_s=WAIT_S,
@@ -222,6 +221,7 @@ def main() -> int:
     ap.add_argument("--mailpit", default=mp, help=f"where sent replies are read (default Mailpit {mp})")
     a = ap.parse_args()
     walk = Walk(a)
+    court_order_walk.release_holds(walk.bank)
     walk.install()
     for part in (walk.chat_skill, walk.guardrail, walk.tools, walk.write_approval):
         try:
