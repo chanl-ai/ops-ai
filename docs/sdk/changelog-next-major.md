@@ -143,7 +143,7 @@ follow each route.
 - `GET /v1/runs/{run_id}`, `POST /v1/runs/{run_id}/steps/{step}/resume`: behaviour: the link of a waiting step. Read the link as the run's starter. Old form works: no.
 - `POST /v1/agents/{agent_id}/eval-runs`: body. Send only `cases`; another field answers 400 `validation_failed`. Old form works: no.
 - `POST /v1/workflows/definitions/validate`: body `definition`. Send the fields the definition declares. Old form works: partly.
-- `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: a decision can name the approval it is for (`approvalId`, `approvalIds`). A newer SDK against an older server gets 400 for the unknown field. Follow: none. Old form works: partly: a newer sdk against an older server.
+- `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`, `POST /v1/threads/{thread_id}/approvals`, the chat card's `actions` route: a decision or an approval can name the step it is for (`approvalId`, `approvalIds`); behaviour: inputs sent to a step that takes none. A newer SDK against an older server gets 400 for the unknown field; send inputs only to a step that declares them. Follow: none. Old form works: partly: not a newer sdk against an older server, nor inputs sent to a step with none.
 - `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: an API key answering an "Ask the person" step. Answer as the signed-in person who asked. Follow: none. Old form works: no, for an api key: 403 `not_the_asker`.
 <!-- breaking:end -->
 

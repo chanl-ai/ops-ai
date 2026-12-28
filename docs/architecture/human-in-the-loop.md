@@ -68,7 +68,8 @@ screen is written for one of them.
 The decision is recorded first in `review_decisions`, keyed by thread and the paused interrupt's id (the decision
 id), then the thread is resumed under a run id derived from it. If the resume fails (another run holds the lease, a
 crash) the decision stands with `resumed_at` unset, and the next decide with the same decision resumes once. A
-different decision on an already decided review answers 409 `already_decided`. When a gated call needs a token, the
+different decision on an already decided review answers 409 `already_decided`, and a decision or approval naming a
+step (`approvalId`) that is no longer the latest answers 409 `approval_changed`. When a gated call needs a token, the
 decide path records the approver through the approvals route and resumes only once enough approvers exist; until then
 the review reports `in_review` with the approvers so far.
 
