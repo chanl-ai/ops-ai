@@ -1,5 +1,5 @@
 {
-  "_note": "The store test files each service runs on PostgreSQL and SQL Server (ci.yml job store-mssql, one matrix entry per service; scripts/ci_local.py). A service with a store folder needs an entry (test_ci_plan.py). `packages` names the shared packages with SQL Server tests, each of which must pass one.",
+  "_note": "The store test files each service runs on PostgreSQL and SQL Server (ci.yml job store-mssql, one matrix entry per service; scripts/ci_local.py). A service with a store folder needs an entry (test_ci_plan.py). platform-service's tests/test_saml_sign_in_migration.py is left out: no SQL Server database is older than 0041. `packages` names the shared packages with SQL Server tests, each of which must pass one.",
   "packages": ["ops_store", "ops_identity"],
   "no_sql_server_tests": { "ops_service_kit": "it holds no store, and none of its tests runs on SQL Server" },
   "services": {
@@ -58,6 +58,7 @@
     ],
     "files-service": [
       "tests/test_isolation.py",
+      "tests/test_storage_settings.py",
       "tests/test_store.py"
     ],
     "kb-service": [
@@ -132,7 +133,8 @@
       "tests/test_seed_agent_approvals.py",
       "tests/test_statement_budget.py",
       "tests/test_access_events.py",
-      "tests/test_account_links_both_databases.py"
+      "tests/test_account_links_both_databases.py",
+      "tests/test_default_tools_first_lookup.py"
     ]
   }
 }

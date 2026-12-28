@@ -12,7 +12,7 @@ import { NewerCopyNotice } from '@/components/shared/newer-copy-notice';
 import { PageSaveActions } from '@/components/shared/page-save-actions';
 import { QueryError } from '@/components/shared/query-states';
 import { SaveProblem } from '@/components/shared/save-problem';
-import { type Schema, SchemaForm } from '@/components/shared/schema-form';
+import { type Schema, SchemaForm, formFromSchema } from '@/components/shared/schema-form';
 import { SettingsSection } from '@/components/shared/settings-section';
 import { type AgentSpec, type LoopKind, useAgentSpec, useLoopKinds, useSaveSpecPart } from '@/hooks/agent-spec-queries';
 import { ApiError } from '@/lib/api/contract';
@@ -26,7 +26,10 @@ const split = (loop: AgentSpec['loop']): { kind: string; settings: Settings } =>
   const { kind = 'auto', ...settings } = (loop ?? {}) as Settings & { kind?: string };
   return { kind, settings };
 };
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const inOrder = (l: { kind: string; settings: Settings }) => JSON.stringify([l.kind, Object.entries(l.settings).sort(([a], [b]) => a.localeCompare(b))]);
+const pick = (settings: Settings, keep: (name: string, value: unknown) => boolean): Settings => Object.fromEntries(Object.entries(settings).filter(([name, value]) => keep(name, value)));
+/** What `next` sets or clears against `from`; a cleared setting is undefined. */
+const changes = (from: Settings, next: Settings): Settings => pick({ ...Object.fromEntries(Object.keys(from).map((name) => [name, undefined])), ...next }, (name, value) => !Object.is(value, from[name]));
 
 /**
  * Loop: how the agent works through a request, one card per kind the loops route lists. A kind the install cannot run
@@ -37,10 +40,15 @@ export function AgentLoopTab({ agentId, blockedReason }: { agentId: string; bloc
   const kinds = useLoopKinds();
   const save = useSaveSpecPart(agentId);
   const stored = React.useMemo(() => split(spec.data?.spec.loop), [spec.data]);
-  const [edit, setEdit] = React.useState<{ kind: string; settings: Settings } | null>(null);
+  // Only what the person changed, so a newer read of the agent keeps its own settings under it.
+  const [edit, setEdit] = React.useState<{ kind: string; changed: Settings } | null>(null);
   const [copyOpen, setCopyOpen] = React.useState(false);
-  const current = edit ?? stored;
-  const dirty = edit !== null && !same(edit, stored);
+  const settingsOf = (kind: string) => formFromSchema((kinds.data?.find((k) => k.kind === kind)?.settingsSchema ?? {}) as Schema);
+  // A kind takes every setting it also has; the others stay in `stored` and `changed`, so choosing the first one again loses nothing.
+  const own = edit && settingsOf(edit.kind).fields;
+  const current =
+    edit && own ? { kind: edit.kind, settings: pick({ ...stored.settings, ...edit.changed }, (name, value) => value !== undefined && (name in own || (edit.kind === stored.kind && name in stored.settings))) } : stored;
+  const dirty = edit !== null && inOrder(current) !== inOrder(stored);
   const stale = save.error instanceof ApiError && save.error.code === 'stale_base';
 
   if (spec.isPending || kinds.isPending)
@@ -57,6 +65,8 @@ export function AgentLoopTab({ agentId, blockedReason }: { agentId: string; bloc
   const view = spec.data;
   const canEdit = view.canEdit && !blockedReason;
   const chosen = kinds.data.find((k) => k.kind === current.kind);
+  const was = settingsOf(stored.kind);
+  const dropped = was.order.filter((name) => name in stored.settings && !(name in settingsOf(current.kind).fields)).map((name) => was.fields[name].label);
   const send = async () => {
     // A newer copy saved meanwhile is read first, so "save mine" lands on it and changes only the loop.
     const base = stale ? (await spec.refetch()).data : view;
@@ -93,11 +103,14 @@ export function AgentLoopTab({ agentId, blockedReason }: { agentId: string; bloc
       {!stale && <SaveProblem error={save.error} />}
       <SettingsSection title="Loop" description="How the agent works through a request. Every loop keeps approvals, the budget and the agent’s tool permissions.">
         <BuilderFieldset canEdit={canEdit}>
-          <RadioGroup value={current.kind} onValueChange={(kind) => setEdit({ kind, settings: kind === stored.kind ? stored.settings : {} })} className="grid gap-2" aria-label="Loop kind">
+          <RadioGroup value={current.kind} onValueChange={(kind) => setEdit({ kind, changed: edit?.changed ?? {} })} className="grid gap-2" aria-label="Loop kind">
             {kinds.data.map((k) => (
               <LoopCard key={k.kind} kind={k} checked={k.kind === current.kind} />
             ))}
           </RadioGroup>
+          {chosen && dropped.length > 0 && (
+            <p role="status" className="text-sm text-muted-foreground" data-testid="agent-loop-dropped">{`${chosen.name} does not have these settings, so saving drops them: ${dropped.join(', ')}.`}</p>
+          )}
         </BuilderFieldset>
       </SettingsSection>
       {chosen && Object.keys((chosen.settingsSchema as Schema).properties ?? {}).length > 0 && (
@@ -107,7 +120,7 @@ export function AgentLoopTab({ agentId, blockedReason }: { agentId: string; bloc
             value={current.settings as never}
             idPrefix="agent-loop"
             readOnly={!canEdit}
-            onChange={(settings) => setEdit({ kind: current.kind, settings })}
+            onChange={(next) => setEdit({ kind: current.kind, changed: { ...edit?.changed, ...changes(current.settings, next as Settings) } })}
             testId="agent-loop-settings"
           />
         </SettingsSection>

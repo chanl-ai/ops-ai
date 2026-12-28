@@ -241,6 +241,8 @@ async def test_the_case_page_holds_no_connection_while_tools_service_answers(
     waiting: dict[str, Any] = {"node": "review", "iteration": 1, "interruptId": "i", "payload": payload}
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
+    # A team's first read of its task types saves the built-in ones in a transaction of its own, once per process.
+    data(await c.get("/v1/task-types", headers=BUILDER))
     held: list[int] = []
     begun: list[int] = []
     ended: list[int] = []

@@ -214,8 +214,6 @@ POLICIES: tuple[Policy, ...] = (
         None,
         "How long agents keep what they remember about each person. Unset: kept until the person removes it.",
         kind="days",
-        # Any team admin sets it, not only the security team.
-        changed_by=("chat", "manage"),
         title="Memory retention",
         decides="limit",
     ),

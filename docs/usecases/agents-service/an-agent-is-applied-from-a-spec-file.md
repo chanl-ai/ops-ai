@@ -25,6 +25,7 @@ same saved version.
 | S10 | A save from a replaced copy shows the newer copy and keeps theirs | ui | 23 | 23 |
 | S11 | A viewer cannot change the loop or the helpers | ui | 24 | 24 |
 | S12 | A builder adds an eval case on the agent page, runs it, and a failing case blocks Publish | ui | 25-27 | 27 |
+| S13 | A builder changes how an agent works without losing the settings both ways share | ui | 29 | 29 |
 
 ## Preconditions
 
@@ -69,6 +70,7 @@ needs making. No model is called.
 | 26 | Run evals | `POST /eval-runs` scores that case, which fails; the run's `gate` is blocked and the tab shows the gate blocked with its steps |
 | 27 | Press Publish, then `POST /publish-requests` | The dialog lists the failed eval with Open evals and cannot be sent; the route answers 422 with a problem of kind `eval_failed` |
 | 28 | `opsai agents update ID --instructions TEXT`, then `--name NAME`, then `opsai agents export ID` | Both exit 0; the instructions were saved with `PUT /spec` (a PATCH carrying them answers 422 `use_spec`), the rename by itself, and the role and `whenUnsure` stand |
+| 29 | On the Loop tab of an agent that plans first and has settings of its own, choose Single step, go back, choose it again and Save | Each setting Single step also has keeps its value, one turned off included; before the save a line reads "Single step does not have these settings, so saving drops them: Replans, Review plan."; going back shows every setting as it was; `GET /spec` holds the kept settings only |
 
 ## Acceptance layers
 
@@ -77,4 +79,4 @@ needs making. No model is called.
 | api | `agents-service/scripts/test-uc-agents-2-api.py` | passing, 8 checks (steps 1 to 7) |
 | sdk | `agents-service/scripts/test-uc-agents-2-sdk.py` | passing, 6 checks (steps 8 to 11, 18 and 19) |
 | cli | `agents-service/scripts/test-uc-agents-2-cli.py` | passing, 7 checks (steps 12 to 17 and 28) |
-| ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | passing, 9 checks (steps 20 to 27): the Loop, Helpers and Evals tabs. View as file is not built yet |
+| ui | `agents-service/scripts/test-uc-agents-2-ui.mjs` | passing, 10 checks (steps 20 to 27 and 29): the Loop, Helpers and Evals tabs. View as file is not built yet |

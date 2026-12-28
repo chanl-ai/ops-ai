@@ -38,6 +38,7 @@ from ..connections.records import PackageCheckRow, PluginAccountView, account_fo
 from ..egress import EgressDenied, EgressPolicy, for_tenant
 from ..environments import LIVE
 from ..modules.seed import blank
+from ..own_task import in_own_task
 from ..store.connections import PERSON_ORIGIN, Account, ConnectionStore, name_key, plugin_app, plugin_of
 from ..store.modules import (
     AccountChoice,
@@ -686,14 +687,20 @@ class PluginHost:
         return any(n in filled and held.get(n) in (None, "") for n in PLACE.findall(plugin.manifest.endpoint))
 
     async def ensure(self, tenant_id: str, at: datetime) -> None:
-        """Writes each loaded plugin's module for the tenant once per process; a second process finds it written."""
+        """Writes each loaded plugin's module for the tenant once per process, committed when this returns; a second
+        process finds it written. It clears the app card stamp of the caller's teams and may write their bindings, so a
+        request calls it before it writes a module, an account, a binding or a secret of its own."""
         if tenant_id in self._written:
             return
-        for plugin in self.plugins.values():
-            await self.store.insert_if_missing(module_of(plugin, tenant_id=tenant_id, at=at))
-            if self.versions:
-                await self._stamp(tenant_id, plugin)
-                await self._follow(tenant_id, plugin)
+
+        async def save() -> None:
+            for plugin in self.plugins.values():
+                await self.store.insert_if_missing(module_of(plugin, tenant_id=tenant_id, at=at))
+                if self.versions:
+                    await self._stamp(tenant_id, plugin)
+                    await self._follow(tenant_id, plugin)
+
+        await in_own_task(save)
         self._written.add(tenant_id)
 
     async def take_installed(self, tenant_id: str, team_id: str, plugin: Plugin) -> bool:

@@ -24,16 +24,26 @@ async def as_thread_tenant[T](rt: Runtime, thread_id: str, work: Callable[[], Aw
         return None
     tenant, team = owner
 
-    async def scoped() -> T | _Raised:
+    async def scoped() -> T:
         with isolation.scope(tenant, team):
-            try:
-                return await work()
-            except BaseException as e:
-                # A task re-raises SystemExit and KeyboardInterrupt into the event loop instead of to its awaiter;
-                # carried out and raised here, they reach the loop's caller as they would without the task.
-                return _Raised(e)
+            return await work()
 
-    result = await asyncio.create_task(scoped())
+    return await in_own_task(scoped)
+
+
+async def in_own_task[T](work: Callable[[], Awaitable[T]]) -> T:
+    """`work()`, awaited in a task of its own: what it sets in its context stays there, and what it saves is in a
+    transaction of its own, committed when this returns, not in the one the caller's request holds open."""
+
+    async def carried() -> T | _Raised:
+        try:
+            return await work()
+        except BaseException as e:
+            # A task re-raises SystemExit and KeyboardInterrupt into the event loop instead of to its awaiter;
+            # carried out and raised here, they reach the caller as they would without the task.
+            return _Raised(e)
+
+    result = await asyncio.create_task(carried())
     if isinstance(result, _Raised):
         raise result.error
     return result

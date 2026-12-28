@@ -50,7 +50,7 @@ await withUiStack(
         const r = await detail(id);
         if ((r?.waiting ?? {}).node !== node) break;
         // Placing a hold asks each approver to re-authenticate first (its approval policy's step-up).
-        const stepUp = (await (await fetch(`${agents}/v1/auth/step-up`, { method: 'POST', headers: who, body: JSON.stringify({ password: PASSWORD }) })).json()).data?.token;
+        const stepUp = (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/step-up`, { method: 'POST', headers: who, body: JSON.stringify({ password: PASSWORD }) })).json()).data?.token;
         const res = await fetch(`${agents}/reviews/${id}/decision`, { method: 'POST', headers: who, body: JSON.stringify({ decision: 'approved', reason: 'uc-248', stepUpToken: stepUp }) });
         codes.push(res.status === 200 ? 200 : `${res.status} ${(await res.text()).slice(0, 300)}`);
         await sleep(1500);
@@ -83,14 +83,20 @@ await withUiStack(
         await page.getByRole('button', { name: /^Sign in/ }).first().click();
         await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
         await page.goto(`${consoleUrl}/reviews`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        const row = page.getByRole('row').filter({ hasText: 'Marcus Bell' }).first();
+        const row = page.locator(`[data-testid^="queue-item-${held.id}"]`).first();
         await row.waitFor({ timeout: 60_000 });
+        // The queue and the panel are both drawn before the press, and the address names the task after it.
+        await page.getByTestId('queue-list').waitFor({ timeout: 60_000 });
+        await page.getByTestId('decision-panel').waitFor({ timeout: 60_000 });
+        const taskId = (await row.getAttribute('data-testid')).slice('queue-item-'.length);
         await row.click();
+        await page.waitForURL((u) => u.searchParams.get('review') === taskId, { timeout: 30_000 });
         // A held write is a typed write_approval task: it decides by its type's own actions.
         const form = page.getByTestId('option-decision-form');
         await form.waitFor({ timeout: 30_000 });
         const decided = page.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 60_000 });
-        await form.getByTestId('decide-approve').click();
+        await form.getByTestId('option-approve').click();
+        await page.getByTestId('decide').click();
         const dialog = page.getByRole('dialog', { name: 'Confirm it is you' });
         await dialog.waitFor({ timeout: 15_000 });
         await page.locator('#reauth-secret').fill(PASSWORD);
@@ -125,7 +131,11 @@ await withUiStack(
         await page.getByRole('button', { name: /^Sign in/ }).first().click();
         await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
         await page.goto(`${consoleUrl}/workflows/definitions/customer_hold`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await page.locator('[data-testid="definition-node"][data-node-id="case"]').dblclick({ timeout: 60_000 });
+        // The step opens to the right of the canvas's edge. Fitted first, both presses of the double click land on it.
+        const caseStep = page.locator('[data-testid="definition-node"][data-node-id="case"]');
+        await caseStep.waitFor({ timeout: 60_000 });
+        await page.getByRole('button', { name: 'Fit to view' }).click();
+        await caseStep.dblclick({ timeout: 60_000 });
         const shown = (await page.locator('[data-field$="-priority"]').first().innerText({ timeout: 30_000 })).trim();
         check('6 the editor shows the case priority as a choice', shown === 'High', { shown });
       });
