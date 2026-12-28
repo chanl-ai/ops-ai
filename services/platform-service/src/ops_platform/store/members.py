@@ -419,7 +419,8 @@ class TeamStore(TenantDb):
             if status != "active":
                 raise TeamArchivedError
             await lock_members(c, actor.team_id, sa.func.lower(members.c.email).in_(invites))
-            # The people who are new are added in one order too: two invites of the same address wait for each other.
+            # New people have no row to lock yet, so they are added in one order. When two invites add the same new
+            # address at one moment, the unique email lets only the first one through.
             for email, token_hash in sorted(invites.items()):
                 # Locked, so a person accepting at this moment is read as the member they become.
                 known = sa.select(members.c.id, members.c.status).where(
