@@ -10,7 +10,7 @@ Every change to `services/`, `packages/` or `apps/console/` follows `docs/archit
 which names the rule each check enforces. Every folder has a `CLAUDE.md` saying what it owns and how to run, test and
 lint it; the index is the "Folder guides" section of `CLAUDE.md`. Read the guide for the folder you change.
 Every change also follows `docs/contributing/building-a-change.md`.
-Copilot, Cursor and Codex read the nearest `CLAUDE.md`, including its "Known traps", before editing.
+Copilot, Cursor and Codex read the nearest `CLAUDE.md` and the `TRAPS.md` beside it before editing.
 
 ## Branches, pull requests and commits
 

@@ -85,21 +85,7 @@ stack's chat alias points at one. Reference: [make/CLAUDE.md](../../make/CLAUDE.
 | Definitions are data | Agents, workflows, guardrails, skills, task and case types are records seeded from `seed/`, never code |
 | Experiments | Each `experiments/e<n>_*.py` has a write-up under 60 lines in `docs/services/agents-service/experiments/`; its code stays only while `make verify` is green |
 
-## Known traps
-
-- A route reads another service with the service token on a person's behalf (chat attachments, batch CSVs, test email attachments) => that service's person checks are skipped; pass what it returns through `ops_files_client.readable_by` for the person before using it
-- A migration that creates a tenant or team table => create its SQL Server security policy after the table (`mssql_predicates_ddl`, then `isolation_ddl`) and drop it before the table (`isolation_drop_ddl`); SQL Server refuses to drop a table a policy is bound to (error 3729), and only the store-mssql CI job runs that path
-- A store helper that takes a team list, or a new team-owned table such as an outbox or schedule table => an empty team list reads every team, so pass the caller's teams and test the empty case; add a new table to the team-boundary list and regenerate the store inventory
-- A list route that accepts `search` => pass the search columns to `list_page`; five lists took the parameter and ignored it
-- A reply that gains a field => its pin test fails; run once with `AGENTS_REPIN=1`, read the fixture diff, commit it
-- A chat write that waits for approval => save the wait before drawing its card, or the card reads waiting while the write runs
-- A worker loop or queue supervisor => start it through `background.start` and hold the task; an unreferenced task is dropped
-- A new `GET` route => add its row to `budgets.toml`, and open no second transaction in its session check; `tests/api/test_statement_budget.py` fails any route without a row
-- A store change (tables, repositories, migrations, queries) pushed after `make ci-local` alone => ci-local lists `store-mssql` as skipped, so run `deploy/database/mssql_remote.sh test services/agents-service -q <tests>` before the push
-- A publish or run of a tool step with no gateway => every deployment sets `OPS_GATEWAY_URL`; without it the publish check reads the in-process catalogue, which holds no platform or app tool, and refuses the step naming the missing gateway, and the runner calls no tool step (`NoGatewayError`); a use case that publishes or runs a tool step starts `tools()` and passes `gateway_url`, as uc-223 and uc-620 do
-- A workflow step that pauses for a person => an agent turn's plan pause becomes plan_review (`engine_agents.turn`) and any other pause goes to the error port, never retried (it pays the model again); a review editable on a one-record read's `fields` gets the console's `[{values}]` put back on the fields by `engine_reviews.correction`, and `_corrected` reads that dict, so code that reads `edited` accepts both shapes
-- A reader of the publish requests that name an agent version => count only requests made since that copy's `saved_at` (`publish_requested`, `rejected_versions`); a discard keeps decided requests, and the next draft reuses their number, so an uncut read marks it rejected
-- A new field on the agent spec => `tests/api/test_agent_changes_every_field.py` fails until the field has a change line, or a reason in `LEFT_OUT` when no version holds it; a block the export adds to read also breaks each use case that compares an exported file whole (uc-962, uc-agents-2), so run those layers
+Known traps, read before the first edit: [TRAPS.md](TRAPS.md).
 
 ## Reference docs
 

@@ -72,8 +72,9 @@ a gitignored `.env` (contract: `.env.example`). Never commit a `.env`.
 ## Docs
 
 Full docs live only under `docs/`, in folders that map to the repo; a code folder carries a `README.md` brief of at
-most 40 lines and a `CLAUDE.md` for agents. No dates in file names, a status line on every doc, every doc listed in
-`docs/README.md`, roles instead of personal names, unconfirmed claims marked **unverified**
+most 40 lines and a `CLAUDE.md` for agents, which links the folder's trap notes in `TRAPS.md` where it has some.
+No dates in file names, a status line on every doc, every doc listed in `docs/README.md`, roles instead of personal
+names, unconfirmed claims marked **unverified**
 (`CONTRIBUTING.md`, "Doc standards"; enforced by `scripts/check-docs.mjs` in `pnpm verify`).
 
 ## Working in one folder

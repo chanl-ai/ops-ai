@@ -16,7 +16,7 @@ browser; it reads through hooks; it is drawn from the components the console alr
    [tenant isolation and access](../../docs/architecture/standards/tenancy-and-access.md) (`AC1`); then
    `apps/console/CLAUDE.md` (layers, components, states, copy), `docs/console/page-plan.md`,
    `docs/console/standards.md` and `apps/embed/CLAUDE.md`.
-4. Before your first edit in a folder, read the nearest `CLAUDE.md`'s "Known traps" section and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
+4. Before your first edit in a folder, read the nearest `CLAUDE.md` with the `TRAPS.md` beside it and `docs/architecture/standards/delivery.md` DL2; run the DL2 local gate before the pull request leaves draft.
 
 On any red (a failing test, use case, CI job or review finding), use the `ops-debug` skill first and follow its root-cause steps before editing code.
 
@@ -119,4 +119,4 @@ output; each new test's first failure; anything the API does not return yet and 
 
 ## Known traps
 
-Before the first edit in a folder, read the "Known traps" section of the nearest CLAUDE.md and follow it. When you fix a red that could happen again, add one "- trigger => fix" line there in the same commit (public repo: no card ids, session links or customer names).
+Before the first edit in a folder, read the `TRAPS.md` beside the nearest CLAUDE.md and follow it. When you fix a red that could happen again, add one "- trigger => fix" line there in the same commit; where a code folder's guide has none, start one and link it from the guide (public repo: no card ids, session links or customer names).

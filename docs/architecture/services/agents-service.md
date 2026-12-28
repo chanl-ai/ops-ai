@@ -3,6 +3,7 @@
 Status: current. Facts come from the code and docs cited on each line. A line marked "unsure" was not checked
 in code. Read by `ops-architect` and by builders mid-build; the service's working rules are in
 [services/agents-service/CLAUDE.md](../../../services/agents-service/CLAUDE.md).
+`TRAPS.md` below is the file beside that guide.
 
 ## Owner
 
@@ -20,7 +21,7 @@ in code. Read by `ops-architect` and by builders mid-build; the service's workin
 | Model calls | Through models-service when `OPS_MODELS_URL` is set | `services/agents-service/CLAUDE.md:11` |
 | Events in | `POST /v1/events`; only the owners in `EVENT_OWNERS` may report a prefix, else 403 `event_not_owned` | `services/agents-service/src/ops_agents/api/service_events.py:156`; `docs/architecture/service-map.md:52` |
 | Team usage | `GET /v1/teams/usage` answers platform-service for the token's team only; no answer refuses the delete | `docs/architecture/service-map.md:64` |
-| API shape | `openapi.json` is checked by `make openapi-check`; a reply that gains a field fails its pin until `AGENTS_REPIN=1` is run and the diff read | `services/agents-service/CLAUDE.md:91,109` |
+| API shape | `openapi.json` is checked by `make openapi-check`; a reply that gains a field fails its pin until `AGENTS_REPIN=1` is run and the diff read | `services/agents-service/TRAPS.md:7` |
 
 ## Invariants that must hold
 
@@ -46,14 +47,14 @@ in `chat_turn` is the place to check against it.
 
 | Trigger | What to do | Source |
 |---|---|---|
-| A store helper that takes a team list | An empty list reads every team: pass the caller's teams and test the empty case | `CLAUDE.md:88` |
-| A migration that creates a tenant or team table | Create the SQL Server policy after the table and drop it before | `CLAUDE.md:87` |
-| A new team-owned table | Add it to the team-boundary list and regenerate the store inventory | `CLAUDE.md:89` |
-| A list route that accepts `search` | Pass the search columns to `list_page` | `CLAUDE.md:90` |
-| A chat write that waits for approval | Save the wait before drawing its card | `CLAUDE.md:92` |
-| A worker loop | Start it through `background.start` and hold the task | `CLAUDE.md:93` |
-| A new `GET` route | Add its `budgets.toml` row; no second transaction in the session check | `CLAUDE.md:94` |
-| A tool step with no gateway | Every deployment sets `OPS_GATEWAY_URL` | `CLAUDE.md:96` |
-| A workflow agent step whose turn pauses | Never retry a paused turn: it pays the model again | `CLAUDE.md:97` |
+| A store helper that takes a team list | An empty list reads every team: pass the caller's teams and test the empty case | `TRAPS.md:5` |
+| A migration that creates a tenant or team table | Create the SQL Server policy after the table and drop it before | `TRAPS.md:4` |
+| A new team-owned table | Add it to the team-boundary list and regenerate the store inventory | `TRAPS.md:5` |
+| A list route that accepts `search` | Pass the search columns to `list_page` | `TRAPS.md:6` |
+| A chat write that waits for approval | Save the wait before drawing its card | `TRAPS.md:8` |
+| A worker loop | Start it through `background.start` and hold the task | `TRAPS.md:9` |
+| A new `GET` route | Add its `budgets.toml` row; no second transaction in the session check | `TRAPS.md:10` |
+| A tool step with no gateway | Every deployment sets `OPS_GATEWAY_URL` | `TRAPS.md:12` |
+| A workflow agent step whose turn pauses | Never retry a paused turn: it pays the model again | `TRAPS.md:13` |
 
 Paths without a prefix are under `services/agents-service/` (`CLAUDE.md` there; `api/` and `store/` under `src/ops_agents/`).

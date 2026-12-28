@@ -205,7 +205,8 @@ there is one, lives in the title.
 
 Full documentation lives only under `docs/`, in a folder that maps to a part of the repo. A code folder carries a
 short `README.md` (at most 40 lines: what it is, how to run it, links into `docs/`) and, where agents need different
-rules, a `CLAUDE.md`. `node scripts/check-docs.mjs` enforces this.
+rules, a `CLAUDE.md`, with the traps met in that folder in a `TRAPS.md` it links, one `- <trigger> => <fix>` line each.
+`node scripts/check-docs.mjs` and `node scripts/check-known-traps.mjs` enforce this.
 
 | Folder | Holds |
 |---|---|

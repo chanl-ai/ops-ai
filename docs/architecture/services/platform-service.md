@@ -2,6 +2,7 @@
 
 Status: current. Facts come from the code and docs cited on each line. Working rules:
 [services/platform-service/CLAUDE.md](../../../services/platform-service/CLAUDE.md).
+`TRAPS.md` below is the file beside that guide.
 
 ## Owner
 
@@ -34,10 +35,10 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 
 | Trigger | What to do | Source |
 |---|---|---|
-| A migration that adds a tenant-scoped table | Create its row policy after the table, drop it before on downgrade; `make db-ddl-golden` records it | `CLAUDE.md:71` |
-| A new team policy flag | Add its entry to `tests/fixtures/reply-pins.json` | `CLAUDE.md:72` |
-| A migration that updates policed tables after policies are forced | It sees no rows; read the cells back in the migration test | `CLAUDE.md:73` |
-| A new `GET` route such as a lookup list | Add its `budgets.toml` row | `CLAUDE.md:74` |
-| A route that decides the members list's admins | One read; per-member reads break the statement budget | `CLAUDE.md:75` |
+| A migration that adds a tenant-scoped table | Create its row policy after the table, drop it before on downgrade; `make db-ddl-golden` records it | `TRAPS.md:3` |
+| A new team policy flag | Add its entry to `tests/fixtures/reply-pins.json` | `TRAPS.md:6` |
+| A migration that updates policed tables after policies are forced | It sees no rows; read the cells back in the migration test | `TRAPS.md:3` |
+| A new `GET` route such as a lookup list | Add its `budgets.toml` row | `TRAPS.md:7` |
+| A route that decides the members list's admins | One read; per-member reads break the statement budget | `TRAPS.md:7` |
 
 `CLAUDE.md` above is `services/platform-service/CLAUDE.md`.

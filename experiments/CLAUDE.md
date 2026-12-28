@@ -16,6 +16,4 @@ product code. Staging serves them at `/risk-lab` behind their own password (`doc
   Run `uv run pytest -q experiments/risk-team/lab/tests` after a change there.
 - The generators are kept as their own checks proved them, so ruff skips `risk-team/generators/`.
 
-## Known traps
-
-- A `${VAR}` in `deploy/fly/processes.toml` that is unset stops every process => default it in `deploy/fly/env.sh`.
+Known traps, read before the first edit: [TRAPS.md](TRAPS.md).
