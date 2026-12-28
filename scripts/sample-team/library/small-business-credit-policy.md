@@ -21,4 +21,7 @@ Businesses operating for at least two years with annual revenue between $100,000
 Requests up to $250,000 are approved by a senior account manager. Larger requests go to the regional credit committee.
 
 ## Annual review
-Every facility is reviewed each year with updated financial statements.
+Every facility is reviewed each year with updated financial statements. The borrower sends them within 120 days of the end of its financial year.
+
+## Insurance
+Equipment bought with a loan is insured for its full replacement cost, and the insurance names the bank as loss payee.

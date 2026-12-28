@@ -33,12 +33,15 @@ wheelhouse: ## make wheelhouse [PLATFORMS='…'] [PYTHONS='3.11 3.12'] [OUT=dir]
 nexus-proof: ## make nexus-proof [NEXUS_IMAGE=sonatype/nexus3]: accepts Sonatype's Community Edition EULA; install-cli through a real Sonatype Nexus (proxy, group, hosted), then the wheelhouse via twine; removes its containers
 	@$(ROOT)/scripts/nexus_proof.sh
 
+# A typed text inside single quotes: an apostrophe in it would end them.
+quoted = $(subst ','\'',$(1))
+
 ##@ Chat (opsai chat)
 
 chat: ## make chat AS=james AGENT='Case helper' SAY='…' [THREAD=th_…] [TEST=1] [KB=kb_…] [CONNECTOR=GitHub] [CONNECTED=Salesforce]: chat turns streamed, tool calls and the call log printed
 	@$(if $(SAY)$(CONNECTED),,echo "make chat: give SAY='…' or CONNECTED=<app>" >&2; exit 2)
 	@$(OPS_CLI) chat $(OPS_AS) say $(if $(AGENT),--agent '$(AGENT)') $(if $(THREAD),--thread $(THREAD)) $(if $(TEST),--test) \
-		$(if $(KB),--kb $(KB)) $(if $(CONNECTOR),--connector '$(CONNECTOR)') $(if $(SAY),-m '$(SAY)') $(if $(CONNECTED),--connected '$(CONNECTED)')
+		$(if $(KB),--kb $(KB)) $(if $(CONNECTOR),--connector '$(CONNECTOR)') $(if $(SAY),-m '$(call quoted,$(SAY))') $(if $(CONNECTED),--connected '$(CONNECTED)')
 chat-script: ## make chat-script FILE=docs/usecases/chat/<x>.yaml AS=james: a scripted conversation, PASS or FAIL per turn
 	$(call need,FILE,FILE=docs/usecases/chat/salesforce-case-helper.yaml)
 	@$(OPS_CLI) chat $(OPS_AS) script "$$FILE"
@@ -134,14 +137,14 @@ kb-add-file: ## make kb-add-file KB=kb_… FILE=path AS=james: upload a file int
 kb-add-text: ## make kb-add-text KB=kb_… TITLE='…' TEXT='…' AS=james: a written page (TEXT=@file reads a file)
 	$(call need,KB,KB=kb_…)
 	$(call need,TITLE,TITLE='Overdraft fees')
-	@$(OPS_CLI) kb $(OPS_AS) add-text $(KB) --title "$$TITLE" --text '$(TEXT)'
+	@$(OPS_CLI) kb $(OPS_AS) add-text $(KB) --title "$$TITLE" --text '$(call quoted,$(TEXT))'
 kb-sync: ## make kb-sync SRC=src_…|KB=kb_… [FULL=1] AS=james: sync a source, or every source of a knowledge base
 	@$(if $(SRC)$(KB),,echo "make kb-sync: give SRC= or KB=" >&2; exit 2)
 	@$(OPS_CLI) kb $(OPS_AS) sync $(or $(SRC),$(KB)) $(if $(FULL),--full)
 kb-search: ## make kb-search KB=kb_… TEXT='…' AS=james: ask a knowledge base, as its Playground tab does
 	$(call need,KB,KB=kb_retail_products)
 	$(call need,TEXT,TEXT='What is the overdraft fee?')
-	@$(OPS_CLI) kb $(OPS_AS) search $(KB) '$(TEXT)'
+	@$(OPS_CLI) kb $(OPS_AS) search $(KB) '$(call quoted,$(TEXT))'
 kb-changes: ## make kb-changes [KB=kb_…] AS=james: knowledge changes waiting on review
 	@$(OPS_CLI) kb $(OPS_AS) changes $(if $(KB),--kb $(KB))
 kb-change: ## make kb-change ID=… AS=james: one knowledge change
@@ -263,7 +266,7 @@ cases-show: ## make cases-show CASE=case_… AS=james: one case
 cases-note: ## make cases-note CASE=case_… TEXT='…' AS=james: add a note to a case
 	$(call need,CASE,CASE=case_…)
 	$(call need,TEXT,TEXT='Called the customer')
-	@$(OPS_CLI) cases $(OPS_AS) note $(CASE) '$(TEXT)'
+	@$(OPS_CLI) cases $(OPS_AS) note $(CASE) '$(call quoted,$(TEXT))'
 files-list: ## make files-list AS=james [SEARCH=] [PURPOSE=]: files
 	@$(OPS_CLI) files $(OPS_AS) list $(if $(SEARCH),--search '$(SEARCH)') $(if $(PURPOSE),--purpose $(PURPOSE))
 files-show: ## make files-show ID=fil_… AS=james: one file
@@ -302,7 +305,7 @@ models-keys: ## make models-keys AS=admin: the provider keys by name (account ad
 	@$(OPS_CLI) models $(OPS_AS) keys
 models-test: ## make models-test AGENT='Ops Assistant' CONFIRM=1 AS=builder: one test turn on an agent's model (costs money)
 	$(call need,AGENT,AGENT='Ops Assistant')
-	@$(OPS_CLI) models $(OPS_AS) test '$(AGENT)' $(if $(SAY),-m '$(SAY)') $(if $(CONFIRM),--confirm)
+	@$(OPS_CLI) models $(OPS_AS) test '$(AGENT)' $(if $(SAY),-m '$(call quoted,$(SAY))') $(if $(CONFIRM),--confirm)
 
 ##@ Memories and test data (opsai memories, opsai test-data)
 

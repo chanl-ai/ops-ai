@@ -394,7 +394,22 @@ def upload(who: Session, name: str, body: bytes, mime: str, purpose: str) -> str
     return str((done.get("file") or done)["id"])
 
 
-def ensure_knowledge(who: Session, bases: list[dict[str, Any]]) -> dict[str, str]:
+DOCUMENT_MIME = {
+    ".md": "text/markdown",
+    ".pdf": "application/pdf",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+def document_body(doc: dict[str, Any], folder: Path) -> tuple[bytes, str]:
+    """A manifest document's bytes and type: its `text`, which is markdown, or its `file` beside the manifest."""
+    if "text" in doc:
+        return doc["text"].encode(), DOCUMENT_MIME[".md"]
+    path = folder / doc["file"]
+    return path.read_bytes(), DOCUMENT_MIME[path.suffix]
+
+
+def ensure_knowledge(who: Session, bases: list[dict[str, Any]], folder: Path = MANIFEST.parent) -> dict[str, str]:
     kb = who("kb")
     ids: dict[str, str] = {}
     for base in bases:
@@ -433,8 +448,7 @@ def ensure_knowledge(who: Session, bases: list[dict[str, Any]]) -> dict[str, str
             )
         )
         file_ids = [
-            upload(who, doc["name"], doc["text"].encode(), "text/markdown", "knowledge_source")
-            for doc in base["documents"]
+            upload(who, doc["name"], *document_body(doc, folder), "knowledge_source") for doc in base["documents"]
         ]
         data(kb.post(f"/v1/sources/{source['id']}/files", json={"fileIds": file_ids}))
         run = synced(kb, source["id"])
@@ -1334,7 +1348,7 @@ def install_first_team(args: argparse.Namespace, env: dict[str, str]) -> int:
     lead = people.get("lead", admin)
     builder = people.get("builder", lead)
     if spec.get("knowledge"):
-        ensure_knowledge(builder, spec["knowledge"])
+        ensure_knowledge(builder, spec["knowledge"], path.parent)
     ensure_assistant(lead)
     print(f"\n{len(FAILED)} failed", flush=True)
     return len(FAILED)
