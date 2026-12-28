@@ -291,11 +291,10 @@ async def test_load_skill_refuses_a_slug_the_agent_has_not_attached() -> None:
     assert "No skill named someone-elses-skill" in json.dumps(model.results)
 
 
-async def test_a_follow_up_keeps_the_skill_an_earlier_turn_loaded_and_the_records_it_read() -> None:
-    # Each turn of a meeting log loaded the same skill and searched the account again: five model calls a turn.
+async def test_a_follow_up_keeps_the_skill_an_earlier_turn_loaded() -> None:
+    # Each turn of a meeting log loaded the same skill again: a model call spent on nothing.
     model = Model([], "Updating Education savings.")
     settings = AgentSettings("ag_advisor", 1, [PromptFragment("You help bankers.")], "m", skills=[HARDSHIP])
-    read = 'salesforce_query {"q": "SELECT Id FROM Account"} answered {"records": [{"Id": "001A"}]}'
     req = TurnRequest(
         "t2",
         "r2",
@@ -303,7 +302,6 @@ async def test_a_follow_up_keeps_the_skill_an_earlier_turn_loaded_and_the_record
         [],
         user_turn="Update Education savings",
         carried_skills=[{"skillId": "sk_1", "version": 1, "name": HARDSHIP.name, "matched": "cannot pay"}],
-        earlier_reads=[read],
     )
     events = [
         e async for e in run_turn(req, KernelPorts(model=model.build(), tools=NoTools(), knowledge=NoKnowledge()))
@@ -312,7 +310,7 @@ async def test_a_follow_up_keeps_the_skill_an_earlier_turn_loaded_and_the_record
     assert isinstance(last, TurnFinished)
     result = last.result
     sent = model.instructions[0]
-    assert HARDSHIP.instructions in sent and read in sent, sent
+    assert HARDSHIP.instructions in sent, sent
     assert result.skills == [{"skillId": "sk_1", "name": HARDSHIP.name, "version": 1, "matched": "cannot pay"}]
     # After a Connect pause the model loaded the carried skill again, a model call spent on nothing: a carried skill is
     # neither in the index of skills to load nor among load_skill's slugs.

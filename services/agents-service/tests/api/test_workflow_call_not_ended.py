@@ -8,7 +8,6 @@ drawn "The tool call failed."; a repeated call, or a rerun after a review, passe
 from __future__ import annotations
 
 import copy
-import json
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
@@ -254,7 +253,7 @@ async def test_the_next_message_reads_where_the_run_was_and_not_to_start_it_agai
     outcome = await called.start("turn_1:call_1")
 
     def line(given: Json) -> str:
-        """The call as the next turn's prompt holds it, from the reply that stored it."""
+        """The answer as the next turn's history holds it, from the reply that stored it."""
         call = ToolCall(
             id="c1",
             name=called.tool,
@@ -265,16 +264,16 @@ async def test_the_next_message_reads_where_the_run_was_and_not_to_start_it_agai
             duration_ms=1,
         )
         reply = ChatMessage(id="m2", role="assistant", content="Not ready yet.", at="t", tool_calls=[call])
-        reads = history_entry(reply)["reads"]
-        assert isinstance(reads, list) and len(reads) == 1, reads
-        return str(reads[0])
+        calls = history_entry(reply).get("calls")
+        assert isinstance(calls, list) and len(calls) == 1, calls
+        return str(json_object(calls[0])["output"])
 
     said = line({"customer": "Priya Natarajan"})
     assert not re.search(r"\bis still going|\bIt goes on|\bIt waits", said), said
     assert "when this call returned" in said and "may have ended since" in said, said
     assert said.index("Do not start it again") < said.index("when this call returned"), said
-    # A long input takes most of the line, which is cut at its end.
-    long: Json = {"customer": "x" * (500 - len(json.dumps({"customer": ""})))}
+    # A long input leaves room for the answer.
+    long: Json = {"customer": "x" * 5_000}
     assert "Do not start it again" in line(long), line(long)
 
 
