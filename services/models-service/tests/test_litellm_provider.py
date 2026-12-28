@@ -33,6 +33,7 @@ from sqlalchemy.exc import OperationalError
 
 from ops_identity.fastapi import current_principal, current_tenant_caller
 from ops_models.app import create_models_app
+from ops_models.providers import LiteLLMProvider, ProviderError, StreamUsage
 from ops_models.store.calls import CallLog, CallLogRow
 from ops_service_kit.contract import response_checker
 from ops_service_kit.settings import Settings
@@ -398,6 +399,58 @@ async def test_a_keyless_connection_sends_no_authorization(rig: Rig) -> None:
     sent = {"Authorization": f"Bearer {rig.secret}", "X-Tenant-Id": "local"}
     r = await rig.models.client.post("/v1/models/embeddings", json=body, headers=sent)
     assert (r.status_code, rig.upstream.keys) == (200, [None, None]), r.text
+
+
+@asynccontextmanager
+async def provider_end() -> AsyncGenerator[tuple[str, list[str | None]]]:
+    """A server on this machine that refuses every request, and the Authorization each one arrived with. LiteLLM sends
+    a call with tools and an effort by OpenAI's Responses API on its own HTTP client, which `Upstream` does not see."""
+    keys: list[str | None] = []
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        head = (await reader.readuntil(b"\r\n\r\n")).decode().split("\r\n")
+        fields = {name.lower(): value.strip() for name, _, value in (line.partition(":") for line in head[1:])}
+        await reader.readexactly(int(fields.get("content-length", 0)))
+        keys.append(fields.get("authorization"))
+        said = json.dumps({"error": {"message": "refused", "type": "invalid_request_error"}}).encode()
+        writer.write(b"HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\nconnection: close\r\n")
+        writer.write(b"content-length: %d\r\n\r\n%s" % (len(said), said))
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    async with server:
+        yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1", keys
+
+
+@pytest.mark.parametrize(
+    ("saved", "environment", "sent"),
+    [
+        ("made-up-connection-key", "made-up-environment-key", "Bearer made-up-connection-key"),
+        ("made-up-connection-key", None, "Bearer made-up-connection-key"),
+        (None, "made-up-environment-key", "Bearer none"),
+    ],
+    ids=["a key saved and one in the environment", "a key saved", "no key saved"],
+)
+async def test_a_call_with_tools_and_an_effort_uses_its_connections_own_key(
+    monkeypatch: pytest.MonkeyPatch, saved: str | None, environment: str | None, sent: str
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    if environment:
+        monkeypatch.setenv("OPENAI_API_KEY", environment)
+    body: dict[str, Any] = {
+        "messages": [{"role": "user", "content": "Is case DSP-2210 open?"}],
+        "tools": [{"type": "function", "function": {"name": "lookup_case", "parameters": {"type": "object"}}}],
+        "reasoning_effort": "low",
+    }
+    async with provider_end() as (address, keys), httpx.AsyncClient() as client:
+        provider = LiteLLMProvider(
+            address, saved, client, call="call-1", retries=0, timeout=5, deadline=10, connect_wait=2
+        )
+        with pytest.raises(ProviderError):
+            async for _ in provider.stream("gpt-5.4-mini", body, StreamUsage()):
+                pass
+    assert keys == [sent]
 
 
 async def test_many_calls_leave_litellms_callbacks_as_they_were(rig: Rig) -> None:
