@@ -385,8 +385,8 @@ def build(
         chosen = _kb_choice(state, a.id, agent_id)
         bases = _granted(chosen, grants)
         tools = [*await asked(state, _switched_on(await agent_grants(deps, a), effective)), *offers]
-        # The conversation's replies do not say which agent made each call, so once it was handed over no agent is sent
-        # another's results: all read the text only.
+        # An agent is never sent what another looked up. A reply of a conversation handed over may hold the calls of
+        # several, so all read the text only; what a mention moved comes without it (chat_history.history_for).
         shared = any(aid != a.id for aid in state.get("loop_states") or {})
         held = set[str]() if shared else {t.name for t in tools}
         readable = set[str]() if shared else None if a.all_team_knowledge else set(bases)
@@ -512,6 +512,7 @@ def build(
         approved = d.get("decision") == "approved"
         now = await allowed_now(state, d)
         effective = _effective(state)
+        paused = interrupt_from_state(state.get("pending") or {})
         resume_ids = turn_ids("resume")
         at = turn_time()
         req = TurnRequest(
@@ -532,7 +533,7 @@ def build(
             kb_ids=_granted(_kb_choice(state, a.id, agent_id), _kb_grants(a, deps.model_alias, effective)),
             all_team_knowledge=a.all_team_knowledge,
             resume=Resume(
-                interrupt=interrupt_from_state(state.get("pending") or {}),
+                interrupt=paused,
                 decision="approved" if approved else "rejected",
                 reason=cast("str | None", d.get("reason")),
                 # The review service's signed token when there is one. Without a gateway the local executor only needs
@@ -542,10 +543,8 @@ def build(
                 else None,
             ),
             # Since the reply that paused was sent: a run that ended while it waited is read here.
-            earlier_runs=await _chat_runs(
-                deps, state.get("sent_at"), interrupt_from_state(state.get("pending") or {}).plan
-            ),
-            withheld=await _withheld(deps, a),
+            earlier_runs=await _chat_runs(deps, state.get("sent_at"), paused.plan),
+            withheld=paused.withheld,
             today=today(state.get("time_zone"), at),
         )
         with (

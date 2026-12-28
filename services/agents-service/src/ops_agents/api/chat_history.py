@@ -6,12 +6,15 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable, Sequence
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 from ops_agent_kernel.kernel import SEARCH_KNOWLEDGE
 from ops_agent_kernel.plan import from_part as plan_from_part
 from ops_contracts.chat import ChatMessage, ToolCall
 from ops_service_kit.http import Json, JsonList, JsonValue
+
+if TYPE_CHECKING:
+    from .chat_threads import MessageDraft
 
 # The kernel's own tools: what they did reaches the next turn another way (the text, the skills, the plan) or not at
 # all.
@@ -170,6 +173,22 @@ def history_entry(m: ChatMessage, bases: Sequence[str] = ()) -> Json:
     if m.skill_run is not None:
         entry["skillRun"] = m.skill_run.model_dump(mode="json", by_alias=True)
     return entry
+
+
+def history_for(agent_id: str, transcript: Sequence[MessageDraft]) -> list[Json]:
+    """The conversation as `agent_id` is sent it. Up to the last reply another agent wrote, only what was said: what
+    was looked up before a switch was found with another agent's tools and bases. By position, because a reply that goes
+    on after a review does not name its agent."""
+    switched = max((i for i, m in enumerate(transcript) if m.agent_id and m.agent_id != agent_id), default=-1)
+    out: list[Json] = []
+    for i, m in enumerate(transcript):
+        entry = history_entry(m, m.searched_bases)
+        if i <= switched:
+            # Its sources stay: they take the numbers out of a text whose passages are not sent.
+            entry.pop("calls", None)
+            entry.pop("knowledgeBaseIds", None)
+        out.append(entry)
+    return out
 
 
 # History compaction: past COMPACT_AFTER messages, the oldest whole tens are summarised into one first message and the

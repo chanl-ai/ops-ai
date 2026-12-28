@@ -564,6 +564,8 @@ class PendingApproval(TypedDict):
     held: NotRequired[dict[str, list[str]]]
     # A helper agent's pause the turn waits on (Interrupt.nested); absent for the turn's own call.
     nested: NotRequired[Json]
+    # What the turn's person may not use (Interrupt.withheld); absent on a pause stored without it.
+    withheld: NotRequired[list[str]]
 
 
 def pending_approval(i: Interrupt) -> PendingApproval:
@@ -585,6 +587,7 @@ def pending_approval(i: Interrupt) -> PendingApproval:
         "plan": i.plan,
         "run": i.run.model_dump(mode="json", by_alias=True) if i.run is not None else None,
         "held": {k: [*v] for k, v in i.held.items()},
+        "withheld": [*i.withheld],
     }
     if i.nested:
         out["nested"] = i.nested
@@ -622,4 +625,5 @@ def interrupt_from_state(d: Json) -> Interrupt:
         SkillRunState.model_validate(run) if (run := v.get("run")) else None,
         {k: [*held] for k, held in (v.get("held") or {}).items()},
         v.get("nested"),
+        [*(v.get("withheld") or [])],
     )

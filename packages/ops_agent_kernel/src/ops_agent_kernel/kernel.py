@@ -1634,6 +1634,7 @@ def _paused(
         run=state.run.model_copy(deep=True) if state.tracks else None,
         held={k: list(v) for k, v in state.held.items()},
         nested=nested,
+        withheld=[*state.req.withheld],
     )
 
 

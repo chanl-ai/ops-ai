@@ -389,6 +389,9 @@ class Interrupt:
     # A pause that belongs to another turn this call ran, a helper agent's on its own thread ({threadId,
     # interruptId}): deciding it decides that turn's call, and this turn goes on once that one has answered.
     nested: Json | None = None
+    # What the paused turn's person may not use (TurnRequest.withheld), read with their rights. The resumed turn is told
+    # the same: the only person its request has is the one who decided. Empty on a pause stored without it.
+    withheld: list[str] = field(default_factory=list[str])
 
 
 @dataclass(frozen=True)
