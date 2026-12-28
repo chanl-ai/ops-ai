@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The local twin of every CI step, from one list (scripts/ci_steps.json).
 
-  ci_steps.py --check              fail when a `run:` step in ci.yml has no twin and no no_local_twin reason, or the
-                                   list names a job or step ci.yml no longer has
+  ci_steps.py --check              fail when a `run:` step in ci.yml or in an action under .github/actions has no twin
+                                   and no no_local_twin reason, or the list names a job, action or step that is gone
                                    (running them is scripts/ci_local.py, `make ci-local`, which reads this list)
   ci_steps.py --self-test          plants one unlisted step and one stale entry and sees both refused
 
@@ -20,6 +20,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/ci.yml"
+ACTIONS = ROOT / ".github/actions"
 LIST = ROOT / "scripts/ci_steps.json"
 
 
@@ -38,8 +39,8 @@ def ci_steps(workflow: dict[str, Any]) -> dict[str, list[str]]:
     }
 
 
-def check(workflow: dict[str, Any], listed: dict[str, list[dict[str, str]]]) -> list[str]:
-    """Pure: the problems between the workflow's steps and the list."""
+def check(workflow: dict[str, Any], listed: dict[str, list[dict[str, str]]], where: str = "ci.yml") -> list[str]:
+    """Pure: the problems between the steps of `where` and the list."""
     problems: list[str] = []
     actual = ci_steps(workflow)
     for job, steps in actual.items():
@@ -52,16 +53,22 @@ def check(workflow: dict[str, Any], listed: dict[str, list[dict[str, str]]]) -> 
                 problems.append(f"{job}: step {sid!r} is listed with neither a twin nor a no_local_twin reason")
     for job, entries in listed.items():
         if job not in actual:
-            problems.append(f"{job}: listed, but ci.yml has no such job with run steps")
+            problems.append(f"{job}: listed, but {where} has no such job with run steps")
             continue
         for e in entries:
             if e["step"] not in actual[job]:
-                problems.append(f"{job}: listed step {e['step']!r} is not in ci.yml")
+                problems.append(f"{job}: listed step {e['step']!r} is not in {where}")
     return problems
 
 
 def load() -> tuple[dict[str, Any], dict[str, list[dict[str, str]]]]:
     return yaml.safe_load(WORKFLOW.read_text()), json.loads(LIST.read_text())["jobs"]
+
+
+def load_actions() -> tuple[dict[str, Any], dict[str, list[dict[str, str]]]]:
+    """The repository's own actions, each read as one job; a step moved into one keeps its entry."""
+    jobs = {p.parent.name: yaml.safe_load(p.read_text())["runs"] for p in sorted(ACTIONS.glob("*/action.yml"))}
+    return {"jobs": jobs}, json.loads(LIST.read_text())["actions"]
 
 
 def self_test() -> int:
@@ -82,8 +89,8 @@ def self_test() -> int:
 def main(argv: list[str]) -> int:
     if "--self-test" in argv:
         return self_test()
-    problems = check(*load())
-    print("\n".join(problems) if problems else "ci steps: every ci.yml run step has a twin or a reason")
+    problems = check(*load()) + check(*load_actions(), where=".github/actions")
+    print("\n".join(problems) if problems else "ci steps: every ci.yml and action run step has a twin or a reason")
     return 1 if problems else 0
 
 

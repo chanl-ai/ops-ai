@@ -3,6 +3,7 @@
 import { keepPreviousData, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
+import { PICK_LIST } from '@/lib/pick-lists';
 import { useTeamInfiniteQuery } from './team-query';
 import { useDebounced } from './use-debounced';
 
@@ -20,6 +21,7 @@ export function useAgentToolApps(agentId: string, p: { search?: string; granted?
   return useTeamInfiniteQuery({
     queryKey: [...KEY(agentId), 'apps', { search, granted: p.granted ?? null, limit }],
     queryFn: ({ pageParam }) => api.agents.toolApps(agentId, { search, granted: p.granted, cursor: pageParam, limit }),
+    meta: PICK_LIST,
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     placeholderData: keepPreviousData,
@@ -33,6 +35,7 @@ export function useAgentToolAppTools(agentId: string, appId: string | null, p: {
   return useTeamInfiniteQuery({
     queryKey: [...KEY(agentId), 'tools', appId, { search, granted: p.granted ?? null, limit }],
     queryFn: ({ pageParam }) => api.agents.toolAppTools(agentId, appId ?? '', { search, granted: p.granted, cursor: pageParam, limit }),
+    meta: PICK_LIST,
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     placeholderData: keepPreviousData,

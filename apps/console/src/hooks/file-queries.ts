@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePagedQuery } from '@/hooks/paged-query';
 import { api, filesOnService } from '@/lib/api';
 import { sdk } from '@/lib/api/ops-sdk';
+import { expirePickLists } from '@/lib/pick-lists';
 import type { OpsAI } from '@chanl-ai/ops-ai';
 import type { EvidenceExportInput, FileFilters, FilePurpose, FileScan, FileView, StorageCredentialInput, StorageSettingsInput, StorageTarget } from '@/lib/types/files';
 import type { ListParams } from '@/lib/types/query';
@@ -145,6 +146,8 @@ export function useFileUpload({ purpose, team, retentionClass, multiple, upload 
         const ok = f.scan.status === 'clean';
         patch(key, { phase: ok ? 'ready' : 'blocked', scan: f.scan, error: ok ? undefined : f.scan.status === 'infected' ? `Quarantined: ${f.scan.detail ?? 'malware found'}` : (f.scan.detail ?? 'The scan could not read the file') });
         qc.invalidateQueries({ queryKey: ['files'] });
+        // An upload is no mutation, so the client's mutation cache does not expire the pickers for it.
+        void expirePickLists(qc);
       } catch (e) {
         const status = (e as { status?: number }).status ?? 0;
         patch(key, { phase: 'error', error: (e as Error).message, retryable: ![400, 413, 415].includes(status) });

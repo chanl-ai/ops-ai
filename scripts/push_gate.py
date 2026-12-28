@@ -254,7 +254,7 @@ HOUSEKEEPING = re.compile(r"^(\.github/|scripts/|make/|Makefile$|docs/)")
 # gate's own scripts (push_gate, box_gate, local_verify, pr_flow, walk_log) are also in .github/CODEOWNERS and strong in
 # config/review-levels.txt.
 LOCKED = re.compile(
-    r"^\.githooks/|^\.github/(workflows|rulesets|prompts)/|^\.github/CODEOWNERS$"
+    r"^\.githooks/|^\.github/(actions|workflows|rulesets|prompts)/|^\.github/CODEOWNERS$"
     r"|^scripts/(ci_ok|push_gate|box_gate|local_verify|pr_flow|walk_log|git-rules|agent-guard)\.py$"
     r"|^scripts/(changelog-check|commit-message-check|qa-fix-check)\.mjs$|^scripts/(verify-staged|install-hooks)\.sh$"
     r"|^[.]claude/|(^|/)(CLAUDE|AGENTS)\.md$|^docs/usecases/"

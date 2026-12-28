@@ -64,7 +64,8 @@ await withUiStack(
       await step('1 open the skills list', async () => {
         await james.goto(`${consoleUrl}/build/skills`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await james.getByTestId('new-skill-button').waitFor({ timeout: 60_000 });
-        importOffered = await james.getByTestId('import-skill-button').count();
+        const named = { name: /import/i };
+        importOffered = await james.getByRole('button', named).or(james.getByRole('link', named)).or(james.getByRole('menuitem', named)).count();
       });
       await step('2 create the skill (name, when to use it, Create)', async () => {
         await click(james.getByTestId('new-skill-button'));

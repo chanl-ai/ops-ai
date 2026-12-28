@@ -152,6 +152,8 @@ await withUiStack(
       // The Workflows list holds v2 beside v1: New workflow creates a runner draft and opens it, search finds it, a row
       // opens it, and a draft can be deleted from the list.
       const NEW = 'Card limit check 081';
+      let listRead = 0;
+      page.on('response', (r) => new URL(r.url()).pathname === '/v1/workflows' && (listRead = Date.now()));
       await page.goto(`${consoleUrl}/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByRole('button', { name: 'New workflow' }).first().click({ timeout: 120_000 });
       const dialog = page.getByRole('dialog', { name: 'New workflow' });
@@ -167,6 +169,14 @@ await withUiStack(
       await page.getByTestId('definition-node').first().waitFor({ timeout: 60_000 }).catch(() => {});
       const newNodes = await page.getByTestId('definition-node').count();
       check('New workflow creates a runner draft that passes the checks and opens it in the editor', noShapes && pub.status() === 201 && openedNew && newNodes === 2, { noShapes, status: pub.status(), newId, url: page.url(), newNodes });
+
+      // Back, not a page load: the rows read before it was made are still in memory, and stay good for half a minute.
+      const seconds = Math.round((Date.now() - listRead) / 1000);
+      await page.goBack();
+      // The address gone back to is the one with the New workflow window open, which covers the rows.
+      await dialog.getByRole('button', { name: 'Cancel' }).click({ timeout: 10_000 }).catch(() => undefined);
+      const inList = await page.getByRole('row').filter({ hasText: NEW }).first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
+      check('going back to the Workflows list shows it without a reload', inList && seconds < 30, { inList, seconds });
 
       await page.goto(`${consoleUrl}/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByPlaceholder('Search workflows…').fill('card limit check 081');

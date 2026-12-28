@@ -193,11 +193,11 @@ check-paths.usecase-outputs = ^docs/usecases/.*\.(mjs|js|ts|py|sh)$$|^scripts/ch
 # Use cases: layout, doc-grade tabs, a check that can fail, red evidence (only where the private ledger is given); beyond
 # scripts/usecase-lint-baseline.txt, which only shrinks. The self-test plants one fault per rule.
 check-run.usecase-lint = $(PY) scripts/check_usecases.py
-check-paths.usecase-lint = ^docs/usecases/|^scripts/(check_usecases\.py|usecase-lint-baseline\.txt)$$
+check-paths.usecase-lint = ^docs/usecases/|^apps/(console|embed)/src/|^packages/[^/]+/src/|^scripts/(check_usecases\.py|usecase_test_ids\.py|usecase-lint-baseline\.txt)$$
 check-run.usecase-drafts-commits = $(PY) scripts/check_usecases.py --commits
 check-paths.usecase-drafts-commits = ^scripts/usecase-lint-baseline\.txt$$
 check-run.usecase-lint-self-test = $(PY) scripts/check_usecases.py --self-test
-check-paths.usecase-lint-self-test = ^scripts/check_usecases\.py$$
+check-paths.usecase-lint-self-test = ^scripts/(check_usecases|usecase_test_ids)\.py$$
 # A row the Deployed column marks safe whose script would call local addresses, skip its cleanup or touch shared state.
 check-run.usecase-deployed = $(PY) scripts/check_usecases.py --deployed
 check-paths.usecase-deployed = ^docs/usecases/|^scripts/check_usecases\.py$$|^docs/usecases/lib/deployed_guard\.py$$
@@ -269,7 +269,7 @@ checks-history: ## The history checks alone, for the pull request's review job (
 
 # Every `run:` step in ci.yml has a local twin or a stated reason it has none (scripts/ci_steps.json).
 check-run.ci-steps = $(PY) scripts/ci_steps.py --check
-check-paths.ci-steps = ^\.github/workflows/ci\.yml$$|^scripts/ci_steps\.(py|json)$$
+check-paths.ci-steps = ^\.github/workflows/ci\.yml$$|^\.github/actions/|^scripts/ci_steps\.(py|json)$$
 check-run.ci-steps-self-test = $(PY) scripts/ci_steps.py --self-test
 check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 

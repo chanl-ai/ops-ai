@@ -25,6 +25,7 @@ import type {
   WorkflowSettingsInput,
 } from '@/lib/types/domain';
 import type { AgentFilters, DeploymentFilters, ListParams, ListResult, PolicyFilters, ReviewListParams, RunFilters, ToolFilters, WorkflowFilters } from '@/lib/types/query';
+import { PICK_LIST } from '@/lib/pick-lists';
 import { knowledgeChange, toolChange } from '@/lib/agent-tools';
 import { baseOf, staleSave } from '@/lib/save-base';
 import { teamKey, useTeamQuery } from './team-query';
@@ -205,8 +206,8 @@ export const useAgentPaused = (id: string) => useWrite((paused: boolean) => api.
  * there, never as the page-wide "can't reach" banner.
  */
 export const useModelAliases = (enabled = true) =>
-  useTeamQuery({ queryKey: ['agent-model-aliases'], queryFn: () => api.agents.modelAliases(), staleTime: 5 * 60_000, enabled, meta: { side: true } });
-export const useGrantableTools = () => useTeamQuery({ queryKey: ['agent-grantable-tools'], queryFn: () => api.agents.grantableTools(), staleTime: 5 * 60_000 });
+  useTeamQuery({ queryKey: ['agent-model-aliases'], queryFn: () => api.agents.modelAliases(), staleTime: 5 * 60_000, enabled, meta: { side: true, ...PICK_LIST } });
+export const useGrantableTools = () => useTeamQuery({ queryKey: ['agent-grantable-tools'], queryFn: () => api.agents.grantableTools(), meta: PICK_LIST, staleTime: 5 * 60_000 });
 export const useBulkUpdateAgents = () =>
   useWrite(({ ids, patch }: { ids: string[]; patch: { paused?: boolean; owner?: string } }) => api.agents.bulkUpdate!(ids, patch), ['agents', 'agent', 'overview']);
 export const useBulkDeleteAgents = () => useWrite((ids: string[]) => api.agents.bulkRemove!(ids), ['agents', 'overview', 'tools']);
@@ -267,7 +268,7 @@ export const useDecideReview = () =>
 export const useWithdrawReview = () => useWrite((id: string) => api.reviews.withdraw(id), ['reviews', 'agent', 'agents', 'skill', 'skills', 'workflow', 'workflows', 'engine', 'overview', 'notifications']);
 export const useAssignReviews = () => useWrite(({ ids, assignee }: { ids: string[]; assignee?: string }) => api.reviews.assign(ids, assignee), ['reviews']);
 export const useBulkDecideReviews = () =>
-  useWrite(({ ids, decision, reason, stepUpToken }: { ids: string[]; decision: ReviewDecision; reason?: string; stepUpToken?: string }) => api.reviews.bulkDecide(ids, decision, reason, { stepUpToken }), ['reviews', 'overview']);
+  useWrite(({ ids, decision, reason, stepUpToken, approvalIds }: { ids: string[]; decision: ReviewDecision; reason?: string; stepUpToken?: string; approvalIds?: Record<string, string> }) => api.reviews.bulkDecide(ids, decision, reason, { stepUpToken, approvalIds }), ['reviews', 'overview']);
 
 export const useCreatePolicy = () => useWrite((i: GatePolicyInput) => api.policies.create(i), ['policies']);
 export const useUpdatePolicy = () => useWrite(({ id, ...i }: GatePolicyInput & { id: string }) => api.policies.update(id, i), ['policies', 'reviews']);

@@ -9,7 +9,7 @@ import { wipeSavedQueries } from '@/lib/query-cache';
 import { teamToUse } from '@/lib/session-gate';
 import type { Team, TeamInput, TeamRef } from '@/lib/types/team';
 
-import { useSessionQuery } from './team-query';
+import { isTeamKeyed, useSessionQuery } from './team-query';
 
 const TEAMS_KEY = ['teams'] as const;
 const FRESH = 5 * 60_000;
@@ -78,9 +78,13 @@ export function useTeam() {
         const ownTeam = before?.get(own);
         qc.setQueryData(named([id, own]).queryKey, new Map([[id, known], ...(ownTeam ? [[own, ownTeam] as const] : [])]));
       }
+      // Every request carries the team as it is when it leaves, so a read still under the last team's key is stopped
+      // before the switch and not sent again after it: its answer would be the new team's under the last team's key.
+      void qc.cancelQueries({ predicate: isTeamKeyed });
       setCurrentTeamId(id);
+      void qc.invalidateQueries({ predicate: isTeamKeyed, refetchType: 'none' });
       // Teams are not team-scoped; everything else is answered for the new team.
-      void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== TEAMS_KEY[0] });
+      void qc.invalidateQueries({ predicate: (q) => !isTeamKeyed(q) && q.queryKey[0] !== TEAMS_KEY[0] });
     },
     [qc],
   );

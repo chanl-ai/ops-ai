@@ -36,5 +36,9 @@
   {
     "commit": "58203c788",
     "reason": "The entry it names is folded into chat-reply-ending-read: both are a conversation read in the instant it changes."
+  },
+  {
+    "commit": "ec5672df0",
+    "reason": "The entry it names is dropped: it told of an upgrade nobody can run, since the oldest version that upgrades, 1.0.0, already holds that step."
   }
 ]

@@ -46,7 +46,7 @@ await withUiStack(
         appNav: await sam.getByRole('link', { name: 'Human Tasks', exact: true }).count(),
         groups: await sam.locator('[data-sidebar="group-label"]').allInnerTexts(),
         mine: await sam.getByRole('link', { name: 'My account', exact: true }).count(),
-        roleSwitch: await sam.getByTestId('viewer-role').count(),
+        roleSwitch: await sam.locator('[data-sidebar="sidebar"]').getByRole('combobox').or(sam.getByLabel(/drawn for the role/i)).count(),
       };
       check('settings has its own sidebar: back arrow, Find, Workspace, Team and Govern, My account, and no role switch', shell.back === 1 && shell.find === 1 && shell.appNav === 0 && ['Workspace', 'Team', 'Govern'].every((g) => shell.groups.includes(g)) && shell.mine === 1 && shell.roleSwitch === 0, shell);
 
@@ -215,6 +215,63 @@ await withUiStack(
       const sectionsViewer = await locksSayWhy(RAVI, await look(RAVI, '/settings/agent-instructions'));
       const sectionsChat = await look(LENA, '/settings/agent-instructions');
       check('8 Team settings: a viewer reads why agent instructions are locked, and a chat user is told they are not theirs without a refused request', sectionsViewer === true && shutOut(sectionsChat), { viewer: sectionsViewer, chatUser: sectionsChat });
+
+      // 10 to 13 A policy card opens for exactly the people whose change the service takes: a permission held in every
+      // team counts, one of the Security team counts for a workspace policy whatever team the console acts in, and a
+      // team's own rule asks for the permission in that team. A locked card says why.
+      const WANJIRU = 'w.kamau@harborpine.example';
+      const PRIYA = 'p.shah@harborpine.example';
+      const SAM = 's.adeyemi@harborpine.example';
+      const asked = async (email, method, path, body) => {
+        const r = await fetch(`${platform}${path}`, { method, headers: { Authorization: `Bearer ${await signInApi(email)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+        return { status: r.status, data: (await r.json().catch(() => ({}))).data };
+      };
+      // Sam joins Operations as a viewer, with the rights of the Security team only.
+      const joined = await asked(WANJIRU, 'POST', '/v1/settings/members/invite', { emails: [SAM], role: 'viewer' });
+      const token = joined.data?.invites?.[0]?.token;
+      const accepted = await fetch(`${platform}/v1/invites/${token}/accept`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await signInApi(SAM)}` }, body: JSON.stringify({ name: 'Sam Adeyemi' }) });
+      const served = (await asked(WANJIRU, 'GET', '/v1/policies')).data ?? [];
+      const inOperations = async (email) => {
+        people[email] ??= await signIn(browser, consoleUrl, email);
+        await people[email].evaluate(() => sessionStorage.setItem('ops-team', 'team_ops'));
+      };
+      const cards = async (email) => {
+        await inOperations(email);
+        const seen = await look(email, '/govern/policies');
+        const page = people[email];
+        await page.getByTestId('policy-cards').waitFor({ timeout: 60_000 });
+        const drawn = await page.locator('[data-testid^="setting-policy-"]').evaluateAll((els) => els.map((e) => ({ key: e.getAttribute('data-testid').slice('setting-policy-'.length), off: e.querySelector('fieldset')?.disabled, text: e.textContent })));
+        const keys = (off) => drawn.filter((c) => c.off === off).map((c) => c.key);
+        return { page, seen, drawn, open: keys(false), locked: keys(true) };
+      };
+      // Sets memory retention on the page and answers what the service said, or 'off' for a control that is off.
+      const setRetention = async (page, days) => {
+        const card = page.getByTestId('setting-policy-memoryRetentionDays');
+        if (await card.getByRole('spinbutton').isDisabled()) return 'off';
+        await card.getByRole('spinbutton').fill(String(days));
+        const put = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/v1/policies/memoryRetentionDays'), { timeout: 30_000 }).catch(() => null);
+        await card.getByRole('button', { name: 'Save' }).click();
+        return (await put)?.status();
+      };
+
+      const admin = await cards(WANJIRU);
+      const retention = admin.drawn.find((c) => c.key === 'memoryRetentionDays');
+      const adminSaved = await setRetention(admin.page, 90);
+      check('10 Policies: a workspace admin may change every policy, memory retention and Re-sign-in included, and saves one', admin.locked.length === 0 && admin.open.includes('stepUp') && adminSaved === 200, { locked: admin.locked, saved: adminSaved });
+      check('11 Policies: the card names the workspace role that gives the right', /Changed by .*Security admin/.test(retention?.text ?? ''), retention?.text);
+
+      const teamAdmin = await cards(PRIYA);
+      const teamWhy = await locksSayWhy(PRIYA, teamAdmin.seen);
+      check('12 Policies: a team admin reads why memory retention and Re-sign-in are locked', ['memoryRetentionDays', 'stepUp'].every((k) => teamAdmin.locked.includes(k)) && teamWhy === true, { locked: teamAdmin.locked, why: teamWhy });
+
+      const security = await cards(SAM);
+      const securitySaved = await setRetention(security.page, 60);
+      const workspaceWide = served.filter((p) => p.changedBy === 'settings.manage').map((p) => p.key);
+      const wrong = security.drawn.filter((c) => workspaceWide.includes(c.key) === c.off).map((c) => c.key);
+      const securityWhy = await locksSayWhy(SAM, security.seen);
+      const approvals = await look(SAM, '/settings/approvals');
+      const ruleLocked = await security.page.getByTestId('setting-approvals-team').getByTestId('setting-lock').count();
+      check('13 Policies: a Security admin acting in another team changes the policies of the workspace, and never that team’s own rules', accepted.status === 200 && securitySaved === 200 && wrong.length === 0 && security.locked.length > 0 && securityWhy === true && ruleLocked === 1 && (await locksSayWhy(SAM, approvals)) === true, { joined: accepted.status, saved: securitySaved, wrong, locked: security.locked, why: securityWhy, ruleLocked });
 
       // 9 With the sample_settings flag off, the pages still on sample data are gone: not in the sidebar, Find or the
       // account menu, and their routes answer not found.
