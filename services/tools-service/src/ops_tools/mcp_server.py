@@ -213,6 +213,14 @@ class McpAdapter:
             link_id=who.link.id if who.link else None,
         )
 
+    async def _prompt_call(self, ctx: Any, name: str, args: Json, run: Run) -> Outcome:
+        """A platform call behind a prompt request. The protocol has no error result for a prompt, so an error is its
+        error message; any other exception reaches the client as "Internal server error" and hides what to fix."""
+        try:
+            return await self._platform_call(ctx, name, args, run)
+        except ApiError as e:
+            raise MCPError(code=types.INTERNAL_ERROR, message=f"{e.code}: {e.message}") from e
+
     async def _list_prompts(self, ctx: Any, _params: Any) -> types.ListPromptsResult:
         """The team's skills as prompts, read from agents-service as the caller, so a person sees what they may read;
         none when they may read no skills."""
@@ -221,7 +229,7 @@ class McpAdapter:
         async def run(_args: Json) -> ToolOutcome:
             return await self.platform.prompts(who=who.principal, team=who.team.id)
 
-        out = await self._platform_call(ctx, "prompts/list", {}, run)
+        out = await self._prompt_call(ctx, "prompts/list", {}, run)
         output: Any = out.output if isinstance(out, Allowed) and out.ok else {}
         found = cast(list[Any], cast(Json, output).get("prompts") or [])
         return types.ListPromptsResult(prompts=[types.Prompt.model_validate(p) for p in found])
@@ -233,11 +241,9 @@ class McpAdapter:
         async def run(_args: Json) -> ToolOutcome:
             return await self.platform.prompt(str(params.name), args, who=who.principal, team=who.team.id)
 
-        out = await self._platform_call(ctx, "prompts/get", {"name": str(params.name), "arguments": {**args}}, run)
+        out = await self._prompt_call(ctx, "prompts/get", {"name": str(params.name), "arguments": {**args}}, run)
         if isinstance(out, Allowed) and out.ok:
             return types.GetPromptResult.model_validate(out.output)
-        # The protocol has no error result for a prompt, so a refusal or a missing skill is its error message; any
-        # other exception reaches the client as "Internal server error" and hides what to fix.
         raise MCPError(code=types.INVALID_PARAMS, message=_said(out))
 
     async def _call_tool(self, ctx: Any, params: Any) -> types.CallToolResult:

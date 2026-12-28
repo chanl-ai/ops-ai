@@ -1,6 +1,6 @@
 """A tool call while the policy engine cannot be asked, by failure mode: a plain 500, or a refusal left in the call log,
-which a workflow step reads as final where it waits for a service that is away; and an assistant's call that ends as a
-protocol error with no reason."""
+which a workflow step reads as final where it waits for a service that is away; and an assistant's tool call or prompt
+that ends as an error with no reason."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from typing import Any, cast
 import httpx
 import pytest
 import sqlalchemy as sa
+from mcp.shared.exceptions import MCPError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_tools.modules.seed import load
@@ -91,3 +92,18 @@ async def test_an_assistant_reads_that_the_call_did_not_run(
         out = await c.call_tool("lookup_case", {"caseId": "C-1"})
     assert out.is_error and cast(dict[str, Any], out.structured_content)["code"] == "unavailable", out
     assert len(stack.received) == before, "the app was called without a decision"
+
+
+@pytest.mark.parametrize("ask", ["list", "get"])
+async def test_an_assistant_reads_why_the_prompts_are_not_there(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    ask: str,
+) -> None:
+    async def away(self: OpaClient, query: Any) -> Any:
+        raise httpx.ReadTimeout("the policy engine is away")
+
+    async with stack.running(), stack.http("ok_lending") as http, stack.client(http, "/mcp/team_lending") as c:
+        monkeypatch.setattr(OpaClient, "_decide", away)
+        with pytest.raises(MCPError, match=r"^unavailable: "):
+            await (c.list_prompts() if ask == "list" else c.get_prompt("sales-prepare-meeting", {}))

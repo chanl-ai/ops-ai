@@ -1,6 +1,6 @@
 {
   "date": "2026-12-28",
-  "title": "Workflows wait for the tool rules",
-  "description": "When the rules for tool calls can't be checked for a moment, a workflow step tries again instead of failing. No call runs unchecked.",
+  "title": "A tool call says when its rules can't be checked",
+  "description": "When the rules for tool calls can't be checked for a moment, the call says so and can be tried again. No call runs unchecked.",
   "tag": "fix"
 }
