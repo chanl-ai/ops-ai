@@ -141,6 +141,12 @@ def _off(flag: sa.ColumnElement[bool]) -> sa.ColumnElement[bool]:
     return sa.or_(flag.is_(None), flag == sa.false())
 
 
+def _after(prefix: str, column: sa.Column[str]) -> sa.ColumnElement[str]:
+    """A column's text after its prefix. With a length, the column's own: SQL Server has substring only, and only so."""
+    assert isinstance(column.type, sa.String)
+    return sa.func.substring(column, len(prefix) + 1, column.type.length, type_=sa.String)
+
+
 def _starter(r: sa.Table) -> sa.ColumnElement[Any]:
     """A run's actor as api/actors.py parses it: created_by, with ` via <event>` when an event carried the request."""
     return sa.case((r.c.started_via.is_not(None), r.c.created_by + " via " + r.c.started_via), else_=r.c.created_by)
@@ -243,7 +249,7 @@ def _emails(teams: tuple[str, ...]) -> sa.Select[*tuple[Any, ...]]:
         later.c.event_key == e.c.event_key,
         later.c.recorded_at > e.c.recorded_at,
     )
-    address = sa.func.substr(e.c.source, len("email:") + 1)
+    address = _after("email:", e.c.source)
     joined = e.outerjoin(m, sa.and_(m.c.tenant_id == e.c.tenant_id, m.c.address == address))
     return (
         sa.select(
@@ -275,7 +281,7 @@ def _form_submissions(teams: tuple[str, ...]) -> sa.Select[*tuple[Any, ...]]:
     """A hosted form's submissions: each one started its run or says why not (the daily cap, the rate). The
     form names its channel by its id and title; the sender is the client address, or the member who sent it."""
     e, f = trigger_events, form_links
-    form_id = sa.func.substr(e.c.source, len("form:") + 1)
+    form_id = _after("form:", e.c.source)
     joined = e.outerjoin(f, sa.and_(f.c.tenant_id == e.c.tenant_id, f.c.id == form_id))
     return (
         sa.select(

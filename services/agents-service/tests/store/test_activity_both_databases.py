@@ -2,8 +2,9 @@
 as the page calls it. By failure mode: a run's start row (`payload` is `null`) next to the decisions the list reads
 out of the same column; the same rows under a status filter; a chat's events without data or with only text next to
 the tool calls the list reads out of the same column; the activity of one case, which keeps the runs and chats linked
-to it. Each fails when the database refuses the query, or reads a path out of such a value before it keeps the rows
-the list is about. On PostgreSQL and SQL Server.
+to it; an email and a form, which name their channel by the text after the source's prefix. Each fails when the
+database refuses the query, or reads a path out of such a value before it keeps the rows the list is about. On
+PostgreSQL and SQL Server.
 
 There are a few hundred rows of each kind, so that the database has a choice of plan; a pass holds for the plan it
 chose."""
@@ -25,8 +26,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from ops_agents.store.activity import KINDS, Activity, Filters, Page, Scope
 from ops_agents.store.cases import case_events, cases
 from ops_agents.store.events import thread_events
+from ops_agents.store.form_links import form_links
 from ops_agents.store.graphs import graph_threads
+from ops_agents.store.mailboxes import mailboxes
 from ops_agents.store.tenancy import current_tenant, tenant_tx
+from ops_agents.store.trigger_events import trigger_events
 from ops_engine.store.tables import ENGINE_BUILD, engine_definitions, engine_runs, engine_work
 from ops_service_kit.settings import Settings
 from ops_store import isolation
@@ -292,4 +296,50 @@ async def test_a_case_lists_its_linked_runs_and_chats(engine: AsyncEngine, tenan
         "decision": LINKED,
         "chat": LINKED - LINKED // 3,
         "tool_call": LINKED // 3,
+    }
+
+
+async def test_an_email_and_a_form_name_their_channel(engine: AsyncEngine, tenant: str) -> None:
+    address, form_id = "disputes@harborpine.example", f"{tenant}_form"
+    made = {"team_id": TEAM, "created_by": VERA, "created_at": AT}
+    received = {
+        "team_id": TEAM,
+        "workflow_id": "card_dispute",
+        "sender": VERA,
+        "subject": "A late refund",
+        "received_at": AT,
+        "outcome": "started",
+        "detail": "{}",
+        "recorded_at": AT,
+    }
+    async with tenant_tx(engine) as c:
+        await c.execute(
+            mailboxes.insert().values(
+                id=f"{tenant}_box", name="Disputes", address=address, provider="imap", updated_at=AT, **made
+            )
+        )
+        await c.execute(
+            form_links.insert().values(
+                id=form_id,
+                workflow_id="card_dispute",
+                slug=form_id,
+                mode="public",
+                title="Dispute a charge",
+                token_hash=form_id,
+                expires_at=AT,
+                daily_cap=10,
+                **made,
+            )
+        )
+        await c.execute(
+            trigger_events.insert(),
+            [
+                {**received, "id": f"{tenant}_{n}", "event_key": f"{tenant}_{n}", "source": source}
+                for n, source in enumerate((f"email:{address}", f"form:{form_id}"))
+            ],
+        )
+    found = await _page(engine)
+    assert {(r.kind, r.source_id, r.source_name) for r in found.rows} == {
+        ("email", f"{tenant}_box", "Disputes"),
+        ("form", form_id, "Dispute a charge"),
     }
