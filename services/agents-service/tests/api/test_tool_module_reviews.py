@@ -240,7 +240,7 @@ async def test_the_workspaces_own_security_team_decides_a_security_change(
     rid = (await _open(c)).json()["data"]["id"]
     decision = f"/v1/publish-requests/{rid}/decision"
     old_team = await c.post(decision, json={"decision": "approved"}, headers=SECURITY)
-    assert old_team.status_code == 403, old_team.text
+    assert old_team.status_code == 404, old_team.text
     sec2 = person("noor", "team_sec2", "approver")
     approved = await c.post(decision, json={"decision": "approved"}, headers=sec2)
     assert approved.status_code == 200, approved.text
