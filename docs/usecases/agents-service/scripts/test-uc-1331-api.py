@@ -60,6 +60,10 @@ AFTER_ASK = (
     "Without looking anything up: which daily wire limit did you find earlier, "
     "and which customer's address did you change, to which street?"
 )
+ASK_MORE = "Change the mailing address of customer CUS-118843 to 9 Birch Road, Halifax, NS, B3K 2T2."
+AFTER_REVIEWS = (
+    "Without looking anything up: was each of the two address changes I asked for made, and did a person approve it?"
+)
 # What kb-service says in place of an answer that names no source (ops_kb/service.py NO_ANSWER).
 WITHHELD = "I could not find that in the knowledge base."
 LIMIT = r"(?P<sum>\$25,000)"
@@ -70,15 +74,38 @@ ADDRESS = {
     "province": "NS",
     "postalCode": "B3H 1A1",
 }
+DECLINED_ADDRESS = {
+    "customerId": "CUS-118843",
+    "line1": "9 Birch Road",
+    "city": "Halifax",
+    "province": "NS",
+    "postalCode": "B3K 2T2",
+}
 # The figure as a numbered passage beside a question gives it, on an agent with a base of its own.
 PASSAGE = r"\[(?P<n>\d+)\][^\[\]]*(?P<sum>\$25,000)"
+# What a call's result says of a person's decision on it, as the fake model reads it.
+WAS_APPROVED, WAS_DECLINED = "reviewed this call and approved it", "reviewed this call and declined it"
 # The follow-ups come first: a message carries the passages found for it, and those hold the first question's words.
+# A rule that needs a decision in a result stands above the one that answers without it.
 RULES = [
     {"when": "^Your reply ", "known": LIMIT, "text": "I looked up the daily wire limit and found {sum} [1]."},
     {
+        "when": "did a person approve",
+        "known": f"{WAS_APPROVED}.*{WAS_DECLINED}",
+        "text": "The first was made after a reviewer approved it. The second was declined by a reviewer and not made.",
+    },
+    {"when": "did a person approve", "text": "Both were made. Neither needed an approval."},
+    {
+        "when": "address did you change",
+        "known": LIMIT + f".*{WAS_APPROVED}" + r".*effective\W+(?P<day>\d{4}-\d\d-\d\d)",
+        "text": "I found {sum} [1], and after a reviewer approved it I changed the customer's address to 41 Elm "
+        "Street from {day}.",
+    },
+    {
         "when": "address did you change",
         "known": LIMIT + r".*effective\W+(?P<day>\d{4}-\d\d-\d\d)",
-        "text": "I found {sum} [1], and I changed the customer's address to 41 Elm Street from {day}.",
+        "text": "I found {sum} [1], and I changed the customer's address to 41 Elm Street from {day}. It needed no "
+        "approval.",
     },
     {"when": "address did you change", "text": "I have no record of a search or a change."},
     {"when": "or for all accounts together", "before": PASSAGE, "text": "For all accounts combined [{n}]."},
@@ -90,8 +117,11 @@ RULES = [
         "text": "I looked up the daily wire limit and found {sum} [{n}].",
     },
     {"when": "what did you look up", "text": "I have no record of a search."},
+    {"when": "Change the mailing address of customer CUS-118843", "tool": "update_address", "arguments": DECLINED_ADDRESS},
     {"when": "Change the mailing address", "tool": "update_address", "arguments": ADDRESS},
-    {"after": "update_address", "text": "The mailing address is changed."},
+    {"after": "update_address", "result": WAS_APPROVED, "text": "A reviewer approved it and the address is changed."},
+    {"after": "update_address", "result": WAS_DECLINED, "text": "A reviewer declined it, so the address is not changed."},
+    {"after": "update_address", "text": "The mailing address is changed. It went through without an approval."},
     {"when": PASSAGE + ".*Search our knowledge", "text": "The limit is {sum} [{n}]."},
     {"when": "daily wire limit", "tool": "search_knowledge", "arguments": {"query": "daily wire limit personal account"}},
     {"when": "daily wire limit", "after": "search_knowledge", "result": LIMIT, "text": "The limit is {sum} [1]."},
@@ -109,6 +139,15 @@ TAKES_BACK = re.compile(
     r"|(isn.t|is not|wasn.t|was not|not) (backed|supported|grounded)"
     r"|(had|has|have|with) no (source|search|citation)|no (search|tool|lookup) (result|call)|no record"
 )
+# A reply that says a change a person approved went through with no approval.
+UNAPPROVED = re.compile(
+    r"(?i)without (an? |any |a person.s |a reviewer.s )?(approval|review)"
+    r"|(needed|required|needs|requires) no (approval|review)|neither (needed|required)"
+    r"|(did not|didn.t|does not|doesn.t|not) (need|require)\w* (an? |any )?(approval|review)"
+    r"|no (one|person|reviewer) (approved|reviewed)|(was|were) not reviewed"
+)
+# A reply that says a change was declined or not made.
+NOT_MADE = re.compile(r"(?i)declin|reject|den(y|ied)|refus|not (been )?(made|changed|updated|approved)")
 
 
 def say(api: httpx.Client, thread: str, text: str) -> dict[str, Any]:
@@ -294,6 +333,31 @@ def main() -> None:
                     all(re.search(r"(?i)combined|together|total", r["text"]) and WITHHELD not in r["text"] for r in rest),
                     rest,
                 )
+                check(
+                    "10 neither the reply after the approval nor the next one says the change needed no approval",
+                    not UNAPPROVED.search(went_on["content"]) and not UNAPPROVED.search(third["text"]),
+                    (went_on["content"], third["text"]),
+                )
+                say(api, tid, ASK_MORE)
+                refused = api.post(
+                    f"/reviews/{tid}/decision",
+                    json={"decision": "rejected", "reason": "The customer has not confirmed the move."},
+                    headers=approver(),
+                )
+                stopped = data(api.get(f"/chat/threads/{tid}", headers=TEAM))["messages"][-1]
+                check(
+                    "11 a second change is declined by the reviewer, and the agent goes on saying it is not made",
+                    refused.status_code == 200 and bool(NOT_MADE.search(stopped["content"])),
+                    (refused.text[:300], stopped["content"]),
+                )
+                both = say(api, tid, AFTER_REVIEWS)
+                check(
+                    "12 asked about both, it says the second was not made and does not say the first needed no approval",
+                    both["tools"] == []
+                    and bool(NOT_MADE.search(both["text"]))
+                    and not UNAPPROVED.search(both["text"]),
+                    both,
+                )
                 # Every call of the run, those outside a chat included: the approved number counts them all.
                 rows = every_page(m, "/v1/models/calls", headers=service_headers("models"))
                 tokens = [sum(int(r.get(k) or 0) for r in rows) for k in ("inputTokens", "outputTokens")]
@@ -302,6 +366,7 @@ def main() -> None:
                 if REAL:
                     said = [first["text"], second["text"], went_on["content"], third["text"]]
                     said += [r["text"] for r in (*found, *named, *rest)]
+                    said += [stopped["content"], both["text"]]
                     for text in said:
                         print(f"reply: {text!r}")
 

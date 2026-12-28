@@ -11,7 +11,8 @@ conversation after the agent lost the tool; a call that never ran, or one answer
 call with no result; every result of a long chat is sent whole; a masked value is sent to a system as if it were real;
 an agent the conversation comes back to, or one a mention moves it to, reads what another looked up; a reply that goes
 on after a review is written under other instructions than the one that paused, or an instruction that cannot be filled
-any more drops the approved change."""
+any more drops the approved change; the model is not told that a person approved a change, or that a declined one was
+not made, so it says otherwise, or it is told so of a call nobody reviewed."""
 
 from __future__ import annotations
 
@@ -479,7 +480,92 @@ async def test_only_calls_that_ran_are_sent_again_each_once_and_with_its_result(
     await desk.say(thread, "Is it sent?", "No.")
     [request] = desk.model.requests
     assert [name for name, _ in calls_in(request)] == [PRIYA.name, asks.name], calls_in(request)
-    assert "rejected" in str(returned(request, every=True)[-1]), "the model is told the change was refused"
+    assert_every_call_is_answered(request)
+
+
+REVIEWED = "A person reviewed this call"
+APPROVED = f"{REVIEWED} and approved it"
+DECLINED = f"{REVIEWED} and declined it, so it was not made"
+
+
+def told(request: Request, tool: str) -> str:
+    """What the request says the calls of `tool` returned."""
+    made = {
+        str(c["id"])
+        for m in request
+        for c in cast(list[Json], m.get("tool_calls") or [])
+        if cast(Json, c["function"])["name"] == tool
+    }
+    return "\n".join(
+        str(m.get("content")) for m in request if m.get("role") == "tool" and str(m["tool_call_id"]) in made
+    )
+
+
+async def reviewed(desk: Desk, decision: str, reason: str | None = None) -> tuple[str, Request, str]:
+    """A change that waits and is decided: the chat, what the reply that goes on is sent, and who decided."""
+    thread = await desk.chat(BRANCH)
+    await desk.say(thread, "Ask for proof of address", [ASKS_FOR_PROOF])
+    desk.model.then("Done.")
+    review = await decide(desk.client, thread, decision, reason=reason)
+    [went_on] = desk.model.requests
+    return thread, [*went_on], str(review["decidedBy"])
+
+
+async def test_an_approved_change_is_told_as_approved_by_a_person_then_and_in_the_next_message(desk: Desk) -> None:
+    thread, went_on, reviewer = await reviewed(desk, "approved")
+    await desk.say(thread, "Is it sent?", "Yes.")
+    [after] = desk.model.requests
+    for request in (went_on, after):
+        said = told(request, ASKS_FOR_PROOF.name)
+        assert APPROVED in said and "sent to CUS-4471" in said, said
+        assert reviewer not in json.dumps(request), "the model is told who reviewed it"
+        assert_every_call_is_answered(request)
+
+
+async def test_a_declined_change_is_told_as_declined_and_not_made_then_and_in_the_next_message(desk: Desk) -> None:
+    thread, went_on, reviewer = await reviewed(desk, "rejected", "Not needed")
+    await desk.say(thread, "Is it sent?", "No.")
+    [after] = desk.model.requests
+    for request in (went_on, after):
+        said = told(request, ASKS_FOR_PROOF.name)
+        assert DECLINED in said and "Not needed" in said and APPROVED not in said, said
+        assert "sent to CUS-4471" not in said, said
+        assert reviewer not in json.dumps(request), "the model is told who reviewed it"
+
+
+async def test_a_call_that_needed_no_approval_is_not_told_as_reviewed(desk: Desk) -> None:
+    thread = await desk.chat(BRANCH)
+    await desk.say(thread, "Look up CUS-4471", [PRIYA], "Priya has one open item.")
+    same_turn = [*desk.model.requests[-1]]
+    await desk.say(thread, "Anything else?", "No.")
+    [after] = desk.model.requests
+    for request in (same_turn, after):
+        assert ON_RECORD in told(request, PRIYA.name), told(request, PRIYA.name)
+        assert REVIEWED not in json.dumps(request), request
+
+
+async def test_a_stored_change_whose_wait_is_not_found_is_sent_with_no_word_of_a_review(desk: Desk) -> None:
+    """Such a reply was stored before the call that goes on kept the id of the one that waited."""
+
+    def as_stored(data: object) -> object:
+        if isinstance(data, list):
+            return [as_stored(d) for d in cast(list[object], data)]
+        if not isinstance(data, dict):
+            return data
+        kept = {k: as_stored(v) for k, v in cast(Json, data).items()}
+        waits = kept.get("status") in ("gated", "waiting") or kept.get("output") == {"status": "awaiting_approval"}
+        return {**kept, "id": f"old_{kept['id']}"} if waits and "id" in kept else kept
+
+    thread, _, _ = await reviewed(desk, "approved")
+    async with desk.engine.begin() as c:
+        for row in (await c.execute(sa.select(thread_events).where(thread_events.c.thread_id == thread))).all():
+            await c.execute(
+                sa.update(thread_events).where(thread_events.c.id == row.id).values(data=as_stored(row.data))
+            )
+    await desk.say(thread, "Is it sent?", "Yes.")
+    [request] = desk.model.requests
+    said = told(request, ASKS_FOR_PROOF.name)
+    assert "sent to CUS-4471" in said and REVIEWED not in said, said
     assert_every_call_is_answered(request)
 
 

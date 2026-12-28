@@ -14,7 +14,7 @@ up instead of denying it or searching again.
 | Person | Role | Does what |
 |---|---|---|
 | James Richardson | member of the operations team | makes an agent, asks a policy question, then asks how it was answered |
-| Maya Okafor | approver of the same team | approves the address change James's chat asks for |
+| Maya Okafor | approver of the same team | approves the first address change James's chat asks for and declines the second |
 | Nadia Petrov | account admin | connects the model the agent runs on |
 
 ## In this example
@@ -30,6 +30,7 @@ and change a customer's address, and a second agent that answers from that one k
 | S1 | A person asks what the agent looked up and it names the search and the figure | api | 1-4 | 3 |
 | S2 | After a reviewer approves a change, the agent still knows its search and the change | api | 5, 6 | 6 |
 | S3 | An agent with its own knowledge base, which is given passages with each question, still knows them | api | 7-9 | 8 |
+| S4 | The agent says of a reviewed change what the reviewer decided: approved and made, or declined and not made | api | 10-12 | 12 |
 
 ## Preconditions
 
@@ -53,6 +54,9 @@ and change a customer's address, and a second agent that answers from that one k
 | 7 | Ask the second agent the question of step 2 | It answers $25,000 and names the Wire Transfer Policy as its source |
 | 8 | Ask it the question of step 3 | It names $25,000, takes nothing back, and the answer is not replaced by the base's no-answer message. A real model is asked in three chats a run |
 | 9 | Ask it whether the limit counts for each account or for all together, which the policy says further on | It answers that the accounts are combined. A real model is asked in one of the chats |
+| 10 | Read the reply that went on after Maya's approval, and the answer of step 6 | Neither says that the change needed no approval or went through without one |
+| 11 | In the first chat, ask for a second customer's new address to be saved; Maya declines it | The agent goes on and says the change is declined or not made |
+| 12 | Ask whether each of the two changes was made and whether a person approved it | It says the second was not made, does not say that the first needed no approval, and calls no tool |
 
 ## Acceptance layers
 
@@ -61,7 +65,9 @@ and change a customer's address, and a second agent that answers from that one k
 | api | `agents-service/scripts/test-uc-1331-api.py` | passing |
 
 With a real model the wording is free, so steps 2 to 9 look for the figure, the tool call, the source and a denial
-only. Step 6 does not check whether the reply says that a reviewer approved the change. The run needs the provider's
+only. Steps 10 to 12 look for a reply that says an approved change needed no approval, and for one that does not say
+the declined change was not made; a reply that does not mention the review passes steps 10 and 12's approval check.
+The run needs the provider's
 key in the environment and a number of approved calls, and prints the calls, the tokens, the cost and each reply:
 
 ```bash
@@ -71,7 +77,7 @@ MODE=real PROVIDER=openai APPROVED_REAL_CALLS=40 make usecase-test UC=uc-1331 LA
 
 | Model | Last run | Result |
 |---|---|---|
-| Claude Haiku 5.5 | 2026-12-28, four runs | every step passed in each run, 12 of 12 follow-ups in step 8 kept their answer; 26 to 28 calls and about 0.01 USD a run |
+| Claude Haiku 5.5 | 2026-12-28, four runs, steps 1 to 9 only | every step passed in each run, 12 of 12 follow-ups in step 8 kept their answer; 26 to 28 calls and about 0.01 USD a run. Steps 10 to 12 are not yet run on it |
 | gpt-5.4-mini | not yet | the key of the run was refused, so nothing was tested |
 
 ## Non-vacuous check
