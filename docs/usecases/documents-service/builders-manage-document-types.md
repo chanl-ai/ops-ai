@@ -23,7 +23,7 @@ reachable until RBAC lands: every member holds `documents.edit`, so it is not dr
 |---|---|---|
 | 1 | James opens Data Hub > Document types | The seeded types are listed, Restraining notice among them, and New type shows because the list's `canCreate` is true |
 | 2 | He opens Restraining notice while its request is slow | The loading state is the page's own skeleton (header, tabs, table), not the record skeleton's side rail; then the fields table shows |
-| 3 | Edit: write the instructions, set the first field's review limit to 90 percent, save | The page opens with every field of the shown version; the picker moves to version n+1, which has the instructions and the limit, and version n is unchanged |
+| 3 | Edit: remove a field a check reads, discard, then write the instructions, set the first field's review limit to 90 percent, save | The page opens with every field of the shown version; removing the field says its check goes with it; the picker moves to version n+1, which has the instructions, the limit and the settings the page does not show, and version n is unchanged |
 | 4 | Instructions > View prompt | The new instructions and the fields are in the prompt the model gets |
 | 5 | Samples > Add sample: pick an uploaded restraining notice, enter its case number, add | The sample count goes up by one and the file is listed |
 | 6 | Tests > Run test, then Run | The estimate (samples, calls, cost, the 20-sample cap) shows and no test run is requested until Run; after Run the result shows accuracy and the per-field table |

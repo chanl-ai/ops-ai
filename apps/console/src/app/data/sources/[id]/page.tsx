@@ -73,7 +73,8 @@ export default function SourcePage() {
         <PageSkeleton statCards={5} tableRows={5} showToolbar={false} />
       </PageLayout>
     );
-  if (query.isError)
+  // A background read that fails leaves the page up: the Settings tab may hold changes not saved yet.
+  if (query.isLoadingError)
     return (
       <PageLayout title="Source" backHref={sourceHome()}>
         <QueryError what="this source" onRetry={() => query.refetch()} retrying={query.isFetching} error={query.error} back={{ label: 'Back to sources', href: '/sources' }} />

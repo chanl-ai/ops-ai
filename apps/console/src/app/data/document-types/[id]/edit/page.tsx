@@ -7,6 +7,7 @@ import { toast } from 'sonner';
 
 import { FieldDialog, placed } from '@/components/document-types/field-dialog';
 import { FieldsTable } from '@/components/document-types/fields-table';
+import { fieldLabel } from '@/components/document-types/samples-panel';
 import { changesOf, DATE_ORDER_LABEL, type DateOrder, draftError, draftOf, INSTRUCTIONS_MAX, inputOf, TIER_LABEL, TIER_NAME, type TypeDraft } from '@/components/document-types/type-draft';
 import { TrySheet } from '@/components/document-types/try-sheet';
 import { TypeNotShown } from '@/components/document-types/type-not-shown';
@@ -40,7 +41,8 @@ export default function EditDocumentTypePage() {
         <PageSkeleton statCards={0} showToolbar={false} tableRows={6} />
       </PageLayout>
     );
-  if (query.isError) return <TypeNotShown query={query} />;
+  // A background read that fails leaves the form up: only a type that never loaded has nothing to edit.
+  if (query.isLoadingError) return <TypeNotShown query={query} />;
   const type = query.data;
   const from = type.versions.find((v) => v.version === asked) ?? type.versions[0];
   if (!type.canEdit)
@@ -49,17 +51,21 @@ export default function EditDocumentTypePage() {
         <LockNote area="documents" action="edit" />
       </PageLayout>
     );
-  return <EditForm key={from.version} type={type} from={from} back={back} />;
+  return <EditForm key={asked || 'newest'} type={type} start={from} back={back} />;
 }
 
 const Changed = ({ on }: { on: boolean }) => (on ? <Badge variant="secondary">Changed</Badge> : null);
 
-function EditForm({ type, from, back }: { type: DocumentType; from: DocumentTypeVersion; back: string }) {
+function EditForm({ type, start, back }: { type: DocumentType; start: DocumentTypeVersion; back: string }) {
   const router = useRouter();
   const save = useAddDocumentTypeVersion();
   const cost = useReadingCost();
   const forgetTry = useForgetTry();
   const [trying, setTrying] = React.useState(false);
+  // Held from when the page opened: a version saved by someone else meanwhile must not replace the draft.
+  const [{ from, newest }] = React.useState({ from: start, newest: type.latestVersion });
+  // Not the mutation's own state, which `set` clears: typing after a save would offer the save again.
+  const [stage, setStage] = React.useState<'open' | 'saving' | 'saved'>('open');
   const [draft, setDraft] = React.useState<TypeDraft>(() => draftOf(from));
   // The field open in the dialog: its place, null for a new one.
   const [field, setField] = React.useState<{ index: number | null } | null>(null);
@@ -68,6 +74,10 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
   const dirty = changes.size > 0;
   const invalid = !!errors.reviewBelow || !!errors.instructions;
   const next = type.latestVersion + 1;
+  // Checks and layouts are not on this page, and carry over from the newest version, whichever one is shown.
+  const latest = type.versions[0];
+  const carries = latest.checks.length + latest.templates.length > 0;
+  const gone = latest.fields.filter((f) => !draft.fields.some((d) => d.key === f.key)).map(fieldLabel);
   const set = (p: Partial<TypeDraft>) => {
     setDraft((d) => ({ ...d, ...p }));
     save.reset();
@@ -76,22 +86,26 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
   const prices = cost.data?.tiers.map((t) => `about $${t.perPage} a page with ${TIER_NAME[t.tier]}`).join(', ');
 
   const submit = async () => {
+    if (stage !== 'open' || !dirty || invalid) return;
+    setStage('saving');
     try {
       const saved = await save.mutateAsync({ id: type.id, input: inputOf(draft) });
+      setStage('saved');
       forgetTry(type.id);
       toast.success(`Saved ${type.name} v${saved.version}`, { description: 'Reads that name no version use it now.' });
       router.push(back);
     } catch {
       // Shown above the form from the mutation's own error; the draft stays.
+      setStage('open');
     }
   };
 
   return (
     <PageLayout icon={FileText} title={`Edit ${type.name}`} description={`Starts from v${from.version}. Saving makes v${next}; earlier versions stay as they are.`} backHref={back}>
-      <LeaveGuard unsaved={dirty && !save.isSuccess} />
+      <LeaveGuard unsaved={dirty && stage !== 'saved'} />
       <PageSaveActions
         dirty={dirty}
-        saving={save.isPending}
+        saving={stage !== 'open'}
         invalid={invalid}
         form="type-form"
         onDiscard={() => {
@@ -115,7 +129,22 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
         {save.isError && (
           <Alert variant="destructive" data-testid="save-refused">
             <AlertTitle>v{next} was not saved</AlertTitle>
-            <AlertDescription>{save.error.message}</AlertDescription>
+            <AlertDescription>
+              <p>{save.error.message}</p>
+              {carries && <p>If it names a check or a layout, put back the field it reads: those are changed through the API.</p>}
+            </AlertDescription>
+          </Alert>
+        )}
+        {type.latestVersion > newest && stage === 'open' && (
+          <Alert data-testid="newer-version">
+            <AlertTitle>v{type.latestVersion} was saved while you were editing</AlertTitle>
+            <AlertDescription>Saving makes v{next} from what is on this page, without the changes in v{type.latestVersion}.</AlertDescription>
+          </Alert>
+        )}
+        {carries && gone.length > 0 && stage === 'open' && (
+          <Alert data-testid="removed-fields">
+            <AlertTitle>v{next} is without {gone.join(', ')}</AlertTitle>
+            <AlertDescription>Checks that use a removed field are dropped when you save, and layouts that read one stop being used.</AlertDescription>
           </Alert>
         )}
         <section className="flex max-w-3xl flex-col gap-4">

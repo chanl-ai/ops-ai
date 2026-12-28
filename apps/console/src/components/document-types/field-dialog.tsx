@@ -81,8 +81,9 @@ function errorsOf(level: Level): Errors {
 
 function fieldFrom(level: Level): DocumentField {
   const { form, start } = level;
-  // A field's rules (its pattern and clean-up) are written for its type, so another type starts without them.
-  const kept: Partial<DocumentField> = start?.type === form.type ? start : { alwaysReview: start?.alwaysReview, keyField: start?.keyField };
+  // A field's rules (its pattern and clean-up) are written for its type, so another type starts without them. A field
+  // saved with no type is text.
+  const kept: Partial<DocumentField> = start && (start.type ?? 'text') === form.type ? start : { alwaysReview: start?.alwaysReview, keyField: start?.keyField };
   return {
     ...kept,
     key: keyOf(level),

@@ -14,6 +14,8 @@ const FIXTURES = join(ROOT, 'services/documents-service/tests/fixtures/restraini
 const SAMPLE = 'TEST003.pdf';
 const TOLD = 'The case number is printed under the court’s name.';
 const SHOTS = evidenceDir('243', 'screens');
+// Settings of a version that the edit page does not show: a save must carry them.
+const UNSEEN = { offerAt: 7, checks: [{ id: 'case_no_given', kind: 'format', field: 'case_no', pattern: '.+', onFail: 'review' }] };
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 const data = async (r) => {
   const body = await r.json().catch(() => ({}));
@@ -58,6 +60,8 @@ await withUiStack(
     const bytes = Buffer.concat([readFileSync(join(FIXTURES, SAMPLE)), Buffer.from('\n% uc-243 sample\n')]);
     const notice = await upload(J, 'uc243-notice.pdf', bytes);
     const expected = JSON.parse(readFileSync(join(FIXTURES, 'expected.json'), 'utf8'))[SAMPLE].expected;
+    const seeded = await versionOf((await typeNow()).latestVersion);
+    await data(await fetch(`${documents}/v1/document-types/${TYPE}/versions`, { method: 'POST', headers: { ...J, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: seeded.fields, ...UNSEEN }) }));
     const browser = await chromium.launch();
     const errors = [];
     try {
@@ -111,6 +115,12 @@ await withUiStack(
         await page.getByTestId('edit-type').click();
         await page.getByTestId('type-editor').waitFor();
         const rows = await page.locator('[data-testid^="field-row-"]').count();
+        // Taking out a field a check reads says so before the save; Discard puts it back.
+        await page.getByTestId('field-row-case_no').getByRole('button', { name: /^Remove/ }).click();
+        const warned = await page.getByTestId('removed-fields').innerText();
+        await shots(page, 'removed');
+        await page.getByRole('button', { name: 'Discard' }).click();
+        await page.getByTestId('removed-fields').waitFor({ state: 'detached' });
         await page.getByLabel('What every read is told').fill(TOLD);
         await page.getByTestId(`field-row-${first}`).click();
         await page.getByTestId('field-dialog').getByLabel('Review below').fill('90');
@@ -122,10 +132,11 @@ await withUiStack(
         const after = await typeNow();
         const added = await versionOf(n + 1);
         const kept = await versionOf(n);
+        const carried = (v) => JSON.stringify([v.checks, v.templates, v.offerAt, v.many, v.reviewBelow, v.readingTier]);
         check(
           '3 Edit starts from the shown version, with its instructions and fields, and saves n+1, leaving n as it was',
-          rows === shown.fields.length && after.latestVersion === n + 1 && Number(added.fields[0].reviewBelow) === 0.9 && added.instructions === TOLD && added.dateOrder === shown.dateOrder && JSON.stringify(added.fields.slice(1)) === JSON.stringify(shown.fields.slice(1)) && JSON.stringify(kept) === JSON.stringify(shown),
-          { rows, fields: shown.fields.length, latest: after.latestVersion, added: added.fields[0].reviewBelow, told: added.instructions, keptFirst: kept.fields[0].reviewBelow },
+          rows === shown.fields.length && shown.checks.length === 1 && carried(added) === carried(shown) && warned.includes('Case number') && after.latestVersion === n + 1 && Number(added.fields[0].reviewBelow) === 0.9 && added.instructions === TOLD && added.dateOrder === shown.dateOrder && JSON.stringify(added.fields.slice(1)) === JSON.stringify(shown.fields.slice(1)) && JSON.stringify(kept) === JSON.stringify(shown),
+          { rows, fields: shown.fields.length, warned, carried: carried(added), before: carried(shown), latest: after.latestVersion, added: added.fields[0].reviewBelow, told: added.instructions, keptFirst: kept.fields[0].reviewBelow },
         );
         await page.getByTestId('instructions-tab').click();
         await page.getByTestId('type-instructions').filter({ hasText: TOLD }).waitFor();

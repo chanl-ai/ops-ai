@@ -19,14 +19,14 @@ export interface TypeDraft {
   fields: DocumentField[];
 }
 
-/** A confidence of 0 to 1, as the service keeps it, in percent. */
-export const percentText = (n: number | null | undefined) => (n == null ? '' : String(Math.round(n * 1000) / 10));
+/** A confidence of 0 to 1, as the service keeps it, in percent: every digit kept, without the ones multiplying adds. */
+export const percentText = (n: number | null | undefined) => (n == null ? '' : String(Number((n * 100).toPrecision(12))));
 /** A typed percent as a confidence: null when empty, undefined when it is not between 0 and 100. */
 export function confidenceOf(text: string): number | null | undefined {
   const t = text.trim().replace(/\s*%$/, '');
   if (!t) return null;
   const n = Number(t);
-  return n >= 0 && n <= 100 ? n / 100 : undefined;
+  return n >= 0 && n <= 100 ? Number((n / 100).toPrecision(12)) : undefined;
 }
 
 export const draftOf = (v: DocumentTypeVersion): TypeDraft => ({
@@ -39,15 +39,15 @@ export const draftOf = (v: DocumentTypeVersion): TypeDraft => ({
   fields: v.fields,
 });
 
-/** A field without what says nothing (an empty note, an unticked box), its keys in one order, so equal fields read equal. */
+/** A field without what says nothing (an empty note, an unticked box, the default type), its keys in one order, so equal fields read equal. */
 const plain = (f: DocumentField): string =>
   JSON.stringify(
     Object.entries(f)
-      .filter(([k, v]) => k !== 'fields' && v != null && v !== false && v !== '' && !(Array.isArray(v) && !v.length))
+      .filter(([k, v]) => k !== 'fields' && !(k === 'type' && v === 'text') && v != null && v !== false && v !== '' && !(Array.isArray(v) && !v.length))
       .sort(([a], [b]) => a.localeCompare(b)),
   ) + (f.fields ?? []).map(plain).join();
 
-/** What the draft changes: names of settings, `field:<key>` for a field changed or added, `removed:<key>`, `order`. */
+/** What the draft changes: names of settings, `field:<key>` for a field changed or added, `removed:<key>`. */
 export function changesOf(d: TypeDraft, from: DocumentTypeVersion): Set<string> {
   const was = draftOf(from);
   const out = new Set<string>();
@@ -66,7 +66,9 @@ export const draftError = (d: TypeDraft) => ({
 
 /**
  * The version as the service takes it, for saving. Every setting on the page is sent, since one left out is carried from
- * the newest version, which may not be the one on screen. Templates and checks are not on the page and do carry.
+ * the newest version, which may not be the one on screen. Checks and
+ * layouts are not on the page and carry from the newest, except a check on a field that is gone (dropped) and a layout
+ * reading one (no longer used).
  */
 export function inputOf(d: TypeDraft): DocumentTypeVersionInput {
   return {

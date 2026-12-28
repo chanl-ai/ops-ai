@@ -45,7 +45,7 @@ export function FieldsTable({ fields, changed, onOpen, onRemove, testId = 'field
         const values = allowed(row.original);
         return (
           <>
-            {FIELD_TYPE_LABELS[row.original.type]}
+            {FIELD_TYPE_LABELS[row.original.type ?? 'text']}
             {values.length > 0 && <ListCell values={values} label={row.original.type === 'enum' ? 'Allowed values' : 'Fields inside'} className="max-w-56 text-xs text-muted-foreground" />}
           </>
         );
