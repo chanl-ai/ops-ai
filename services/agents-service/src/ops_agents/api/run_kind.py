@@ -1,4 +1,5 @@
-"""Whether a thread's calls are made as test or as live, which picks the app account they use. One rule for every run
+"""Whether a thread's calls are made as test or as live, which picks the app account they use (an app with no test
+account has one for both). One rule for every run
 of the thread: its first, one that goes on after an approval, a timer or a restart, and the approvals it asks for.
 
 A chat's own mark says it. A thread another one started (a helper agent's, a workflow's) keeps its starter's kind in
@@ -7,16 +8,13 @@ its metadata from the moment it is opened."""
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Final, cast
+from typing import cast
 
 from ops_service_kit.http import Json
 
 from ..activities.gateway import LIVE, TEST
-from ..store.graphs import GraphStore
+from ..store.graphs import KIND, GraphStore
 from .agent_input import is_agent_graph
-
-# The metadata key of a started thread that holds its kind. Only the server writes it (routers.graphs.SERVER_META).
-KIND: Final = "environment"
 
 
 async def kind_of(store: GraphStore, thread: Mapping[str, object]) -> str | None:

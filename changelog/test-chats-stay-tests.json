@@ -1,1 +1,1 @@
-{"date":"2026-12-28","title":"A test chat stays a test in everything it starts","description":"A helper agent or a workflow that a test chat starts uses the test account, also after an approval or a restart.","tag":"fix"}
+{"date":"2026-12-28","title":"A test chat stays a test in everything it starts","description":"What a test chat starts, a helper agent or a workflow, uses the app's test account if it has one, also after an approval.","tag":"fix"}

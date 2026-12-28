@@ -1,12 +1,12 @@
 """Whether the work a chat hands on, to a helper agent or a workflow, reaches the tool gateway as test or as live, which
 picks the app account it uses, by failure mode: a helper's change is made in the other kind once it is approved, also
 when its approval is renewed; a helper that another process goes on with takes the other kind, or one made before
-threads kept their kind does; and a workflow is started in the other kind, or takes it after its review.
-tools-service is faked at its HTTP edge (test_whom_a_tool_call_acts_for.py)."""
+threads kept their kind does; a test chat's helper counts as a task the agent did; and a workflow is started in the
+other kind, or takes it after its review. tools-service is faked at its HTTP edge."""
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -45,9 +45,14 @@ class Office:
     def __init__(self, engine: AsyncEngine, url: str) -> None:
         self.engine, self.settings = engine, Settings(database_url=url, seed_dir=SEED)
         self.saver, self.tools = InMemorySaver(), Tools()
+        # What stands before the tools service's answer, for a test that acts while a call is under way.
+        self.held: Callable[[httpx.Request], Awaitable[httpx.Response]] | None = None
+
+    async def _answer(self, request: httpx.Request) -> httpx.Response:
+        return await self.held(request) if self.held else self.tools.handler(request)
 
     def open(self) -> Any:
-        gateway = httpx.AsyncClient(transport=httpx.MockTransport(self.tools.handler), base_url="http://tools")
+        gateway = httpx.AsyncClient(transport=httpx.MockTransport(self._answer), base_url="http://tools")
         auth = _auth(self.settings)
         return started(
             self.engine, self.settings, FakeGraphModels(), checkpointer=self.saver, gateway=gateway, auth=auth
@@ -102,6 +107,11 @@ async def test_a_helpers_approved_change_is_of_its_chats_kind_and_made_once(
         # The same answer again, as a page that lost the first one sends it.
         await _approve(c, thread)
         assert office.tools.kinds == (once * 2 if renewed else once), "one decision makes one change"
+        # The helper's thread is a task it did only when the chat is not a test, in the list and on its own page.
+        listed = (await c.get("/v1/agents", params={"ids": HELPER}, headers=ADMIN)).json()["data"]["data"]
+        own = (await c.get(f"/v1/agents/{HELPER}", headers=ADMIN)).json()["data"]
+        done = int(kind == "live")
+        assert ([a["tasks24h"] for a in listed], own["tasks24h"]) == ([done], done)
 
 
 @pytest.mark.parametrize(

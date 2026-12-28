@@ -7,7 +7,7 @@ Column types are the portable ones (JSON, not JSONB) so the API tests run on SQL
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, Final, cast
 
 import sqlalchemy as sa
 import sqlalchemy.exc
@@ -208,6 +208,11 @@ class RunJournal(BaseModel):
     thread_id: str
     kind: str
     events: list[dict[str, JsonValue]]
+
+
+# The metadata key of a started thread that holds its kind (api/run_kind.py). Only the server writes it
+# (routers.graphs.SERVER_META).
+KIND: Final = "environment"
 
 
 def mine(table: sa.Table) -> sa.ColumnElement[bool]:

@@ -39,7 +39,7 @@ from ops_service_kit.listing import ListQuery
 from ops_service_kit.narrow import an_object, json_object
 from ops_store import isolation
 
-from ...store.graphs import StoredThread
+from ...store.graphs import KIND, StoredThread
 from ...store.leases import LeaseHeldError
 from ...store.thread_list import threads_page
 from .. import hitl_facade
@@ -68,7 +68,6 @@ from ..envelope import ok
 from ..event_log import REVIEW_KINDS
 from ..publish_policy import decide
 from ..review_text import describe_call, operations
-from ..run_kind import KIND
 from ..run_person import asker_of_thread
 from ..runs import config, definition, execute, graph_store, pending, require_graphs, resolve
 from ..schemas import (
