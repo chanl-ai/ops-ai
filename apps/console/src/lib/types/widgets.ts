@@ -43,9 +43,15 @@ export interface Decision {
   holdId: string;
 }
 
-export type StepState = 'pending' | 'running' | 'done' | 'failed';
-/** `runIds`: the workflow runs the step started; while they go on, the step's state is theirs (lib/chat-run.ts). */
-export type Steps = { title: string; state: StepState; runIds?: string[] }[];
+/** `waiting`: a person has to act before the step goes on (`StepWaits`); its title says who. */
+export type StepState = 'pending' | 'running' | 'waiting' | 'done' | 'failed';
+/** What a plan step waits for: a decision, the answer to a question, or an account (a sign-in, or which one to use). */
+export type StepWaits = 'approval' | 'answer' | 'account';
+/**
+ * `runIds`: the workflow runs the step started; while they go on, the step's state is theirs (lib/chat-run.ts).
+ * `waits` and `note` are set while the step waits for a person: `note` is the words its title ends with.
+ */
+export type Steps = { title: string; state: StepState; runIds?: string[]; waits?: StepWaits; note?: string }[];
 
 export interface ShapeData {
   rows: Rows;
@@ -98,7 +104,7 @@ export type LayoutNode =
 // ops_agent_kernel.kinds (copied to lib/widgets/kinds.schema.json and compared in the kernel's tests). ──
 
 /** `unknown`: the step waits on a run the reader may not open, so nothing here says how it stands. */
-export type StepStateKind = 'pending' | 'active' | 'done' | 'failed' | 'unknown';
+export type StepStateKind = 'pending' | 'active' | 'waiting' | 'done' | 'failed' | 'unknown';
 /** A button's message back to the agent; the only thing a kind can do. */
 export interface KindAction {
   label: string;

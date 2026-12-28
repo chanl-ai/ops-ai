@@ -15,6 +15,7 @@ same transaction that spent the old one.
 | S1 | A call before anyone signs in is refused, and the connection names the address to register | api | 1 | 1 |
 | S2 | The person who started the sign-in finishes it once; anyone else, or a second time, is refused | api | 2-3 | 3 |
 | S3 | Calls run on the account's token and each refresh is stored with the rotated refresh token | api | 4 | 4 |
+| S6 | A sign-in system that is down for one renewal fails that call and ends no sign-in | api | 8 | 8 |
 | S4 | After sign-out calls are refused again, and the activity records both | api | 5 | 5 |
 | S5 | An admin signs the team account in once from its row on the app page, and Test now on that row works | ui | 6-7 | 7 |
 
@@ -38,6 +39,7 @@ same transaction that spent the old one.
 | 5 | Sign out, call | `NOT_SIGNED_IN`; the activity records the sign-in and the sign-out |
 | 6 | In the console as an Operations admin, open the app's page and press Sign in on the team account's row | The pop-up signs in and closes |
 | 7 | Press Test now in that row's menu | Works, 200 |
+| 8 | The system answers the next renewal 503; call twice | The first call fails `AUTH_FAILED` and the account stays signed in; the second works with nobody signing in |
 
 Step 6 uses the Sign in button on the account's row, shown until the account has signed in
 (`apps/console/src/components/connections/app-accounts-tab.tsx`).

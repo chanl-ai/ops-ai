@@ -4,7 +4,8 @@
   (test_ask_the_person);
 - an admin's own write is asked too, and waits like anyone's;
 - Deny needs a reason, or runs the write anyway;
-- "Allow for this chat" asks again in the same chat, or stops the asking in other chats too.
+- "Allow for this chat" asks again in the same chat, or stops the asking in other chats too;
+- an API key the asker made answers for them: a key is never the person who asked.
 
 The policy and the flag come from tools-service (test_ask_before_changes there); here its answer is a fixed directory.
 """
@@ -53,6 +54,32 @@ async def chat(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncClient]:
     )
     async for c in _client(settings, platform=True):
         yield c
+
+
+JAMES_KEY = {"X-API-Key": "ok_james.k1", "X-Team-Id": "team_ops"}
+
+
+@pytest.fixture
+def makers_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A read and write key usr_james made, as platform-service introspects it: the key's caller carries its maker's
+    subject and email. Asked for before `chat`, whose app reads keys through this."""
+
+    async def introspect(key: str) -> dict[str, Any] | None:
+        if key != JAMES_KEY["X-API-Key"]:
+            return None
+        return {
+            "sub": "usr_james",
+            "email": "usr_james@harborpine.example",
+            "name": "usr_james",
+            "tenantId": "local",
+            "teamId": "team_ops",
+            "teamIds": ["team_ops"],
+            "scopes": ["read", "write"],
+            "authMethod": "api_key",
+            "apiKey": {"id": "key_james"},
+        }
+
+    monkeypatch.setattr("tests.api.test_write_approval_policy.introspect", introspect)
 
 
 async def _ask(
@@ -142,10 +169,12 @@ async def test_allow_for_this_chat_holds_when_decided_as_a_task(chat: AsyncClien
 
 
 async def test_a_card_decided_as_a_task_streams_the_resumed_reply_and_refuses_a_reviewer_not_asked(
+    makers_key: None,
     chat: AsyncClient,
 ) -> None:
-    """On the documented routes end to end: the card's write waits, a reviewer who was not asked is refused, and the
-    asker's decision resumes the reply, whose frames a reattach reads as chat.* envelopes ending at chat.done."""
+    """On the documented routes end to end: the card's write waits, a reviewer who was not asked and a key the asker
+    made are refused, and the asker's decision resumes the reply, whose frames a reattach reads as chat.* envelopes
+    ending at chat.done."""
     james = person("usr_james", ["team_ops"], role="approver")
     nadia = person("usr_nadia", ["team_ops"], role="approver")
     made = await chat.post("/v1/threads", json={"chat": {"agentId": "ag_dispute", "kbIds": []}}, headers=james)
@@ -162,6 +191,11 @@ async def test_a_card_decided_as_a_task_streams_the_resumed_reply_and_refuses_a_
 
     other = await chat.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=nadia)
     assert other.status_code == 403, other.text
+    # The key reads as its maker, and its maker is who asked: the answer is still the person's own to give.
+    assert (await chat.get(f"/chat/threads/{thread}", headers=JAMES_KEY)).status_code == 200
+    by_key = await chat.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=JAMES_KEY)
+    assert by_key.status_code == 403, by_key.text
+    assert "success" not in await _calls(chat, james, thread)
 
     decided = await chat.post(
         f"/reviews/{thread}/decision", json={"decision": "approved", "forChat": True}, headers=james
