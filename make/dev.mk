@@ -290,5 +290,5 @@ api: ## make api GET /v1/me AS=<role>|<org>/<role>|james|<email> [Q='pageSize=5'
 		$(if $(BODY),--body '$(BODY)') $(if $(TEAM),--team $(TEAM)) $(if $(SVC),--service $(SVC))
 
 sdk-call: ## make sdk-call CALL='ops.raw.platform.me_get()' AS=<role> [TEAM=] [ENV=staging]: one Python SDK call as that dev user
-	@[ -n "$(CALL)" ] || { echo "make sdk-call: give the call, e.g. CALL='ops.raw.platform.me_get()' (double quotes inside it)" >&2; exit 2; }
+	$(call need,CALL,CALL='ops.raw.platform.me_get()')
 	@uv run --quiet python scripts/api_as.py sdk '$(CALL)' --as '$(AS)' --env $(ENV) $(if $(TEAM),--team $(TEAM))
