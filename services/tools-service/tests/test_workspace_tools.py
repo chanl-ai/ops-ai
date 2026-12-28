@@ -114,20 +114,25 @@ async def test_an_invite_as_reviewer_is_sent_as_the_role_the_members_route_takes
 async def test_an_invites_answer_names_who_was_invited_and_who_was_skipped_and_nothing_else() -> None:
     reply = {
         "updated": ["mem_1"],
-        "skipped": [{"id": "mem_2", "reason": "already_member"}],
+        "skipped": [
+            {"id": "mem_3", "reason": "already_invited", "email": "kim@bank.test"},
+            {"id": "mem_2", "reason": "already_member", "email": "ana@bank.test"},
+        ],
         "invites": [{"memberId": "mem_1", "email": "sam@bank.test", "token": "inv_one_use"}],
     }
     out = await runner(Upstream(reply)).run(
         "invite_people",
-        {"emails": ["Sam@bank.test", "ana@bank.test"], "role": "reviewer"},
+        {"emails": ["Sam@bank.test", "kim@bank.test", "ana@bank.test"], "role": "reviewer"},
         key="k",
         caller=caller(person("admin", [("access", "create", "all")])),
     )
     assert out.ok and out.output == {
         "role": "reviewer",
         "invited": ["sam@bank.test"],
-        "notInvited": ["ana@bank.test"],
-        "skipped": [{"id": "mem_2", "reason": "already_member"}],
+        "notInvited": [
+            {"email": "kim@bank.test", "reason": "already_invited"},
+            {"email": "ana@bank.test", "reason": "already_member"},
+        ],
         "link": INVITE_LINK,
     }
 

@@ -60,8 +60,8 @@ class Operation:
     rate_limit_per_min: int = 60
     # A write that only makes a draft, which still needs its publish review: it does not wait as other MCP writes do.
     draft: bool = False
-    # The answer made from the arguments and the service's reply, for an operation that gives named fields of it; the
-    # chat, the call log and the model hold what it returns. None gives the reply as it is.
+    # Makes the answer from the arguments and the service's reply, for an operation that gives only some of its
+    # fields. None gives the reply as it is.
     answer: Callable[[Json, Json], Json] | None = None
 
 
@@ -85,7 +85,8 @@ STORED_ROLE = {name: stored for stored, name in MEMBER_ROLE_TO_BUILTIN.items()}
 
 # What the assistant tells the admin after an invite: chat shows no link, the Access page does.
 INVITE_LINK = (
-    "The link is on the Access page: invite them there again to make one to pass on. A link made before stops working."
+    "The link is on the Access page: invite them there again to make one to pass on, and choose their role again, "
+    "since they get the role chosen there. A link made before stops working."
 )
 
 
@@ -96,12 +97,10 @@ def _invite(args: Json) -> tuple[str, Json]:
 
 
 def _invited(args: Json, reply: Json) -> Json:
-    """Who was invited and as what, each person skipped with the reason, and where an invite's link is had."""
+    """Who was invited and as what, who was not and why, and where an invite's link is had."""
     emails = [i["email"] for i in cast(list[Json], reply.get("invites") or [])]
-    skipped = [{"id": s["id"], "reason": s["reason"]} for s in cast(list[Json], reply.get("skipped") or [])]
-    asked = [str(e).strip().lower() for e in cast(list[Any], args.get("emails") or [])]
-    not_invited = [e for e in dict.fromkeys(asked) if e not in emails]
-    answer = {"role": args.get("role"), "invited": emails, "notInvited": not_invited, "skipped": skipped}
+    skipped = [{"email": s["email"], "reason": s["reason"]} for s in cast(list[Json], reply.get("skipped") or [])]
+    answer = {"role": args.get("role"), "invited": emails, "notInvited": skipped}
     pending = bool(emails) or any(s["reason"] == "already_invited" for s in skipped)
     return cast(Json, answer | ({"link": INVITE_LINK} if pending else {}))
 

@@ -1,6 +1,6 @@
 {
   "date": "2026-12-28",
   "title": "Invite people from chat",
-  "description": "An admin can ask the assistant to invite people, Reviewers too. After the admin says yes, they are on the Access page as invited.",
+  "description": "An admin can ask the assistant to invite people, Reviewers too. It says who was invited, and who was not and why.",
   "tag": "improved"
 }

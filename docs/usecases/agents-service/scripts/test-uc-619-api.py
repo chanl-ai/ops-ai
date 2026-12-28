@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import re
 import secrets
 import tempfile
 from pathlib import Path
@@ -257,7 +258,7 @@ def from_chat() -> None:
             "8 the answer names the role and who was invited, and no service, chat or model request holds an invite's link",
             answer.get("role") == "reviewer"
             and len(answer.get("invited") or []) == 1
-            and answer.get("skipped") == []
+            and answer.get("notInvited") == []
             and "notInvited" in given
             and "inv_" not in given
             and {"gateway_calls", "graph_runs", "thread_events"} <= set(named)
@@ -333,13 +334,16 @@ def from_chat() -> None:
         first = required(sent_before, "/v1/settings/members/invite")["invites"][0]["token"]
         thread, card = asked(api, priya, waiting, "viewer")
         answer = allowed(api, priya, thread, card).get("output") or {}
+        # The chat keeps the answer with emails masked; the assistant's model reads them.
+        told = re.search(rf'{re.escape(waiting)}[\\"]*, *[\\"]*reason[\\"]*: *[\\"]*already_invited', sent.read())
         opened = people.post(f"/v1/invites/{first}/accept", json={"name": "Kofi Addo"})
         check(
             "13 a person already invited is skipped, the answer says so and where a link is had, and theirs still works",
-            [x.get("reason") for x in answer.get("skipped") or []] == ["already_invited"]
-            and "Access page" in str(answer.get("link"))
+            [x.get("reason") for x in answer.get("notInvited") or []] == ["already_invited"]
+            and told is not None
+            and "choose their role again" in str(answer.get("link"))
             and opened.status_code == 200,
-            {"answer": answer, "opened": opened.text[:200]},
+            {"answer": answer, "told": told is not None, "opened": opened.text[:200]},
         )
 
 
