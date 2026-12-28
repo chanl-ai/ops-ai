@@ -74,7 +74,7 @@ export const useSkillOptions = () => useTeamQuery({ queryKey: sk.options, queryF
 export const useSkillGenerateOptions = (enabled: boolean) => useTeamQuery({ queryKey: sk.generateOptions, queryFn: api.skills.generateOptions, enabled, meta: PICK_LIST, staleTime: 30_000 });
 export const useSkillImportPreview = (fileId: string | undefined) => useTeamQuery({ queryKey: sk.importPreview(fileId ?? ''), queryFn: () => api.skills.previewImport(fileId!), enabled: !!fileId, retry: false });
 /** Skills a new agent could pin; `scope` is null until the wizard knows the owner, tools and knowledge bases. */
-export const useSkillCandidates = (scope: SkillCandidateScope | null) => usePagedQuery({ queryKey: sk.candidates(scope), queryFn: () => api.skills.candidates(scope!), enabled: !!scope, meta: PICK_LIST });
+export const useSkillCandidates = (scope: SkillCandidateScope | null) => usePagedQuery({ queryKey: sk.candidates(scope), queryFn: () => api.skills.candidates(scope!), enabled: !!scope });
 export const useAgentSkills = (agentId: string) => useTeamQuery({ queryKey: sk.agent(agentId), queryFn: () => api.skills.agents.get(agentId) });
 
 /** Skill writes can open reviews, change agents and always write the audit log, so those refresh too. */

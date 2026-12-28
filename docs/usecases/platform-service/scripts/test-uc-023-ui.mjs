@@ -184,6 +184,18 @@ await withUiStack(
         check('6 a used link cannot be used again', used && r.status === 409 && code === 'invite_used', { used, status: r.status, code });
       });
 
+      // 6b. A link that lost its end in an email, and a whole one never issued, both say the link is not valid. The cut
+      // leaves five characters: under eight the service answers 400, from eight on 404 as for one never issued.
+      await step('6b a cut link says it is not valid', async () => {
+        const page = await (await browser.newContext()).newPage();
+        const said = [];
+        for (const bad of [link.slice(0, -27), `${link.slice(0, -4)}zzzz`]) {
+          await page.goto(bad, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          said.push(await page.getByTestId('invite-not-found').waitFor({ timeout: 60_000 }).then(() => true, () => false));
+        }
+        check('6b a cut link says it is not valid', said.every(Boolean), { cut: said[0], unknown: said[1] });
+      });
+
       // 7. A builder sees no Invite and platform-service refuses a member write from them.
       await step('7 a builder cannot manage members', async () => {
         const james = await signIn(browser, consoleUrl, 'j.richardson@harborpine.example', errors);

@@ -34,6 +34,7 @@ export function useReferenceLabels(context: ReferenceContext, ids: string[]) {
   return useTeamQuery({
     queryKey: [...REFERENCES, of(context), 'labels', ids],
     queryFn: () => api.references.labels(context, ids),
+    meta: PICK_LIST,
     select: (found): ReferenceItem[] => found.groups.flatMap((g) => g.items),
     enabled: ids.length > 0,
     // The chips keep their names while a changed document asks again.

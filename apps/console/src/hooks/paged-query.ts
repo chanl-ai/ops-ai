@@ -3,6 +3,9 @@
 import * as React from 'react';
 import { hashKey, keepPreviousData, type QueryKey, type UseQueryOptions, type UseQueryResult } from '@tanstack/react-query';
 import { toast } from 'sonner';
+
+import { PICK_LIST } from '@/lib/pick-lists';
+
 import { useTeamQuery } from './team-query';
 
 /**
@@ -11,11 +14,12 @@ import { useTeamQuery } from './team-query';
  * a background refetch, or a new page, view or search. React Query drops placeholder data once a new key's fetch
  * fails, so the last loaded data is kept here and the failure is a toast, not a blank page. `isError` and `error` stay
  * as React Query reports them; a page's `isError && !data` gate then shows its error only when nothing ever loaded.
+ * Any write marks the kept rows out of date (`PICK_LIST`), so a list opened after it asks again.
  */
 export function usePagedQuery<TQueryFnData, TError = Error, TData = TQueryFnData, TQueryKey extends QueryKey = QueryKey>(
   options: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey> & { enabled?: boolean },
 ): UseQueryResult<TData, TError> {
-  const query = useTeamQuery({ ...options, placeholderData: keepPreviousData as never });
+  const query = useTeamQuery({ ...options, meta: { ...options.meta, ...PICK_LIST }, placeholderData: keepPreviousData as never });
   const kept = React.useRef<TData | undefined>(undefined);
   if (query.data !== undefined) kept.current = query.data;
   const { isError, errorUpdatedAt, refetch } = query;

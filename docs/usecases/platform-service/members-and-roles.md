@@ -36,6 +36,7 @@ A console signed in through platform-service, with tools-service beside it. Invi
 | 4 | The newcomer opens Access and Tools, and posts a module to tools-service | No Invite, no Import operations; 403 `role_required` |
 | 5 | Priya opens Access | The newcomer is Active, Viewer |
 | 6 | The link again; a second accept | The used page; 409 `invite_used` |
+| 6b | The link with its end cut off, and one never issued | "This invitation link is not valid" |
 | 7 | James opens Access and posts an invite | No Invite; 403 `admin_required` |
 
 ## Acceptance layers

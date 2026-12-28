@@ -1,6 +1,6 @@
 {
   "date": "2026-12-27",
   "title": "Lists show what you made",
-  "description": "A new team, agent or knowledge base shows at once in the lists you pick from, without a reload.",
+  "description": "A new team, agent, workflow or knowledge base shows at once in its list and wherever you pick one, without a reload.",
   "tag": "fix"
 }
