@@ -17,6 +17,7 @@ sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "deploy" / "fly" / "staging")]
 import api_as  # noqa: E402
 import demo_model  # noqa: E402
 import mailbox_demo  # noqa: E402
+import stg_env  # noqa: E402
 
 
 def demo_address() -> str:
@@ -62,3 +63,22 @@ def test_an_exported_app_outside_the_prefix_is_refused_before_anything_is_sent(
 def test_an_exported_app_with_the_prefix_is_used(command: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STG_APP", "desk-stg-try")
     assert ADDRESSES[command]().startswith("https://desk-stg-try.fly.dev")
+
+
+@pytest.mark.parametrize("line", ["", "STG_APP_PREFIX=\n", "STG_APP_PREFIX=   \n"], ids=["missing", "blank", "spaces"])
+@pytest.mark.parametrize("exported", [None, "", "  "], ids=["unset", "exported-blank", "exported-spaces"])
+def test_an_app_is_held_to_the_default_prefix_when_none_is_given(
+    line: str, exported: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "staging.env").write_text(f"{line}STG_APP=elsewhere-web\nSTG_DB_APP=elsewhere-db\n")
+    if exported is not None:
+        monkeypatch.setenv("STG_APP_PREFIX", exported)
+    with pytest.raises(SystemExit) as stopped:
+        api_as.addresses("staging")
+    assert f"STG_APP must start with {stg_env.DEFAULT_PREFIX}" in str(stopped.value)
+
+
+def test_a_prefix_set_in_the_environment_wins_over_a_blank_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "staging.env").write_text("STG_APP_PREFIX=\nSTG_APP=desk-stg-web\nSTG_DB_APP=desk-stg-db\n")
+    monkeypatch.setenv("STG_APP_PREFIX", "desk-stg")
+    assert ADDRESSES["api"]().startswith("https://desk-stg-web.fly.dev")

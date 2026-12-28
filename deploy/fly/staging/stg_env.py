@@ -21,9 +21,10 @@ def load() -> dict[str, str]:
         key, sep, value = line.partition("=")
         if sep and key.startswith("STG_"):
             values[key.strip()] = value.strip()
-    # A value already in the environment wins, whether or not the file names it.
-    values |= {key: os.environ[key] for key in {*values, "STG_APP_PREFIX", *CHECKED} if os.environ.get(key)}
-    values.setdefault("STG_APP_PREFIX", DEFAULT_PREFIX)
+    # A value already in the environment wins, whether or not the file names it; a blank one is no value.
+    named = {key: os.environ.get(key, "").strip() for key in {*values, "STG_APP_PREFIX", *CHECKED}}
+    values |= {key: value for key, value in named.items() if value}
+    values["STG_APP_PREFIX"] = values.get("STG_APP_PREFIX") or DEFAULT_PREFIX
     # Staging tooling only ever touches apps with the configured prefix, wherever the name came from.
     for name in CHECKED:
         if name in values and not values[name].startswith(values["STG_APP_PREFIX"]):
