@@ -9,6 +9,7 @@ from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
 from ..words import ENGLISH
+from .deadlock import rerun_as_victim
 from .knowledge import ROLE, UnitToSplit, kb_chunks, kb_unit_words, kb_units, write_words
 
 
@@ -24,6 +25,7 @@ def _unsplit(tenant: str) -> list[sa.ColumnElement[bool]]:
 class UnitWordStore(Store):
     role = ROLE
 
+    @rerun_as_victim
     async def fill(self, tenant: str, *, limit: int) -> int:
         """Splits up to `limit` units; how many, 0 when none is left that no other pass holds. A unit's words and its
         language are stored together, so a pass that ends early leaves it for the next one. Words a unit has from an

@@ -59,6 +59,7 @@ from ops_store.store import Store
 from ops_store.team_scope import any_team, team_visible
 
 from ..words import ENGLISH, LONGEST, words
+from .deadlock import rerun_as_victim
 from .passage_details import SourceAsSaved, mapped, passage_details
 
 __all__ = [
@@ -2228,6 +2229,7 @@ class KnowledgeStore(Store):
         waiting = (t.c.tenant_id == tenant, of, t.c.status.in_(DECIDABLE), team_visible(t))
         await c.execute(sa.update(t).where(*waiting).values(status="superseded"))
 
+    @rerun_as_victim
     async def remove_source(self, tenant: str, source_id: str) -> bool:
         """Deletes the source with its documents, their cards, its runs and jobs, and closes the changes that waited
         on it."""
@@ -2352,6 +2354,7 @@ class KnowledgeStore(Store):
         async with self.tx() as c:
             return await rows(c, q, UnitRow)
 
+    @rerun_as_victim
     async def index_version(
         self,
         tenant: str,
@@ -2501,17 +2504,21 @@ class KnowledgeStore(Store):
         """Deletes pieces withdrawn before `before` (their units and vectors go with them), a few in each transaction;
         the number deleted. A version's text stays in its change row and its snapshot for as long as those are
         kept."""
-        ch, total = kb_chunks, 0
+        total = 0
+        while deleted := await self._purge_some(tenant, before=before):
+            total += deleted
+        return total
+
+    @rerun_as_victim
+    async def _purge_some(self, tenant: str, *, before: datetime) -> int:
+        """One transaction of `purge_withdrawn`; how many it deleted."""
+        ch = kb_chunks
         old = (ch.c.withdrawn_at.is_not(None), ch.c.withdrawn_at < before)
         q = sa.select(ch.c.id, ch.c.item_id).where(ch.c.tenant_id == tenant, *old, team_visible(ch))
-        while True:
-            async with self.tx() as c:
-                some = (await c.execute(q.order_by(ch.c.id).limit(PIECES_PER_DELETE))).all()
-                await hold_items(c, tenant, list({r.item_id for r in some}))
-                deleted = await _delete_pieces(c, tenant, *old, ch.c.id.in_([r.id for r in some])) if some else 0
-            total += deleted
-            if not deleted:
-                return total
+        async with self.tx() as c:
+            some = (await c.execute(q.order_by(ch.c.id).limit(PIECES_PER_DELETE))).all()
+            await hold_items(c, tenant, list({r.item_id for r in some}))
+            return await _delete_pieces(c, tenant, *old, ch.c.id.in_([r.id for r in some])) if some else 0
 
     async def mark_synced(self, tenant: str, source_id: str, status: str, *, activate: bool = False) -> int:
         """Records the run's outcome and the source's health: a success or partial run is a good sync and ends a
@@ -2748,6 +2755,7 @@ class KnowledgeStore(Store):
                 .values(last_refreshed_at=db_now())
             )
 
+    @rerun_as_victim
     async def reindex(
         self,
         tenant: str,
@@ -2963,6 +2971,7 @@ class KnowledgeStore(Store):
                 )
             )
 
+    @rerun_as_victim
     async def remove_items(self, tenant: str, item_ids: list[str]) -> int:
         """Drops documents a tool source no longer lists, or a person deleted, with their versions and chunks, and
         closes the changes that waited on them."""
@@ -3546,6 +3555,7 @@ class KnowledgeStore(Store):
             found = await rows(c, q.order_by(r.started_at.desc()).limit(1), RunRow)
         return found[0].id if found else None
 
+    @rerun_as_victim
     async def leave_out(self, tenant: str, item_id: str, why: str) -> bool:
         """Removes a document a rule leaves out once its reading ended, counted and named in the log of the run that
         left it reading. False, with nothing changed, while that run has not written its counts: it is looked at again
@@ -3714,6 +3724,7 @@ class KnowledgeStore(Store):
         async with self.tx() as conn:
             return (await conn.execute(q.values(**values))).rowcount > 0
 
+    @rerun_as_victim
     async def replace_faq_units(self, tenant: str, item_id: str, units: list[FaqUnitWrite]) -> None:
         """The item's approved FAQ pairs as units of its live pieces, in place of the ones it had."""
         u, ch = kb_units, kb_chunks

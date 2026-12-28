@@ -22,6 +22,7 @@ from ops_store.dialect import (
 from ops_store.store import Store
 from ops_store.team_scope import team_visible
 
+from .deadlock import rerun_as_victim
 from .knowledge import ROLE, hold_items, kb_chunks, kb_unit_claims, kb_unit_vectors, kb_units
 from .scope import FOUND, UNITS, Narrowing, PieceHit, last_copy, one_team, passages, piece_of
 
@@ -274,6 +275,7 @@ class PgVectorStore(Store):
         for item_id, mine in of.items():
             await self._put_of(tenant, item_id, mine, model=model, width=width)
 
+    @rerun_as_victim
     async def _put_of(self, tenant: str, item_id: str, rows: list[UnitVector], *, model: str, width: int) -> None:
         """`put` for one document, its row held before its units are read: a delete of the document waits for the
         vectors, and vectors that come after the delete find no unit and are not written."""

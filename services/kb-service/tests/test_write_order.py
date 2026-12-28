@@ -4,8 +4,9 @@ deleted, an approval beside a rule that leaves the document out, approved questi
 deleted, old pieces cleaned up while a document is rewritten, and a retirement beside a search that marks the same
 documents used, and words filled in while their document is deleted each hold what the other waits for; a source
 deleted before its turn or its reading's ends the whole pass, or leaves a drawn PDF held in Files; one deleted while a
-person changes it answers as a fault of ours; a deleted source leaves its documents' cards behind; and a delete of more
-documents than one statement takes is refused."""
+person changes it answers as a fault of ours; a deleted source leaves its documents' cards behind; a delete of more
+documents than one statement takes is refused; and a write the database stopped to break a deadlock fails for good, or
+is sent again inside a transaction that lost what came before it."""
 
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.util import await_only
 
@@ -106,6 +108,30 @@ async def both(held: asyncio.Event, one: Awaitable[Any], other: Awaitable[Any]) 
     done = list(await asyncio.gather(one, after(), return_exceptions=True))
     assert [str(e) for e in done if isinstance(e, BaseException)] == []
     return done
+
+
+VICTIM = ("40001", "[40001] [SQL Server]Transaction was deadlocked on lock resources. Rerun the transaction. (1205)")
+
+
+@contextlib.contextmanager
+def stopped(engine: AsyncEngine, at: str, times: int, error: tuple[str, str] = VICTIM) -> Generator[list[str]]:
+    """The driver's `error` in answer to the first `times` statements matching `at`; every such statement sent."""
+    sent: list[str] = []
+    driver: Any = engine.dialect
+
+    def answer(_c: object, _cursor: object, statement: str, *_: object) -> None:
+        if re.match(at, statement):
+            sent.append(statement)
+            if len(sent) <= times:
+                failure = driver.loaded_dbapi.Error(error[0])
+                failure.args = error  # asyncpg's keeps one argument of its own
+                raise failure
+
+    event.listen(engine.sync_engine, "after_cursor_execute", answer)
+    try:
+        yield sent
+    finally:
+        event.remove(engine.sync_engine, "after_cursor_execute", answer)
 
 
 async def count(doc: Document, table: sa.Table) -> int:
@@ -429,3 +455,53 @@ async def test_more_documents_are_deleted_at_once_than_one_statement_takes(engin
         gone = [f"item_{n:012}" for n in range(2_200)]
         assert await doc.store.remove_items(tenant, [*gone, doc.id]) == 1
         assert (await count(doc, kb_items), await count(doc, kb_chunks)) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("write", "at"),
+    [("a rewrite", r"INSERT INTO kb_units\b"), ("the document", r"DELETE FROM kb_items\b"),
+     ("its source", r"DELETE FROM kb_sources\b")],
+)  # fmt: skip
+async def test_a_write_stopped_to_break_a_deadlock_is_sent_again(
+    engine: AsyncEngine, tenant: str, write: str, at: str
+) -> None:
+    doc = Document(engine, tenant)
+    await doc.write(1, FIRST)
+    with isolation.scope(tenant, OPS), stopped(engine, at, times=2) as sent:
+        if write == "a rewrite":
+            await doc.write(2, SECOND)
+        elif write == "the document":
+            assert await doc.store.remove_items(tenant, [doc.id]) == 1
+        else:
+            assert await doc.store.remove_source(tenant, str(doc.source["id"]))
+    assert len(sent) == 3, sent
+    assert sorted(text for _, _, text, _ in (await doc.units()).values()) == (
+        sorted(SECOND) if write == "a rewrite" else []
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "tries"), [(VICTIM, 3), (("23000", "[23000] [SQL Server]The statement conflicted. (547)"), 1)]
+)
+async def test_a_write_is_sent_three_times_at_most_and_only_for_a_deadlock(
+    engine: AsyncEngine, tenant: str, error: tuple[str, str], tries: int
+) -> None:
+    doc = Document(engine, tenant)
+    await doc.write(1, FIRST)
+    failing = stopped(engine, r"DELETE FROM kb_items\b", times=9, error=error)
+    with isolation.scope(tenant, OPS), failing as sent, pytest.raises(DBAPIError):
+        await doc.store.remove_items(tenant, [doc.id])
+    assert len(sent) == tries
+    assert len(await doc.units()) == len(FIRST)
+
+
+async def test_a_deadlock_in_a_callers_transaction_undoes_all_of_it(engine: AsyncEngine, tenant: str) -> None:
+    doc = Document(engine, tenant)
+    await doc.write(1, FIRST)
+    failing, refused = stopped(engine, r"DELETE FROM kb_items\b", times=1), isolation.RequestTransactionFailed
+    with isolation.scope(tenant, OPS), failing as sent, pytest.raises(refused):
+        async with isolation.request_transaction():
+            await doc.write(2, SECOND)
+            await doc.store.remove_items(tenant, [doc.id])
+    assert len(sent) == 1
+    assert sorted(text for _, _, text, _ in (await doc.units()).values()) == sorted(FIRST)

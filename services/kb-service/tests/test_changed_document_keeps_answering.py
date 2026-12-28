@@ -51,6 +51,7 @@ from .test_picture_without_text import _drawing_of  # pyright: ignore[reportPriv
 from .test_readings import documents
 from .test_rebuild import finished
 from .test_sync import upload
+from .test_write_order import stopped
 
 OWNER = "james@harborpine.example"
 # Shares its words with the early repayment section, so the keyword lane finds it; PARAPHRASE shares one word with
@@ -1110,6 +1111,21 @@ async def test_an_approval_that_meets_a_version_written_since_it_looked_is_recor
     assert refused == (409, "document_changed"), answer.text
     seen = (status, item["version"], item["title"])
     assert seen == ("superseded", "v2", "Written first"), (status, item)
+
+
+async def test_an_approval_stopped_to_break_a_deadlock_is_written_whole_the_second_time(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    fake = FakeFilesService()
+    files = fake.client()
+    intake = FilesServiceIntake(files)
+    async with kb_client(engine, tenant, files=intake, readings=LocalReadings(intake)) as client:
+        _, src, held, _ = await _held_rate_change(client, fake, files, tenant)
+        with stopped(engine, r"INSERT INTO kb_units\b", times=1):
+            body = {"ids": [held["id"]], "decision": "approve"}
+            decided = data(await client.post("/v1/knowledge-changes/decide", json=body))
+        item = await only_item(client, src["id"])
+    assert ([c["status"] for c in decided], item["version"]) == (["approved"], "v2"), (decided, item)
 
 
 @pytest.mark.parametrize("deleted", ["the source", "the document"])

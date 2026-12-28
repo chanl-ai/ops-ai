@@ -151,7 +151,7 @@ from .source_settings import (
     stored,
     wire,
 )
-from .store import DECIDABLE, KnowledgeStore
+from .store import DECIDABLE, KnowledgeStore, rerun_as_victim
 from .store.document_list import doc_type, document_page, feed_of
 from .store.knowledge import (
     HELD,
@@ -3655,6 +3655,24 @@ class KnowledgeService:
                 )
         return replace(settled_row(existing, values, unchanged=True), set_aside=True)
 
+    @rerun_as_victim
+    async def _index_held(
+        self, tenant: str, change_id: str, decided: ChangeChanges, held: HeldVersion, now: ItemRow, *,
+        newer: ItemChanges | None,
+    ) -> bool:  # fmt: skip
+        """The one transaction of `_apply_held`; False when another decision was first."""
+        async with isolation.request_transaction():
+            # First: a second decision waits on this row and then finds it decided, before anything is indexed.
+            if not await self.store.update_change(tenant, change_id, decided):
+                return False
+            await self.store.index_version(
+                tenant, held["item"], held["version"], held["chunks"], new=False, change=None, only_if=now.status,
+                only_file=now.file_id,
+            )  # fmt: skip
+            if newer is not None:
+                await self.store.update_item(tenant, now.id, newer)
+            return True
+
     async def _apply_held(self, who: Who, change: ChangeRow, decided: ChangeChanges) -> bool:
         """Indexes the version a held change carries, as a sync would have when it found it, and records the approval
         (`decided`) in the same transaction; False when the document moved on since (its version is no longer the one
@@ -3672,16 +3690,8 @@ class KnowledgeService:
                     "size": now.size, "error_class": now.error_class, "error": now.error,
                 }  # fmt: skip
             try:
-                async with isolation.request_transaction():
-                    # First: a second decision waits on this row and then finds it decided, before anything is indexed.
-                    if not await self.store.update_change(who.tenant_id, change.id, decided):
-                        return False
-                    await self.store.index_version(
-                        who.tenant_id, held["item"], held["version"], held["chunks"], new=False, change=None,
-                        only_if=now.status, only_file=now.file_id,
-                    )  # fmt: skip
-                    if newer is not None:
-                        await self.store.update_item(who.tenant_id, now.id, newer)
+                if not await self._index_held(who.tenant_id, change.id, decided, held, now, newer=newer):
+                    return False
                 break
             except ItemSettled:
                 # A sync took a newer file, or settled one, since the item was read: nothing was written, so look again.
