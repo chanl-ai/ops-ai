@@ -116,7 +116,8 @@ await withUiStack(
         await page.getByTestId('field-dialog').getByLabel('Review below').fill('90');
         await page.getByTestId('field-done').click();
         await shots(page, 'edit');
-        await page.getByTestId('save-version').click();
+        // Enter in a one-line field saves, as the Save button does.
+        await page.getByLabel('What changed').press('Enter');
         await page.getByTestId('version-picker').filter({ hasText: `v${n + 1}` }).waitFor({ timeout: 60_000 });
         const after = await typeNow();
         const added = await versionOf(n + 1);

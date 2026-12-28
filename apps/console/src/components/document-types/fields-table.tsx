@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { fieldLabel } from '@/components/document-types/samples-panel';
@@ -76,9 +76,6 @@ export function FieldsTable({ fields, changed, onOpen, onRemove, testId = 'field
       meta: { kind: 'actions' },
       cell: ({ row }) => (
         <StopRowClick>
-          <Button type="button" variant="ghost" size="icon" className="max-sm:hidden" aria-label={`Edit ${fieldLabel(row.original)}`} onClick={() => onOpen(row.index)}>
-            <Pencil className="size-4" />
-          </Button>
           <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${fieldLabel(row.original)}`} disabled={fields.length === 1} onClick={() => onRemove?.(row.index)}>
             <Trash2 className="size-4" />
           </Button>

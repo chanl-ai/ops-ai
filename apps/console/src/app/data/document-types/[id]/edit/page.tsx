@@ -93,7 +93,7 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
         dirty={dirty}
         saving={save.isPending}
         invalid={invalid}
-        onSave={submit}
+        form="type-form"
         onDiscard={() => {
           setDraft(draftOf(from));
           save.reset();
@@ -169,7 +169,15 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
             onRemove={(index) => set({ fields: draft.fields.filter((_, i) => i !== index) })}
           />
         </section>
-        <section className="flex max-w-3xl flex-col gap-4 border-t pt-4">
+        {/* The page's one-line fields: Enter in one presses the header's Save. */}
+        <form
+          id="type-form"
+          className="flex max-w-3xl flex-col gap-4 border-t pt-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
           <h2 className="text-base font-medium">Whole document</h2>
           <div className="flex items-start justify-between gap-3">
             <div className="flex flex-col gap-0.5">
@@ -188,7 +196,7 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
               <Input id="type-note" value={draft.note} maxLength={500} onChange={(e) => set({ note: e.target.value })} placeholder="e.g. Added the currency" />
             </FormField>
           </div>
-        </section>
+        </form>
       </div>
       <TrySheet typeId={type.id} input={inputOf(draft)} open={trying} onOpenChange={setTrying} />
       {field && (
