@@ -2166,7 +2166,16 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     before = 0
     try:
         if req.resume:
+            from .strands_loop.state import questions  # noqa: PLC0415 - the loop's package loads its large library
+
             system_prompt = instructions_for(req.settings, req.variables, req.today, decided=True)
+            # The history the pause keeps still holds the earlier passages, so the reply that goes on reads them by
+            # the same rules as the turn that paused.
+            earlier = questions(req.resume.interrupt.history)[:-1]
+            if any(q.startswith("<knowledge>\n[") for q in earlier):
+                system_prompt = f"{system_prompt}\n\n{LOOKED_UP_HOW}"
+            if any(SHORTENED in q for q in earlier):
+                system_prompt = f"{system_prompt} {SHORTENED_HOW}"
         else:
             # Attached files' pages come first: they are what the person asked about, numbered before knowledge.
             passages = list(req.attached)
@@ -2266,7 +2275,10 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                     paused=resumed.interrupt.history if resumed else None,
                     decision=(
                         resumed.decision == "approved",
-                        f"The reviewer rejected this action: {resumed.reason or 'no reason given'}",
+                        # A helper's review was decided on the helper's own turn, which is told of it there.
+                        ("" if resumed.interrupt.nested else contract.APPROVED)
+                        if resumed.decision == "approved"
+                        else contract.declined(resumed.reason),
                     )
                     if resumed
                     else None,

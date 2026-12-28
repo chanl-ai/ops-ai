@@ -187,7 +187,7 @@ def scripted(messages: list[Json], tools: list[Json]) -> Answer:
         return Reply(tool_calls=[ToolCall("plan", SCRIPTED_PLAN), *refused])
     if returns := trailing_tool_results(messages):
         body = " ".join(returns)
-        if "rejected" in body:
+        if "rejected" in body or "declined it" in body:
             return "Understood. The hold was rejected, so the wire continues."
         if "waiting_review" in body:
             # Said in words: the run's card names it, and a reply never shows a thread id (answer_check).

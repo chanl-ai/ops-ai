@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from ops_contracts.knowledge_answer import escape, knowledge_block
 from ops_service_kit.http import Json, JsonList
 
+from .contract import APPROVED
 from .types import ATTACHMENT_KB, AgentSettings, AttachedFile, Passage, ToolGrant, TranscriptMessage
 
 PLATFORM_RULES = (
@@ -89,12 +90,13 @@ def _messages(at: int, m: TranscriptMessage) -> list[Json]:
         call_id = f"past_{at}_{n}"
         text = c.output if isinstance(c.output, str) else json.dumps(c.output, default=str)
         uses.append({"toolUse": {"toolUseId": call_id, "name": c.name, "input": c.input}})
-        results.append({"toolResult": {"toolUseId": call_id, "status": "success", "content": [{"text": text}]}})
+        content: JsonList = [{"text": APPROVED}, {"text": text}] if c.approved else [{"text": text}]
+        results.append({"toolResult": {"toolUseId": call_id, "status": "success", "content": content}})
     return [{"role": "assistant", "content": uses}, {"role": "user", "content": results}, *said]
 
 
 def _said(m: TranscriptMessage) -> str:
-    calls = [[c.name, c.input, c.output] for c in m.calls]
+    calls = [[c.name, c.input, c.output, *([APPROVED] if c.approved else [])] for c in m.calls]
     return f"{m.role}:{m.content}" + (json.dumps(calls, default=str) if calls else "")
 
 

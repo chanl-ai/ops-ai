@@ -86,6 +86,10 @@ Step 3 fails when a follow-up is sent without the calls of earlier replies: the 
 a search." because the request holds no search result. Seen failing on 2026-12-28 by leaving those calls out of
 `_said` (`services/agents-service/src/ops_agents/graphs/agent_wrapper.py`).
 
+Steps 10 to 12 fail when the result of a reviewed call does not say what the reviewer decided: the fake model then
+answers that the change went through without an approval. Seen failing on 2026-12-28 without the note
+`packages/ops_agent_kernel/src/ops_agent_kernel/contract.py` words (`APPROVED`, `declined`).
+
 Steps 8 and 9 fail when the passages found beside an earlier question are not sent again: the reply is then the
 base's no-answer message. Seen failing on 2026-12-28 by leaving them out of `_said_before`
 (`packages/ops_agent_kernel/src/ops_agent_kernel/kernel.py`).

@@ -321,11 +321,13 @@ class KnowledgeFound(list[Passage]):
 
 @dataclass(frozen=True)
 class PastCall:
-    """A tool call an earlier reply made and what it answered."""
+    """A tool call an earlier reply made and what it answered. `approved`: a person approved it before it ran, which
+    the model is told with the result; False also when that is not known."""
 
     name: str
     input: Json
     output: Any
+    approved: bool = False
 
 
 # How much of a cited passage's text is stored with the reply that cites it.

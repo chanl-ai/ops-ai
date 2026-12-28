@@ -106,7 +106,7 @@ def _said(source: Sequence[Json], held: set[str], bases: set[str] | None) -> lis
             "user" if m["role"] == "user" else "assistant",
             str(m["content"]),
             tuple(
-                PastCall(str(c["name"]), cast(Json, c["input"]), c["output"])
+                PastCall(str(c["name"]), cast(Json, c["input"]), c["output"], c.get("approved") is True)
                 for c in cast(list[Json], m.get("calls") or [])
                 if may(c)
             ),

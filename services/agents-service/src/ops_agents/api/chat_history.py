@@ -96,16 +96,27 @@ def _shortened(call: Json, room: int) -> Json:
     return {**call, "input": given, "output": _short_output(call["output"], left) if left > 0 else LEFT_OUT}
 
 
-def _replayed(c: ToolCall) -> Json | None:
+def _replayed(c: ToolCall, approved: frozenset[str] = frozenset()) -> Json | None:
     """A stored call as later turns are sent it, or None for one they are not: a kernel tool's, one that did not succeed
     or has no result (refused, failed, waiting, stopped), the wait of one decided since, and a repeat answered from the
-    call before it."""
+    call before it. One whose id is in `approved` says so (`approved`), so the model is told with its result."""
     if c.status != "success" or c.name in KERNEL_TOOLS or c.output is None:
         return None
     if c.output == AWAITING_APPROVAL or (isinstance(c.output, dict) and "repeatOf" in c.output):
         return None
     call: Json = {"name": c.name, "input": c.input, "output": c.output}
+    if c.id in approved:
+        call["approved"] = True
     return call if _size(call) <= CALL_CHARS else _shortened(call, CALL_CHARS)
+
+
+def approved_calls(transcript: Sequence[ChatMessage]) -> frozenset[str]:
+    """The ids of the calls a person approved: each waited in one reply, where the wait reads as run once it is
+    approved (chat_threads), and ran under the same id in the reply that went on. A call whose wait is not among the
+    messages is not in it: nothing is said of a review that is not on record."""
+    return frozenset(
+        c.id for m in transcript for c in m.tool_calls or [] if c.output == AWAITING_APPROVAL and c.status == "success"
+    )
 
 
 def within_limit(history: list[Json]) -> list[Json]:
@@ -139,8 +150,9 @@ def _searched(c: ToolCall) -> bool:
     return c.name == SEARCH_KNOWLEDGE or (isinstance(c.output, dict) and bool(c.output.get("passages")))
 
 
-def history_entry(m: ChatMessage, bases: Sequence[str] = ()) -> Json:
-    """`bases`: those the turn that wrote `m` could search beside its question."""
+def history_entry(m: ChatMessage, bases: Sequence[str] = (), approved: frozenset[str] = frozenset()) -> Json:
+    """`bases`: those the turn that wrote `m` could search beside its question. `approved`: the conversation's
+    `approved_calls`."""
     # `at`: when it was sent, so the next turn reads the runs that ended since the message before.
     entry: Json = {"role": m.role, "content": m.content, "at": m.at}
     if m.role != "assistant":
@@ -157,7 +169,7 @@ def history_entry(m: ChatMessage, bases: Sequence[str] = ()) -> Json:
                 skill["inputs"] = {**s.inputs}
             skills.append(skill)
         entry["skills"] = skills
-    if calls := [call for c in m.tool_calls or [] if (call := _replayed(c)) is not None]:
+    if calls := [call for c in m.tool_calls or [] if (call := _replayed(c, approved)) is not None]:
         entry["calls"] = [*calls]
     if m.citations:
         entry["sources"] = [
@@ -182,9 +194,10 @@ def history_for(agent_id: str, transcript: Sequence[MessageDraft]) -> list[Json]
     was looked up before a switch was found with another agent's tools and bases. By position, because a reply that goes
     on after a review does not name its agent."""
     switched = max((i for i, m in enumerate(transcript) if m.agent_id and m.agent_id != agent_id), default=-1)
+    approved = approved_calls(transcript)
     out: list[Json] = []
     for i, m in enumerate(transcript):
-        entry = history_entry(m, m.searched_bases)
+        entry = history_entry(m, m.searched_bases, approved)
         if i <= switched:
             # Its sources stay: they take the numbers out of a text whose passages are not sent.
             entry.pop("calls", None)

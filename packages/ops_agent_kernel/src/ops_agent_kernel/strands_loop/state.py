@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from typing import cast
 
 from ops_service_kit.http import Json
 
@@ -36,3 +37,10 @@ def decode(blob: bytes) -> PausedRun:
     if data.get("loop") != LOOP or data.get("version") != VERSION:
         raise ValueError(f"not a Strands pause of version {VERSION}")
     return PausedRun(data["snapshot"], data["interruptId"], data["toolCallId"])
+
+
+def questions(blob: bytes) -> list[str]:
+    """The questions a pause keeps, each as the model was sent it, the paused turn's own last."""
+    kept = cast(list[Json], cast(Json, decode(blob).snapshot["data"])["messages"])
+    said = [b for m in kept if m["role"] == "user" for b in cast(list[Json], m["content"])]
+    return [str(b["text"]) for b in said if "text" in b]
