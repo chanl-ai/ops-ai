@@ -1,6 +1,6 @@
-"""A tool call while the policy engine cannot be asked, by failure mode: a plain 500, or a refusal left in the call log,
-which a workflow step reads as final where it waits for a service that is away; and an assistant's tool call or prompt
-that ends as an error with no reason."""
+"""A tool call while the policy engine cannot be asked, by failure mode: a plain 500; a call that is missing from the
+call log, or logged as a decision against it; and an assistant's tool call or prompt that ends as an error with no
+reason."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from ops_tools.store.modules import ModuleStore
 from .conftest import build_app, opa_client, owner_headers
 from .test_mcp_server import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]  (the fixture)
 
-UNAVAILABLE = (503, "unavailable")
+UNAVAILABLE = (503, "policy_engine_unavailable")
 
 
 class Away(httpx.AsyncBaseTransport):
@@ -75,8 +75,8 @@ async def test_a_write_is_refused_as_unavailable_and_the_same_call_runs_once_the
             r = await client.post("/v1/calls", json=write, headers=headers)
             assert (r.status_code, r.json()["error"]["code"]) == UNAVAILABLE, r.text
             async with engine.connect() as c:
-                rows = (await c.execute(sa.select(gateway_calls.c.outcome).filter_by(tenant_id=tenant))).all()
-            assert rows == [], "a workflow step reads a logged refusal as final"
+                rows = (await c.execute(sa.select(gateway_calls).filter_by(tenant_id=tenant))).all()
+            assert [(row.outcome, row.error["code"]) for row in rows] == [("refused", UNAVAILABLE[1])], rows
             away.error = None
             again = await client.post("/v1/calls", json=write, headers=headers)
             assert again.json()["data"]["decision"] == "allow", again.text
@@ -93,7 +93,7 @@ async def test_an_assistant_reads_that_the_call_did_not_run(
         monkeypatch.setattr(OpaClient, "_decide", away)
         before = len(stack.received)
         out = await c.call_tool("lookup_case", {"caseId": "C-1"})
-    assert out.is_error and cast(dict[str, Any], out.structured_content)["code"] == "unavailable", out
+    assert out.is_error and cast(dict[str, Any], out.structured_content)["code"] == UNAVAILABLE[1], out
     assert len(stack.received) == before, "the app was called without a decision"
 
 
@@ -108,5 +108,5 @@ async def test_an_assistant_reads_why_the_prompts_are_not_there(
 
     async with stack.running(), stack.http("ok_lending") as http, stack.client(http, "/mcp/team_lending") as c:
         monkeypatch.setattr(OpaClient, "_decide", away)
-        with pytest.raises(MCPError, match=r"^unavailable: "):
+        with pytest.raises(MCPError, match=f"^{UNAVAILABLE[1]}: "):
             await (c.list_prompts() if ask == "list" else c.get_prompt("sales-prepare-meeting", {}))

@@ -136,7 +136,7 @@ class OpaClient:
 
     async def decide(self, query: dict[str, JsonValue]) -> Decision:
         """OPA's decision. An OPA that does not answer, or answers 5xx, decides nothing: the call is refused as an
-        outage (503 `unavailable`), which may be tried again, and not as a decision against it."""
+        outage (`ServiceUnavailable`), which may be tried again, and not as a decision against it."""
         try:
             return await self._decided(query)
         except httpx.HTTPError as e:

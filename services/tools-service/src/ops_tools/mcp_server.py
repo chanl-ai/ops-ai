@@ -41,7 +41,7 @@ from ops_service_kit.settings import Settings
 from ops_store import isolation
 
 from .environments import TEST
-from .gateway_calls import MCP, WRITES, Allowed, CallRequest, GatewayCalls, Outcome, Run
+from .gateway_calls import MCP, WRITES, Allowed, CallRequest, GatewayCalls, Outcome, Refused, Run
 from .knowledge_tools import KnowledgeGrant
 from .mcp_tools import PLATFORM, PlatformTools
 from .modules.directory import Directory, Sees, Team
@@ -213,14 +213,6 @@ class McpAdapter:
             link_id=who.link.id if who.link else None,
         )
 
-    async def _prompt_call(self, ctx: Any, name: str, args: Json, run: Run) -> Outcome:
-        """A platform call behind a prompt request. The protocol has no error result for a prompt, so an error is its
-        error message; any other exception reaches the client as "Internal server error" and hides what to fix."""
-        try:
-            return await self._platform_call(ctx, name, args, run)
-        except ApiError as e:
-            raise MCPError(code=types.INTERNAL_ERROR, message=f"{e.code}: {e.message}") from e
-
     async def _list_prompts(self, ctx: Any, _params: Any) -> types.ListPromptsResult:
         """The team's skills as prompts, read from agents-service as the caller, so a person sees what they may read;
         none when they may read no skills."""
@@ -229,7 +221,10 @@ class McpAdapter:
         async def run(_args: Json) -> ToolOutcome:
             return await self.platform.prompts(who=who.principal, team=who.team.id)
 
-        out = await self._prompt_call(ctx, "prompts/list", {}, run)
+        out = await self._platform_call(ctx, "prompts/list", {}, run)
+        if isinstance(out, Refused) and out.status >= 500:
+            # An outage is not an empty list: the assistant would read that there are no skills.
+            raise MCPError(code=types.INTERNAL_ERROR, message=_said(out))
         output: Any = out.output if isinstance(out, Allowed) and out.ok else {}
         found = cast(list[Any], cast(Json, output).get("prompts") or [])
         return types.ListPromptsResult(prompts=[types.Prompt.model_validate(p) for p in found])
@@ -241,9 +236,11 @@ class McpAdapter:
         async def run(_args: Json) -> ToolOutcome:
             return await self.platform.prompt(str(params.name), args, who=who.principal, team=who.team.id)
 
-        out = await self._prompt_call(ctx, "prompts/get", {"name": str(params.name), "arguments": {**args}}, run)
+        out = await self._platform_call(ctx, "prompts/get", {"name": str(params.name), "arguments": {**args}}, run)
         if isinstance(out, Allowed) and out.ok:
             return types.GetPromptResult.model_validate(out.output)
+        # The protocol has no error result for a prompt, so a refusal or a missing skill is its error message; any
+        # other exception reaches the client as "Internal server error" and hides what to fix.
         raise MCPError(code=types.INVALID_PARAMS, message=_said(out))
 
     async def _call_tool(self, ctx: Any, params: Any) -> types.CallToolResult:
@@ -251,15 +248,12 @@ class McpAdapter:
         # Any member opens a session and lists; running any tool, a platform one included, needs tools:run.
         try:
             can(who.principal, "tools", "run", team=who.team.id, what="this team's tools")
-            return await self._run_tool(ctx, who, params)
         except ApiError as e:
             return types.CallToolResult(
                 content=[types.TextContent(type="text", text=f"{e.code}: {e.message}")],
                 structured_content={"code": e.code, "status": e.status, "message": e.message},
                 is_error=True,
             )
-
-    async def _run_tool(self, ctx: Any, who: McpCaller, params: Any) -> types.CallToolResult:
         name = str(params.name)
         if who.link is not None:
             picked = {t.name: t for t in who.link.tools}
