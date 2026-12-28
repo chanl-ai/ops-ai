@@ -237,7 +237,7 @@ export default function KnowledgeDocumentPage() {
             <Folder className="size-3.5" /> {it.sourceName}
           </Link>
           {readBy.length > 0 && (
-            <span className="flex items-center gap-1" data-testid="document-read-by">
+            <span className="flex flex-wrap items-center gap-1" data-testid="document-read-by">
               Read by
               {readBy.map((r) => (
                 <Badge key={r} variant="outline" className={r === 'model' ? 'gap-1 border-success/40 font-normal text-success-text' : 'gap-1 font-normal'}>
