@@ -267,7 +267,7 @@ export const useDecideReview = () =>
 export const useWithdrawReview = () => useWrite((id: string) => api.reviews.withdraw(id), ['reviews', 'agent', 'agents', 'skill', 'skills', 'workflow', 'workflows', 'engine', 'overview', 'notifications']);
 export const useAssignReviews = () => useWrite(({ ids, assignee }: { ids: string[]; assignee?: string }) => api.reviews.assign(ids, assignee), ['reviews']);
 export const useBulkDecideReviews = () =>
-  useWrite(({ ids, decision, reason, stepUpToken }: { ids: string[]; decision: ReviewDecision; reason?: string; stepUpToken?: string }) => api.reviews.bulkDecide(ids, decision, reason, { stepUpToken }), ['reviews', 'overview']);
+  useWrite(({ ids, decision, reason, stepUpToken, approvalIds }: { ids: string[]; decision: ReviewDecision; reason?: string; stepUpToken?: string; approvalIds?: Record<string, string> }) => api.reviews.bulkDecide(ids, decision, reason, { stepUpToken, approvalIds }), ['reviews', 'overview']);
 
 export const useCreatePolicy = () => useWrite((i: GatePolicyInput) => api.policies.create(i), ['policies']);
 export const useUpdatePolicy = () => useWrite(({ id, ...i }: GatePolicyInput & { id: string }) => api.policies.update(id, i), ['policies', 'reviews']);

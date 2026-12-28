@@ -356,18 +356,27 @@ class Tasks(Resource):
         return self._raw.agents.tasks_decide(task_id, body)
 
     def approve(
-        self, task_id: str, *, decision: str = "approved", password: str | None = None, reason: str | None = None
+        self,
+        task_id: str,
+        *,
+        decision: str = "approved",
+        password: str | None = None,
+        reason: str | None = None,
+        approval_id: str | None = None,
     ) -> Any:
         """Approves a task, such as a write an agent's chat held (`decision` is the action the task offers; a task that
         declares none is approved with "approved"). A write asks the approver to confirm it is them
-        first; given the approver's `password`, the step-up is made and the approval retried."""
+        first; given the approver's `password`, the step-up is made and the approval retried. `approval_id` (the
+        task's `approvalId`) names the approval meant: 409 `approval_changed` when it is no longer the task's latest,
+        409 `already_decided` when the latest was decided otherwise; the same decision again answers 200."""
+        named = {"approvalId": approval_id} if approval_id else {}
         try:
-            return self.decide(task_id, decision, reason=reason)
+            return self.decide(task_id, decision, reason=reason, **named)
         except OpsError as exc:
             if exc.code != "step_up_required" or password is None:
                 raise
         minted = self._raw.platform.auth_step_up({"password": password})
-        return self.decide(task_id, decision, reason=reason, stepUpToken=str(minted.get("token") or ""))
+        return self.decide(task_id, decision, reason=reason, stepUpToken=str(minted.get("token") or ""), **named)
 
 
 class AsyncTasks(AsyncResource):
@@ -376,15 +385,23 @@ class AsyncTasks(AsyncResource):
         return await self._raw.agents.tasks_decide(task_id, body)
 
     async def approve(
-        self, task_id: str, *, decision: str = "approved", password: str | None = None, reason: str | None = None
+        self,
+        task_id: str,
+        *,
+        decision: str = "approved",
+        password: str | None = None,
+        reason: str | None = None,
+        approval_id: str | None = None,
     ) -> Any:
+        named = {"approvalId": approval_id} if approval_id else {}
         try:
-            return await self.decide(task_id, decision, reason=reason)
+            return await self.decide(task_id, decision, reason=reason, **named)
         except OpsError as exc:
             if exc.code != "step_up_required" or password is None:
                 raise
         minted = await self._raw.platform.auth_step_up({"password": password})
-        return await self.decide(task_id, decision, reason=reason, stepUpToken=str(minted.get("token") or ""))
+        token = str(minted.get("token") or "")
+        return await self.decide(task_id, decision, reason=reason, stepUpToken=token, **named)
 
 
 class Files(Resource):

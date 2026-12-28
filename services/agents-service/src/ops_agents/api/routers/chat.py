@@ -1325,6 +1325,7 @@ async def _answer(
     )
 
 
+# The console answers a question card here; a public route must exist before this one is removed.
 @router.post("/threads/{thread_id}/messages/{message_id}/widgets/{widget_id}/actions")
 async def widget_action(
     *, rt: Rt, me: Me, thread_id: str, message_id: str, widget_id: str, raw: Annotated[dict[str, Any], Body()]
@@ -1359,6 +1360,7 @@ async def widget_action(
         me,
         thread_id,
         decision="approved" if isinstance(action, ApproveAction) else "rejected",
+        approval_id=action.approval_id or widget.approval_id,
         # A Deny on an app that asks before changes needs no reason; the agent is told the person said no.
         reason=(action.reason.strip() or ("the person in the chat chose Deny" if widget.ask_first else ""))
         if isinstance(action, RejectAction)
