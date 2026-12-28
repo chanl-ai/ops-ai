@@ -4,14 +4,14 @@ Status: current. Id: `uc-152`. Service: `console`. Layers: ui.
 
 The settings pages move to one tree a page at a time. Inside settings the app sidebar is replaced by the settings sidebar (back arrow, Find, Workspace,
 Team and Govern groups, My account at the foot); a moved page answers at its new route and its old route redirects.
-Policies stay on their current page until `GET` and `PUT /v1/policies` exist.
+Workspace policies are read and changed at `/govern/policies` (`uc-170`), which the same sidebar lists.
 
 ## Preconditions
 
 | Needs | How |
 |---|---|
 | PostgreSQL :5477 | `make db-up` |
-| platform-service's dev seed | Sam Adeyemi (Security admin), James Richardson (builder), Ravi Menon (viewer) and Lena Brandt (chat user); password `northfield-demo` |
+| platform-service's dev seed | Sam Adeyemi (Security admin), Wanjiru Kamau (workspace admin), Priya Shah (team admin), James Richardson (builder), Ravi Menon (viewer) and Lena Brandt (chat user); password `northfield-demo` |
 
 ## Steps and expected results
 
@@ -26,6 +26,10 @@ Policies stay on their current page until `GET` and `PUT /v1/policies` exist.
 | 7 | Ravi and Lena open Security › Egress | Ravi's lock gives the check's reason for secrets_egress.manage; Lena is told the page is not hers, and no request is refused |
 | 8 | Ravi and Lena open Agent instructions | Ravi's lock gives the check's reason for settings.manage; Lena is told the page is not hers, and no request is refused |
 | 9 | On an install without the `sample_settings` flag he looks for Usage, Notifications, Webhooks, Gate policies and My security | no link or Find result offers them, and each route answers not found |
+| 10 | Wanjiru, a workspace admin whose rights are held in every team, opens Policies in Operations | every card opens, memory retention and Re-sign-in included, and memory retention saves |
+| 11 | Wanjiru reads the memory retention card | Changed by names the workspace role that gives the right |
+| 12 | Priya opens Policies | memory retention and Re-sign-in are locked, each with the reason `GET /v1/me/why` gives |
+| 13 | Sam, a viewer in Operations, opens Policies and Approvals there | the policies of the workspace open and memory retention saves; the team's own rules are locked with the reason |
 
 ## Moved so far
 

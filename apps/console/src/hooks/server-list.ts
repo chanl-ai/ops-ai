@@ -2,6 +2,7 @@
 
 import { keepPreviousData, type QueryKey } from '@tanstack/react-query';
 
+import { PICK_LIST } from '@/lib/pick-lists';
 import type { PaginationMeta } from '@/lib/types/pagination';
 import { useDebounced } from './use-debounced';
 import { useTeamInfiniteQuery } from './team-query';
@@ -35,6 +36,7 @@ export function useServerList<T>(
   const query = useTeamInfiniteQuery({
     queryKey: [...queryKey, 'server-list', debounced, pageSize, firstPage],
     queryFn: ({ pageParam }) => fetchPage({ page: pageParam, pageSize, search: debounced || undefined }),
+    meta: PICK_LIST,
     initialPageParam: firstPage,
     getNextPageParam: (last: ServerListPage<T>) => (last.pagination.hasNext ? last.pagination.page + 1 : undefined),
     getPreviousPageParam: (first: ServerListPage<T>) => (first.pagination.page > 1 ? first.pagination.page - 1 : undefined),

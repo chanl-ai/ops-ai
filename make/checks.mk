@@ -269,7 +269,7 @@ checks-history: ## The history checks alone, for the pull request's review job (
 
 # Every `run:` step in ci.yml has a local twin or a stated reason it has none (scripts/ci_steps.json).
 check-run.ci-steps = $(PY) scripts/ci_steps.py --check
-check-paths.ci-steps = ^\.github/workflows/ci\.yml$$|^scripts/ci_steps\.(py|json)$$
+check-paths.ci-steps = ^\.github/workflows/ci\.yml$$|^\.github/actions/|^scripts/ci_steps\.(py|json)$$
 check-run.ci-steps-self-test = $(PY) scripts/ci_steps.py --self-test
 check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 
