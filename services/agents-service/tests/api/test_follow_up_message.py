@@ -8,7 +8,8 @@ names another passage of this turn, or earlier passages take every number this t
 search needs; a search stored without its bases is sent after the agent lost them; an approved change is sent twice,
 once as still waiting; a result stays in the conversation after the agent lost the tool; a call that never ran, or one
 answered by an earlier copy, is sent as a call with no result; every result of a long chat is sent whole; a masked
-value is sent to a system as if it were real; an agent the conversation comes back to reads what another looked up; a
+value is sent to a system as if it were real; an agent the conversation comes back to, or one a mention moves it to,
+reads what another looked up; a
 reply that goes on after a review is written under other instructions than the one that paused, or an instruction
 that cannot be filled any more drops the approved change."""
 
@@ -32,7 +33,6 @@ from ops_agent_kernel.context import PLATFORM_RULES
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, last_user_text, system_text
 from ops_agents.activities.catalog import Fragment, SpecLoop, ToolDefinition
 from ops_agents.api.app import create_app
-from ops_agents.api.child_runs import ChildRuns
 from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
 from ops_agents.store.events import thread_events
@@ -40,6 +40,7 @@ from ops_engine.store import metadata as engine_metadata
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
 from tests import conftest
+from tests.api.test_action_roles import ADMIN
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.conftest import (
     SCRIPTED_PLAN,
@@ -486,27 +487,53 @@ async def test_an_agent_the_conversation_comes_back_to_is_not_sent_the_other_age
     assert ON_RECORD not in sent and str(WIRES["text"]) not in sent, desk.model.requests
 
 
-async def test_a_reply_that_goes_on_after_a_review_has_the_instructions_it_paused_with(
-    desk: Desk, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def not_theirs(_runs: ChildRuns, _granted: list[str]) -> list[str]:
-        return ["The workflow Dispute email: this person may not run it."]
+async def test_after_a_mention_the_agent_is_not_sent_what_was_looked_up_before_it(desk: Desk) -> None:
+    desk.kb.passages = [{**WIRES, "kbId": "kb_people"}]
+    desk.change(BRANCH, default_kb_ids=["kb_people"], limits=None)
+    thread = await desk.chat(FRAUD, "kb_people")
+    await desk.say(thread, "What is the wire limit?", "It is $10,000 [1].")
+    await desk.say(thread, "Search for it", [SEARCH], "It is on file [1].")
+    desk.kb.passages = []
+    # Both agents hold the search and the base, so neither is what keeps the results from the second.
+    for agent in (BRANCH, FRAUD):
+        moved = await desk.client.patch(f"/chat/threads/{thread}", json={"agentId": agent})
+        assert moved.status_code == 200, moved.text
+        await desk.say(thread, "What are your hours?", "Nine to five.")
+        assert str(WIRES["text"]) not in json.dumps(desk.model.requests), (agent, desk.model.requests)
+    # What the agent looks up after the switch is its own again.
+    await desk.say(thread, "Search for it", [SEARCH], "It is on file [1].")
+    await desk.say(thread, "Which was it?", "The wire limit.")
+    assert str(WIRES["text"]) in json.dumps(desk.model.requests), desk.model.requests
 
-    # Who may run a workflow is test_workflow_withheld_from_the_person's; here one is withheld throughout.
-    monkeypatch.setattr(ChildRuns, "withheld", not_theirs)
+
+async def test_a_reply_that_goes_on_after_a_review_has_the_instructions_it_paused_with(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = Model(conftest.scripted)
+    monkeypatch.setattr(conftest, "scripted", model)
+    c, rt = stack
     own, added = Fragment(text="You help the branch."), Fragment(text="Answer in two sentences.", stable=False)
-    held = [t for a in desk.rt.catalog.agents if a.id == BRANCH for t in a.tools]
-    desk.change(BRANCH, instructions=[own, added], tools=[*held, "workflow:dispute_email"])
-    thread = await desk.chat(BRANCH)
-    await desk.say(thread, "Ask for proof of address", [ASKS_FOR_PROOF])
-    paused = system_text(desk.model.requests[-1])
-    desk.model.then("It is sent.")
-    await decide(desk.client, thread, "approved")
-    [request] = desk.model.requests
+    at = next(i for i, a in enumerate(rt.catalog.agents) if a.id == BRANCH)
+    branch = rt.catalog.agents[at]
+    held = {"instructions": [own, added], "tools": [*branch.tools, "workflow:dispute_email"]}
+    rt.catalog.agents[at] = branch.model_copy(update=held)
+    # The person may not run the workflow; the admin who approves their change may.
+    lena = person("lena", "team_ops", "chat_user")
+    made = await c.post("/v1/chat/threads", json={"agentId": BRANCH, "kbIds": []}, headers=lena)
+    thread = made.json()["data"]["id"]
+    model.then([ASKS_FOR_PROOF])
+    ask = {"content": "Ask for proof of address"}
+    await c.post(f"/v1/chat/threads/{thread}/messages", json=ask, headers=lena)
+    paused = system_text(model.requests[-1])
+    model.then("It is sent.")
+    decided = await c.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=ADMIN)
+    assert decided.status_code == 200, decided.text
+    [request] = model.requests
     first = "\n\n".join([own.text, PLATFORM_RULES, added.text])
-    assert paused.startswith(first) and "Dispute email" in paused, paused
+    assert paused.startswith(first) and "Dispute email: the person in this chat may not run it" in paused, paused
     assert system_text(request).startswith(first), system_text(request)
-    assert "Dispute email" in system_text(request), system_text(request)
+    assert "Dispute email: the person in this chat may not run it" in system_text(request), system_text(request)
 
 
 async def test_an_approved_change_is_made_when_an_instruction_cannot_be_filled_any_more(desk: Desk) -> None:
