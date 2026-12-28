@@ -17,7 +17,7 @@ from typing import Protocol, cast
 
 from ops_agent_kernel.ports import KnowledgeUnavailableError
 from ops_agent_kernel.types import BaseAnswer, KnowledgeFound, Passage
-from ops_contracts.knowledge_answer import NOTHING_ANSWERS, LaneSkipped, search_note
+from ops_contracts.knowledge_answer import NOTHING_ANSWERS, LaneSkipped, cut_short, search_note
 from ops_engine.ports import outside_call
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.errors import ApiError
@@ -95,7 +95,8 @@ class KbService:
         # Every message is searched, so one no passage came near (a greeting) is not told that nothing answers it.
         if note == NOTHING_ANSWERS:
             note = ""
-        return KnowledgeFound(passages, {k: BaseAnswer.of(a) for k, a in answers.items()}, note=note)
+        rules = {k: BaseAnswer.of(a) for k, a in answers.items()}
+        return KnowledgeFound(passages, rules, note=note, cut_short=cut_short(row["reason"] for row in skipped))
 
 
 class NoKnowledgeService:

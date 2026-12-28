@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -26,6 +27,7 @@ from ops_agents.api.agent_registry import registry, spec_from_seed
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
+from ops_agents.store.outbox import WITHHELD, agents_outbox
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_contracts.knowledge_answer import NOTHING_ANSWERS
 from ops_engine.store import metadata as engine_metadata
@@ -267,3 +269,28 @@ async def test_a_search_the_turn_itself_refuses_is_never_said_to_be_the_knowledg
     assert tools.calls == [], "the refusal was meant to be the turn's own"
     assert [s["status"] for s in steps if s["tool"] == "search_knowledge"] == ["error"], steps
     assert KNOWLEDGE_UNAVAILABLE not in reply["content"], reply
+
+
+DOWN = {"lane": "meaning", "reason": "embedding_unavailable: provider_unavailable"}
+WITHHOLDS = {"kb_people": {"shape": "answer_with_citations", "withholdUncited": True, "noAnswerMessage": "Not found."}}
+
+
+@pytest.mark.parametrize(
+    ("answer", "events"),
+    [
+        ({"ok": True, "output": {"passages": [], "answers": WITHHOLDS}}, 1),
+        ({"ok": True, "output": {"passages": [], "answers": WITHHOLDS, "skippedLanes": [DOWN]}}, 0),
+        ({"ok": False, "output": {"error": SEARCH_DOWN}}, 0),
+    ],
+    ids=["whole", "ran_in_part", "not_reached"],
+)
+async def test_only_a_tool_search_that_finished_sends_its_question_as_unanswered(
+    desk: tuple[AsyncClient, Tools, Runtime], answer: dict[str, Any], events: int
+) -> None:
+    client, tools, rt = desk
+    tools.answer = answer
+    reply, _ = await search_turn(client, "ag_fraud")
+    assert reply["noAnswer"] is True, reply
+    sent = sa.select(sa.func.count()).where(agents_outbox.c.name == WITHHELD)
+    async with rt.db.connect() as c:
+        assert (await c.execute(sent)).scalar_one() == events

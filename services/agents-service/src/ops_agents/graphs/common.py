@@ -503,7 +503,8 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                         )
                 emit("turn", node, turn_event(r, loop=req.loop.kind, version=req.settings.version))
                 asked = req.search_text or req.user_turn
-                if r.no_answer and req.kb_ids and asked:
+                # A question whose search did not finish is not yet one the bases cannot answer.
+                if r.no_answer and not r.search_unfinished and req.kb_ids and asked:
                     emit(WITHHELD, node, {"kbIds": list(req.kb_ids), "question": asked})
             case _:
                 pass

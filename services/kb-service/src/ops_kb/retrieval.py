@@ -22,7 +22,7 @@ from typing import Literal, Protocol, TypedDict, cast
 from pydantic import JsonValue
 
 from ops_contracts.chat import StepUsage
-from ops_contracts.knowledge_answer import LaneSkipped
+from ops_contracts.knowledge_answer import LaneSkipped, cut_short
 
 from .query_steps import RERANK_FLOOR, RerankTrace, RewriteTrace
 from .store.fulltext import KeywordHit, least_share
@@ -289,12 +289,8 @@ class Found:
     left: tuple[LeftOut, ...] = ()
 
     def cut_short(self) -> bool:
-        """A lane did not run for a reason that passes by itself, so finding nothing does not yet show that the bases
-        hold no answer. A stack with no embedding model is not cut short: every search of it runs without that lane."""
-        return any(
-            why == "words_not_ready" or (why.startswith("embedding_unavailable") and "alias_not_found" not in why)
-            for why in self.skipped.values()
-        )
+        """Finding nothing does not yet show that the bases hold no answer (`ops_contracts.knowledge_answer`)."""
+        return cut_short(self.skipped.values())
 
     def lanes_out(self) -> LanesOut:
         return {

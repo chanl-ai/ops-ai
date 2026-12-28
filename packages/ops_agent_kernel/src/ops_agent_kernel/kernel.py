@@ -17,7 +17,7 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
-from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, states_no_answer
+from ops_contracts.knowledge_answer import cited_numbers, cut_short, only_asks, refusal_only, states_no_answer
 from ops_contracts.skill_run import WORKFLOW_TOOL_PREFIX, SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
@@ -219,6 +219,8 @@ class _TurnState:
     kb_answers: dict[str, BaseAnswer] = field(default_factory=dict[str, BaseAnswer])
     # What the model is told beside the knowledge block when none of its passages answers.
     knowledge_note: str = ""
+    # Whether a knowledge search did not run or ran in part (TurnResult.search_unfinished).
+    search_unfinished: bool = False
     # Calls being made now, by (tool, input hash): the same call made twice in one step waits for the first.
     inflight: dict[tuple[str, str], asyncio.Event] = field(default_factory=dict[tuple[str, str], asyncio.Event])
     # How many of `loads` were journalled before this turn's own loads (kept at a pause, or carried from a reply).
@@ -1226,6 +1228,8 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             rec.status, rec.not_ended = "ok" if outcome.ok else "error", outcome.not_ended
             if outcome.refused_as_asked and rec.tool_call_id in state.sent_searches:
                 state.refused_searches.add(rec.tool_call_id)
+            elif not outcome.ok and rec.tool_call_id in state.sent_searches:
+                state.search_unfinished = True
             # A run that goes on has no result yet: the call neither ticks the plan nor passes the skill's step. The
             # run remembers its conversation and its step, so a later reply reads it again.
             state.ran(outcome)
@@ -1319,6 +1323,9 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
         for kb, a in answers.items():
             if isinstance(a, dict) and kb not in state.kb_answers:
                 state.kb_answers[str(kb)] = BaseAnswer.of(a)
+    skipped = result.get("skippedLanes")
+    if isinstance(skipped, list) and cut_short(str(row.get("reason")) for row in skipped if isinstance(row, dict)):
+        state.search_unfinished = True
     found = result.get("passages")
     if not isinstance(found, list) or not found:
         return result
@@ -1356,6 +1363,7 @@ async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> 
     if isinstance(found, KnowledgeFound):
         state.kb_answers.update(found.answers)
         state.knowledge_note = found.note
+        state.search_unfinished = state.search_unfinished or found.cut_short
     return list(found)
 
 
@@ -1953,6 +1961,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 run=state.run.model_copy(deep=True) if state.tracks else None,
                 modes=list(state.modes.steps),
                 plan_required=state.plan_required,
+                search_unfinished=state.search_unfinished,
                 discovery_cap_reached=req.settings.max_builtin_calls if state.builtins_refused is not None else None,
                 **extra,
             )
@@ -1960,6 +1969,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
 
     if req.knowledge_withdrawn and not req.resume:
         state.text = KNOWLEDGE_WITHDRAWN
+        state.search_unfinished = True
         yield TextDelta(KNOWLEDGE_WITHDRAWN)
         yield finish("completed", "final", no_answer=True)
         return
@@ -2022,6 +2032,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                     passages = [*req.attached, *await _retrieve(req, ports, state)]
                     state.passages = list(passages)
                 except KnowledgeUnavailableError:
+                    state.search_unfinished = True
                     # Asked for knowledge, the turn says it is unavailable; otherwise it goes on without passages
                     # (a tool call or a plain answer needs none).
                     if req.knowledge_asked is not False:

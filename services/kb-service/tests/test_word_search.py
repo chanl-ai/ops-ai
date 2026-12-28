@@ -13,14 +13,18 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from ops_kb import app, search
 from ops_kb.retrieval import Scope, Search
 from ops_kb.search import HybridRetriever
 from ops_kb.store.fulltext import KeywordHit, KeywordLane
-from ops_kb.store.knowledge import kb_bases, kb_sources, kb_unit_words
+from ops_kb.store.knowledge import kb_bases, kb_sources, kb_unit_words, kb_units
 from ops_kb.store.word_search import WordLane, _search
 from ops_store import isolation
 from ops_store.team_scope import acting_as
 
+from .conftest import _idle, kb_client, written
+from .test_doc_trust import FEES, base_with
+from .test_fix_list import MISS, ask, listed
 from .test_list_routes import AT
 from .test_search_access_rules import BROKEN, LATER, LEND, OPS, SOUND, TABLES, World, read, rules_alone
 
@@ -147,3 +151,20 @@ async def test_a_base_waiting_for_its_words_says_so_and_the_others_answer(engine
     assert await asks(OPS, fees.other_kb) == ([], [], waits)
     # The document that waits in the first base is the lending team's, which alone is told of it.
     assert await asks(LEND, fees.kb) == ([], [], waits)
+
+
+async def test_a_question_asked_while_words_are_filled_in_is_not_listed_as_unanswered(
+    engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(search, "KeywordLane", WordLane)
+    monkeypatch.setattr(app, "keep_filling", _idle)
+    units = sa.update(kb_units).where(kb_units.c.tenant_id == tenant)
+    async with kb_client(engine, tenant) as james:
+        kb_id, _ = await base_with(james, ("Wire fees", FEES))
+        await written(engine, tenant, "test: words not filled in yet", units.values(word_language=None))
+        await ask(james, kb_id, MISS)
+        waiting = await listed(james, kb_id)
+        await written(engine, tenant, "test: words filled in", units.values(word_language="english"))
+        await ask(james, kb_id, MISS)
+        ready = await listed(james, kb_id)
+    assert (waiting, [row["count"] for row in ready]) == ([], [1])

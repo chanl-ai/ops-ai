@@ -5,7 +5,7 @@ No model client and no service: only text in and text out."""
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Protocol, TypedDict
 
 # A tag naming any data block, opening or closing, in any letter case or spacing: text inside one block must neither end
@@ -70,6 +70,16 @@ class LaneSkipped(TypedDict):
 
     lane: str
     reason: str
+
+
+def cut_short(reasons: Iterable[str]) -> bool:
+    """Whether a part of a search did not run for a reason that passes by itself (the `reason` of its `lanes.skipped`
+    rows), so finding nothing does not yet show that the bases hold no answer. A stack with no embedding model is not
+    cut short: every search of it runs without that part."""
+    return any(
+        why == "words_not_ready" or (why.startswith("embedding_unavailable") and "alias_not_found" not in why)
+        for why in reasons
+    )
 
 
 def search_note(no_answer: bool, skipped: Sequence[LaneSkipped], *, listed: bool) -> str:
