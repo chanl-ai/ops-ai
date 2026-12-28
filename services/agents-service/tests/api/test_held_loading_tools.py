@@ -1,7 +1,7 @@
 """A tool that only loads knowledge, held by an agent, a skill or a workflow, by failure mode: what holds one is refused
 when it is saved or published, its run is handed the tool, and an agent that does not hold one can be given it; a
-workflow is published with a step whose call the team would be refused; and a template
-that needs its app's own loading tool cannot be installed or updated."""
+workflow is published with a step whose call the team would be refused; a reference added to an agent takes the tool it
+holds away; and a template that needs its app's own loading tool cannot be installed or updated."""
 
 from __future__ import annotations
 
@@ -25,6 +25,8 @@ from .test_template_update import OPS, SKILL, store
 
 LOADS = "lookup_account"
 FRAUD = "ag_fraud"
+# A tool the agent does not hold, given to it by a reference.
+GIVEN = "get_customer"
 
 
 class Offered(ToolsOperations):
@@ -101,6 +103,10 @@ async def test_what_already_holds_a_loading_tool_still_saves_and_publishes_and_n
         tools.unavailable = None
         assert _data(await c.get(f"{WF}/publish-preview"))["blockers"] == []
         _data(await _publish(c, base), 201)
+
+        added = _data(await c.post(f"/v1/agents/{FRAUD}/references", json={"kind": "tool", "id": GIVEN}))["added"]
+        assert [a["id"] for a in added] == [GIVEN]
+        assert {LOADS, GIVEN} <= set(_data(await c.get(f"/v1/agents/{FRAUD}"))["toolIds"])
 
         given = await save_agent(c, "ag_branch", {"toolIds": ["lookup_customer", LOADS]})
         assert (given.status_code, given.json()["error"]["code"]) == (422, "spec_invalid"), given.text
