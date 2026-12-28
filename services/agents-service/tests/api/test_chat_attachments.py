@@ -143,6 +143,10 @@ async def test_a_file_cut_for_length_says_so_in_the_reply(
     assert "Only part of fees.pdf was read" in events[-1]["message"]["content"]
     reloaded = (await client.get(f"/chat/threads/{tid}")).json()["data"]["messages"][-1]
     assert "Only part of fees.pdf was read" in reloaded["content"], "a reload says the same"
+    # The agent is told too, so it can read on.
+    _, events = await send(client, tid, {"content": "What did I attach?"})
+    told = f"fees.pdf ({file['fileId']}): only the first 60 of its {len(chr(10).join(FEES)) + 2} characters are here"
+    assert told in events[-1]["message"]["content"], events[-1]["message"]["content"]
 
 
 async def test_a_file_attached_in_chat_can_still_be_deleted_from_files(

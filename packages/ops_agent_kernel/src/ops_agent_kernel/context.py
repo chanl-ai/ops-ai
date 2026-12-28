@@ -55,9 +55,10 @@ def attachments_block(files: Sequence[AttachedFile], pages: Sequence[Passage] = 
     """Each attached file by name and id, then its text page by page, numbered like knowledge so a page is cited."""
     rows: list[str] = []
     for f in files:
-        rows.append(
-            f"- {escape(f.name)} ({f.file_id})" + (f": could not be read: {escape(f.unread)}" if f.unread else "")
-        )
+        state = f": could not be read: {escape(f.unread)}" if f.unread else ""
+        if f.length is not None:
+            state = f": only the first {f.shown} of its {f.length} characters are here"
+        rows.append(f"- {escape(f.name)} ({f.file_id}){state}")
         for n, p in enumerate(pages, 1):
             if p.document_id == f.file_id:
                 where = f"page {p.page}" if p.page else "text"

@@ -418,11 +418,14 @@ ATTACHMENT_KB = "attachment"
 @dataclass(frozen=True)
 class AttachedFile:
     """A file the person attached to the conversation, as the turn names it to the model: its name, its file id, and
-    why it could not be read when it could not. The text that was read arrives as `TurnRequest.attached`."""
+    why it could not be read when it could not. The text that was read arrives as `TurnRequest.attached`; of a file
+    too long for the turn that is its first `shown` characters of `length`."""
 
     file_id: str
     name: str
     unread: str | None = None
+    shown: int | None = None
+    length: int | None = None
 
 
 @dataclass(frozen=True)

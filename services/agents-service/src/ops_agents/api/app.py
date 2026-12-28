@@ -62,6 +62,7 @@ from .approval_renewal import ApprovalRenewal
 from .apps_line import AppsLine
 from .budgets import BudgetedSource, budgeted, gateway_budgets
 from .chat_attachments import ChatAttachmentReader
+from .chat_files import ChatFiles
 from .child_runs import ChildRuns
 from .deps import Runtime
 from .envelope import install_error_handlers
@@ -435,6 +436,7 @@ async def open_runtime(
                 memory=MemoryReads(rt),
                 apps=rt.apps_line,
                 ops=OpsReads(rt),
+                chat_files=ChatFiles(rt),
                 tools=directory,
                 held_agents=AgentRegistry(db),
             )

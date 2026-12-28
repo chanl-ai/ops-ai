@@ -140,6 +140,8 @@ class GraphDeps:
     apps: AppsRunner | None = None
     # The Ops tools for the team's default agent; None offers none.
     ops: OpsRunner | None = None
+    # Lists the files attached in the running chat; None offers no list.
+    chat_files: ChatFilesRunner | None = None
     # Which agents the run's tenant holds (the agent registry); None checks nothing (unit tests).
     held_agents: HeldAgents | None = None
 
@@ -212,7 +214,10 @@ MEMORY_TOOL = "search_memory"
 # The Ops tools: the team default agent's reads of the person's cases, Human Tasks, runs and workflows.
 OPS_SERVER = "ops"
 # The built-in tools that find one of the team's files by name (tools-service file_tools).
-FILE_TOOLS = ("read_file", "read_document")
+READ_FILE = "read_file"
+FILE_TOOLS = (READ_FILE, "read_document")
+# The files attached in the running chat, for an agent that may read a file.
+CHAT_FILES_TOOL = "list_chat_files"
 
 
 class OpsRunner(Protocol):
@@ -237,6 +242,30 @@ class OpsTools:
         if tool not in self.names:
             return await self.inner.execute(tool, arguments, key=key, approval_token=approval_token)
         return await self.runner.run(tool, arguments)
+
+
+class ChatFilesRunner(Protocol):
+    """The API side of the chat's file list (api/chat_files.py), so this layer does not import the API."""
+
+    def offers(self) -> list[ToolGrant]:
+        """The `list_chat_files` grant when the turn has a person; none otherwise."""
+        ...
+
+    async def run(self, attached: Sequence[Json]) -> ToolOutcome: ...
+
+
+@dataclass(frozen=True)
+class ChatFileTools:
+    """The kernel's tool port with `list_chat_files` routed to its runner, for the files `attached` in this chat."""
+
+    inner: ToolExecutor
+    runner: ChatFilesRunner
+    attached: Sequence[Json]
+
+    async def execute(self, tool: str, arguments: Json, *, key: str, approval_token: str | None) -> ToolOutcome:
+        if tool != CHAT_FILES_TOOL:
+            return await self.inner.execute(tool, arguments, key=key, approval_token=approval_token)
+        return await self.runner.run(self.attached)
 
 
 class MemoryRunner(Protocol):
@@ -329,11 +358,18 @@ class AgentTools:
 
 
 async def ports_with_workflows(
-    deps: GraphDeps, granted: list[str], *, agent_id: str | None = None, version: int = 0, resuming: str | None = None
+    deps: GraphDeps,
+    granted: list[str],
+    *,
+    agent_id: str | None = None,
+    version: int = 0,
+    resuming: str | None = None,
+    attached: Sequence[Json] = (),
 ) -> tuple[KernelPorts, list[ToolGrant]]:
-    """The ports and extra grants for an agent turn: workflow tools for its granted, published workflows, and the
-    specialists the person may ask. `granted` and `version` are those of the definition the turn runs, so a draft
-    under test is offered what the draft grants."""
+    """The ports and extra grants for an agent turn: workflow tools for its granted, published workflows, the
+    specialists the person may ask, and the list of the files `attached` in the chat for an agent that reads files.
+    `granted` and `version` are those of the definition the turn runs, so a draft under test is offered what the draft
+    grants."""
     ports, offers = deps.ports, list[ToolGrant]()
     if deps.workflows is not None and (
         found := await deps.workflows.offers([g for g in granted if g.startswith("workflow:")])
@@ -347,6 +383,8 @@ async def ports_with_workflows(
     if deps.ops is not None and agent_id and (reads := await deps.ops.offers(agent_id)):
         names = frozenset(g.name for g in reads)
         ports, offers = replace(ports, tools=OpsTools(ports.tools, deps.ops, names)), [*offers, *reads]
+    if deps.chat_files is not None and attached and READ_FILE in granted and (listing := deps.chat_files.offers()):
+        ports, offers = replace(ports, tools=ChatFileTools(ports.tools, deps.chat_files, attached)), [*offers, *listing]
     return ports, offers
 
 
