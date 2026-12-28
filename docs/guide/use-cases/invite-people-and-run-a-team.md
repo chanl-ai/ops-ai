@@ -28,7 +28,7 @@ domain that **Settings › Govern › Security › Sign-in** allows.
 | Create the team | **Governance › Access › Teams**, **Create team**. Name it and pick its **First admin**, who must already have an account in the workspace | The team appears in the list, and the first admin sees it in their team list on their next request. A second team with the same name is refused |
 | Invite people | **Governance › Access**, **Invite**. Enter one or more email addresses and choose a role, such as Viewer | Ops AI shows one link per person, once. Each link works for 7 days |
 | Make a fresh link | **Governance › Access**, **Invite**, with the email address of a person who has not joined yet | A new link with the role you choose now. The link they had stops working |
-| Invite from chat | Ask the Ops Assistant to invite someone, and choose **Allow** on the card | The person is on the **Access** page as invited. Chat shows no link; make one there as above |
+| Invite from chat | Ask the Ops Assistant to invite someone, and choose **Allow** on the card | The person is on the **Access** page as invited. Chat shows no link; make one there as above, and choose their role again |
 | Join | Send each person their link. They open it in a private window, or a browser where nobody is signed in | The page names the team and the role, and the person joins the team with that role |
 | Change a role | On **Governance › Access**, the person's row, **Change role**, then Reviewer, for example | The members list shows the new role, and it applies from the person's next page or call |
 | Remove a person | On **Governance › Access**, the person's row, **Remove** | The person loses access to the team at once, and their API keys in it stop working. A removed person's next call is refused |

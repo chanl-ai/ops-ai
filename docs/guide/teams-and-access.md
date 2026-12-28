@@ -38,8 +38,8 @@ opsai people invite a.osei@example.com --role viewer
 
 On its own, `invite` prints what it would do and creates nothing, so you can check it first. Add `--send` to create the
 invites. Each invite comes back with a token that the console turns into a link, which you pass on yourself. The link is shown
-once and is valid for 7 days. If it is lost or has expired, invite the person again on the **Access** page: you get a fresh link, and the old one
-stops working. In the console you find the same views under **Governance › Access**, which holds the members, the
+once and is valid for 7 days. If it is lost or has expired, invite the person again on the **Access** page and choose
+their role again: you get a fresh link with that role, and the old one stops working. In the console you find the same views under **Governance › Access**, which holds the members, the
 teams, the **Roles** grid and **Tool access**.
 
 ## Team boundary
