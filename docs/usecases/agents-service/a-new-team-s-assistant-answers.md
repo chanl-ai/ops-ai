@@ -3,7 +3,8 @@
 Status: passing. Id: `uc-619`. Service: `agents-service`. Layers: api.
 
 A team made after install gets its built-in apps (Knowledge, Files, Document types, Mailboxes) and its Ops Assistant
-from the `team.created` event, with no dev seed. Its assistant then answers from the team's knowledge and files.
+from the `team.created` event, with no dev seed. Its assistant then answers from the team's knowledge and files, and
+invites a person for an admin who asks.
 
 ## Stories
 
@@ -12,6 +13,8 @@ from the `team.created` event, with no dev seed. Its assistant then answers from
 | S1 | A workspace admin makes a team, and before anyone opens it the team has its built-in apps and its Ops Assistant | api | 1, 2 | 2 |
 | S2 | A person of the team asks the assistant a question, and it answers from the team's knowledge base | api | 3, 4 | 4 |
 | S3 | The assistant reads a file the team uploaded | api | 5 | 5 |
+| S4 | A team admin asks the assistant to invite a person, says yes on the card, and the person is on the Members page as invited with that role | api | 6, 7, 8 | 7 |
+| S5 | Nobody invites through the assistant who may not invite on the Members page: a viewer, an admin who lost the role before the yes, an API key | api | 9, 10, 11 | 9, 10, 11 |
 
 ## Preconditions
 
@@ -19,6 +22,7 @@ from the `team.created` event, with no dev seed. Its assistant then answers from
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
 | Its own platform, tools, agents (scripted model), kb, files and documents services on a fresh database | the script starts them |
+| For steps 6 to 11, platform, tools and agents again with platform-service's sign-in on (`OPS_AUTH_MODE=platform`), so each service checks the others' tokens as an install does | the script starts them |
 
 ## Steps and expected results
 
@@ -29,6 +33,12 @@ from the `team.created` event, with no dev seed. Its assistant then answers from
 | 3 | A person of the team makes a knowledge base, uploads a chargeback rule and syncs it; uploads a handover note to Files | the source indexes the rule |
 | 4 | Start a chat with no agent named; ask the assistant to call `search_knowledge` | the thread's agent is that default; the call returns the rule through the gateway |
 | 5 | Ask it to call `read_file` on the handover note | the call returns the note's text |
+| 6 | Wanjiru makes the Loans desk team with Priya as its admin; Priya asks its assistant to invite a person as Builder | a card waits for her yes; the person is not in the member list |
+| 7 | Priya answers Allow | the call succeeded; the member list shows the person as invited, with the role Builder |
+| 8 | Read the team's audit log | one `member.invite` entry, and it names Priya |
+| 9 | A viewer of the team asks for the same; Priya tries to answer the card, then the viewer answers Allow | Priya is refused `not_the_asker`; the call is refused `admin_required`; the person is not in the member list |
+| 10 | A second admin asks; Priya makes them a viewer; they answer Allow | refused `admin_required`; the person is not in the member list |
+| 11 | With an API key that reads the team's tools: open a chat with the assistant, call the tool, call the Members page's invite | 401 or 403 each time; the person is not in the member list |
 
 ## Acceptance layers
 
@@ -41,3 +51,5 @@ from the `team.created` event, with no dev seed. Its assistant then answers from
 Step 2 fails when platform-service's relay cannot reach tools and agents (both URLs pointed at a closed port): no
 built-in cards and no default agent, `([], '')`. Step 4 failed when tools-service started without its knowledge
 search wired in ("This tools-service searches no knowledge").
+
+Invites are not mailed, so no step reads a mailbox.

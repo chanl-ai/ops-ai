@@ -1,7 +1,8 @@
 """The Workspace app's tools run for an agent's call (draft_agent, invite_people), by failure mode: a call with no
 person behind it runs on the calling service's rights, a person's call carries cells their role does not give them,
-and the person's proof is sent to a service other than the one it was minted for. The owning services are faked at
-the HTTP edge; the runner and the platform tools list are the real ones."""
+the person's proof is sent to a service other than the one it was minted for, and a tool asks for a right its service
+may not carry. The owning services are faked at the HTTP edge; the runner and the platform tools list are the real
+ones."""
 
 from __future__ import annotations
 
@@ -12,7 +13,8 @@ import httpx
 from ops_access.catalogue import Grant, encode_grid
 from ops_identity import ActingForPerson, ActingForTokens, dev_service_signer
 from ops_policy import verify
-from ops_tools.mcp_tools import PlatformTools
+from ops_service_kit.settings import Settings
+from ops_tools.mcp_tools import OPERATIONS, PROMPTS, RUN_WORKFLOW, PlatformTools
 from ops_tools.tools import LocalToolRunner, ToolCaller
 
 TENANT, TEAM = "ten_ws", "team_lending"
@@ -92,3 +94,11 @@ async def test_an_invite_goes_to_platform_with_a_proof_for_platform_only() -> No
     ]
     proof = sent.headers["X-Acting-For"]
     assert claims_of(proof, "platform")["sub"] == "dev:ana@bank.test"
+
+
+def test_every_platform_tool_asks_only_for_rights_its_service_may_carry() -> None:
+    """The service a tool calls refuses a token that holds a right outside this service's list."""
+    asks = {o.name: o.cells for o in (*OPERATIONS, *PROMPTS.values())} | {"start_workflow": RUN_WORKFLOW}
+    may_carry = set(Settings().service_scopes["tools"])
+    missing = {name: sorted(set(cells) - may_carry) for name, cells in asks.items() if set(cells) - may_carry}
+    assert not missing, f"add each to service_scopes['tools'] in ops_service_kit.settings, or do not ask: {missing}"

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import secrets
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,8 @@ from steps import required
 from usecase_harness import (
     in_team,
     AGENTS_PORT,
+    PLATFORM_INTERNAL_PORT,
+    PLATFORM_PORT,
     agents,
     bearer,
     check,
@@ -36,6 +39,8 @@ from usecase_harness import (
 )
 
 ANSWER = "A cardholder has 120 days from the statement date to file a chargeback."
+# Unique per run, so a database a run reuses never answers "already invited".
+RUN = secrets.token_hex(3)
 BUILT_IN = ("builtin:document-types", "builtin:files", "builtin:knowledge", "builtin:mailboxes")
 NOTE = "Claims desk handover: call back Mrs Okoye about claim CLM-4410 before Friday."
 
@@ -141,7 +146,150 @@ def main() -> None:
             bool(text) and NOTE in json.dumps(text[0].get("output")),
             {"calls": text[:1], "events": [e.get("type") for e in read][-6:]},
         )
+    from_chat()
     finish()
+
+
+def asked(api: httpx.Client, who: dict[str, str], email: str, role: str) -> tuple[str, dict[str, Any]]:
+    """`who` asks the team's assistant, in a new chat, to invite `email` as `role`: the thread, and the card the invite
+    waits on with the address its answer goes to; no card, an empty one."""
+    thread = str(required(api.post("/chat/threads", json={"kbIds": []}, headers=who), "/chat/threads").get("id"))
+    wanted = json.dumps({"emails": [email], "role": role})
+    res = api.post(
+        f"/chat/threads/{thread}/messages",
+        json={"content": f"call invite_people {wanted}"},
+        headers={**who, "Accept": "text/event-stream"},
+        timeout=120,
+    )
+    for e in sse(res.text) if res.status_code == 200 else []:
+        if e.get("type") == "widget" and e["widget"].get("kind") == "approval":
+            message = next(x["messageId"] for x in sse(res.text) if x.get("messageId"))
+            return thread, {**e["widget"], "at": f"/chat/threads/{thread}/messages/{message}/widgets/{e['widget']['id']}"}
+    return thread, {"none": res.text[-400:]}
+
+
+def allowed(api: httpx.Client, who: dict[str, str], thread: str, card: dict[str, Any]) -> dict[str, Any]:
+    """`who` answers the card with Allow; the invite's call as the chat then shows it."""
+    answered = api.post(f"{card.get('at')}/actions", json={"type": "approve"}, headers=who, timeout=120)
+    messages = (data(api.get(f"/chat/threads/{thread}", headers=who)) or {}).get("messages") or []
+    calls = [c for m in messages for c in m.get("toolCalls") or [] if c.get("name") == "invite_people"]
+    return {"answered": answered.status_code, "said": answered.text[:300], **(calls[-1] if calls else {})}
+
+
+def members(people: httpx.Client, who: dict[str, str]) -> dict[str, tuple[str, str]]:
+    """The team's people and invites as `who` reads them on the Members page: status and role by email."""
+    got = data(people.get("/v1/settings/members", params={"pageSize": 50}, headers=who)) or {}
+    return {str(m["email"]): (str(m["status"]), str(m["role"])) for m in got.get("data") or []}
+
+
+def joined(people: httpx.Client, admin: dict[str, str], email: str, role: str) -> dict[str, Any]:
+    """A person the admin invited on the Members page, who opened their link: their session, and their member id."""
+    invited = people.post("/v1/settings/members/invite", json={"emails": [email], "role": role}, headers=admin)
+    made = required(invited, "/v1/settings/members/invite")["invites"][0]
+    opened = people.post(f"/v1/invites/{made['token']}/accept", json={"name": email.split("@")[0]})
+    return {**required(opened, "/v1/invites/accept"), "member": made["memberId"]}
+
+
+def from_chat() -> None:
+    """An admin invites a person from chat, on services that verify platform-service's sign-in as an install runs
+    them: the assistant asks first, and only a person who may invite on the Members page may do it here."""
+    signed = {
+        "OPS_AUTH_MODE": "platform",
+        "OPS_PLATFORM_URL": f"http://127.0.0.1:{PLATFORM_PORT}",
+        "OPS_PLATFORM_INTERNAL_PORT": str(PLATFORM_INTERNAL_PORT),
+    }
+    with (
+        platform() as (people, _),
+        tools(signed) as gw,
+        agents(gateway_url=str(gw.base_url).rstrip("/"), env=signed) as api,
+    ):
+        owner = bearer(signed_in(people, "w.kamau@harborpine.example"))
+        desk = {"name": f"Loans desk {RUN}", "admin": "p.shah@harborpine.example"}
+        made = people.post("/v1/settings/teams", json=desk, headers=owner)
+        team = str((data(made) or {}).get("id") or "team_missing") if made.status_code == 201 else "team_missing"
+
+        def priya_now() -> dict[str, str]:
+            # A session names the teams and roles of its sign-in, so she signs in again when the team changed.
+            return bearer(signed_in(people, "p.shah@harborpine.example"), team)
+
+        priya = priya_now()
+        # The team's assistant and its tools arrive from the team.created event.
+        until(lambda: (data(api.get("/v1/chat/default-agent", headers=priya)) or {}).get("agentId"), timeout=60)
+        until(lambda: gw.get("/v1/apps/builtin:workspace", headers=priya).status_code == 200, timeout=60)
+        email = f"n.osei.{RUN}@harborpine.example"
+        thread, card = asked(api, priya, email, "builder")
+        check(
+            "6 the assistant's invite waits for the admin's yes, and nobody is invited yet",
+            card.get("state") == "pending" and email not in members(people, priya),
+            card,
+        )
+        call = allowed(api, priya, thread, card)
+        listed = members(people, priya).get(email)
+        check(
+            "7 after the admin's yes the person is on the Members page as invited, with the role asked for",
+            call.get("status") == "success" and listed == ("invited", "builder"),
+            {"listed": listed, "status": call.get("status"), "answered": call["answered"]},
+        )
+        log = data(people.get("/v1/audit", params={"pageSize": 50}, headers=priya)) or {}
+        invites = [e for e in log.get("data") or [] if e.get("action") == "member.invite"]
+        check(
+            "8 the audit log names the admin who asked, not the service that made the call",
+            len(invites) == 1 and "p.shah@harborpine.example" in json.dumps(invites),
+            invites,
+        )
+
+        def renewed(session: dict[str, Any]) -> dict[str, str]:
+            # A session is refused once its team's people change, and renewing it reads the person's roles again.
+            again = people.post("/v1/auth/refresh", json={"refreshToken": session["refreshToken"]})
+            session.update(required(again, "/v1/auth/refresh"))
+            return bearer(session, team)
+
+        def refused(call: dict[str, Any]) -> bool:
+            """The Members page's own refusal of a person who may not invite, and nobody on the list."""
+            error = (call.get("output") or {}).get("error") or {}
+            return error.get("code") == "admin_required" and wanted not in members(people, priya)
+
+        wanted = f"a.friend.{RUN}@harborpine.example"
+        viewer = joined(people, priya, f"v.mensah.{RUN}@harborpine.example", "viewer")
+        second = joined(people, priya_now(), f"d.bello.{RUN}@harborpine.example", "admin")
+        priya = priya_now()
+        thread, card = asked(api, renewed(viewer), wanted, "admin")
+        by_admin = api.post(f"{card.get('at')}/actions", json={"type": "approve"}, headers=priya, timeout=120)
+        code = (by_admin.json().get("error") or {}).get("code")
+        call = allowed(api, renewed(viewer), thread, card)
+        check(
+            "9 a viewer's invite: an admin cannot say yes for them, their own yes is refused, and nobody is invited",
+            code == "not_the_asker" and refused(call),
+            {"by_admin": by_admin.text[:300], "call": call, "card": card},
+        )
+
+        thread, card = asked(api, renewed(second), wanted, "viewer")
+        lowered = {"ids": [second["member"]], "role": "viewer"}
+        required(people.post("/v1/settings/members/role", json=lowered, headers=priya), "/v1/settings/members/role")
+        call = allowed(api, renewed(second), thread, card)
+        check(
+            "10 an admin made a viewer between the ask and the yes is refused, and nobody is invited",
+            card.get("state") == "pending" and refused(call),
+            {"card": card, "call": call},
+        )
+
+        key = {"name": f"Desk {RUN}", "scopes": ["read", "write"], "expiresInDays": 1}
+        secret = required(people.post("/v1/api-keys", json=key, headers=priya_now()), "/v1/api-keys")["secret"]
+        by_key = {"Authorization": f"Bearer {secret}", "X-Team-Id": team}
+        body = {"emails": [wanted], "role": "viewer"}
+        tries = {
+            "chat": api.post("/chat/threads", json={"kbIds": []}, headers=by_key),
+            "tool call": gw.post("/v1/calls", json={"tool": "invite_people", "input": body}, headers=by_key),
+            "members": people.post("/v1/settings/members/invite", json=body, headers=by_key),
+        }
+        works = gw.get("/v1/tool-modules", headers=by_key).status_code
+        check(
+            "11 an API key that reads the team's tools is refused the chat, the tool and the Members page's invite",
+            works == 200
+            and all(r.status_code in (401, 403) for r in tries.values())
+            and wanted not in members(people, priya_now()),
+            {"reads": works, **{k: f"{r.status_code} {r.text[:200]}" for k, r in tries.items()}},
+        )
 
 
 if __name__ == "__main__":
