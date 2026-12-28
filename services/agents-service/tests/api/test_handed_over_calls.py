@@ -1,6 +1,7 @@
 """The calls of an agent a chat was handed over to in one reply, by failure mode: a call at the same place in its turn
 as one of the agent before it is answered with that agent's run; a name with a long agent id does not fit where a run
-keeps it; and the same call for the same customer starts a second run while the first goes on."""
+keeps it; and the same call, which is one run by rule, starts a second one while the first goes on. An agent that asks
+for different inputs gets its own."""
 
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ FIRST, SECOND = {"customer": "Priya Natarajan"}, {"customer": "Tomas Okafor"}
 
 
 @pytest.mark.parametrize("asked", [SECOND, FIRST], ids=["another customer", "the same customer"])
-async def test_the_agent_handed_to_gets_its_own_run_at_the_same_place_in_its_turn(
+async def test_the_agent_handed_to_gets_the_run_of_its_own_call_at_the_same_place_in_its_turn(
     desk: Desk,  # noqa: F811
     model: Lines,  # noqa: F811
     asked: dict[str, str],
@@ -46,6 +47,7 @@ async def test_the_agent_handed_to_gets_its_own_run_at_the_same_place_in_its_tur
         rows = (await conn.execute(engine_runs.select().where(engine_runs.c.workflow_id == WORKFLOW))).all()
     made = {r.id: r.input["customer"] for r in rows}
     wanted = {run_named(one): FIRST["customer"], run_named(two): asked["customer"]}
+    assert len(rows) == (1 if asked == FIRST else 2), made
     assert made == wanted, f"each agent is answered with the run of its own call: {made}"
     # An agent's id has at most 64 characters, a run's key 200.
     assert all(len(r.run_key) + 64 - len(HELPER) <= 200 for r in rows), [r.run_key for r in rows]

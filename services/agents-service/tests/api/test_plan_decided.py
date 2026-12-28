@@ -1,6 +1,6 @@
 """An agent's plan that waits for its review where the tools service is attached, by failure mode: approving it asks
-that service for a pass it does not give, so the plan never starts; the list or the review asks it about the plan, and
-does not load while it is away; the step a rejected plan holds runs; somebody who may not decide the plan does, or by
+that service for a pass it does not give, so the plan never starts; the list or the review asks it about the plan,
+which it does not know; the step a rejected plan holds runs; somebody who may not decide the plan does, or by
 the approvals route; and a tool that is named like the plan goes out without its approval."""
 
 from __future__ import annotations
