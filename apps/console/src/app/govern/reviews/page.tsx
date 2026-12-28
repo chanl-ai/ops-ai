@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { AlertCircle, Check, CheckCircle2, Clock, Inbox, Timer, Undo2, UserPlus, Users, X } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, Clock, Inbox, Timer, Undo2, UserPlus, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
@@ -16,7 +16,7 @@ import { BulkDecisionDialog } from '@/components/reviews/bulk-decision-dialog';
 import { ReviewsPageLayout } from '@/components/reviews/reviews-page-layout';
 import { TaskDecision } from '@/components/reviews/task-decision';
 import { useReviewDecider } from '@/components/reviews/use-review-decider';
-import { BulkFieldDialog, toastBulk } from '@/components/shared/bulk';
+import { toastBulk } from '@/components/shared/bulk';
 import { DetailSheet } from '@/components/shared/detail-sheet';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
@@ -55,13 +55,14 @@ export default function AllTasksPage() {
   const list = useListParams<ReviewFilters>('title');
   const query = useReviews({ ...list.params, view });
   const { data: lookups } = useLookups();
+  const workflows = lookups?.workflows ?? [];
   // Who is deciding: the signed-in person, by name and by email (platform-recorded requests carry the email), so the
   // requester of a publish is blocked from approving it.
   const me = useCurrentPerson().ids;
   const { team } = useTeam();
   const assign = useAssignReviews();
   const bulkDecide = useBulkDecideReviews();
-  const [bulk, setBulk] = React.useState<{ kind: 'reassign' | ReviewDecision; rows: Review[] } | null>(null);
+  const [bulk, setBulk] = React.useState<{ kind: ReviewDecision; rows: Review[] } | null>(null);
   const shown = useSticky(bulk);
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -203,7 +204,7 @@ export default function AllTasksPage() {
             initialColumnVisibility={{ kind: false, confidence: false }}
             filters={[
               { column: 'risk', title: 'Risk', options: withCounts('risk', RISK_OPTIONS) },
-              { column: 'workflowId', title: 'Workflow', options: withCounts('workflowId', (lookups?.workflows ?? []).map((w) => ({ label: w.name, value: w.id }))) },
+              ...(workflows.length ? [{ column: 'workflowId', title: 'Workflow', options: withCounts('workflowId', workflows.map((w) => ({ label: w.name, value: w.id }))) }] : []),
               { column: 'kind', title: 'Type', options: withCounts('kind', KIND_OPTIONS) },
             ]}
             onColumnFiltersChange={list.onColumnFiltersChange}
@@ -230,7 +231,6 @@ export default function AllTasksPage() {
                           },
                         ),
                     },
-                    { label: 'Reassign', icon: Users, variant: 'outline', onClick: (rows) => setBulk({ kind: 'reassign', rows }) },
                     { label: 'Approve', icon: Check, variant: 'outline', onClick: (rows) => setBulk({ kind: 'approved', rows: decidable(rows) }) },
                     { label: 'Reject', icon: X, variant: 'outline', onClick: (rows) => setBulk({ kind: 'rejected', rows: decidable(rows) }) },
                     { label: 'Return', icon: Undo2, variant: 'outline', onClick: (rows) => setBulk({ kind: 'returned', rows: decidable(rows) }) },
@@ -248,32 +248,16 @@ export default function AllTasksPage() {
         </div>
       )}
 
-      <BulkFieldDialog
-        open={bulk?.kind === 'reassign'}
-        onOpenChange={(o) => !o && setBulk(null)}
-        title={`Reassign ${shown?.rows.length ?? 0} reviews`}
-        description="The new assignee gets them in Assigned to me. Their SLA clocks keep running."
-        fieldLabel="Reviewer"
-        options={lookups?.reviewers ?? []}
-        names={(shown?.rows ?? []).map((r) => `${r.id} · ${r.title}`)}
-        confirmLabel="Reassign"
-        isPending={assign.isPending}
-        onConfirm={async (assignee) => {
-          const res = await assign.mutateAsync({ ids: bulk!.rows.map((r) => r.id), assignee });
-          toastBulk(res, `Reassigned to ${assignee}:`, 'review');
-          setSelectionResetKey((k) => k + 1);
-        }}
-      />
       {decider.stepUp.dialog}
-      {shown && shown.kind !== 'reassign' && (
+      {shown && (
         <BulkDecisionDialog
-          open={!!bulk && bulk.kind !== 'reassign'}
+          open={!!bulk}
           onOpenChange={(o) => !o && setBulk(null)}
           decision={shown.kind}
           reviews={shown.rows}
           isPending={bulkDecide.isPending}
           onConfirm={async (ids, reason) => {
-            const kind = shown.kind as ReviewDecision;
+            const { kind } = shown;
             // Each chat approval is named as the list showed it.
             const approvalIds = Object.fromEntries(shown.rows.flatMap((r) => (r.approvalId && ids.includes(r.id) ? [[r.id, r.approvalId]] : [])));
             // One step-up covers the whole batch when any of it needs one.
