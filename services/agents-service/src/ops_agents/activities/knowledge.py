@@ -28,6 +28,13 @@ from ..store.tenancy import current_tenant
 
 log = get_logger("ops_agents.knowledge")
 
+# Follows what the model is told of weak passages. Every message is searched, requests included, and a model told
+# that the bases hold no answer turns down a booking it has the tool for.
+_QUESTIONS_ONLY = (
+    " This is about questions only: when the message asks you to do something, do it with your tools as you would "
+    "without this note."
+)
+
 
 @dataclass(frozen=True)
 class KbRef:
@@ -93,8 +100,7 @@ class KbService:
         skipped = cast(list[LaneSkipped], cast(Json, found.get("lanes") or {}).get("skipped") or [])
         note = search_note(found.get("noAnswer") is True, skipped, listed=bool(passages))
         # Every message is searched, so one no passage came near (a greeting) is not told that nothing answers it.
-        if note == NOTHING_ANSWERS:
-            note = ""
+        note = "" if note in ("", NOTHING_ANSWERS) else note + _QUESTIONS_ONLY
         rules = {k: BaseAnswer.of(a) for k, a in answers.items()}
         return KnowledgeFound(passages, rules, note=note, cut_short=cut_short(row["reason"] for row in skipped))
 
