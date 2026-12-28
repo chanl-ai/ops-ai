@@ -7,8 +7,10 @@ import { AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, check, chromium, consoleSignIn,
 import { JAMES, MAYA, PASSWORD, PRIYA, as, openHeldChatWrite, until } from '../../lib/workflow_ui.mjs';
 import { specBody } from '../../lib/agent_save.mjs';
 
-// Step 9 alone (the old cards), without the walk of steps 2 to 8.
+// UC721_OLD_CARDS=1: step 9 alone (the old cards), without the walk of steps 2 to 8. UC721_OLD_CARDS=chat: its chat
+// cards alone, as the member at 1440.
 const ONLY_OLD = !!process.env.UC721_OLD_CARDS;
+const ONE_CHAT = process.env.UC721_OLD_CARDS === 'chat';
 const SHOTS = evidenceDir('721', 'screens');
 mkdirSync(SHOTS, { recursive: true });
 const SAM = 's.adeyemi@harborpine.example';
@@ -298,54 +300,56 @@ await withUiStack(
 
       expectedRuns = (await ran()).length;
       // A member and an admin side by side, one width after the other.
-      for (const size of SIZES) await Promise.all([[JAMES, 'member'], [PRIYA, 'admin']].map(([email, who]) => oldChatCards(email, who, size)));
+      for (const size of ONE_CHAT ? [SIZES[0]] : SIZES) await Promise.all((ONE_CHAT ? [[JAMES, 'member']] : [[JAMES, 'member'], [PRIYA, 'admin']]).map(([email, who]) => oldChatCards(email, who, size)));
       await until(async () => (await ran()).length >= expectedRuns, 60);
       check('9 no write ran from any old chat card: only those the other window approved', (await ran()).length === expectedRuns, { runs: (await ran()).length, expectedRuns });
 
-      // Ask a reviewer: the asker gets no decision; the reviewer decides in Human Tasks.
-      const roles = (await call('GET', `${platform}/v1/roles`, P)).data;
-      const list = Array.isArray(roles) ? roles : roles?.data ?? [];
-      const reviewerRole = 'reviewer';
-      const sw = await put({ ask: true, answer: 'reviewer', reviewerRole, testAccountsNeverAsk: false });
-      check('6 the admin switches to Ask a reviewer', sw.ok, { status: sw.status, reviewerRole, roles: list.map((r) => r.id ?? r.name) });
-      await new Promise((r) => setTimeout(r, 35_000));
-      expectedRuns = (await ran()).length;
-      // The list is walked at 1440 only, while this walk's task is the one it holds.
-      await oldList(await oldTasks(SIZES[0]), SIZES[0]);
-      await oldTasks(SIZES[1]);
-      await until(async () => (await ran()).length >= expectedRuns, 60);
-      check('9 no write ran from any old task or list: only those the other window approved', (await ran()).length === expectedRuns, { runs: (await ran()).length, expectedRuns });
-      check('9 no page errors on the old pages but the refusals', oldErrors.every((e) => /status of 409/.test(e)), oldErrors.filter((e) => !/status of 409/.test(e)));
-      expected = (await ran()).length;
-      for (const size of ONLY_OLD ? [] : SIZES) {
-        const { page, thread } = await ask(JAMES, 'member', size);
-        const waiting = await page.getByTestId('approval-waiting-on').last().waitFor({ timeout: 90_000 }).then(() => true, () => false);
-        await shot(page, `reviewer-asker-${size.name}`);
-        const own = await page.getByTestId('ask-first-card').count();
-        const buttons = await page.getByRole('button', { name: /^(Allow|Deny|Approve|Reject|Allow for this chat)$/ }).count();
-        check(`7 ${size.name}: the asker is told it waits and gets no decision`, waiting && own === 0 && buttons === 0 && (await ran()).length === expected, { waiting, ownCard: own, buttons, runs: (await ran()).length });
-        if (size.name === '1440') {
-          const priya = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
-          watch(priya, 'reviewer');
-          let form;
-          try { form = await openHeldChatWrite(priya, consoleUrl, thread); } catch (e) { check('8 the reviewer opens it in Human Tasks', false, String(e).slice(0, 300)); }
-          if (form) {
-            await shot(priya, 'reviewer-human-tasks-1440');
-            const sent = priya.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 90_000 }).catch(() => undefined);
-            await form.getByRole('button', { name: /^Approve/ }).click();
-            const reauth = priya.getByRole('dialog').filter({ hasText: /Confirm it|password/i });
-            if (await reauth.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
-              await reauth.getByLabel(/password/i).first().fill(PASSWORD);
-              await reauth.getByRole('button', { name: /confirm|sign in|continue/i }).last().click();
+      if (!ONE_CHAT) {
+        // Ask a reviewer: the asker gets no decision; the reviewer decides in Human Tasks.
+        const roles = (await call('GET', `${platform}/v1/roles`, P)).data;
+        const list = Array.isArray(roles) ? roles : roles?.data ?? [];
+        const reviewerRole = 'reviewer';
+        const sw = await put({ ask: true, answer: 'reviewer', reviewerRole, testAccountsNeverAsk: false });
+        check('6 the admin switches to Ask a reviewer', sw.ok, { status: sw.status, reviewerRole, roles: list.map((r) => r.id ?? r.name) });
+        await new Promise((r) => setTimeout(r, 35_000));
+        expectedRuns = (await ran()).length;
+        // The list is walked at 1440 only, while this walk's task is the one it holds.
+        await oldList(await oldTasks(SIZES[0]), SIZES[0]);
+        await oldTasks(SIZES[1]);
+        await until(async () => (await ran()).length >= expectedRuns, 60);
+        check('9 no write ran from any old task or list: only those the other window approved', (await ran()).length === expectedRuns, { runs: (await ran()).length, expectedRuns });
+        check('9 no page errors on the old pages but the refusals', oldErrors.every((e) => /status of 409/.test(e)), oldErrors.filter((e) => !/status of 409/.test(e)));
+        expected = (await ran()).length;
+        for (const size of ONLY_OLD ? [] : SIZES) {
+          const { page, thread } = await ask(JAMES, 'member', size);
+          const waiting = await page.getByTestId('approval-waiting-on').last().waitFor({ timeout: 90_000 }).then(() => true, () => false);
+          await shot(page, `reviewer-asker-${size.name}`);
+          const own = await page.getByTestId('ask-first-card').count();
+          const buttons = await page.getByRole('button', { name: /^(Allow|Deny|Approve|Reject|Allow for this chat)$/ }).count();
+          check(`7 ${size.name}: the asker is told it waits and gets no decision`, waiting && own === 0 && buttons === 0 && (await ran()).length === expected, { waiting, ownCard: own, buttons, runs: (await ran()).length });
+          if (size.name === '1440') {
+            const priya = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
+            watch(priya, 'reviewer');
+            let form;
+            try { form = await openHeldChatWrite(priya, consoleUrl, thread); } catch (e) { check('8 the reviewer opens it in Human Tasks', false, String(e).slice(0, 300)); }
+            if (form) {
+              await shot(priya, 'reviewer-human-tasks-1440');
+              const sent = priya.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 90_000 }).catch(() => undefined);
+              await form.getByRole('button', { name: /^Approve/ }).click();
+              const reauth = priya.getByRole('dialog').filter({ hasText: /Confirm it|password/i });
+              if (await reauth.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
+                await reauth.getByLabel(/password/i).first().fill(PASSWORD);
+                await reauth.getByRole('button', { name: /confirm|sign in|continue/i }).last().click();
+              }
+              const res = await sent;
+              const rows = await until(async () => ((await ran()).length > expected ? await ran() : undefined), 60);
+              if (rows?.length > expected) expected = rows.length;
+              check('8 the reviewer approves in Human Tasks and the write runs once', res?.status() === 200 && rows?.length === expected, { status: res?.status(), runs: rows?.length });
             }
-            const res = await sent;
-            const rows = await until(async () => ((await ran()).length > expected ? await ran() : undefined), 60);
-            if (rows?.length > expected) expected = rows.length;
-            check('8 the reviewer approves in Human Tasks and the write runs once', res?.status() === 200 && rows?.length === expected, { status: res?.status(), runs: rows?.length });
+            await priya.context().close();
           }
-          await priya.context().close();
+          await page.context().close();
         }
-        await page.context().close();
       }
       check('no page errors', errors.length === 0, errors);
       check('no refused requests', failed.length === 0, failed);
