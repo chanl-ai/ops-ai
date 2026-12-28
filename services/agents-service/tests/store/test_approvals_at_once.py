@@ -1,0 +1,103 @@
+"""Approvals of one step given at the same moment, on PostgreSQL and SQL Server: two people each count only their own,
+so the step never goes on, and one person's second approval fails on the row's key."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import suppress
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+import sqlalchemy as sa
+from alembic import command
+from alembic.config import Config
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
+
+from ops_agents.store.reviews import ReviewStore, review_approvals
+from ops_agents.store.tenancy import tenant_scope
+from ops_service_kit.settings import Settings
+from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
+
+ROOT = Path(__file__).resolve().parents[2]
+ANA, BEN = "ana@bank.test", "ben@bank.test"
+# How long the first writer waits for the second. The second never comes while the first holds the step, so each test
+# lasts this long; a second writer slower than this would let a missing lock pass.
+WAIT_SECONDS = 3
+
+
+@pytest.fixture(scope="module", params=DATABASES)
+def url(request: pytest.FixtureRequest) -> Iterator[str]:
+    if request.param == "postgresql":
+        command.upgrade(Config(str(ROOT / "alembic.ini")), "head")
+        yield Settings().database_url
+        return
+    with sql_server_schema("agents", os.environ.get("OPS_MSSQL_SERVER"), os.environ.get("MSSQL_SA_PASSWORD")) as u:
+        if u is None:
+            pytest.skip(NO_SQL_SERVER)
+        yield u
+
+
+@pytest.fixture
+async def engine(url: str) -> AsyncIterator[AsyncEngine]:
+    e = create_async_engine(url)
+    yield e
+    await e.dispose()
+
+
+@pytest.fixture
+def both_reach(monkeypatch: pytest.MonkeyPatch) -> Callable[[type[sa.Delete | sa.Insert]], None]:
+    """Holds each of the first two approvals after its statement of the kind given until both have run it."""
+
+    def hold(kind: type[sa.Delete | sa.Insert]) -> None:
+        execute = AsyncConnection.execute
+        both = asyncio.Event()
+        reached = 0
+
+        async def run_then_wait(self: AsyncConnection, statement: Any, *args: Any, **kw: Any) -> Any:
+            nonlocal reached
+            done = await execute(self, statement, *args, **kw)
+            if isinstance(statement, kind) and statement.table is review_approvals:
+                reached += 1
+                if reached == 2:
+                    both.set()
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(both.wait(), WAIT_SECONDS)
+            return done
+
+        monkeypatch.setattr(AsyncConnection, "execute", run_then_wait)
+
+    return hold
+
+
+async def approve_at_once(engine: AsyncEngine, *people: str, distinct: bool) -> list[list[str] | None]:
+    store, run = ReviewStore(engine), f"run_{uuid4().hex[:12]}"
+    with tenant_scope(f"t-{uuid4().hex[:8]}"):
+        return await asyncio.gather(
+            *(store.approve(run, "pay", p, "hash", distinct=distinct, team_id="team_ops") for p in people)
+        )
+
+
+async def test_the_later_of_two_people_sees_both_approvals(
+    engine: AsyncEngine, both_reach: Callable[[type[sa.Delete | sa.Insert]], None]
+) -> None:
+    both_reach(sa.Insert)
+    found = await approve_at_once(engine, ANA, BEN, distinct=True)
+    assert sorted(len(f or []) for f in found) == [1, 2]
+    assert {ANA, BEN} in [set(f or []) for f in found]
+
+
+@pytest.mark.parametrize(("distinct", "second"), [(False, [ANA]), (True, None)], ids=["one-needed", "two-needed"])
+async def test_one_person_approving_twice_counts_once(
+    engine: AsyncEngine,
+    both_reach: Callable[[type[sa.Delete | sa.Insert]], None],
+    distinct: bool,
+    second: list[str] | None,
+) -> None:
+    both_reach(sa.Delete)
+    found = await approve_at_once(engine, ANA, ANA, distinct=distinct)
+    assert [ANA] in found
+    assert found.count(second) == (1 if distinct else 2)
