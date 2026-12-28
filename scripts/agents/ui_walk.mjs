@@ -239,7 +239,10 @@ export function sharedChecks(opts) {
   // button that is itself a list row (the Item primitive) opens its record and is named by the record's title, so it is
   // none either; a button inside a row is still judged. A plain Retry also reloads a page that failed to load, so only
   // "Retry failed" counts as a write.
-  if (opts.member && !shell) {
+  // Decision D51 (docs/architecture/roles-and-permissions.md): whoever holds `files.create` changes document types, the
+  // walk's member included, so the edit page offers them its writes.
+  const memberWrites = /^\/data\/document-types\/[^/]+\/edit$/.test(location.pathname);
+  if (opts.member && !shell && !memberWrites) {
     const write = /^(new|create|add|delete|remove|publish|invite|import|run|start run|save|sync now|full resync|resume|activate|refresh index|retry failed)\b/i;
     const isTab = (el) => el.matches('[role=tab]');
     const isRow = (el) => el.matches('[data-slot="item"]');
