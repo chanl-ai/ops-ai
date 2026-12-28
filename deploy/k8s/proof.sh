@@ -26,7 +26,8 @@ cleanup() {
 }
 trap cleanup EXIT
 
-IMAGES="platform agents tools models kb files documents converter runner opa proxy console"
+# Every release image but db-scripts, which only holds files for a DBA.
+IMAGES=$(sh "$ROOT/deploy/release/images.sh" --list | sed 's/ db-scripts//')
 REF=${REF:-HEAD}
 SRC=$ROOT
 if git -C "$ROOT" rev-parse --verify -q "$REF" >/dev/null; then
