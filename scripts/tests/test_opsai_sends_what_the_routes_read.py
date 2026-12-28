@@ -100,6 +100,8 @@ def writes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[httpx.Reques
     monkeypatch.setenv("OPS_TEAM", "team_1")
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.chdir(tmp_path)
+    (tmp_path / "agent.yaml").write_text("apiVersion: ops.ai/v2\nname: Clerk\n")
+    (tmp_path / "sections.yaml").write_text("sections: [{id: role, kind: custom, label: Role, presets: []}]\n")
     return sent
 
 
@@ -110,6 +112,10 @@ workflows publish wf_1 --note Ready
 workflows run wf_1 --input {"period":"May"}
 workflows retry run_1
 agents update agt_1 --name Clerk
+agents validate agent.yaml
+agents diff agt_1 --file agent.yaml
+agents draft Answers
+agents sections-apply sections.yaml
 agents publish agt_1 --note Ready --no-eval
 agents pause agt_1
 agents test agt_1 --message Hello
@@ -125,6 +131,7 @@ kb push src_1 --name terms --title Terms --text Net-30
 kb add-text kb_1 --title Terms --text Net-30
 kb sync src_1
 kb sync src_1 --full
+kb sync kb_1
 kb search kb_1 terms
 apps add-tool app_1 get_entry
 apps default app_1 acc_1
