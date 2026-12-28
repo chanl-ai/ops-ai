@@ -92,7 +92,7 @@ of a shape, a status code or a path is never made.
 Why: generated clients in the field still call the old shape.
 
 Today: `scripts/api_break.py`, in `make checks`, compares each service's committed `openapi.json` with the newest
-release tag's (routes, fields, allowed values, status codes; not operations marked `internal`). The breaks that were
+release tag of the branch's line (`deploy/release/version`) or an earlier one (routes, fields, allowed values, status codes; not operations marked `internal`). The breaks that were
 already there are in `config/api-breaks.txt`, each with its reason.
 
 Pattern (`packages/ops_service_kit/src/ops_service_kit/http.py:78`): `operation_id` is `<tag>_<handler>`, so a path

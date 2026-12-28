@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fails when a committed services/*/openapi.json no longer takes or answers what the newest release did (AP5).
 
-    python3 scripts/api_break.py            compare with the newest vX.Y.Z tag (part of `make checks`)
+    python3 scripts/api_break.py            compare with the newest vX.Y.Z tag of this line (part of `make checks`)
 
 A removed route, property, allowed value or status code, a property a request now has to send and an answer that may
 now be null or another type are breaks. An added optional property, route or allowed value is not; new values an answer
@@ -26,6 +26,8 @@ from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[1]
 LIST = ROOT / "config" / "api-breaks.txt"
+# The release the checked-out branch builds: a hotfix branch of an older line carries that line's number.
+VERSION_FILE = "deploy/release/version"
 INSTALL = ROOT / "scripts" / "install-oasdiff.sh"
 RELEASE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
 # Where oasdiff's own level differs from the rule above. `err` is a break, `info` passes; a warning counts as a break.
@@ -68,15 +70,21 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def release_tag(repo: Path) -> str:
-    """The newest final release: a `vX.Y.Z` tag, by its numbers. Dated tags and release candidates are not one."""
-    found = [(tuple(map(int, m.groups())), m.string) for t in _git(repo, "tag").split() if (m := RELEASE.fullmatch(t))]
+    """The newest final release of this branch's line or an earlier one: a `vX.Y.Z` tag, by its numbers, no newer in
+    major and minor than deploy/release/version (without that file, any). Dated tags and release candidates are none."""
     # A dated tag such as v2026-11-11.3 does not have this shape, so it cannot be mistaken for a version.
+    found = [(_number(tag), tag) for tag in _git(repo, "tag").split() if _number(tag)]
     if not found:
         raise SystemExit(
             "api-breaks: no release tag (vX.Y.Z) here, so there is nothing to compare with. Run `git fetch --tags` "
             "(`git fetch --tags --unshallow` in a shallow clone)."
         )
-    return max(found)[1]
+    version = repo / VERSION_FILE
+    line = _number(f"v{version.read_text().strip()}")[:2] if version.is_file() else ()
+    ours = [(number, tag) for number, tag in found if not line or number[:2] <= line]
+    if not ours:
+        raise SystemExit(f"api-breaks: no release tag up to {line[0]}.{line[1]}, the line {VERSION_FILE} names")
+    return max(ours)[1]
 
 
 def _plain(node: Any, named: Doc, inside: tuple[str, ...] = ()) -> Any:

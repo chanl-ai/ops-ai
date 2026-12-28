@@ -241,3 +241,22 @@ def test_an_older_line_excuses_through_the_hotfixes_of_its_release_and_no_furthe
     assert api_break.problems([], line, "v2.0.0") == []
     assert api_break.spent(line, "v2.0.0") == [what]
     assert api_break.problems([], line, "v1.3.0") != []
+
+
+def test_a_branch_of_an_older_line_is_compared_with_that_lines_release(tmp_path: Path) -> None:
+    """A 1.3 hotfix after 2.0.0 is out: everything new in 2.0 would read as removed."""
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "one")
+    for tag in ("v1.3.0", "v1.3.1", "v2.0.0", "v2.0.1"):
+        _git(tmp_path, "tag", tag)
+    version = tmp_path / "deploy/release/version"
+    version.parent.mkdir(parents=True)
+
+    for says, compared in (("1.3.2", "v1.3.1"), ("2.0.0", "v2.0.1"), ("2.1.0", "v2.0.1"), ("1.2.0", None)):
+        version.write_text(f"{says}\n")
+        if compared:
+            assert api_break.release_tag(tmp_path) == compared, says
+        else:
+            with pytest.raises(SystemExit) as none:
+                api_break.release_tag(tmp_path)
+            assert "1.2" in str(none.value)
