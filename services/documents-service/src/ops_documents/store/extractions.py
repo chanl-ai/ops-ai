@@ -580,7 +580,9 @@ class ExtractionsStore(Store):
         if type_id is not None:
             where.append(extractions.c.type_id == type_id)
         recent = (
-            sa.select(extractions.c.input_tokens, extractions.c.output_tokens, extractions.c.result)
+            sa.select(
+                extractions.c.finished_at, extractions.c.input_tokens, extractions.c.output_tokens, extractions.c.result
+            )
             .where(*where, team_visible(extractions))
             .order_by(extractions.c.finished_at.desc())
             .limit(READS_LOOKED_AT)
@@ -588,6 +590,7 @@ class ExtractionsStore(Store):
         )
         level = json_named_text(recent.c.result, "readingTier")
         query = sa.select(recent.c.input_tokens, recent.c.output_tokens, level.label("level"))
+        query = query.order_by(recent.c.finished_at.desc())
         reads: dict[str | None, list[tuple[int, int]]] = {}
         async with self.tx() as c:
             for r in await c.execute(query):
