@@ -22,6 +22,7 @@ from ops_agents.api.sweeper import recover
 from ops_agents.store.base import metadata
 from ops_agents.store.reviews import review_approvals
 from ops_engine.store.tables import metadata as engine_metadata
+from ops_service_kit.errors import ServiceUnavailable
 from ops_service_kit.settings import Settings
 from tests.conftest import FakeGraphModels, decide, fixture_knowledge, last_run, scripted_model, sse_events, step_up
 
@@ -140,7 +141,10 @@ async def test_crash_after_the_gateway_sent_replays_instead_of_sending_again(
     assert [r.effect for r in rows] == [True, False]
 
 
-async def test_a_two_approver_write_needs_a_second_person(runtime: httpx.AsyncClient) -> None:
+async def test_a_two_approver_write_needs_a_second_person(
+    apps: tuple[httpx.AsyncClient, FastAPI], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime, app = apps
     tid = await new_thread(runtime, "agent_wrapper")
     message = "Place a 24-hour hold on wire W-88213, the payee was added this morning."
     events = await run(runtime, tid, {"input": {"agent_id": "ag_fraud", "message": message}})
@@ -158,9 +162,23 @@ async def test_a_two_approver_write_needs_a_second_person(runtime: httpx.AsyncCl
         f"/v1/threads/{tid}/approvals", json={"stepUpToken": mine}, headers={"X-Dev-User": lee}
     )
     assert borrowed.status_code == 422 and "subject" in borrowed.json()["error"]["message"]
-    second = await runtime.post(
-        f"/v1/threads/{tid}/approvals", json={"stepUpToken": await step_up(runtime, lee)}, headers={"X-Dev-User": lee}
-    )
+    # The gateway is away when the second approval is recorded: Lee tries again and gets the token.
+    approvals = app.state.runtime.approvals
+    ask, asked = approvals.approval, 0
+
+    async def away_once(*args: Any) -> str:
+        nonlocal asked
+        asked += 1
+        if asked == 1:
+            raise ServiceUnavailable("The tool gateway did not answer.")
+        return str(await ask(*args))
+
+    monkeypatch.setattr(approvals, "approval", away_once)
+    lees: dict[str, Any] = {"json": {"stepUpToken": await step_up(runtime, lee)}, "headers": {"X-Dev-User": lee}}
+    failed = await runtime.post(f"/v1/threads/{tid}/approvals", **lees)
+    assert failed.status_code == 503, failed.text
+    second = await runtime.post(f"/v1/threads/{tid}/approvals", **lees)
+    assert second.status_code == 200, second.text
     data = second.json()["data"]
     assert data["approvers"] == ["j.richardson@harborpine.example", "lee@harborpine.example"]
     assert data["approvalToken"]

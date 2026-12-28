@@ -106,7 +106,7 @@ async def record_approval(
     # of this exact input count: an approval of an earlier draft of the call is not one of these.
     step, tool = cast(str, call["step"]), cast(str, call["tool"])
     found = await ReviewStore(graph_store(rt).engine).approve(
-        thread_id, step, approver.email, digest, distinct=policy.approvers > 1
+        thread_id, step, approver.email, digest, needed=policy.approvers
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")

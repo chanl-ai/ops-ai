@@ -16,6 +16,7 @@ from ops_agents.api.tool_access import WritePolicy
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store import RunStore
+from ops_service_kit.errors import ServiceUnavailable
 from tests.api.test_action_roles import REVIEWER
 from tests.api.test_agent_registry import _app  # pyright: ignore[reportPrivateUsage]
 from tests.api.test_case_page import _linked_run, data, typed_case  # pyright: ignore[reportPrivateUsage]
@@ -25,7 +26,7 @@ from tests.api.test_write_approval_policy import (
     drafted,
     person,
 )
-from tests.engine.test_lifecycle_rights import TENANT, VIEWER
+from tests.engine.test_lifecycle_rights import ADMIN, TENANT, VIEWER
 
 RIGHTS = ("canAssign", "canReassign", "canReturn")
 
@@ -84,6 +85,28 @@ async def test_a_workflow_steps_approvals_are_read_and_the_reader_is_told_they_a
     assert (review["approvalsNeeded"], review["viewerApproved"]) == (2, True), review
     [row] = [r for r in data(await c.get("/reviews", headers=REVIEWER))["data"] if r["id"] == review["id"]]
     assert (row["approvalsNeeded"], row["viewerApproved"]) == (2, True), row
+
+
+async def test_the_last_approver_can_approve_again_when_the_decision_was_not_queued(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(engine_reviews, "policy_of", _policy(2))
+    c, _ = stack
+    run, _ = await _held(stack)
+    url, approved = f"/reviews/{run}/decision", {"decision": "approved"}
+    assert (await c.post(url, json=approved, headers=REVIEWER)).status_code == 200
+    queue = engine_reviews.enqueue_resume
+
+    async def away(*_: Any) -> Any:
+        raise ServiceUnavailable("The database did not answer.")
+
+    monkeypatch.setattr(engine_reviews, "enqueue_resume", away)
+    assert (await c.post(url, json=approved, headers=ADMIN)).status_code == 503
+    monkeypatch.setattr(engine_reviews, "enqueue_resume", queue)
+    again = await c.post(url, json=approved, headers=ADMIN)
+    assert again.status_code == 200, again.text
+    assert data(again)["status"] == "approved", again.text
 
 
 async def test_assign_reassign_and_return_are_offered_exactly_when_their_routes_accept_them(

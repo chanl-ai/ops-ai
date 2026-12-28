@@ -1716,7 +1716,7 @@ async def _approve_call(
         require_step_up(rt, approver.email, step_up_token)
     digest = input_hash(call["input"])
     found = await ReviewStore(rt.db).approve(
-        run_id, str(call["step"]), approver.email, digest, distinct=policy.approvers > 1, team_id=team_id
+        run_id, str(call["step"]), approver.email, digest, needed=policy.approvers, team_id=team_id
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")
