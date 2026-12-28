@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Agents finish a reply the same way after an approval",
+  "description": "When a reply waits for an approval and then goes on, the agent follows the same instructions as before the wait.",
+  "tag": "fix"
+}

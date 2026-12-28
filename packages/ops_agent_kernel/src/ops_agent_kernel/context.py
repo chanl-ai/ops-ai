@@ -98,6 +98,15 @@ def _said(m: TranscriptMessage) -> str:
     return f"{m.role}:{m.content}" + (json.dumps(calls, default=str) if calls else "")
 
 
+def instructions_for(settings: AgentSettings, variables: dict[str, str], today: str | None = None) -> str:
+    """The instructions every request of a turn starts with, also of one that goes on after a review."""
+    stable = [f.text for f in settings.instructions if f.stable]
+    volatile = [_fill(f.text, variables) for f in settings.instructions if not f.stable]
+    # The date is last, so the text before it stays the same from one day to the next and is read from the
+    # provider's cache.
+    return "\n\n".join([*stable, PLATFORM_RULES, *volatile, *([today] if today else [])])
+
+
 def assemble(
     *,
     settings: AgentSettings,
@@ -109,11 +118,7 @@ def assemble(
     attachments: Sequence[AttachedFile] = (),
     today: str | None = None,
 ) -> AssembledContext:
-    stable = [f.text for f in settings.instructions if f.stable]
-    volatile = [_fill(f.text, variables) for f in settings.instructions if not f.stable]
-    # The date is last, so the text before it stays the same from one day to the next and is read from the
-    # provider's cache.
-    system_prompt = "\n\n".join([*stable, PLATFORM_RULES, *volatile, *([today] if today else [])])
+    system_prompt = instructions_for(settings, variables, today)
     history = [said for at, m in enumerate(transcript) for said in _messages(at, m)]
     attached = [p for p in passages if p.kb_id == ATTACHMENT_KB]
     found = [p for p in passages if p.kb_id != ATTACHMENT_KB]

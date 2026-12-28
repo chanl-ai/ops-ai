@@ -44,7 +44,7 @@ from . import (
 from . import ask as asking
 from . import plan as planner
 from . import skills as skillset
-from .context import UnknownVariableError, assemble
+from .context import UnknownVariableError, assemble, instructions_for
 from .events import (
     CitationsReady,
     Interrupted,
@@ -2104,8 +2104,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     before = 0
     try:
         if req.resume:
-            stable = [f.text for f in req.settings.instructions if f.stable]
-            system_prompt = "\n\n".join([*stable, *([req.today] if req.today else [])])
+            system_prompt = instructions_for(req.settings, req.variables, req.today)
         else:
             # Attached files' pages come first: they are what the person asked about, numbered before knowledge.
             passages = list(req.attached)
