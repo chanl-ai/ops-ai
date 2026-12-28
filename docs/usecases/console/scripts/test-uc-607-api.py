@@ -1,4 +1,4 @@
-"""uc-607, api layer: docs/usecases/console/connect-apps.md, stories S9-S10 (steps 20-23).
+"""uc-607, api layer: docs/usecases/console/connect-apps.md, stories S9-S10 (steps 20, 22, 23, 28 and 36).
 
 The Apps stack of docs/usecases/lib/apps_walk.py: platform-service with the seed's own roles, tools-service with the
 nine test plugins installed, and the fake system. The steps call the Apps API
@@ -32,7 +32,7 @@ with apps_stack({"OPS_CONSOLE_URL": "https://console.acme.test"}) as w:
         (listed.status_code, kinds),
     )
 
-    # 21. A key saved at turn-on is not a sign-in: the app reads Connected only once its test has passed.
+    # 36. A key saved at turn-on is not a sign-in: the app reads Connected only once its test has passed.
     def status() -> str | None:
         r = w.kept(w.gw.get("/v1/apps", params={"ids": APP}, headers=w.who["admin"]))
         # The card's state says Connected; its status is the account record's own word.
@@ -43,7 +43,7 @@ with apps_stack({"OPS_CONSOLE_URL": "https://console.acme.test"}) as w:
     health = w.test("admin", APP, account)
     after = status()
     check(
-        "21 the app turned on with a key is not connected before its test passes, and connected after",
+        "36 the app turned on with a key is not connected before its test passes, and connected after",
         account != "con_missing" and before != "connected" and health.get("status") == "ok" and after == "connected",
         (target("S1 and D2"), {"before": before, "health": health, "after": after}),
     )

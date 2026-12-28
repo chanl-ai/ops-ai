@@ -39,16 +39,16 @@ Ops AI's own app for the person desk, its secret sealed by the account admin) an
 | 3 | She presses Test with my account: `POST /v1/apps/{app_id}/accounts/{id}/test-credential` gives a sign-in address, she allows as harbor.ops, and the state and code that come back go to `POST /v1/sign-ins/complete` | The address names client `multi-app`, not Ops AI's `multi-zoom`; the second call answers `ok` as harbor.ops |
 | 4 | James sets the credential | 403 |
 | 5 | Priya saves a secret `DESK_WEBHOOK` in Secrets and lists Secrets | The secret listed with no value; nothing named for the app's client or a person's sign-in |
-| 6 | Through the SDK, Priya calls `ops.credentials.set(app, client_id=…, client_secret=…)` | The environment holds client `multi-app`, Ops AI's app no longer used; no secret in the answer |
-| 7 | Priya runs `opsai apps credential set plugin:test.person --client-id multi-app --client-secret -` with the secret on standard input | Exit 0; the environment holds client `multi-app`; the secret in no output |
+| 6 | Through the SDK, Priya calls `ops.credentials.create(app, client_id=…, client_secret=…)`, then `ops.credentials.set(app, id)` with its id | The team account holds client `multi-app`, Ops AI's app no longer used; no secret in the answer |
+| 7 | Priya runs `opsai apps credential set plugin:test.person --client-id multi-app --client-secret -` with the secret on standard input | Exit 0; the team account holds client `multi-app`; the secret in no output |
 | 8 | The console steps (Connected apps › Credentials: App credentials, Test with my account, Secrets) | Written by the console builder with task U4 |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| api | `tools-service/scripts/test-uc-615-api.py` | target: step 3 waits on P1 (test-credential) |
-| sdk | `tools-service/scripts/test-uc-615-sdk.py` | target: waits on K1 |
+| api | `tools-service/scripts/test-uc-615-api.py` | passing |
+| sdk | `tools-service/scripts/test-uc-615-sdk.py` | passing |
 | cli | `tools-service/scripts/test-uc-615-cli.py` | target: waits on L1 |
 | ui | not written | console builder, U4 |
 

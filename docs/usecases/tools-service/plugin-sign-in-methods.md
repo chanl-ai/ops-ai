@@ -53,7 +53,7 @@ Service: `tools-service` with platform-service. Layers: api, sdk, cli, ui. Guide
 | 30 | Ravi (viewer) connects his own account on the person desk from the app page (`POST /v1/apps/{app_id}/accounts/{id}/sign-in`, then `POST /v1/sign-ins/complete`) and reads `GET /v1/me/accounts` | 200; his row reads connected, account ravi.person |
 | 31 | A run Priya started calls the person desk's read tool; she opens the connect link from the refusal (`POST /v1/connect-links/sign-in`), signs in, and the run calls again | `CONNECTION_NOT_LINKED` with a link; the link opens 200; the second call reads as priya.person |
 | 34 | Maya gives her key, lists her accounts and removes it through the SDK (`ops.accounts.set_key`, `ops.accounts.mine`, `ops.accounts.remove`) | The SDK's list equals `GET /v1/me/accounts`; connected, then not; the key in no answer |
-| 35 | James runs `ops accounts key plugin:test.person-key --key -` with the key on standard input, `ops accounts list` and `ops accounts remove plugin:test.person-key` | Each exits 0; listed connected; the key in no output |
+| 35 | James runs `opsai accounts key plugin:test.person-key --key -` with the key on standard input, `opsai accounts list` and `opsai accounts remove plugin:test.person-key` | Each exits 0; listed connected; the key in no output |
 | 36 | The console steps for group C (My connections with Reconnect and Disconnect, the chat card's words) | Written by the console builder with tasks U1 and U3; steps 16-22 stay until then |
 | 22 | Maya asks the agent holding the person-key plugin's read tool for record rec-1042 in chat and types her key into the card | The card asks for her key, not a sign-in; the chat goes on with the record read as maya; the key is nowhere on the page |
 
