@@ -8,7 +8,7 @@ import { ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { AppCredentialPicker } from '@/components/connections/app-credential-picker';
-import { addAuthConfigFirst } from '@/lib/app-state';
+import { addAuthConfigFirst, LOADS_KNOWLEDGE } from '@/lib/app-state';
 import { credentialHref } from '@/components/connections/credential-display';
 import { appHref } from '@/components/connections/systems-grid';
 import { useSignInWindow } from '@/components/connections/sign-in';
@@ -221,7 +221,7 @@ export function ConnectWindow({
   /** After a turn-on is saved: the assistant's read tools when asked for, then what is now true. */
   const finishTurnOn = async (accountId: string) => {
     let assistant: { state: string; agentName: string } | undefined;
-    if (giveAssistant) {
+    if (giveAssistant && !card.knowledgeOnly) {
       try {
         const given = await give.mutateAsync(card.moduleIds);
         assistant = { state: given.state, agentName: given.agentName };
@@ -230,7 +230,7 @@ export function ConnectWindow({
       }
     }
     setWaiting(false);
-    setDone({ accountId, added: added.current, assistant, whose });
+    setDone({ accountId, added: added.current, knowledgeOnly: card.knowledgeOnly, assistant, whose });
   };
 
   /** The optional sign-in once the app is on: the admin's own account when each person signs in, else the team's
@@ -469,7 +469,7 @@ export function ConnectWindow({
           </div>
         )}
 
-        {turningOn && (
+        {turningOn && !card.knowledgeOnly && (
           <label className="flex items-start gap-2">
             <Checkbox checked={giveAssistant} onCheckedChange={(v) => setGiveAssistant(v === true)} className="mt-0.5" data-testid="connect-window-assistant" />
             <span className="grid gap-1">
@@ -548,6 +548,7 @@ function orgOf(page: { accounts?: { default?: boolean; signInValues?: { kind: st
 interface TurnOnResult {
   accountId?: string;
   added: number;
+  knowledgeOnly?: boolean;
   assistant?: { state: string; agentName: string };
   whose: SignIn;
   account?: string;
@@ -572,13 +573,12 @@ function TurnedOn({ name, team, done, org }: { name: string; team: string; done:
       <AlertDescription className="flex flex-col gap-1">
         <span>
           {done.account && org ? `Org ${org}. ` : ''}
-          {tools}
-          {assistant}; write tools wait on the Tools tab.
+          {done.knowledgeOnly ? LOADS_KNOWLEDGE : `${tools}${assistant}; write tools wait on the Tools tab.`}
         </span>
         {done.whose !== 'team' && <span data-testid="connect-window-members">Members connect their own account from Connectors › Mine.</span>}
         {done.account ? (
           <span>{`Connected as ${done.account}.`}</span>
-        ) : done.whose === 'team' ? (
+        ) : done.whose === 'team' && !done.knowledgeOnly ? (
           <span>{`Tools run as the team’s ${name} account once someone connects it.`}</span>
         ) : null}
       </AlertDescription>

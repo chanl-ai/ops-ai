@@ -23,9 +23,11 @@ from ops_store.isolation import Isolation
 from ..store.events import EventLog
 from ..store.graphs import GraphStore, ThreadRow
 from ..store.leases import Heartbeat, Leases
+from ..store.reviews import ReviewStore
 from .agent_input import as_recorded, is_agent_graph, sent_to_agent
 from .deps import Runtime
 from .event_log import designed_type
+from .option_inputs import held_steps
 from .run_person import running_for
 
 log = get_logger("ops_agents.api.runs")
@@ -341,7 +343,13 @@ async def _execute(
             async for e in stream(None, stop_for_route=False):
                 yield e
         after = await graph.aget_state(config(thread_id))
-        status = "interrupted" if pending(after) else "done"
+        waiting = pending(after)
+        status = "interrupted" if waiting else "done"
+        if waiting and (steps := held_steps(cast(Json, waiting[0]["payload"]))):
+            # Each round is approved on its own. A time limit asks again inside the same step, which writes no
+            # checkpoint, so that round has no time of its own to start from.
+            asked_at = None if kind == "timer" else after.created_at
+            await ReviewStore(store.engine).start_over(thread_id, steps, asked_at=asked_at)
         yield event("end", data={"status": status})
     except (LeaseLostError, LeaseSupersededError) as e:
         status = "lease_lost"

@@ -54,7 +54,7 @@ async def seed(engine: AsyncEngine, tenant: str) -> str:
         await EventLog(engine).append(thread_id=thread_id, team_id="team_a", run_id=None, type_="started")
         reviews = ReviewStore(engine)
         await reviews.record_decision(thread_id, "d1", decision="approved", reason=None, by="x", review={})
-        await reviews.approve(thread_id, "step", "x", "h", distinct=False)
+        await reviews.approve(thread_id, "step", "x", "h", needed=1)
     return thread_id
 
 

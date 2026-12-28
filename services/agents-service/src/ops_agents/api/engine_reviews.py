@@ -1719,11 +1719,14 @@ async def decide(
     await _check_decider(rt, approver, run, [call] if call is not None else held_calls(json_object(paused)))
     resume["by"] = approver.email
     policy = await _approval_policy(rt, approver, call, step_up_token) if call is not None else None
+    # Every review step records when it opened. For one that did not, the run's last change stands in: its round
+    # starts with no approvals, keeps those given since, and starts over if the run is recorded as waiting again.
+    opened = str(paused.get("openedAt") or run["updated_at"])
 
     async def confirm(c: AsyncConnection) -> Json | None:
         if call is None or policy is None:
             return json_object(resume)
-        approval = await _approve_call(c, rt, run, call, policy, by=approver.email)
+        approval = await _approve_call(c, rt, run, call, policy, by=approver.email, opened=opened)
         # A reference to the recorded approvals, never the token: the worker mints the token from them when it calls
         # the gateway, so no token is stored in the queue, the journal or a run's detail.
         return None if approval is None else json_object({**resume, "approval": approval})
@@ -1777,14 +1780,21 @@ async def _approval_policy(rt: Runtime, approver: Principal, call: Json, step_up
 
 
 async def _approve_call(
-    c: AsyncConnection, rt: Runtime, run: Json, call: Json, policy: WritePolicy, *, by: str
+    c: AsyncConnection, rt: Runtime, run: Json, call: Json, policy: WritePolicy, *, by: str, opened: str
 ) -> Approval | None:
     """Records the approval of `call` `by` a person in the run's team, in the decision's own transaction, and
     returns the approval reference ({step, inputHash, approvers}) once as many distinct people as its policy names have
-    approved this exact input; None while more are needed."""
+    approved this exact input since the review `opened`; None while more are needed."""
     digest = input_hash(call["input"])
     found = await ReviewStore(rt.db).approve_in(
-        c, str(run["id"]), str(call["step"]), by, digest, distinct=policy.approvers > 1, team_id=str(run["team_id"])
+        c,
+        str(run["id"]),
+        str(call["step"]),
+        by,
+        digest,
+        needed=policy.approvers,
+        team_id=str(run["team_id"]),
+        asked_at=opened,
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")

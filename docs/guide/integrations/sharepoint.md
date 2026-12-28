@@ -45,7 +45,7 @@ them with the file cited. After that, each sync fetches only what was added, cha
 | Kind | What |
 |---|---|
 | Knowledge source | The files in the sites and libraries you pick. Later syncs fetch only what was added, changed or deleted |
-| Read tools | List files, read one file, list the changes since the last sync, and find sites and their libraries |
+| Loading tools | List files, read one file, list the changes since the last sync, and find sites and their libraries. For syncs, previews and pickers; nobody is offered them for an agent or a workflow |
 
 ## Source options
 

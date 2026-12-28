@@ -67,6 +67,7 @@ from .engine_host import (
     RunReviews,
     ThreadLeases,
     assisted_reviews,
+    rounds,
 )
 from .engine_resume import resume_link
 from .engine_runs import WorkflowStarts
@@ -206,6 +207,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             enter_run=enter_run,
             review_hours=review_sla.hours if review_sla is not None else None,
             remind=reminders(db),
+            review_opened=rounds(db),
             turn=take_over(rt) if chats else None,
             end_turn=end_late(rt) if chats else None,
             turn_limit_s=settings.turn_deadline_seconds,
