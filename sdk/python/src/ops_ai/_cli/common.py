@@ -23,7 +23,6 @@ from ops_ai import OpsAI
 from ops_ai._config import Session, profile_values
 from ops_ai._io import load_data
 from ops_ai._tools import ToolRefused
-from ops_ai._transport import REFRESH_PATH
 from ops_ai.errors import EXIT_CODES, NotFound, OpsError, PublishBlocked, RunFailed
 
 from . import done
@@ -337,8 +336,7 @@ def _unanswered(exc: httpx.TransportError) -> str:
     if not isinstance(exc, UNFINISHED) or isinstance(exc, httpx.PoolTimeout):
         return cause
     said = f"{address} did not finish answering ({cause.rstrip('.')})."
-    # A renewal changes nothing but the sign-in, and the call it was for was turned away before it did anything.
-    if request.method == "GET" or request.url.path.endswith(REFRESH_PATH):
+    if not done.changes(request):
         return f"{said} {again}".rstrip()
     return f"{said} {done.MAY_HAVE}"
 

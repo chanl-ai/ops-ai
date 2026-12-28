@@ -333,6 +333,19 @@ def test_a_command_stopped_while_a_change_waits_for_its_answer_says_it_may_have_
 
 
 @pytest.mark.usefixtures("signed_in_by_key")
+def test_a_command_stopped_while_the_answer_to_a_change_is_read_says_it_may_have_gone_through(
+    capsys: pytest.CaptureFixture[str], answers: Any
+) -> None:
+    def stopped() -> Iterator[bytes]:
+        yield b'{"success": true, "data": '
+        raise KeyboardInterrupt
+
+    answers(0, httpx.Response(200, headers={"content-type": "application/json"}, content=stopped()))
+    said = _broke(capsys, ["runs", "start", "wf_1", "--live"], code=130)
+    assert said.startswith("Stopped. The change may have gone through. Check it"), said
+
+
+@pytest.mark.usefixtures("signed_in_by_key")
 def test_a_reply_that_ended_in_an_error_names_the_new_conversation_in_a_quiet_command(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -405,10 +418,29 @@ def test_a_command_says_nothing_of_what_the_one_before_it_did(capsys: pytest.Cap
     assert _broke(capsys, READ, code=4).splitlines() == ["unavailable: Not now."]
 
 
-@pytest.mark.usefixtures("signed_in_by_key", "breaks_after_a_write")
-def test_a_check_that_changes_nothing_is_no_reason_to_warn(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+@pytest.mark.usefixtures("signed_in_by_key")
+@pytest.mark.parametrize(
+    "command",
+    [
+        ["workflows", "plan", "FILE"],
+        ["workflows", "validate", "FILE"],
+        ["kb", "search", "kb_1", "refunds"],
+        ["kb", "scopes", "--plugin", "p", "--source", "s"],
+        ["login", "--email", "ann@example.com", "--password-stdin"],
+    ],
+)
+def test_a_post_that_only_asks_and_gets_no_answer_is_no_reason_to_warn(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    answering: Any,
+    command: list[str],
+    tmp_path: Path,
+) -> None:
     (tmp_path / "workflow.yaml").write_text("id: wf_1\nname: One\nnodes: []\n")
-    assert "Try again" in _said(capsys, ["workflows", "plan", str(tmp_path / "workflow.yaml")])
+    monkeypatch.setattr("sys.stdin", types.SimpleNamespace(readline=lambda: "pw-123\n"))
+    answering(httpx.ReadTimeout, "the line broke")
+    said = _said(capsys, [str(tmp_path / "workflow.yaml") if word == "FILE" else word for word in command])
+    assert "may have" not in said and "Try again" in said, said
 
 
 @pytest.mark.usefixtures("signed_in_by_key")

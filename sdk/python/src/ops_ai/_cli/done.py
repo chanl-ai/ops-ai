@@ -67,19 +67,25 @@ def watch(ops: OpsAI) -> OpsAI:
     return ops
 
 
-def _changes(request: httpx.Request) -> bool:
+def changes(request: httpx.Request) -> bool:
+    """Whether a request changes something, by its method and route: a POST that only asks does not."""
     return request.method != "GET" and not (request.method == "POST" and ONLY_ASK.search(request.url.path))
 
 
 def _send(request: httpx.Request) -> None:
-    _sent[:] = [request] if _changes(request) else []
+    _sent[:] = [request] if changes(request) else []
 
 
 def _keep(response: httpx.Response) -> None:
+    # Ctrl-C while the answer is read leaves the change waiting: until it is recorded, nobody can say what was done.
+    _record(response)
     _sent.clear()
+
+
+def _record(response: httpx.Response) -> None:
     request = response.request
     path = request.url.path
-    if not response.is_success or not _changes(request):
+    if not response.is_success or not changes(request):
         return
     for route, kind, field in ROUTES if request.method != "DELETE" else ():
         if (hit := route.search(path)) and (found := _answered(response, field) if field else hit[1]):
