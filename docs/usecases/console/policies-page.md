@@ -4,7 +4,7 @@ Status: current. Id: `uc-170`. Service: `console`. Layers: ui.
 
 The console's Govern > Policies (`/govern/policies`) lists the workspace policies from
 `GET /v1/policies` whose `shownOn` is `policies`, one card each with its effect line and its choices, and saves one with `PUT /v1/policies/{key}`.
-Whether the person may change them comes from `GET /v1/me/permissions` (for most settings.manage, held in the Security
+Whether the person may change them comes from `GET /v1/me` (for most settings.manage, held in the Security
 team or in every team), not from a role named in the console. Without platform-service the page draws sample policies and says so.
 
 ## Preconditions

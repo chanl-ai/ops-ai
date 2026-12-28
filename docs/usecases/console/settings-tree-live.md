@@ -4,7 +4,7 @@ Status: current. Id: `uc-152`. Service: `console`. Layers: ui.
 
 The settings pages move to one tree a page at a time. Inside settings the app sidebar is replaced by the settings sidebar (back arrow, Find, Workspace,
 Team and Govern groups, My account at the foot); a moved page answers at its new route and its old route redirects.
-Policies stay on their current page until `GET` and `PUT /v1/policies` exist.
+Workspace policies are read and changed at `/govern/policies` (`uc-170`), which the same sidebar lists.
 
 ## Preconditions
 
