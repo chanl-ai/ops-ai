@@ -264,7 +264,7 @@ caller's `limit` only caps it (`service.py:2850-2866`).
 | Fusion | Reciprocal rank, k = 60, weighted toward meaning; a lane that returned nothing is not fused | Weight 0.6 | Yes |
 | Units to passages | A matching child, question or FAQ unit returns its passage once, naming the unit that matched | Always | Yes |
 | Limit | Passages per answer, and passages of one document (`chunksPerDocument`, 1 to 5) | 8 and 3 | Yes |
-| Lanes reported | Lanes asked, run and skipped with the reason (`no_embedding_model`, `no_vector_store`, `no_vectors`, `no_candidates`, `embedding_unavailable`, `no_full_text`); `/health` counts units not embedded | Always | Yes |
+| Lanes reported | Lanes asked, run and skipped with the reason (`no_embedding_model`, `no_vector_store`, `no_vectors`, `no_candidates`, `embedding_unavailable`, `no_full_text`, `words_not_ready`); `/health` counts units not embedded | Always | Yes |
 | Rewrite | A model rewrites the question with the base's instruction; before and after returned | Off | Yes, with an instruction; templates with variables not built |
 | Rerank | A model scores the top 20 fused passages from 0 to 10, on the query route only (the search route's callers wait 5 s and scoring took 3 to 4 s); past 6 s the fused order stands | On | Yes |
 | Filters | Collection, source, tags in and out, untagged, metadata conditions (`is`, `is_not`, `one_of`, `before`, `after`, `exists`, compared as text, by code point; an empty `one_of` matches nothing), in both lanes, per base; a request may add one collection; later from conversation variables | None | Yes |
