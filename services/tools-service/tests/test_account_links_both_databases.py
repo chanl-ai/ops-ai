@@ -67,6 +67,13 @@ async def test_a_link_to_another_teams_live_account_is_kept(engine: AsyncEngine,
         assert found is not None and found.connection_id == ACCOUNT, (team, found)
 
 
+async def test_several_accounts_are_named_at_once_and_a_gone_one_is_left_out(engine: AsyncEngine, tenant: str) -> None:
+    store, _ = await _linked(engine, tenant)
+    with isolation.scope(tenant, OTHER):
+        named = await store.names_anywhere(tenant, [ACCOUNT, "ca_gone", "ca_other"])
+    assert named == {ACCOUNT: "Desk"}, named
+
+
 async def test_deleting_an_account_clears_its_own_teams_link_and_no_other_row(engine: AsyncEngine, tenant: str) -> None:
     store, links = await _linked(engine, tenant)
     with isolation.scope(tenant, TEAM):

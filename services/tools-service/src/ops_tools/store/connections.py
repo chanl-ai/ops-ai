@@ -15,7 +15,7 @@ reads the winner's token.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, ClassVar, NotRequired, TypedDict, cast
 
@@ -40,7 +40,7 @@ from ops_store.team_scope import any_team, team_visible
 
 from .app_cards import forget_cards
 from .modules import metadata, module_operations, service_outbox, team_modules, tool_modules
-from .plugin_bindings import name_of_account, plugin_bindings
+from .plugin_bindings import name_of_account, names_of_accounts, plugin_bindings
 from .team_defaults import team_defaults
 from .tenancy import ROLE
 
@@ -1113,6 +1113,10 @@ class ConnectionStore(Store):
         )
         async with self.tx() as c:
             return await self._read(c, tenant_id, q)
+
+    async def names_anywhere(self, tenant_id: str, ids: Collection[str]) -> dict[str, str]:
+        """By id, the names of the accounts that exist, whichever team holds each (names_of_accounts)."""
+        return await names_of_accounts(self.tx, tenant_id, ids)
 
     async def by_ids(self, tenant_id: str, ids: list[str]) -> dict[str, Account]:
         """The named accounts, without the modules using them: what a module list shows of each, its base address
