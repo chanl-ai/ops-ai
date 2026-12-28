@@ -69,7 +69,7 @@ With **Rerank** on, a model reads the best chunks and scores each from 0 to 10 f
 
 The search returns at most **Chunks returned**, 8 to start with, and at most **Chunks from one document**, 3 to start with. If two documents in a base hold the same text, only one of them answers.
 
-A chunk can pass a floor and still not answer the question. When no chunk reaches **Keyword score that answers** (0.65) or **Meaning score that answers** (0.45), the search says it found only weak matches. After a rerank, the lowest rerank score decides this instead. An agent is told the same, and it answers from a weak match only when the chunk states the answer.
+A chunk can pass a floor and still not answer the question. When no chunk reaches **Keyword score that answers** (0.65) or **Meaning score that answers** (0.45), the search says it found only weak matches. After a rerank, the lowest rerank score decides this instead. An agent that searches while it writes its reply is told the same, and to answer from a weak match only when the chunk states the answer. It is not told this about the chunks found for your message itself, because a message can also be a request, such as a booking.
 
 ## What search cannot do
 

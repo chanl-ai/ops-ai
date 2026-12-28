@@ -1,6 +1,6 @@
 {
   "date": "2026-12-28",
   "title": "Search knowledge by meaning on SQL Server",
-  "description": "A knowledge base on SQL Server or Azure SQL also finds chunks that answer a question in other words.",
+  "description": "A knowledge base on SQL Server or Azure SQL also finds chunks that answer in other words. Existing bases are embedded once, costing model calls.",
   "tag": "new"
 }
