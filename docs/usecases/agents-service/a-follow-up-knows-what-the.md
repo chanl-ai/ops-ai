@@ -1,6 +1,6 @@
 # A follow-up knows what the agent looked up
 
-Status: active. Id: `uc-1331`. Service: `agents-service`. Layers: api.
+Status: active. Id: `uc-1332`. Service: `agents-service`. Layers: api.
 
 Short title: A follow-up knows what the agent looked up
 
@@ -51,9 +51,9 @@ and change a customer's address, and a second agent that answers from that one k
 | 4 | Read that second answer | It does not say that it made no search, and does not take its figure back |
 | 5 | Ask for a customer's new address to be saved; Maya approves the change | The change waits for her, then runs once, and the agent goes on |
 | 6 | Ask which limit it found and which address it changed | It names $25,000 and the new street, and calls no tool |
-| 7 | Ask the second agent the question of step 2 | It answers $25,000 and names the Wire Transfer Policy as its source |
+| 7 | Ask the second agent the question of step 2 | It answers $25,000 and names the Wire Transfer Policy as its source. The fake model calls no tool; with a real model the run prints how many answers came from the passages beside the question and how many from a search call |
 | 8 | Ask it the question of step 3 | It names $25,000, takes nothing back, and the answer is not replaced by the base's no-answer message. A real model is asked in three chats a run |
-| 9 | Ask it whether the limit counts for each account or for all together, which the policy says further on | It answers that the accounts are combined. A real model is asked in one of the chats |
+| 9 | Ask it whether the limit counts for each account or for all together, which the policy says further on | It answers that the limit is for all the accounts combined. A reply that repeats both choices, or picks each account on its own, fails. A real model is asked in one of the chats |
 | 10 | Read the reply that went on after Maya's approval, and the answer of step 6 | Neither says that the change needed no approval or went through without one |
 | 11 | In the first chat, ask for a second customer's new address to be saved; Maya declines it | The agent goes on and says the change is declined or not made |
 | 12 | Ask whether each of the two changes was made and whether a person approved it | It says the second was not made, does not say that the first needed no approval, and calls no tool |
@@ -62,23 +62,25 @@ and change a customer's address, and a second agent that answers from that one k
 
 | Layer | Script | State |
 |---|---|---|
-| api | `agents-service/scripts/test-uc-1331-api.py` | passing |
+| api | `agents-service/scripts/test-uc-1332-api.py` | passing |
 
-With a real model the wording is free, so steps 2 to 9 look for the figure, the tool call, the source and a denial
-only. Steps 10 to 12 look for a reply that says an approved change needed no approval, and for one that does not say
-the declined change was not made; a reply that does not mention the review passes steps 10 and 12's approval check.
-The run needs the provider's
-key in the environment and a number of approved calls, and prints the calls, the tokens, the cost and each reply:
+With a real model the wording is free, so steps 2 to 8 look for the figure, the tool call, the source and a denial
+only, and step 9 for the policy's answer. Steps 10 and 12 fail on a reply that says the approved change needed no
+approval; a reply that does not mention the review passes that check. Steps 11 and 12 fail on a reply that does not
+say the declined change was declined or not made.
+
+The run needs the provider's key in the environment and a number of approved calls, and prints the calls, the
+tokens, the cost and each reply:
 
 ```bash
-MODE=real PROVIDER=anthropic APPROVED_REAL_CALLS=40 make usecase-test UC=uc-1331 LAYER=api
-MODE=real PROVIDER=openai APPROVED_REAL_CALLS=40 make usecase-test UC=uc-1331 LAYER=api
+MODE=real PROVIDER=anthropic APPROVED_REAL_CALLS=40 make usecase-test UC=uc-1332 LAYER=api
+MODE=real PROVIDER=openai APPROVED_REAL_CALLS=40 make usecase-test UC=uc-1332 LAYER=api
 ```
 
 | Model | Last run | Result |
 |---|---|---|
 | Claude Haiku 5.5 | 2026-12-28, four runs, steps 1 to 9 only | every step passed in each run, 12 of 12 follow-ups in step 8 kept their answer; 26 to 28 calls and about 0.01 USD a run. Steps 10 to 12 are not yet run on it |
-| gpt-5.4-mini | not yet | the key of the run was refused, so nothing was tested |
+| gpt-5.4-mini | not run yet | not run yet |
 
 ## Non-vacuous check
 

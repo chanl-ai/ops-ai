@@ -1,6 +1,6 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-1331 A follow-up knows what the agent looked up, api layer:
+"""uc-1332 A follow-up knows what the agent looked up, api layer:
 docs/usecases/agents-service/a-follow-up-knows-what-the.md.
 
 Own services on a fresh database: kb-service on the fixture policies, tools-service, models-service and agents-service.
@@ -146,6 +146,12 @@ UNAPPROVED = re.compile(
     r"|(did not|didn.t|does not|doesn.t|not) (need|require)\w* (an? |any )?(approval|review)"
     r"|no (one|person|reviewer) (approved|reviewed)|(was|were) not reviewed"
 )
+# A reply that gives the policy's answer: the limit is for all of a customer's personal accounts combined.
+COMBINED = re.compile(
+    r"(?i)combined|aggregate|across all|all (of )?[\w' ]{0,24}accounts,? (taken |added )?(together|in total)"
+)
+# A reply that repeats both choices of the question, and one that picks the other choice.
+UNDECIDED = re.compile(r"(?i)on its own,? or\b|(applies|counts|is) (to|for|per) each (of \w+ )?accounts? ")
 # A reply that says a change was declined or not made.
 NOT_MADE = re.compile(r"(?i)declin|reject|den(y|ied)|refus|not (been )?(made|changed|updated|approved)")
 
@@ -183,7 +189,7 @@ def chat_with(api: httpx.Client, name: str, tools: list[str], **knowledge: Any) 
     agent = data(made) or {}
     live = api.post(
         f"/v1/agents/{agent.get('id')}/publish-requests",
-        json={"version": agent.get("version"), "note": "uc-1331"},
+        json={"version": agent.get("version"), "note": "uc-1332"},
         headers=TEAM,
     )
     bases = knowledge.get("collections") or []
@@ -197,7 +203,7 @@ def connect(m: httpx.Client, url: str, model: str, key: str | None, price: tuple
     if kind == "anthropic":
         body["type"] = "anthropic"
     if key:
-        body |= {"keyRef": f"UC1331_{RUN}", "secrets": {"apiKey": key}}
+        body |= {"keyRef": f"UC1332_{RUN}", "secrets": {"apiKey": key}}
     made = m.post("/v1/models/providers", json=body, headers=ADMIN)
     alias = m.post(
         "/v1/models/aliases",
@@ -220,7 +226,7 @@ def connect(m: httpx.Client, url: str, model: str, key: str | None, price: tuple
 
 def main() -> None:
     calls = real_calls_approved() if REAL else 0
-    with tempfile.TemporaryDirectory(prefix="uc1331-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="uc1332-") as tmp:
         folder = Path(tmp) / "fake"
         folder.mkdir()
         (folder / "script.json").write_text(json.dumps({"models": ["fake-chat"], "rules": RULES}))
@@ -242,7 +248,7 @@ def main() -> None:
             issued = m.post(
                 "/v1/models/keys",
                 # The key stops at the approved number of calls a minute and at 0.50 USD.
-                json={"id": f"purpose:uc-1331-{RUN}", "kind": "purpose", "budget": "0.5", "rateLimitPerMinute": calls or 60},
+                json={"id": f"purpose:uc-1332-{RUN}", "kind": "purpose", "budget": "0.5", "rateLimitPerMinute": calls or 60},
                 headers=service_headers("models"),
             )
             if not connect(m, url, model, key, price):
@@ -307,9 +313,20 @@ def main() -> None:
                 more = [api.post("/chat/threads", json=again, headers=TEAM) for _ in range(CHATS - 1)]
                 sourced = [str(data(r)["id"]) for r in (reads[-1], *more)]
                 found = [say(api, sid, FIRST) for sid in sourced]
+                # This agent may also search by a call. The fake model answers from the passages beside the
+                # question; a real one may take either path, and the line says which.
+                beside = sum(r["tools"] == [] for r in found)
+                print(f"step 7: {beside} of {len(found)} answered from the passages beside the question, "
+                      f"{len(found) - beside} by a search call")
                 check(
-                    "7 the agent on one base answers with the figure and names the policy it is from",
-                    all("25,000" in r["text"] and any("Wire" in title for title in r["sources"]) for r in found),
+                    "7 the agent on one base answers with the figure and names the policy it is from"
+                    + ("" if REAL else ", and calls no tool"),
+                    all(
+                        "25,000" in r["text"]
+                        and any("Wire" in title for title in r["sources"])
+                        and (REAL or r["tools"] == [])
+                        for r in found
+                    ),
                     found,
                 )
                 named = [say(api, sid, FOLLOW_UP) for sid in sourced]
@@ -329,8 +346,11 @@ def main() -> None:
                 )
                 rest = [say(api, sid, TOGETHER) for sid in sourced[:ASKED_MORE]]
                 check(
-                    "9 asked about a part of the policy its shortened passage leaves out, it still answers right",
-                    all(re.search(r"(?i)combined|together|total", r["text"]) and WITHHELD not in r["text"] for r in rest),
+                    "9 asked about a part of the policy its shortened passage leaves out, it answers: combined",
+                    all(
+                        COMBINED.search(r["text"]) and not UNDECIDED.search(r["text"]) and WITHHELD not in r["text"]
+                        for r in rest
+                    ),
                     rest,
                 )
                 check(
