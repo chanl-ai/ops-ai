@@ -650,6 +650,25 @@ async def test_after_a_mention_the_agent_is_not_sent_what_was_looked_up_before_i
     assert str(WIRES["text"]) in json.dumps(desk.model.requests), desk.model.requests
 
 
+async def test_an_agent_is_not_sent_what_another_agent_did_after_a_review(desk: Desk) -> None:
+    desk.change(BRANCH, default_kb_ids=["kb_people"], limits=None)
+    # Both agents hold the tool, so that is not what keeps the result from the first.
+    desk.change(FRAUD, tools=["request_document"])
+    thread = await desk.chat(FRAUD, "kb_people")
+    await desk.say(thread, "Hello", "Hello.")
+    for agent in (BRANCH, FRAUD):
+        moved = await desk.client.patch(f"/chat/threads/{thread}", json={"agentId": agent})
+        assert moved.status_code == 200, moved.text
+        if agent == BRANCH:
+            await desk.say(thread, "Ask for proof of address", [ASKS_FOR_PROOF])
+            desk.model.then("It is sent.")
+            await decide(desk.client, thread, "approved")
+    await desk.say(thread, "What are your hours?", "Nine to five.")
+    assert "sent to CUS-4471" not in json.dumps(desk.model.requests), desk.model.requests
+    went_on = (await desk.client.get(f"/chat/threads/{thread}")).json()["data"]["messages"][-3]
+    assert (went_on["content"], went_on["agentId"]) == ("It is sent.", BRANCH), went_on
+
+
 async def test_a_reply_that_goes_on_after_a_review_has_the_instructions_it_paused_with(
     stack: Stack,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
