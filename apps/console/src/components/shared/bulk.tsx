@@ -17,6 +17,11 @@ const SKIPPED: Record<string, string> = {
   already_member: 'Already a member',
   already_invited: 'Already invited',
   domain_not_allowed: 'This workspace does not accept that email domain',
+  last_admin: 'A team keeps at least one admin',
+  links_own_session: 'An admin links their own company sign-in, from their own session',
+  not_affected: 'Does not need a new invite',
+  not_found: 'No longer in this team',
+  not_linked: 'Has no company sign-in to unlink',
 };
 
 /**
