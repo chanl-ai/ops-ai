@@ -10,6 +10,7 @@ Status: passing. Id: `uc-049`. Service: `agents-service`. Layers: api, ui.
 | S2 | The held write waits for the reviewer in Human Tasks; Maya approves it and the write waits for a second person with nothing run | ui | 3 | 3 |
 | S3 | Maya cannot approve it a second time | ui | 4 | 4 |
 | S4 | Priya approves as the second person, and the write runs once | ui | 5 | 5 |
+| S5 | Both approvals are saved but the write was not sent on; Priya approves again and it runs once | ui | 7 | 7 |
 
 ## Preconditions
 
@@ -29,6 +30,7 @@ Status: passing. Id: `uc-049`. Service: `agents-service`. Layers: api, ui.
 | 4 | Maya approves again | refused; still nothing at the bank |
 | 5 | Priya approves | 200, state `approved`; the bank receives the POST once |
 | 6 | `GET /v1/executions?tool=` | one row, allowed and ok |
+| 7 | A second held write with both approvals saved and nothing sent on; Priya opens it and approves again | the button reads Approve; 200; the write runs once |
 
 ## Acceptance layers
 
@@ -42,4 +44,5 @@ Status: passing. Id: `uc-049`. Service: `agents-service`. Layers: api, ui.
 Step 1's policy check was seen failing (`approvers` 1) while a draft module's edit kept a baseline taken before the
 edit; steps 3 to 5 then failed with the write running on the first approval. OPA refusing a token naming one person
 under `approvers: 2` is `test_calls.py::test_a_write_whose_policy_needs_two_approvers_refuses_a_token_naming_one`,
-seen failing with the rule removed.
+seen failing with the rule removed. Step 7 was seen failing on the page before its change: the button read
+Waiting on second approver and could not be pressed.
