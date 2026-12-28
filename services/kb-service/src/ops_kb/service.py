@@ -3351,7 +3351,8 @@ class KnowledgeService:
             if done.status != "reading" and not (item.status == "indexed" and done.unchanged):
                 settled += 1
                 if done.status == "indexed":
-                    await self.save_addresses(who, str(source.id))
+                    with contextlib.suppress(NotFound):  # deleted since, with the version just indexed
+                        await self.save_addresses(who, str(source.id))
                     await self.settle_run(who, source, "success", activate=True)
                     _, by_source = await self._joined(who.tenant_id)
                     await self.store.refreshed(who.tenant_id, by_source.get(str(source.id), []))
@@ -3498,8 +3499,9 @@ class KnowledgeService:
             )  # fmt: skip
         except ItemSettled:
             # Another worker settled it, or a version was approved since this read: that one stands, with its picture.
-            # `_read_file` indexes a newer file again, on that version.
-            assert existing is not None
+            # `_read_file` indexes a newer file again, on that version. Or the document was deleted, with its source.
+            if existing is None:
+                raise
             return replace(settled_row(existing, {}, unchanged=True), set_aside=True)
         if existing is not None and existing.answering_file_id not in (existing.file_id, file_id):
             # The version that answered while this one was read is replaced now.
@@ -3720,6 +3722,14 @@ class KnowledgeService:
         skipped: ItemChanges = {"status": "skipped", "warning": f"Not indexed: the same text is already in {names}."}
         await self.store.update_item(who.tenant_id, item.id, skipped)
         return replace(item, status="skipped")
+
+    async def hold_with_copies(self, who: Who, kept: Iterable[ItemRow]) -> None:
+        """Holds the documents and the copies `free_copies` writes for them, first in the transaction of the change."""
+        held: set[str] = set()
+        for i in kept:
+            copies = await self.store.copies_of(who.tenant_id, str(i.id), i.content_digest)
+            held |= {str(i.id), *(str(copy.id) for copy in copies)}
+        await self.store.hold(who.tenant_id, sorted(held))
 
     async def free_copies(self, who: Who, kept: ItemRow) -> tuple[bool, list[str]]:
         """After `kept` is retired or marked outdated: the documents left out of search for it answer again from
@@ -4655,6 +4665,8 @@ class KnowledgeService:
         # One change, as a retirement is: an outdated document is never the copy kept, so what was left out for it
         # answers again.
         async with isolation.request_transaction():
+            if marked:
+                await self.hold_with_copies(who, [i])
             await self.store.update_item(who.tenant_id, str(i.id), values)
             noted, to_rebuild = await self.free_copies(who, i) if marked else (False, list[str]())
             if noted:

@@ -1,6 +1,9 @@
 """Two writes of one document at once, on both databases, by failure mode: vectors stored while the document is deleted
 fail on a unit that went; a source deleted while a document is written into it, a claim made while its units are
-deleted, and an approval beside a rule that leaves the document out each hold what the other waits for."""
+deleted, an approval beside a rule that leaves the document out, approved questions saved while their document is
+deleted, old pieces cleaned up while a document is rewritten, and a retirement beside a search that marks the same
+documents used each hold what the other waits for; and a reading whose source is deleted before it is written ends the
+whole pass over readings."""
 
 from __future__ import annotations
 
@@ -8,7 +11,8 @@ import asyncio
 import contextlib
 import re
 from collections.abc import Awaitable, Generator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
@@ -18,12 +22,33 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.util import await_only
 
-from ops_kb.store.knowledge import RunWrite, kb_items, kb_unit_claims, kb_unit_vectors
+from ops_identity.fastapi import DEV_TEAM
+from ops_kb import cleanup
+from ops_kb.agents import StaticAgents
+from ops_kb.files import KnowledgeFiles
+from ops_kb.schedule import finish_readings
+from ops_kb.search import HybridRetriever
+from ops_kb.service import KnowledgeService, Who
+from ops_kb.store import KnowledgeStore
+from ops_kb.store.knowledge import (
+    FaqUnitWrite,
+    RunWrite,
+    hold_items,
+    kb_chunks,
+    kb_items,
+    kb_unit_claims,
+    kb_unit_vectors,
+)
 from ops_kb.store.vectors import PendingUnit, PgVectorStore, UnitVector
 from ops_store import isolation
 
-from .test_list_routes import AT, run_row
-from .test_meaning_search import needs_vectors
+from .conftest import kb_client, sync_run
+from .pdfs import RATES
+from .readings_fake import LocalReadings
+from .test_bases_and_sources import data
+from .test_list_routes import AT, item_row, run_row
+from .test_meaning_search import HELP, needs_vectors
+from .test_sync import file_source, upload
 from .test_unit_words import OPS, Document
 
 FIRST = ["Wire fees are 25 dollars", "Codes are six digits", "Transfers settle at noon"]
@@ -84,8 +109,9 @@ async def take(vectors: PgVectorStore, tenant: str, *, seconds: float) -> list[P
     return await vectors.take(tenant, model="m", width=64, limit=50, owner=uuid4().hex, seconds=seconds)
 
 
+@pytest.mark.parametrize("deleted", ["document", "source"])
 async def test_vectors_stored_while_their_document_is_deleted(
-    engine: AsyncEngine, tenant: str, vectors: PgVectorStore
+    engine: AsyncEngine, tenant: str, vectors: PgVectorStore, deleted: str
 ) -> None:
     doc = Document(engine, tenant)
     await doc.write(1, FIRST)
@@ -95,10 +121,14 @@ async def test_vectors_stored_while_their_document_is_deleted(
             for u in await take(vectors, tenant, seconds=60)
         ]
         assert len(batch) == len(FIRST)
-        with held_after(engine, r"SELECT kb_units\.id, kb_units\.team_id\s+FROM", r"DELETE FROM kb_items\b") as held:
-            done = await both(
-                held, vectors.put(tenant, batch, model="m", width=64), doc.store.remove_items(tenant, [doc.id])
-            )
+        gone = (
+            doc.store.remove_items(tenant, [doc.id])
+            if deleted == "document"
+            else doc.store.remove_source(tenant, str(doc.source["id"]))
+        )
+        reads = r"SELECT kb_units\.id, kb_units\.team_id\s+FROM"
+        with held_after(engine, reads, r"DELETE FROM kb_(items|sources)\b") as held:
+            done = await both(held, vectors.put(tenant, batch, model="m", width=64), gone)
         assert done[1] == 1
         assert (await count(doc, kb_items), await count(doc, kb_unit_vectors)) == (0, 0)
 
@@ -122,9 +152,9 @@ async def test_units_claimed_while_their_document_is_deleted(
         # The claims of a pass that stopped: run out, and still there for the next one to clear.
         assert len(await take(vectors, tenant, seconds=0)) == len(FIRST)
         with held_after(engine, r"DELETE FROM kb_unit_claims\b", r"DELETE FROM kb_chunks\b") as held:
-            await both(held, take(vectors, tenant, seconds=1), doc.store.remove_items(tenant, [doc.id]))
+            await both(held, take(vectors, tenant, seconds=4), doc.store.remove_items(tenant, [doc.id]))
         assert not await vectors.being_embedded(tenant), "a sync would wait for units that went"
-        await asyncio.sleep(1.1)
+        await asyncio.sleep(4.1)
         assert await take(vectors, tenant, seconds=1) == []
         assert await count(doc, kb_unit_claims) == 0, "the claims of units that went are kept"
 
@@ -156,3 +186,90 @@ async def test_a_version_approved_while_a_rule_leaves_the_document_out(engine: A
             done = await both(held, approve(), doc.store.leave_out(tenant, doc.id, "left out by a rule"))
         assert done[1] is True
         assert await count(doc, kb_items) == 0
+
+
+async def test_a_reading_whose_source_is_deleted_ends_no_other_reading(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    files = KnowledgeFiles(tmp_path)
+    readings = LocalReadings(files)
+    async with kb_client(engine, tenant, files=files, readings=readings) as client:
+        readings.down = True
+        waiting: dict[str, str] = {}
+        for name, pdf in (("rates.pdf", RATES), ("help.pdf", HELP)):
+            src = await file_source(client)
+            await upload(client, src["id"], name, pdf)
+            assert (await sync_run(client, src["id"]))["counts"]["reading"] == 1
+            [file_id] = data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]
+            waiting[file_id] = src["id"]
+        readings.down = False
+        store = KnowledgeStore(engine)
+        service = KnowledgeService(store, files, HybridRetriever(engine), StaticAgents(), readings=readings)
+        # The pass takes the files in order, so the deleted source is the one it comes to first.
+        gone, stays = (waiting[f] for f in sorted(waiting))
+        writes = r"SELECT kb_sources\.\w+ \S*\s*FROM"
+        with isolation.scope(tenant, DEV_TEAM), held_after(engine, r"DELETE FROM kb_sources\b", writes) as held:
+            await both(held, store.remove_source(tenant, gone), finish_readings(service))
+        [item] = data(await client.get(f"/v1/sources/{stays}/items"))["data"]
+        assert item["status"] == "indexed", item
+
+
+async def test_approved_questions_saved_while_their_document_is_deleted(engine: AsyncEngine, tenant: str) -> None:
+    doc = Document(engine, tenant)
+    await doc.write(1, FIRST)
+    piece = next(iter((await doc.units()).values()))[0]
+
+    def pair(question: str) -> FaqUnitWrite:
+        return {
+            "id": f"unt_{uuid4().hex[:16]}", "chunk_id": piece, "item_id": doc.id, "kind": "faq", "position": 1,
+            "heading": "Fees", "text": question,
+        }  # fmt: skip
+
+    with isolation.scope(tenant, OPS):
+        await doc.store.replace_faq_units(tenant, doc.id, [pair("What does a wire cost?")])
+        with held_after(engine, r"DELETE FROM kb_units\b", r"DELETE FROM kb_items\b") as held:
+            saved = doc.store.replace_faq_units(tenant, doc.id, [pair("How much is a wire?")])
+            await both(held, saved, doc.store.remove_items(tenant, [doc.id]))
+        assert await count(doc, kb_items) == 0
+
+
+async def test_old_pieces_are_cleaned_up_while_their_document_is_rewritten(engine: AsyncEngine, tenant: str) -> None:
+    doc = Document(engine, tenant)
+    await doc.write(1, FIRST)
+    await doc.write(2, ["Nothing of the first version"])
+    old = sa.select(kb_chunks.c.id).where(kb_chunks.c.tenant_id == tenant, kb_chunks.c.withdrawn_at.is_not(None))
+
+    async def rewrite() -> None:
+        """A write of the document's pieces that holds the document, as every one does, and takes the last first."""
+        async with doc.store.tx() as c:
+            pieces = sorted((await c.execute(old)).scalars().all())
+            assert len(pieces) == len(FIRST)
+            await hold_items(c, tenant, [doc.id])
+            for piece in (pieces[-1], pieces[0]):
+                here = (kb_chunks.c.tenant_id == tenant, kb_chunks.c.id == piece)
+                await c.execute(sa.update(kb_chunks).where(*here).values(title="Fees"))
+
+    with isolation.scope(tenant, OPS):
+        with held_after(engine, r"UPDATE kb_chunks SET", r"DELETE FROM kb_chunks\b") as held:
+            later = datetime.now(UTC) + timedelta(days=1)
+            done = await both(held, rewrite(), doc.store.purge_withdrawn(tenant, before=later))
+        assert (done[1], await count(doc, kb_chunks)) == (len(FIRST), 1)
+
+
+async def test_a_document_retired_while_a_search_marks_it_and_its_attachment_used(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    doc = Document(engine, tenant)
+    # The attachment's id is the lower one, so a retirement that writes the document first takes the two out of order.
+    doc.id = doc.row["id"] = f"item_b{uuid4().hex[:11]}"
+    await doc.write(1, FIRST)
+    attached = f"item_a{uuid4().hex[:11]}"
+    service = KnowledgeService(doc.store, KnowledgeFiles(tmp_path), HybridRetriever(engine), StaticAgents())
+    with isolation.scope(tenant, OPS):
+        row = {**item_row(str(doc.source["id"]), "Schedule"), "id": attached, "tenant_id": tenant, "parent_id": doc.id}
+        await doc.store.add_item(tenant, row)  # type: ignore[arg-type]
+        with held_after(engine, r"UPDATE kb_items SET", r"UPDATE kb_items SET") as held:
+            retired = cleanup.retire(service, Who(tenant, "james@harborpine.example", OPS), doc.id)
+            await both(held, retired, doc.store.stamp_used(tenant, [doc.id, attached]))
+        found = await doc.store.items(tenant, source_ids=[str(doc.source["id"])])
+        assert [(i.retired_at is not None, i.last_used_at is not None) for i in found] == [(True, True)] * 2

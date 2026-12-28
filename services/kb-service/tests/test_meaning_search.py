@@ -70,7 +70,8 @@ class Stack:
         if retrieval:
             data(await self.client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"retrieval": retrieval}))
         await upload(self.client, src["id"], "help.pdf", HELP)
-        assert (await sync_run(self.client, src["id"]))["status"] == "success"
+        run = await sync_run(self.client, src["id"])
+        assert run["status"] == "success", run
         return src, kb
 
     async def search(self, kb_id: str, question: str, **extra: Any) -> dict[str, Any]:
@@ -451,14 +452,15 @@ async def test_a_tenant_the_model_refuses_holds_no_other_tenant_back(engine: Asy
 async def test_two_runs_storing_the_same_units_vectors_at_once_both_succeed(
     stack: Stack, engine: AsyncEngine, tenant: str
 ) -> None:
-    """Passes holding the same units in opposite orders: a second insert hits the primary key, or each waits for a row
-    the other has locked and the database ends one of them."""
+    """Passes holding the same units of two documents in opposite orders: a second insert hits the primary key, or each
+    waits for a row the other has locked and the database ends one of them."""
+    await stack.base()
     await stack.base()
     unit_rows = sa.select(kb_units.c.id, kb_units.c.chunk_id, kb_units.c.item_id).where(kb_units.c.tenant_id == tenant)
     with isolation.tenant_wide("test: units", tenant_id=tenant):
         async with isolation.isolated_tx(engine) as conn:
             rows = [tuple(r) for r in await conn.execute(unit_rows)]
-    assert len(rows) > 1, rows
+    assert len({item for _, _, item in rows}) == 2, rows
     batch: list[UnitVector] = [{"unit_id": u, "chunk_id": c, "item_id": i, "vector": [0.1] * 64} for u, c, i in rows]
     vectors = PgVectorStore(engine)
     with isolation.tenant_wide("test: put", tenant_id=tenant):

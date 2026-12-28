@@ -110,9 +110,11 @@ async def retire(svc: KnowledgeService, who: Who, item_id: str, *, reason: str =
         # One change: the mark, the attachments retired with it and the copies it frees are saved together or not at
         # all, so no text is left with its document retired and its copy still out of search.
         async with isolation.request_transaction():
-            await svc.store.update_item(who.tenant_id, str(i.id), values)
             # One already retired on its own keeps its own retirement, so restoring this document leaves it retired.
-            children = await _attachments(svc, who, i, values, lambda child: child.retired_at is None)
+            children = await _attachments(svc, who, i, lambda child: child.retired_at is None)
+            await svc.hold_with_copies(who, [i, *children])
+            for retired in (i, *children):
+                await svc.store.update_item(who.tenant_id, str(retired.id), values)
             # A retired document is never the copy kept: what was left out for it, or for an attachment retired
             # with it, answers again.
             noted, to_rebuild = await svc.free_copies(who, i)
@@ -137,20 +139,15 @@ async def restore(svc: KnowledgeService, who: Who, item_id: str) -> ItemView:
     i, s = await svc._changeable_item(who, item_id)
     values: ItemChanges = {"retired_at": None, "retired_by": None, "retired_reason": None}
     # Those retired with it carry its own retirement time.
-    await _attachments(svc, who, i, values, lambda child: child.retired_at == i.retired_at)
+    for child in await _attachments(svc, who, i, lambda child: child.retired_at == i.retired_at):
+        await svc.store.update_item(who.tenant_id, str(child.id), values)
     return await svc._changed_item(who, i, s, values)
 
 
-async def _attachments(
-    svc: KnowledgeService, who: Who, i: ItemRow, values: ItemChanges, which: Callable[[ItemRow], bool]
-) -> list[ItemRow]:
-    """Saves `values` on the document's attachments that `which` picks, and answers them as they were."""
-    changed: list[ItemRow] = []
-    for child in await svc.store.items(who.tenant_id, source_ids=[i.source_id]):
-        if child.parent_id == i.id and which(child):
-            await svc.store.update_item(who.tenant_id, str(child.id), values)
-            changed.append(child)
-    return changed
+async def _attachments(svc: KnowledgeService, who: Who, i: ItemRow, which: Callable[[ItemRow], bool]) -> list[ItemRow]:
+    """The document's attachments that `which` picks."""
+    of_source = await svc.store.items(who.tenant_id, source_ids=[i.source_id])
+    return [child for child in of_source if child.parent_id == i.id and which(child)]
 
 
 async def bulk(

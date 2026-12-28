@@ -705,7 +705,11 @@ def outbox_relay(engine: AsyncEngine, targets: Mapping[str, Poster]) -> Relay:
 
 
 class ItemSettled(Exception):
-    """The item left the status a write was guarded on: another worker settled it first."""
+    """The item left the status a write was guarded on, or was deleted: another worker settled it first."""
+
+
+class SourceGone(ItemSettled):
+    """The source of the document being written was deleted, with the document, while the write waited for it."""
 
 
 class TeamBusy(Exception):
@@ -856,9 +860,9 @@ async def hold_items(c: AsyncConnection, tenant: str, item_ids: Sequence[str]) -
     await c.execute(in_one_trip(hold), [{"held_id": x} for x in sorted(item_ids)])
 
 
-async def _delete_pieces(c: AsyncConnection, tenant: str, *of: sa.ColumnElement[bool], limit: int | None = None) -> int:
-    """Deletes the pieces `of` names, with their units, words and vectors, a few in each statement; how many. With
-    `limit`, at most that many. Every delete of many pieces goes through here."""
+async def _delete_pieces(c: AsyncConnection, tenant: str, *of: sa.ColumnElement[bool]) -> int:
+    """Deletes the pieces `of` names, with their units, words and vectors, a few in each statement; how many. Every
+    delete of many pieces goes through here, its caller holding their documents (`hold_items`)."""
     ch, u, w = kb_chunks, kb_units, kb_unit_words
     of = (ch.c.tenant_id == tenant, *of, team_visible(ch))
     units = sa.and_(u.c.tenant_id == ch.c.tenant_id, u.c.chunk_id == ch.c.id, team_visible(u))
@@ -869,7 +873,6 @@ async def _delete_pieces(c: AsyncConnection, tenant: str, *of: sa.ColumnElement[
         .where(*of)
         .group_by(ch.c.id)
         .order_by(ch.c.id)
-        .limit(limit)
     )
     deleted, some, words = 0, list[str](), 0
 
@@ -2182,9 +2185,18 @@ class KnowledgeStore(Store):
                 return (await c.execute(q)).first() is not None
 
     @staticmethod
-    async def _close_changes(c: AsyncConnection, tenant: str, of: sa.ColumnElement[bool]) -> None:
-        """Closes the changes that wait for a decision on documents about to be deleted; a decided one stays as it is.
-        Taken before the documents, as an approval takes them: of the two at once the one written first stands."""
+    async def _hold_changes(c: AsyncConnection, tenant: str, of: sa.ColumnElement[bool]) -> None:
+        """Holds the changes that wait for a decision on documents about to be deleted, in id order. Taken before the
+        source and the documents, as an approval takes them."""
+        t = kb_changes
+        waiting = (t.c.tenant_id == tenant, of, t.c.status.in_(DECIDABLE), team_visible(t))
+        await c.execute(locked(sa.select(t.c.id).where(*waiting).order_by(t.c.id), t))
+
+    @classmethod
+    async def _close_changes(cls, c: AsyncConnection, tenant: str, of: sa.ColumnElement[bool]) -> None:
+        """Closes the changes `_hold_changes` takes; a decided one stays as it is: of a decision and a delete at once
+        the one written first stands."""
+        await cls._hold_changes(c, tenant, of)
         t = kb_changes
         waiting = (t.c.tenant_id == tenant, of, t.c.status.in_(DECIDABLE), team_visible(t))
         await c.execute(sa.update(t).where(*waiting).values(status="superseded"))
@@ -2327,14 +2339,14 @@ class KnowledgeStore(Store):
         version it records. Returns the version it replaced. An existing item is written only while it is at the
         version this one follows, with `only_if` while it still has that status, and with `only_file` while that is
         its newest file; otherwise ItemSettled is raised and nothing is written, so of two writers that read one
-        version the second learns it. `late` moves the counts of the run that left it reading, as `update_item` does.
-        What the passages take from their source is read here, not taken from `chunks`: the source may have been saved
-        since the caller read it."""
+        version the second learns it, and so does one whose document or source was deleted meanwhile. `late` moves the
+        counts of the run that left it reading, as `update_item` does. What the passages take from their source is read
+        here, not taken from `chunks`: the source may have been saved since the caller read it."""
         async with self.tx() as c:
-            # The document, its version, chunks and change take its source's team.
-            team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
             # The source's row before the document's, as a save of the source takes them (`update_source`).
             source = await _hold_source(c, tenant, str(item["source_id"]))
+            # The document, its version, chunks and change take its source's team.
+            team = await self._team_of(c, kb_sources, tenant, str(item["source_id"]))
             replaced: int | None = None
             if new:
                 await c.execute(sa.insert(kb_items).values(**item, team_id=team))
@@ -2342,7 +2354,7 @@ class KnowledgeStore(Store):
                 key = (kb_items.c.tenant_id == tenant, kb_items.c.id == item["id"])
                 replaced = (
                     await c.execute(sa.select(kb_items.c.version).where(*key, team_visible(kb_items)))
-                ).scalar_one()
+                ).scalar_one_or_none()
                 guard = [kb_items.c.version == version["version"] - 1]
                 if only_if is not None:
                     guard.append(kb_items.c.status == only_if)
@@ -2376,9 +2388,12 @@ class KnowledgeStore(Store):
     async def put_card(
         self, tenant: str, team: str, item_id: str, *, version: int, digest: str | None, card: CardWrite
     ) -> None:
-        """Keeps the item's card, replacing the one of an earlier version."""
+        """Keeps the item's card, replacing the one of an earlier version; none for an item deleted since."""
         t = kb_item_cards
         async with self.tx() as c:
+            await hold_items(c, tenant, [item_id])
+            if await self._item_team(c, tenant, item_id) is None:
+                return
             await c.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.item_id == item_id, team_visible(t)))
             await c.execute(
                 sa.insert(t).values(
@@ -2456,10 +2471,13 @@ class KnowledgeStore(Store):
         the number deleted. A version's text stays in its change row and its snapshot for as long as those are
         kept."""
         ch, total = kb_chunks, 0
+        old = (ch.c.withdrawn_at.is_not(None), ch.c.withdrawn_at < before)
+        q = sa.select(ch.c.id, ch.c.item_id).where(ch.c.tenant_id == tenant, *old, team_visible(ch))
         while True:
             async with self.tx() as c:
-                old = (ch.c.withdrawn_at.is_not(None), ch.c.withdrawn_at < before)
-                deleted = await _delete_pieces(c, tenant, *old, limit=PIECES_PER_DELETE)
+                some = (await c.execute(q.order_by(ch.c.id).limit(PIECES_PER_DELETE))).all()
+                await hold_items(c, tenant, list({r.item_id for r in some}))
+                deleted = await _delete_pieces(c, tenant, *old, ch.c.id.in_([r.id for r in some])) if some else 0
             total += deleted
             if not deleted:
                 return total
@@ -2615,12 +2633,15 @@ class KnowledgeStore(Store):
         done: Mapping[str, str] | None = None,
     ) -> None:
         """The web addresses waiting on a source for their documents, by name, in `config["addresses"]`: `keep` adds
-        them and `done` takes off those saved, one only while it still holds the address that was saved."""
+        them and `done` takes off those saved, one only while it still holds the address that was saved. Nothing is
+        saved for a source that is gone."""
         key = (kb_sources.c.tenant_id == tenant, kb_sources.c.id == source_id)
         async with self.tx() as c:
             await c.execute(locked(sa.select(kb_sources.c.id).where(*key, team_visible(kb_sources)), kb_sources))
             q = sa.select(kb_sources.c.config).where(*key, team_visible(kb_sources))
-            config = dict((await c.execute(q)).scalar_one() or {})
+            if (held := (await c.execute(q)).one_or_none()) is None:
+                return
+            config = dict(held.config or {})
             waiting = {**json_object(config.pop("addresses", None) or {}), **(keep or {})}
             if left := {n: u for n, u in waiting.items() if (done or {}).get(n) != u}:
                 config["addresses"] = left
@@ -2714,11 +2735,11 @@ class KnowledgeStore(Store):
         key = (kb_items.c.tenant_id == tenant, kb_items.c.id == item_id, kb_items.c.version == version)
         guard = () if only_if is None else (kb_items.c.status == only_if,)
         async with self.tx() as c:
-            team = await self._team_of(c, kb_items, tenant, item_id)
             source = await _hold_source(c, tenant, source_id)
             written = await c.execute(sa.update(kb_items).where(*key, *guard).values(**values))
             if written.rowcount == 0:
                 raise ItemSettled(item_id)
+            team = await self._team_of(c, kb_items, tenant, item_id)
             chunks = await _as_the_source_stands(c, tenant, item_id, source, chunks)
             stored, units = _with_team(chunks, team)
             stored, units = await _keep_unchanged(c, tenant, item_id, stored, units)
@@ -2731,7 +2752,8 @@ class KnowledgeStore(Store):
     async def keep_current_version(self, tenant: str, item_id: str, *, version: int, file_id: str, digest: str) -> None:
         """Records on the current version the file and digest it answers from, before the item takes a newer file's:
         a read of the same text moves the item to a new snapshot without a new version. `version` is the one the caller
-        read, so a version made since keeps its own file. An item stored with no version row gets it here."""
+        read, so a version made since keeps its own file. An item stored with no version row gets it here, and one
+        deleted since gets none."""
         v = kb_item_versions
         mine = (v.c.tenant_id == tenant, v.c.item_id == item_id, team_visible(v))
         q = sa.update(v).where(*mine, v.c.version == version, v.c.status == "current")
@@ -2740,7 +2762,9 @@ class KnowledgeStore(Store):
                 return
             if (await c.execute(sa.select(v.c.version).where(*mine))).first() is not None:
                 return
-            team = await self._team_of(c, kb_items, tenant, item_id)
+            team = await self._item_team(c, tenant, item_id)
+            if team is None:
+                return
             row = {"tenant_id": tenant, "team_id": team, "item_id": item_id, "version": version, "file_id": file_id,
                    "digest": digest, "status": "current", "created_by": "knowledge sync",
                    "created_at": db_now()}  # fmt: skip
@@ -2776,7 +2800,7 @@ class KnowledgeStore(Store):
     ) -> bool:
         """With `only_if`, written only while the item still has that status, so of two workers settling one reading
         the second writes nothing; `version` does the same for an item approved at a newer version since it was read.
-        Whether a row was written. `late` marks a reading that ended after the run that
+        Whether a row was written: none for an item deleted since. `late` marks a reading that ended after the run that
         counted it: that run's counts move with the write, in its transaction. So do the passages' details when
         `values` gives the document new `fields`."""
         i = kb_items
@@ -2786,17 +2810,23 @@ class KnowledgeStore(Store):
         if version is not None:
             q = q.where(i.c.version == version)
         async with self.tx() as c:
-            source_id, source = "", None
+            source_id: str | None = None
+            source: SourceAsSaved | None = None
             if late or "fields" in values:
                 of = sa.select(i.c.source_id).where(
                     i.c.tenant_id == tenant,
                     i.c.id == item_id,
                     any_team(i, "the source of the item being written, to lock it; never shown"),
                 )
-                source_id = (await c.execute(of)).scalar_one()
-                source = await _hold_source(c, tenant, source_id)
+                source_id = (await c.execute(of)).scalar_one_or_none()
+                if source_id is None:
+                    return False
+                try:
+                    source = await _hold_source(c, tenant, source_id)
+                except SourceGone:
+                    return False
             written = (await c.execute(q.values(**values))).rowcount > 0
-            if written and source and "fields" in values:
+            if written and source_id and source and "fields" in values:
                 await _write_passage_details(c, tenant, source_id, source, item_id=item_id)
             if written and late:
                 await _count_late(c, tenant, item_id, str(values.get("status")))
@@ -2804,12 +2834,16 @@ class KnowledgeStore(Store):
 
     async def add_to_run(self, tenant: str, source_id: str, run_id: str, added: Mapping[str, int]) -> None:
         """Adds `added` to a run's counts: the model spend of a reading that ended after the run, made on a client of
-        its own. On a run still running, update_run carries it into the run's own later writes."""
+        its own. On a run still running, update_run carries it into the run's own later writes. A run deleted since,
+        with its source, takes nothing."""
         if not added:
             return
         r = kb_runs
         async with self.tx() as c:
-            await _hold_source(c, tenant, source_id)
+            try:
+                await _hold_source(c, tenant, source_id)
+            except SourceGone:
+                return
             held_by = any_team(r, "the run's counts, added to by a late reading's spend; never shown")
             q = sa.select(r.c.counts).where(r.c.tenant_id == tenant, r.c.id == run_id, held_by)
             row = (await c.execute(locked(q, r))).one_or_none()
@@ -3479,17 +3513,19 @@ class KnowledgeStore(Store):
         """Removes a document a rule leaves out once its reading ended, counted and named in the log of the run that
         left it reading. False, with nothing changed, while that run has not written its counts: it is looked at again
         after."""
-        i, r, t = kb_items, kb_runs, kb_changes
+        i, r = kb_items, kb_runs
         async with isolation.request_transaction(), self.tx() as c:
             q = sa.select(i.c.source_id, i.c.reading_run).where(i.c.tenant_id == tenant, i.c.id == item_id)
             item = (await c.execute(q.where(team_visible(i)))).one_or_none()
             if item is None:
                 return False
             if item.reading_run is not None:
-                # The changes `remove_items` closes, held before the source's row as an approval takes them.
-                waiting = (t.c.tenant_id == tenant, t.c.item_id == item_id, t.c.status.in_(DECIDABLE), team_visible(t))
-                await c.execute(locked(sa.select(t.c.id).where(*waiting).order_by(t.c.id), t))
-                await _hold_source(c, tenant, item.source_id)
+                # Those `remove_items` closes.
+                await self._hold_changes(c, tenant, kb_changes.c.item_id == item_id)
+                try:
+                    await _hold_source(c, tenant, item.source_id)
+                except SourceGone:
+                    return False
                 run = sa.select(r.c.status, r.c.log).where(r.c.tenant_id == tenant, r.c.id == item.reading_run)
                 found = (await c.execute(run.where(team_visible(r)))).one_or_none()
                 if found is None or found.status in ("queued", "running"):
@@ -3516,6 +3552,12 @@ class KnowledgeStore(Store):
                 facets={"status": r.status},
             )
         return page, [RunRow.model_validate(row) for row in page["data"]]
+
+    async def hold(self, tenant: str, item_ids: Sequence[str]) -> None:
+        """Holds the documents a request's transaction will write one after another, so it takes them in the order
+        every other write of several does (`hold_items`)."""
+        async with self.tx() as c:
+            await hold_items(c, tenant, item_ids)
 
     async def stamp_used(self, tenant: str, item_ids: list[str]) -> None:
         """Marks the documents a search returned, those not marked in the last day; the first mark of a team starts
@@ -3576,16 +3618,17 @@ class KnowledgeStore(Store):
 
     async def hold_change(self, tenant: str, draft: DraftWrite) -> bool:
         """Adds a sync's change that waits for a decision, in place of the ones still waiting on its item; False,
-        with no change added, when the item left the version the change starts from; the ones that waited are closed all
-        the same, since they start from the version that went too. The waiting changes are taken before
-        the item, as an approval takes them, so of the two at once the second waits and sees what the first wrote."""
+        with no change added, when the item left the version the change starts from or was deleted; the ones that
+        waited are closed all the same, since they start from the version that went too. The waiting changes are taken
+        before the item, as an approval takes them, so of the two at once the second waits and sees what the first
+        wrote."""
         c, i = kb_changes, kb_items
         item = (i.c.tenant_id == tenant, i.c.id == draft["item_id"], team_visible(i))
         async with self.tx() as conn:
             waiting = (c.c.tenant_id == tenant, c.c.item_id == draft["item_id"], c.c.origin == "sync", team_visible(c))
             await conn.execute(sa.update(c).where(*waiting, c.c.status == "pending").values(status="superseded"))
-            row = (await conn.execute(locked(sa.select(i.c.version, i.c.team_id).where(*item), i))).one()
-            if row.version != draft["from_version"]:
+            row = (await conn.execute(locked(sa.select(i.c.version, i.c.team_id).where(*item), i))).one_or_none()
+            if row is None or row.version != draft["from_version"]:
                 # What was superseded above started from the version that went too.
                 return False
             await conn.execute(sa.insert(c), [{**draft, "tenant_id": tenant, "team_id": row.team_id}])
@@ -3791,11 +3834,14 @@ async def _hold_source(c: AsyncConnection, tenant: str, source_id: str) -> Sourc
     """Locks the source's row until the transaction ends and answers what of it passages take, which no save
     changes meanwhile. A run's counts are read, changed and written back as one
     JSON value, so whoever moves a reading in them takes this lock first (then items, then runs): two readings ending
-    at once each count. A run's own write with no reading open locks only the run's row."""
+    at once each count. A run's own write with no reading open locks only the run's row. SourceGone when a delete of
+    the source came first."""
     s = kb_sources
     held = any_team(s, "a row lock on the source of a document the caller writes, by its id")
     q = sa.select(*(s.c[name] for name in SourceAsSaved._fields))
-    row = (await c.execute(locked(q.where(s.c.tenant_id == tenant, s.c.id == source_id, held), s))).one()
+    row = (await c.execute(locked(q.where(s.c.tenant_id == tenant, s.c.id == source_id, held), s))).one_or_none()
+    if row is None:
+        raise SourceGone(source_id)
     return SourceAsSaved(*row)
 
 
