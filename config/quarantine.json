@@ -65,16 +65,6 @@
       "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
     },
     {
-      "id": "uc-486",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03: the fifty-step workflow routes a line through a step and reroutes slower than 300 ms on the CI runner; red 12-21, green 12-23, waiting for a second green, extended to the 30-day cap; see its card",
-      "issue": 795,
-      "added": "2026-12-03",
-      "keep_when_touched": true,
-      "card": "Fifty-step workflow routes a line through a step and reroutes slowly"
-    },
-    {
       "id": "uc-508",
       "owner": "ops-release",
       "expires": "2027-01-02",
