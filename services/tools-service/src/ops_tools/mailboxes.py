@@ -12,7 +12,6 @@ plain IMAP, which sends the password in clear, is refused outside dev and test."
 
 import imaplib
 import socket
-import ssl
 from dataclasses import asdict
 from typing import Annotated, Any, Literal, cast
 
@@ -23,7 +22,7 @@ from pydantic import Field
 
 from ops_access import can
 from ops_email import GraphSender, ImapMailSource, MailNotConfiguredError, MailSender, ResendSender, SmtpSender
-from ops_email.outbound import implicit_tls
+from ops_email.outbound import implicit_tls, tls_context
 from ops_identity import CurrentService, ServiceCallError, ServiceClient
 from ops_service_kit.errors import Forbidden, Unprocessable
 from ops_service_kit.http import Envelope, In, Json, JsonList, JsonValue, Out, ok
@@ -112,7 +111,7 @@ class _PinnedSSL(imaplib.IMAP4_SSL):
 
     def __init__(self, host: str, address: str, port: int, timeout: float) -> None:
         self._address = address
-        super().__init__(host, port, ssl_context=ssl.create_default_context(), timeout=timeout)
+        super().__init__(host, port, ssl_context=tls_context(), timeout=timeout)
 
     def _create_socket(self, timeout: float | None) -> socket.socket:  # pyright: ignore[reportIncompatibleMethodOverride]
         sock = socket.create_connection((self._address, self.port), timeout)

@@ -10,6 +10,7 @@ import base64
 import os
 import smtplib
 import socket
+import ssl
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -254,6 +255,28 @@ async def test_mailbox_routes_answer_and_refuse_as_pinned(env: Env, monkeypatch:
         "error": refused["error"],
     }, refused
     assert held and set(held) == {0}, held
+
+
+def test_a_mailbox_is_read_over_tls_1_2_or_newer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whatever the installed Python allows by default: here its default context would take TLS 1.0."""
+    default, dialled = ssl.create_default_context, list[ssl.SSLContext]()
+
+    def loose(*args: Any, **kwargs: Any) -> ssl.SSLContext:
+        context = default(*args, **kwargs)
+        context.minimum_version = ssl.TLSVersion.TLSv1
+        return context
+
+    def dial(self: Any, timeout: float | None) -> socket.socket:
+        dialled.append(self.ssl_context)
+        raise ConnectionRefusedError("not dialled in a test")
+
+    monkeypatch.setattr(ssl, "create_default_context", loose)
+    monkeypatch.setattr(mailboxes._PinnedSSL, "_create_socket", dial)  # pyright: ignore[reportPrivateUsage]
+    with pytest.raises(ConnectionRefusedError):
+        mailboxes._PinnedSSL(HOST, "127.0.0.1", 993, 1.0)  # pyright: ignore[reportPrivateUsage]
+    [context] = dialled
+    assert context.minimum_version == ssl.TLSVersion.TLSv1_2
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
 
 
 def _base(env: Env) -> dict[str, Any]:
