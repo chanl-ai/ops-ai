@@ -337,7 +337,7 @@ def _at_the_bank(story: Story, board: Board, held: list[tuple[str, list[str], st
 def _answered(story: Story, board: Board, doc_id: str, people: list[dict[str, Any]]) -> None:
     ack = output(story.run(doc_id), "ack") or {}
     if ack.get("status") != "sent":
-        board.fail(f"the thank-you to {story.sender} was not sent: {ack or told(story.run(doc_id))}")
+        board.fail(f"the thank-you to {story.sender} was not sent: {ack.get('reason') or told(story.run(doc_id))}")
 
     def asked(run_id: str) -> Run | None:
         got = story.run(run_id)

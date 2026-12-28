@@ -44,7 +44,7 @@ already there`.
 | Egress hosts (Gmail, Microsoft 365, the mailbox's servers, the bank stand-in) | by name | allowed |
 | Bank module, code module, levy agent with its handbook, skill and guardrail | by name in the team | made, and published by the second person |
 | Document type and workflows | ids that start with the team's name | made, and published by the second person |
-| The mailbox and its secret | by its address | connected; moved when its servers changed; the secret replaced when the server refuses it and a password is given |
+| The mailbox and its secret | by its address | connected; moved when its servers changed; the secret replaced when the server refuses it and a password is given; read again when the platform had stopped reading it |
 
 The walk then prints PASS, FAIL or SKIP for each step: notice sent, intake started, document read, bank lookup, case per
 debtor, human task, bank hold, hold at the bank, reply. It stops at the first FAIL, and the exit status is the number

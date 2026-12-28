@@ -36,6 +36,7 @@ import sys
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
@@ -754,6 +755,15 @@ def ensure_team_secret(admin: Session, team_id: str, name: str, value: str) -> N
     say("MADE", f"secret {name}", f"for team {team_id}")
 
 
+def stopped_reading(box: dict[str, Any]) -> bool:
+    """Whether a live workflow watches the mailbox and its last read is older than several of the listener's passes
+    (one each `email_poll_seconds`, 30)."""
+    read = box.get("lastReadAt")
+    if not read or not box.get("workflows") or box.get("paused"):
+        return False
+    return datetime.now(UTC) - datetime.fromisoformat(read) > timedelta(seconds=90)
+
+
 def ensure_mailbox(
     admin: Session, lead: Session, env: dict[str, str], spec: dict[str, Any], *, password_required: bool = False
 ) -> str | None:
@@ -810,6 +820,7 @@ def ensure_mailbox(
         return bool(result.get("ok")), f"{steps}{f' ({why})' if why else ''}", refused
 
     works, steps, refused = tested()
+    unread = "nothing had read it" if works and stopped_reading(box) else ""
     if refused and password:
         # The value never comes back, so a refused secret is the only sign that the server's password changed.
         body = {"value": password}
@@ -817,6 +828,11 @@ def ensure_mailbox(
         works, steps, _ = tested()
         if works:
             say("FIXED", f"secret {secret}", "the mailbox refused the stored password; it takes the one given")
+            unread = "refused before"
+    if unread:
+        # The listener leaves a mailbox that refused it alone until its record changes, however well it works again.
+        data(lead("agents").patch(f"/v1/channels/mailboxes/{box['id']}", json={"name": box["name"]}))
+        say("FIXED", f"mailbox {address}", f"{unread}; it is read again within a minute")
     say("FOUND" if works else "FAIL", f"mailbox {address} test", steps)
     return address if works else None
 

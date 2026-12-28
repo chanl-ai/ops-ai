@@ -33,6 +33,7 @@ public listeners trust the header only from Fly's proxy networks (`172.16.0.0/12
 | Listener on 465 | TLS from the first byte, sign-in allowed | Both sides send through it. The platform reads 465 as TLS from the first byte and any other port as STARTTLS |
 | Listener on 993 | IMAP, TLS from the first byte | Both inboxes are read there |
 | Outbound routing | The default: a recipient in a domain of the server goes to the `local` route | Delivery to the other mailbox needs no port 25, which Fly blocks |
+| Rate limit "Sender address to recipient throttle" | 250 an hour, up from 25: `stalwart-cli query MtaInboundThrottle` names its id, then `stalwart-cli update MtaInboundThrottle <id> --field rate/count=250`, then restart the server: it reads the limit when it starts | Each notice brings four messages to one inbox, so the seventh run within an hour is refused (`452 4.4.5 Rate limit exceeded`) and the walk fails at "reply" |
 | Spam filter | Off | Every message lands in INBOX, the one folder read |
 
 A signed-in account may send only from its own address: another From is refused with
