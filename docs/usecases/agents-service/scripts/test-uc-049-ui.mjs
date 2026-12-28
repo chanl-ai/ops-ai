@@ -1,8 +1,10 @@
 // uc-049 a write runs only after as many people as its policy names approve it, ui layer:
 // docs/usecases/agents-service/write-approval-policy.md. A bank write whose policy needs two approvers is granted to a
 // new agent. James's chat drafts it; Maya approves in Human Tasks and the write waits for a second person; Maya cannot
-// count twice; Priya approves and the write runs once. Platform sign-in, the fake bank on https, the scripted model.
-import { AGENTS_PORT, TOOLS_PORT, approveToolReview, check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+// count twice; Priya approves and the write runs once. A second write is left with both approvals saved and nothing
+// sent on, and Priya approves it again. Platform sign-in, the fake bank on https, the scripted model.
+import { execFileSync } from 'node:child_process';
+import { AGENTS_PORT, TOOLS_PORT, approveToolReview, check, chromium, consoleSignIn, finish, pgUrl, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { JAMES, MAYA, PASSWORD, PRIYA, as, until } from '../../lib/workflow_ui.mjs';
 import { specBody } from '../../lib/agent_save.mjs';
 
@@ -61,16 +63,20 @@ await withUiStack(
     const errors = [];
     try {
       const james = await consoleSignIn(browser, consoleUrl, JAMES, PASSWORD, errors);
-      await james.goto(`${consoleUrl}/chat?agent=${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const box = james.getByRole('textbox', { name: /Message|Ask/ }).first();
-      await box.waitFor({ timeout: 60_000 });
-      await box.fill(`call ${WRITE} ${JSON.stringify({ accountId: 'CHQ-2219' })}`);
-      const sent = james.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
-      await james.locator('button[aria-label="Send"]').first().click();
-      await sent;
-      await james.waitForURL(/\/chat\/[^/?#]+$/, { timeout: 60_000 }).catch(() => undefined);
-      const thread = /\/chat\/([^/?#]+)/.exec(james.url())?.[1];
-      const waiting = await james.getByTestId('approval-waiting-on').last().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      /** James asks for the write in a new chat; answers the chat's id and whether its approval card waits. */
+      const draft = async (accountId) => {
+        await james.goto(`${consoleUrl}/chat?agent=${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const box = james.getByRole('textbox', { name: /Message|Ask/ }).first();
+        await box.waitFor({ timeout: 60_000 });
+        await box.fill(`call ${WRITE} ${JSON.stringify({ accountId })}`);
+        const sent = james.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }).catch(() => undefined);
+        await james.locator('button[aria-label="Send"]').first().click();
+        await sent;
+        await james.waitForURL(/\/chat\/[^/?#]+$/, { timeout: 60_000 }).catch(() => undefined);
+        const waiting = await james.getByTestId('approval-waiting-on').last().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        return { thread: /\/chat\/([^/?#]+)/.exec(james.url())?.[1], waiting };
+      };
+      const { thread, waiting } = await draft('CHQ-2219');
       check('2 the chat drafts the write and it waits for approval', waiting && (await ran()).length === 0, { waiting, thread });
 
       const maya = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
@@ -93,6 +99,23 @@ await withUiStack(
         return r.length ? r : undefined;
       }, 60);
       check('5 Priya approves as the second person, and the write runs once', second.status === 200 && rows?.length === 1, { status: second.status, runs: rows?.length });
+
+      // Both approvals saved and nothing sent on: the state a decision leaves when its next call fails. Priya's row is
+      // Maya's under her name, since the stack cannot fail between the two.
+      const held = await draft('CHQ-3380');
+      await maya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(held.thread ?? '')}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const one = await approve(maya);
+      const saved = execFileSync('psql', [pgUrl(), '-v', 'ON_ERROR_STOP=1', '-c',
+        `INSERT INTO review_approvals (thread_id, step, approver, input_hash, approved_at, tenant_id, team_id) SELECT thread_id, step, '${PRIYA}', input_hash, approved_at, tenant_id, team_id FROM review_approvals WHERE thread_id = '${held.thread}' AND approver = '${MAYA}'`], { encoding: 'utf8' });
+      await priya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(held.thread ?? '')}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await priya.getByTestId('review-decision-form').waitFor({ timeout: 60_000 }).catch(() => undefined);
+      const label = (await priya.getByTestId('review-approve').innerText().catch(() => '')).trim();
+      const resent = await approve(priya);
+      const after = await until(async () => {
+        const r = await ran();
+        return r.length > 1 ? r : undefined;
+      }, 60);
+      check('7 with both approvals saved and nothing sent on, Priya approves again and the write runs once', held.waiting && one.status === 200 && /INSERT 0 1/.test(saved) && label === 'Approve' && resent.status === 200 && after?.length === 2, { waiting: held.waiting, first: one.status, saved: saved.trim(), label, status: resent.status, runs: after?.length, said: resent.said.slice(0, 300) });
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();

@@ -31,8 +31,7 @@ import { ToolCallsView } from '@/components/tools/tool-calls-view';
 import { useNavAllows } from '@/hooks/me-queries';
 import { type SystemCard, useApp, useConnectionKinds, useStartSignIn, useTestAccount } from '@/hooks/systems-queries';
 import type { Kinds } from '@/lib/connect-plan';
-import { addAccountBlocked, headerActionFor, whoseState } from '@/lib/app-state';
-import { plural } from '@/lib/format';
+import { addAccountBlocked, headerActionFor, toolsWords, whoseState } from '@/lib/app-state';
 import { CONNECTED_APPS, TOOL_CALL_LOG } from '@/lib/nav';
 
 
@@ -166,7 +165,7 @@ export function AppPageView({ appId }: { appId: string }) {
       icon={<AppLogo name={card.name} logo={card.logo} className="size-9" />}
       title={card.name}
       // The tools the page lists, so the header and the Tools tab count the same ones.
-      description={`${plural(data.tools.length, 'tool')}${card.kindLabel ? ` · ${card.kindLabel}` : ''}`}
+      description={`${toolsWords(card, data.tools.length)}${card.kindLabel ? ` · ${card.kindLabel}` : ''}`}
       breadcrumbs={[{ label: CONNECTED_APPS, href: '/data/connectors' }, { label: 'Team setup', href: '/data/connectors' }, { label: card.name }]}
       backHref="/data/connectors"
       badge={<AppStateBadge card={card} whose={whoseState(card)} testId="app-status" />}

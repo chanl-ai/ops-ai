@@ -26,14 +26,16 @@ domain that **Settings › Govern › Security › Sign-in** allows.
 | Step | Where | Expected |
 |---|---|---|
 | Create the team | **Governance › Access › Teams**, **Create team**. Name it and pick its **First admin**, who must already have an account in the workspace | The team appears in the list, and the first admin sees it in their team list on their next request. A second team with the same name is refused |
-| Invite people | **Governance › Access**, **Invite**. Enter one or more email addresses and choose a role, such as Viewer | Ops AI says that no email is sent and shows one link per person, once. Each link works for 7 days |
+| Invite people | **Governance › Access**, **Invite**. Enter one or more email addresses and choose a role, such as Viewer | Ops AI shows one link per person, once. Each link works for 7 days |
+| Make a fresh link | **Governance › Access**, **Invite**, with the email address of a person who has not joined yet | A new link with the role you choose now. The link they had stops working |
+| Invite from chat | Ask the Ops Assistant to invite someone, and choose **Allow** on the card | The person is on the **Access** page as invited. Chat shows no link; make one there as above, and choose their role again |
 | Join | Send each person their link. They open it in a private window, or a browser where nobody is signed in | The page names the team and the role, and the person joins the team with that role |
 | Change a role | On **Governance › Access**, the person's row, **Change role**, then Reviewer, for example | The members list shows the new role, and it applies from the person's next page or call |
 | Remove a person | On **Governance › Access**, the person's row, **Remove** | The person loses access to the team at once, and their API keys in it stop working. A removed person's next call is refused |
 
 From the command line, a team admin can list and invite. `opsai people list` shows the members, and
 `opsai people invite sched@clinic.example billing@clinic.example --role viewer --send` creates the invites and prints an invite token
-for each person; the console turns the token into a link. `--send` does not send email. It confirms that you want the invites created. Without it, the command
+for each person; the console turns the token into a link. `--send` confirms that you want the invites created. Without it, the command
 prints what it would do and creates nothing.
 
 Each step is tested end to end in [invite people and change their roles](../../usecases/people-and-access/invite-change-roles-and-remove.md),
@@ -53,8 +55,7 @@ leaver keeps their access until somebody remembers to remove it.
 
 ## Limits
 
-- Inviting someone does not send an email. You pass each link on yourself, and it is shown only once, so a person who loses it
-  needs a new invite. Links expire after 7 days, but that expiry has not been tested end to end yet.
+- You pass each link on yourself, and it is shown only once. Invite a person who lost it again on the **Access** page. Links expire after 7 days, but that expiry has not been tested end to end yet.
 - A team admin can't yet add a colleague who is already in the workspace without sending a link, and a workspace admin
   can't remove a person from the whole workspace in one step. Neither has been tested.
 - Removing a person ends their access to one team. How long a sign-in lasts and which email domains may be invited are

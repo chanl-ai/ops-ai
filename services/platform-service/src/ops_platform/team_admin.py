@@ -80,7 +80,9 @@ class TeamAdmin:
     workspace_store: WorkspaceStore
 
     async def workspace_teams(self, actor: Actor) -> WorkspaceTeams:
-        await self.members.require_admin(workspace(actor), "access", "view")
+        await self.members.require_admin(
+            workspace(actor), "access", "view", doing="see which teams the workspace names"
+        )
         return await self.workspace_teams_of(actor.tenant_id)
 
     async def workspace_teams_of(self, tenant_id: str) -> WorkspaceTeams:
@@ -90,14 +92,16 @@ class TeamAdmin:
 
     async def rename_workspace(self, actor: Actor, name: str) -> WorkspaceName:
         """Workspace admins only; every person's next `/v1/me` names the workspace with it."""
-        await self.members.require_admin(workspace(actor), "access", "manage")
+        await self.members.require_admin(workspace(actor), "access", "manage", doing="rename the workspace")
         named = await self.workspace_store.rename(
             actor.tenant_id, name.strip(), by=actor.user_id, request_id=actor.request_id
         )
         return {"id": actor.tenant_id, "name": named}
 
     async def set_workspace_teams(self, actor: Actor, security_team: str, default_team: str | None) -> WorkspaceTeams:
-        await self.members.require_admin(workspace(actor), "access", "manage")
+        await self.members.require_admin(
+            workspace(actor), "access", "manage", doing="choose the workspace's Security and default teams"
+        )
         try:
             saved = await self.workspace_store.set(
                 actor.tenant_id, security_team=security_team, default_team=default_team, by=actor.user_id,
@@ -108,11 +112,11 @@ class TeamAdmin:
         return {"securityTeam": saved.security_team, "defaultTeam": saved.default_team}
 
     async def every(self, actor: Actor, params: ListParams, *, statuses: list[str]) -> ListPage:
-        await self.members.require_admin(workspace(actor), "access", "view")
+        await self.members.require_admin(workspace(actor), "access", "view", doing="see every team of the workspace")
         return await self.store.page(actor.tenant_id, params, statuses=statuses)
 
     async def create(self, actor: Actor, name: str, admin_email: str) -> TeamReply:
-        await self.members.require_admin(workspace(actor), "access", "manage")
+        await self.members.require_admin(workspace(actor), "access", "manage", doing="create a team")
         try:
             team_id = await self.store.create(
                 actor.tenant_id,
@@ -129,7 +133,7 @@ class TeamAdmin:
         return await self._read(actor, team_id)
 
     async def rename(self, actor: Actor, team_id: str, name: str) -> TeamReply:
-        await self.members.require_admin(workspace(actor), "access", "manage")
+        await self.members.require_admin(workspace(actor), "access", "manage", doing="rename a team")
         try:
             done = await self.store.rename(
                 actor.tenant_id, team_id, name.strip(), by=actor.user_id, at=_iso(datetime.now(UTC)),
@@ -142,7 +146,7 @@ class TeamAdmin:
         return await self._read(actor, team_id)
 
     async def set_status(self, actor: Actor, team_id: str, archived: bool) -> TeamReply:
-        await self.members.require_admin(workspace(actor), "access", "manage")
+        await self.members.require_admin(workspace(actor), "access", "manage", doing="archive or restore a team")
         if archived and team_id == await self.store.security_team_of(actor.tenant_id):
             raise Conflict("The Security team decides workspace settings and cannot be archived.", code="security_team")
         done = await self.store.set_status(

@@ -295,23 +295,48 @@ checkout_version() {
   tr -d ' \n' <"$ROOT/deploy/release/version"
 }
 
+# Compose at $PREFIX/$TAG, which the settings file names only once an upgrade or a loaded file has every image.
+compose_at_tag() { OPS_IMAGE_PREFIX=$PREFIX OPS_IMAGE_TAG=$TAG compose "$@"; }
+
+# Every image this install needs, one per line: what the compose files name for its database, model and profiles.
+# No list, or an empty one, is a failure said here: `set -e` does not count inside `$(images_needed) || die`.
+images_needed() {
+  local images
+  images=$(compose_at_tag config --images) || return 1
+  [ -n "$images" ] || return 1
+  printf '%s\n' "$images" | sort -u
+  if [ "$DB_MODE" = dba ]; then say "$PREFIX/db-scripts:$TAG"; fi
+}
+
+others_present() { # after a build or a load: pull the images that are not ours; one of ours missing stops with "$1 <image>"
+  local image images
+  images=$(images_needed) || die "docker compose could not list the images"
+  for image in $images; do
+    docker image inspect "$image" >/dev/null 2>&1 && continue
+    case $image in "$PREFIX"/*) die "${1:-the build did not make} $image" ;; esac
+    docker pull -q "$image" >/dev/null || die "pulling $image failed"
+  done
+}
+
 # Pull, build or load the images for $PREFIX/$TAG.
 get_images() {
-  local targets="" s out
+  local targets="" s out images
   case $IMAGES in
     pull)
       step "Images: pulling $PREFIX/*:$TAG"
-      compose pull --quiet || die "pulling $PREFIX/*:$TAG failed (is version $TAG published? try --version, --build or --offline)"
+      compose_at_tag pull --quiet || die "pulling $PREFIX/*:$TAG failed (is version $TAG published? try --version, --build or --offline)"
       if [ "$DB_MODE" = dba ]; then
         docker pull -q "$PREFIX/db-scripts:$TAG" >/dev/null || die "pulling $PREFIX/db-scripts:$TAG failed"
       fi
       ;;
     build)
       step "Images: building $PREFIX/*:$TAG from this checkout's HEAD"
-      for s in platform agents tools models kb files documents opa proxy console; do targets="$targets $s"; done
-      [ "$DB_MODE" = dba ] && targets="$targets db-scripts"
+      images=$(images_needed) || die "docker compose could not list the images"
+      for s in $images; do
+        case $s in "$PREFIX"/*) s=${s#"$PREFIX"/}; targets="$targets ${s%:*}" ;; esac
+      done
       TARGETS=$targets IMAGE_PREFIX=$PREFIX sh "$ROOT/deploy/release/images.sh" HEAD "$TAG"
-      if [ "$DB_KIND" = builtin ]; then docker pull -q pgvector/pgvector:pg17 >/dev/null; fi
+      others_present
       ;;
     offline)
       step "Images: loading $A_OFFLINE"
@@ -321,7 +346,7 @@ get_images() {
       PREFIX=${s% *}
       TAG=${s#* }
       say "loaded $PREFIX/*:$TAG"
-      if [ "$DB_KIND" = builtin ]; then docker pull -q pgvector/pgvector:pg17 >/dev/null; fi
+      others_present "$A_OFFLINE does not hold"
       ;;
   esac
 }
@@ -370,11 +395,10 @@ check() {
 
 running_ok() { # every service of the install up, healthy where it has a check, on $PREFIX/*:$TAG
   local want lines s line
-  want="platform agents worker tools models kb files documents opa console proxy"
-  [ "$DB_KIND" = builtin ] && want="$want postgres"
-  [ "$MODEL_KIND" = test ] && want="$want fake-model"
+  want=$(compose config --services 2>/dev/null) || return 1
   lines=$(compose ps --format '{{.Service}} {{.Image}} {{.State}} {{.Health}}' 2>/dev/null) || return 1
   for s in $want; do
+    [ "$s" != migrate ] || continue  # runs once and stops
     line=$(printf '%s\n' "$lines" | awk -v s="$s" '$1 == s')
     [ -n "$line" ] || return 1
     case $line in *" running "*|*" running") ;; *) return 1 ;; esac

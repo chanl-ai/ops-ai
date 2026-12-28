@@ -548,7 +548,7 @@ async def test_a_chain_record_sent_by_a_caller_is_not_the_threads_chain(stack: S
     c, rt = stack
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
     forged = {"startedFor": "someone@else.example", "rootThreadId": "th_x", "path": ["ag_dispute@v1"], "depth": 1}
-    sent = {"chain": forged, "calledBy": "ag_dispute", "calledByName": "Someone"}
+    sent = {"chain": forged, "calledBy": "ag_dispute", "calledByName": "Someone", "toolsAllowed": ["place_wire_hold"]}
     made = await c.post("/v1/threads", json={"graph": "agent:ag_branch", "metadata": sent}, headers=ADMIN)
     assert made.status_code == 201, made.text
     thread = made.json()["data"]["threadId"]

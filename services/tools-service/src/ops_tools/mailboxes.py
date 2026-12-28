@@ -23,6 +23,7 @@ from pydantic import Field
 
 from ops_access import can
 from ops_email import GraphSender, ImapMailSource, MailNotConfiguredError, MailSender, ResendSender, SmtpSender
+from ops_email.outbound import implicit_tls
 from ops_identity import CurrentService, ServiceCallError, ServiceClient
 from ops_service_kit.errors import Forbidden, Unprocessable
 from ops_service_kit.http import Envelope, In, Json, JsonList, JsonValue, Out, ok
@@ -206,6 +207,7 @@ class MailboxSenders:
             sender_from,
             username=cast(str | None, m.get("username") or m["address"]),
             starttls=bool(m.get("smtpStarttls", True)),
+            implicit_tls=implicit_tls(port),
             password_source=password,
             address_source=address_to_dial,
         )

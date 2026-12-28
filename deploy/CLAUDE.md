@@ -74,6 +74,7 @@ Run from the repo root; `make help` lists them with their arguments.
 | `make stg-deploy`, `stg-rollback`, `stg-health` | `fly/stg_deploy.sh` on the app named by `STG_APP` in your staging config | Changes a live Fly app |
 | `make stg-prototype-up NAME=`, `stg-prototype-down NAME=` (or `EXPIRED=1`) | `fly/stg_prototype.sh`: a throwaway Fly app `<prefix>-proto-<NAME>` deployed by `stg_deploy.sh`, sharing staging's database; ended on exit unless `PROTO_KEEP=1` (not `KEEP`, which make/python.mk defines); `DRY=1` prints the steps | Creates and destroys a Fly app; refuses a branch with a new migration; the secrets pass through a mode-700 folder removed at exit |
 | `make stg-db-reset CONFIRM=staging`, `stg-db-snapshot`, `stg-db-restore SNAP= CONFIRM=staging` | `fly/stg_db_reset.sh`, `stg_db_snapshot.sh`, `stg_db_restore.sh` (shared helpers in `fly/stg_db.sh`) | Drop and rebuild or restore staging's database; refuse any app not named exactly in staging.env; snapshots in `~/.config/ops-ai/staging-snapshots`, newest 3 kept |
+| `make court-order-demo ENV=staging` (`SETUP_ONLY=1`, `MODE=mail`) | `fly/staging/mailbox_demo.py`: repairs the court order demo's team, second person, bank module, mailbox and workflows, then walks a notice ([court order demo](../docs/console/mailbox-demo.md)) | Writes to staging in the demo's own team; `stg-db-reset` runs the setup after its deploy |
 | `make stg-smoke` | `fly/stg_smoke.sh`: the deploy's smoke check alone, no deploy | Writes to staging (makes and removes records in the roles team); only the owner runs it |
 | `make stg-model-keys` | `fly/stg_model_keys.sh`: issues model keys models-service knows, sets the `OPS_MODELS_KEY_*` secrets and restarts | Changes a live Fly app; no value is printed |
 | `make model-key-create`, `make model-key-revoke` | `fly/stg_model_keys.sh gateway` and `revoke`: one capped, expiring key for a client of staging's model gateway, saved only to `~/.config/ops-ai/model-key-staging`; revoke rotates it with no overlap (models-service has no revoke route) | Changes live key rows, no secret and no restart; the value is never printed |
@@ -95,7 +96,7 @@ name, org or host.
 | k8s base is what `generate.py` writes | `uv run python deploy/k8s/generate.py --check` | `make python-verify`, CI |
 | Process host | `uv run pytest -q deploy/host/tests` | Nowhere automatically: neither `pool-deploy` nor CI runs it, so run it after changing `host/` |
 | Compose install end to end | `sh deploy/compose/proof.sh` (`KEEP=1`, `BUILD=0`) | By hand; project `ops-compose` on :18890 |
-| Mailbox demo on the release images | `sh deploy/compose/mailbox_proof.sh` | By hand |
+| Court order demo by email on the release images | `sh deploy/compose/mailbox_proof.sh` | By hand |
 | Kubernetes on kind | `sh deploy/k8s/proof.sh` (`KEEP=1`, `BUILD=0`) | By hand; localhost:18891 |
 | DBA scripts | `make db-scripts-proof` | By hand |
 | Any install's origin | `OPS_SMOKE_EMAIL=… OPS_SMOKE_PASSWORD=… node deploy/fly/smoke.mjs <origin>` (acts in a test team; use a fake model unless spend is intended) | Every proof above, and after a staging deploy |
@@ -156,7 +157,7 @@ Edit the generator, regenerate, and commit both; never hand-edit a generated fil
 | Fly, one machine (what `make stg-deploy` runs) | [docs/deploy/fly-staging.md](../docs/deploy/fly-staging.md) |
 | DBA scripts and SQL Server | [docs/deploy/database.md](../docs/deploy/database.md) |
 | Shared dev host | [docs/deploy/devhost.md](../docs/deploy/devhost.md) |
-| Mailbox demo | [docs/deploy/demo-mailbox.md](../docs/deploy/demo-mailbox.md) |
+| The demo's mail server | [docs/deploy/demo-mailbox.md](../docs/deploy/demo-mailbox.md) |
 | Docs site hosting | [docs/deploy/docs-site.md](../docs/deploy/docs-site.md) |
 
 ## Engineering standards

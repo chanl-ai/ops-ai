@@ -4306,6 +4306,7 @@
       },
       "InviteBulkOut": {
         "additionalProperties": false,
+        "description": "Each list in the order the emails were sent.",
         "properties": {
           "invites": {
             "items": {
@@ -4316,7 +4317,7 @@
           },
           "skipped": {
             "items": {
-              "$ref": "#/components/schemas/Skip"
+              "$ref": "#/components/schemas/InviteSkip"
             },
             "title": "Skipped",
             "type": "array"
@@ -4350,6 +4351,18 @@
             "minItems": 1,
             "title": "Emails",
             "type": "array"
+          },
+          "renew": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Gives a person who is invited and has not joined a fresh link with this role, and ends the link they had; without it they are skipped `already_invited`",
+            "title": "Renew"
           },
           "role": {
             "pattern": "^(admin|builder|approver|viewer|chat_user)$",
@@ -4459,6 +4472,30 @@
           "state"
         ],
         "title": "InvitePreview",
+        "type": "object"
+      },
+      "InviteSkip": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "email"
+        ],
+        "title": "InviteSkip",
         "type": "object"
       },
       "JitOut": {
@@ -27818,6 +27855,7 @@
     },
     "/v1/settings/members/invite": {
       "post": {
+        "description": "An invite for each person, its link's token returned this once. A member is skipped `already_member`, and a\nperson already invited `already_invited`, whose link stays as it is; `renew` gives them this invite instead.",
         "operationId": "members_invite",
         "parameters": [
           {

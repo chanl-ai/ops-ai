@@ -103,12 +103,21 @@ def test_a_held_write_asks_for_the_step_up_and_is_retried_once_with_its_token() 
     ops = client(answer, seen)
     assert ops.tasks.approve("thr_1", password="pw") == {"decided": "approve"}
     assert json.loads(seen[-1].content)["stepUpToken"] == "su_1"
+    assert all("approvalId" not in json.loads(r.content) for r in seen)
     with pytest.raises(BadRequest):
         ops.tasks.approve("thr_1")
+    # An approval named is named on both calls, the one before the password step and the one after.
+    seen.clear()
+    ops.tasks.approve("thr_1", password="pw", approval_id="step1")
+    decided = [json.loads(r.content) for r in seen if r.url.path.endswith("/decision")]
+    assert [b.get("approvalId") for b in decided] == ["step1", "step1"]
 
 
 def test_the_async_client_makes_the_step_up_and_retries_the_held_write() -> None:
+    seen: list[httpx.Request] = []
+
     def handler(r: httpx.Request) -> httpx.Response:
+        seen.append(r)
         if r.url.path.endswith("/step-up"):
             return httpx.Response(200, json={"success": True, "data": {"token": "su_1"}})
         if "stepUpToken" in json.loads(r.content or b"{}"):
@@ -122,6 +131,8 @@ def test_the_async_client_makes_the_step_up_and_retries_the_held_write() -> None
             team="team_a",
             http=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         ) as ops:
-            return await ops.tasks.approve("thr_1", password="pw")
+            return await ops.tasks.approve("thr_1", password="pw", approval_id="step1")
 
     assert asyncio.run(run()) == {"decided": "approve"}
+    decided = [json.loads(r.content) for r in seen if r.url.path.endswith("/decision")]
+    assert [b.get("approvalId") for b in decided] == ["step1", "step1"]

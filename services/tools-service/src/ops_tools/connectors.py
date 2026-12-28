@@ -109,6 +109,8 @@ class MyConnector(Out):
     used: ConnectorUse
     # On in a new chat: every connected connector is (owner, 8 November); a chat narrows it in its picker.
     in_chat: bool = False
+    # Loading knowledge is all the app does, so it has no tools for chat.
+    knowledge_only: bool = False
     # The caller manages the team's apps, so the row offers the app's next team step (Turn on, an auth config) instead
     # of asking an admin.
     may_manage: bool = False
@@ -279,7 +281,8 @@ async def my_connectors(apps: Apps, who: Caller, only: str | None = None) -> lis
                 # Which auth config the person signs in through is for whoever manages the team's apps.
                 auth_config=first.get("authConfig") if first and may else None,
                 used=ConnectorUse(**await _used(apps, who, tools, list(card["moduleIds"]))),
-                in_chat=card["appGroup"] == "on",
+                in_chat=card["appGroup"] == "on" and not card.get("knowledgeOnly"),
+                knowledge_only=bool(card.get("knowledgeOnly")),
                 may_manage=may,
             ).model_dump(by_alias=True)
         )

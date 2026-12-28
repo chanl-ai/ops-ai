@@ -183,6 +183,8 @@ await withUiStack(
         const warnedBefore = await page.getByTestId('trigger-mailbox-paused').count();
         const paused = await fetch(`${agents}/v1/channels/${levy.id}`, { method: 'PATCH', headers: J, body: JSON.stringify({ paused: true }) });
         await openTrigger();
+        // The row can come from the saved copy of the list before the answer with the pause in it does.
+        await page.getByTestId('trigger-mailbox-paused').waitFor({ timeout: 30_000 }).catch(() => {});
         const warned = await page.getByTestId('trigger-mailbox-paused').count();
         await fetch(`${agents}/v1/channels/${levy.id}`, { method: 'PATCH', headers: J, body: JSON.stringify({ paused: false }) });
         check(

@@ -68,6 +68,11 @@ export function actionBody(action: string, o: { reason?: string; forChat?: boole
   throw new TypeError(`a card's action is one of ${WIDGET_ACTIONS.join(', ')}, not ${action}`);
 }
 
+function cardOf(thread: Obj, widget: string): Obj | null {
+  for (const m of thread.messages ?? []) for (const w of m.widgets ?? []) if (w.id === widget) return w as Obj;
+  return null;
+}
+
 /** One envelope's frame with its seq, or null for a ping or a frame of another kind. */
 function frameOf(e: { data?: unknown }): Obj | null {
   const env = e.data as Obj | undefined;
@@ -163,12 +168,18 @@ export class Chat {
     return events;
   }
 
-  /** Decides an approval card (`actionBody`) as the task it holds; answers the card in its new state. */
+  /**
+   * Decides an approval card (`actionBody`) as the task it holds; answers the card in its new state. 409
+   * `approval_changed` when the card's approval is no longer the latest, 409 `already_decided` when the latest was
+   * decided otherwise; the same decision again answers 200.
+   */
   async act(thread: string, _message: string, widget: string, action: Obj): Promise<Obj> {
-    await this.call('decide', { path: { thread_id: thread }, body: action });
-    const read = await this.get(thread);
-    for (const m of read.messages ?? []) for (const w of m.widgets ?? []) if (w.id === widget) return w as Obj;
-    return {};
+    // The name the caller gives is kept. Else the card names its step. A card that is gone names itself, which no
+    // step is called, and the service refuses it; a service that gives cards no name is sent none.
+    const card = cardOf(await this.get(thread), widget);
+    const name = action.approvalId ?? (card ? card.approvalId : widget);
+    await this.call('decide', { path: { thread_id: thread }, body: name ? { ...action, approvalId: name } : action });
+    return cardOf(await this.get(thread), widget) ?? {};
   }
 
   /** Stops the reply `run` (the `runId` of its start frame) while it runs: no further model or tool call. */

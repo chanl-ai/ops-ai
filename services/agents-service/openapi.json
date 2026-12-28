@@ -2759,6 +2759,17 @@
       "ApprovalInput": {
         "additionalProperties": false,
         "properties": {
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalid"
+          },
           "stepUpToken": {
             "anyOf": [
               {
@@ -2784,6 +2795,18 @@
           "app": {
             "title": "App",
             "type": "string"
+          },
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Approvalid"
           },
           "asOf": {
             "title": "Asof",
@@ -2952,7 +2975,8 @@
           "reason",
           "waitingOn",
           "canDecide",
-          "askFirst"
+          "askFirst",
+          "approvalId"
         ],
         "title": "ApprovalWidget",
         "type": "object"
@@ -4538,6 +4562,20 @@
       "BulkDecisionInput": {
         "additionalProperties": false,
         "properties": {
+          "approvalIds": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalids"
+          },
           "decision": {
             "title": "Decision",
             "type": "string"
@@ -24881,6 +24919,17 @@
             ],
             "title": "Amount"
           },
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalid"
+          },
           "conditions": {
             "anyOf": [
               {
@@ -34491,6 +34540,17 @@
               }
             ],
             "title": "Amount"
+          },
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalid"
           },
           "approvals": {
             "items": {

@@ -77,5 +77,10 @@ test('a held write asks for the step-up and is retried once with its token', asy
   }, seen);
   assert.deepEqual(await ops.tasks.approve('thr_1', { password: 'pw' }), { decided: 'approve' });
   assert.equal(seen.at(-1).body.stepUpToken, 'su_1');
+  assert.ok(seen.every((r) => !r.body || !('approvalId' in r.body)));
   await assert.rejects(ops.tasks.approve('thr_1'), BadRequest);
+  // An approval named is named on both calls, the one before the password step and the one after.
+  seen.length = 0;
+  await ops.tasks.approve('thr_1', { password: 'pw', approvalId: 'step1' });
+  assert.deepEqual(seen.filter((r) => r.path.endsWith('/decision')).map((r) => r.body.approvalId), ['step1', 'step1']);
 });

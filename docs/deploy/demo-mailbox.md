@@ -1,7 +1,9 @@
 # Demo mailbox on Fly
 
-Status: current. This page describes a demo mailbox such as `notices@<mail-domain>`, a real mailbox anyone can email from any mail client. Your staging instance (https://<your-app>.fly.dev) reads it over IMAP with the existing IMAP connector, so a demo can start from a
-real email instead of an upload. It only receives: Fly blocks outbound port 25, so nothing is relayed or sent from it.
+Status: current. A mail server for demos: `notices@<mail-domain>`, which the platform reads and answers from, and
+`clerk@<mail-domain>`, which sends the notice and gets the answers. Mail between the two never leaves the server, so the
+demo runs from email to email with no outside provider. Proven with Stalwart v0.16.27 as a local program
+([court order demo](../console/mailbox-demo.md)); the second mailbox on Fly is **unverified**.
 
 ## What runs where
 
@@ -16,54 +18,51 @@ real email instead of an upload. It only receives: Fly blocks outbound port 25, 
 | Record | Type | Value |
 |---|---|---|
 | `<mail-domain>` | MX | `10 mx.<mail-domain>` |
-| `<mail-domain>` | TXT | `v=spf1 -all` (nothing sends as this domain) |
+| `<mail-domain>` | TXT | `v=spf1 -all` (nothing outside is sent as this domain) |
 | `mx.<mail-domain>` | A | `<dedicated IPv4>` |
 | `mx.<mail-domain>` | AAAA | `<dedicated IPv6>` |
 
 Fly forwards each port as raw TCP with the PROXY protocol (v2), so Stalwart sees the sender's real address; the
-public listeners trust the header only from Fly's proxy networks (`172.16.0.0/12`, `fdaa::/16`). The spam filter is
-off, so every message lands in INBOX, the one folder the connector reads.
+public listeners trust the header only from Fly's proxy networks (`172.16.0.0/12`, `fdaa::/16`).
 
-Ops AI side: `mx.<mail-domain>` goes on the tenant's egress allow-list (Security team). The list holds
-hosts only; the IMAP connector dials 993 over TLS by default.
+## What the demo needs of the server
+
+| Setting | Value | Why |
+|---|---|---|
+| Accounts | `notices@<mail-domain>` and `clerk@<mail-domain>`, a password each | One is read and answers; the other sends and is answered |
+| Listener on 465 | TLS from the first byte, sign-in allowed | Both sides send through it. The platform reads 465 as TLS from the first byte and any other port as STARTTLS |
+| Listener on 993 | IMAP, TLS from the first byte | Both inboxes are read there |
+| Outbound routing | The default: a recipient in a domain of the server goes to the `local` route | Delivery to the other mailbox needs no port 25, which Fly blocks |
+| Rate limit "Sender address to recipient throttle" | 250 an hour, up from 25: `stalwart-cli query MtaInboundThrottle` names its id, then `stalwart-cli update MtaInboundThrottle <id> --field rate/count=250`, then restart the server: it reads the limit when it starts | Each notice brings four messages to one inbox, so the seventh run within an hour is refused (`452 4.4.5 Rate limit exceeded`) and the walk fails at "reply" |
+| Spam filter | Off | Every message lands in INBOX, the one folder read |
+
+A signed-in account may send only from its own address: another From is refused with
+`501 5.5.4 You are not allowed to send from this address`.
 
 ## Secrets
 
 | Value | Kept in |
 |---|---|
-| Mailbox password for `notices@<mail-domain>` | a private file (mode 600) on the maintainer's machine; nowhere else until it is typed into Channels > Email |
+| Both mailbox passwords | `staging-demo-mail.env` in the staging config folder on the maintainer's machine (mode 600), as `OPS_DEMO_MAILBOX_PASSWORD` and `OPS_DEMO_SENDER_PASSWORD`. The setup stores the first as the demo team's secret `LEGAL_ORDERS_MAILBOX_PASSWORD`; the second is never stored in the platform |
 | Stalwart admin password | Fly secret `STALWART_RECOVERY_ADMIN` on `<app-prefix>-mail`, and a private env file (mode 600) |
 
-The deploy files (`Dockerfile`, `entrypoint.sh`, `fly.toml`, `configure.py`) are in
-a private deploy directory. The image is the stock Stalwart image with an entrypoint that hands the
-root-owned Fly volume to the `stalwart` user and starts the server with `--config /data/etc/config.json`.
+The deploy files (`Dockerfile`, `entrypoint.sh`, `fly.toml`, `configure.py`) are in a private deploy directory. The image
+is the stock Stalwart image with an entrypoint that hands the root-owned Fly volume to the `stalwart` user and starts the
+server with `--config /data/etc/config.json`.
 
-## Connect it in the console
+`make court-order-demo ENV=staging MODE=mail` allows `mx.<mail-domain>` on the egress list, connects the mailbox and
+proves both directions.
 
-Channels > Email > Connect mailbox: IMAP host `mx.<mail-domain>`, port 993, user `notices@<mail-domain>`, the
-password from the file above (as a Secrets-page secret). No SMTP host is needed to read.
-
-## Send a test
-
-From any mail client, write to `notices@<mail-domain>`. Without a mail client, send straight to the MX on port 25
-(needs a network that allows outbound 25; most home and office networks do, Fly does not):
-
-```
-swaks --to notices@<mail-domain> --server mx.<mail-domain> --port 25 --header "Subject: demo test"
-```
-
-Read it back with Python's `imaplib.IMAP4_SSL("mx.<mail-domain>", 993)`, signing in with the address and the password.
-
-## Admin and password rotation
+## Admin and passwords
 
 The admin API listens only on the private network: `fly proxy 18081:8080 -a <app-prefix>-mail`, then the
 `stalwart-cli` (github.com/stalwartlabs/cli) with `STALWART_URL=http://127.0.0.1:18081`.
 
-To rotate the mailbox password: write a new value into the private password file
-(`openssl rand -base64 33 | tr -d '/+=' | cut -c1-32`), run
-`STALWART_URL=http://127.0.0.1:18081 STALWART_CLI=<path to stalwart-cli> python3 configure.py configure` from the
-deploy directory (it re-applies the account with the file's password and changes nothing else), then update the
-Secrets-page secret the mailbox uses in Ops AI.
+| To | Do |
+|---|---|
+| Make the sender's mailbox | `stalwart-cli create Account/User --file <file>`, the file holding `name`, `domainId` (from `stalwart-cli query Domain`) and `credentials`; delete the file afterwards |
+| Change a password | Write a new value into the private file (`openssl rand -base64 33 \| tr -d '/+=' \| cut -c1-32`), set it on the server, then run `make court-order-demo ENV=staging SETUP_ONLY=1`: it replaces the stored secret once the server refuses the old one |
+| Remove a mailbox | `stalwart-cli delete Account/User <id>` |
 
 ## Cost
 
@@ -75,8 +74,7 @@ Unverified against an invoice.
 
 | Item | State |
 |---|---|
-| Sending replies | Not possible from Fly (outbound 25 blocked); replies go through the staging mail provider, which is `none` |
-| DKIM, DMARC for `<mail-domain>` | Not set: the domain sends nothing |
-| Backups | None; the mailbox holds demo mail only |
+| Answers to addresses outside `<mail-domain>` | Not possible from Fly (outbound 25 blocked), and SPF refuses the domain elsewhere |
+| Backups | None; the mailboxes hold demo mail only |
 | Certificate renewal | Scheduled by Stalwart ahead of expiry. An ACME task left pending across a restart did not run once; setting the domain's certificate management to Manual and back to Automatic (`stalwart-cli update Domain <id>`) queued a fresh order, which succeeded |
 | `Proxy protocol error: end of stream` in the logs every 30 s | Fly's TCP health check on 25 connects without a PROXY header; harmless |

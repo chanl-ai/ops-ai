@@ -11,6 +11,14 @@ import type { MessageFeedback, WidgetAction } from '@/lib/types/chat';
  * step-up as in Reviews; an agent's question, whose answer is sent as the next message). Shared by the chat page and an agent's test panel so both behave the same.
  * `stepUpDialog` must be rendered once by the caller.
  */
+/** Refusals that mean the card on screen is out of date: the thread is read again and the person told. */
+const OUT_OF_DATE: Record<string, string> = {
+  approval_changed: 'This approval was already decided.',
+  already_decided: 'This approval was already decided.',
+  already_answered: 'This question was already answered.',
+  run_not_waiting: 'This run no longer waits.',
+};
+
 /** The built-in tool an agent asks the person a question with; its card is answered once, by the asker. */
 const ASK_TOOL = 'ask_person';
 
@@ -44,9 +52,9 @@ export function useThreadActions(threadId: string | undefined, thread: ReturnTyp
       if (target?.kind === 'approval' && target.askFirst && action.type !== 'submit') {
         // The person's own answer before their app changes something: the chat's widget route, which remembers
         // Allow for this chat; the resumed reply comes back with the thread.
-        await widgetAction.mutateAsync({ threadId, messageId, widgetId, action });
+        await widgetAction.mutateAsync({ threadId, messageId, widgetId, action: { ...action, approvalId: target.approvalId } });
         await thread.refetch();
-        toast.success(action.type === 'reject' ? 'Denied. Nothing was changed.' : action.forChat ? 'Allowed for the rest of this chat' : 'Allowed');
+        toast.success(action.type === 'reject' ? 'Denied. Nothing was changed.' : 'Allowed');
         return;
       }
       if (target?.kind === 'approval' && action.type !== 'submit') {
@@ -54,7 +62,7 @@ export function useThreadActions(threadId: string | undefined, thread: ReturnTyp
         await stepUp.withStepUp(
           'Approving this action',
           (stepUpToken) =>
-            decide.mutateAsync({ threadId, decision: action.type === 'approve' ? 'approved' : 'rejected', reason: action.type === 'reject' ? action.reason : undefined, stepUpToken: action.type === 'approve' ? stepUpToken : undefined }),
+            decide.mutateAsync({ threadId, approvalId: target.approvalId, decision: action.type === 'approve' ? 'approved' : 'rejected', reason: action.type === 'reject' ? action.reason : undefined, stepUpToken: action.type === 'approve' ? stepUpToken : undefined }),
           { upfront: money },
         );
         const fresh = (await thread.refetch()).data?.messages.find((m) => m.id === messageId)?.widgets?.find((x) => x.id === widgetId);
@@ -74,6 +82,14 @@ export function useThreadActions(threadId: string | undefined, thread: ReturnTyp
       if (w.kind === 'form' && w.result) toast.success(w.result);
     } catch (e) {
       if (e instanceof StepUpCancelled) return;
+      const code = (e as { code?: string }).code ?? '';
+      // The service's own words for a decision already on its way (or a reply still running).
+      const outOfDate = code === 'run_active' ? (e as Error).message : OUT_OF_DATE[code];
+      if (outOfDate) {
+        await thread.refetch();
+        toast.error(outOfDate);
+        return;
+      }
       toast.error(action.type === 'submit' ? 'Couldn’t submit' : `Couldn’t ${action.type}`, { description: (e as Error).message });
     }
   };

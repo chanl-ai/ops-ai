@@ -5618,6 +5618,8 @@ export interface components {
         };
         /** ApprovalInput */
         ApprovalInput: {
+            /** Approvalid */
+            approvalId?: string | null;
             /** Stepuptoken */
             stepUpToken?: string | null;
         };
@@ -5627,6 +5629,11 @@ export interface components {
             action: string;
             /** App */
             app: string;
+            /**
+             * Approvalid
+             * @default null
+             */
+            approvalId: string | null;
             /** Asof */
             asOf: string;
             /**
@@ -6252,6 +6259,10 @@ export interface components {
         };
         /** BulkDecisionInput */
         BulkDecisionInput: {
+            /** Approvalids */
+            approvalIds?: {
+                [key: string]: string;
+            } | null;
             /** Decision */
             decision: string;
             /** Ids */
@@ -13380,6 +13391,8 @@ export interface components {
             addTestCase?: boolean | null;
             /** Amount */
             amount?: number | null;
+            /** Approvalid */
+            approvalId?: string | null;
             /** Conditions */
             conditions?: {
                 [key: string]: unknown;
@@ -16565,6 +16578,8 @@ export interface components {
             agentSlug: string;
             /** Amount */
             amount?: number | null;
+            /** Approvalid */
+            approvalId?: string | null;
             /** Approvals */
             approvals: string[];
             /**

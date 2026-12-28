@@ -139,9 +139,15 @@ def _turn_on(ns: argparse.Namespace, ops: OpsAI) -> int:
     if ns.place:
         fields["settings"] = {"login_url": ns.place}
     card = ops.apps.turn_on(ns.app, **fields)
-    given = None if ns.no_assistant else ops.apps.give_assistant(ns.app)
+    loads = bool(card.get("knowledgeOnly"))
+    given = None if ns.no_assistant or loads else ops.apps.give_assistant(ns.app)
     start = ops.accounts.connect(ns.app, account=card.get("connectionId"), team=True)
-    lines = [f"Turned on {card.get('name')}: {card.get('toolsAdded') or 0} read tools added."]
+    got = (
+        "it loads knowledge; add it as a source in a knowledge base"
+        if loads
+        else f"{card.get('toolsAdded') or 0} read tools added"
+    )
+    lines = [f"Turned on {card.get('name')}: {got}."]
     if given is not None:
         lines.append(_given(given))
     lines.append(_link(start))

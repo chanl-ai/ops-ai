@@ -5007,6 +5007,11 @@ export interface components {
              * @default false
              */
             inChat: boolean;
+            /**
+             * Knowledgeonly
+             * @default false
+             */
+            knowledgeOnly: boolean;
             /** Logo */
             logo?: string | null;
             /**
@@ -5985,6 +5990,11 @@ export interface components {
             kind: "plugin" | "connection" | "module" | "builtin";
             /** Kindlabel */
             kindLabel?: string | null;
+            /**
+             * Knowledgeonly
+             * @default false
+             */
+            knowledgeOnly: boolean;
             /** Logo */
             logo?: string | null;
             /**
@@ -6178,12 +6188,15 @@ export interface components {
             approval: components["schemas"]["ToolApproval"];
             /** Deadlineseconds */
             deadlineSeconds: number | null;
+            /** Loadsknowledge */
+            loadsKnowledge: boolean;
             /** Name */
             name: string;
             /** Outputschema */
             outputSchema: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
+            unavailable: components["schemas"]["ToolUnavailable"] | null;
         };
         /** ToolApproval */
         ToolApproval: {
@@ -6783,6 +6796,13 @@ export interface components {
             request?: components["schemas"]["TestRequestOut"] | null;
             /** Status */
             status?: number | null;
+        };
+        /** ToolUnavailable */
+        ToolUnavailable: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
         };
         /** ToolUsedBy */
         ToolUsedBy: {
