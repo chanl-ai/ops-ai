@@ -89,6 +89,16 @@ await withUiStack(
       const focusAfter = await focus();
       const afterStop = (await thread(tid)).messages;
       check('a slow reply shows the agent working with Stop, and Stop pressed with the keyboard ends the reply and leaves the focus in the message box', held === 1 && working && thinking && onStop === 'Stop' && back && focusAfter === 'Message' && afterStop.length === 4 && afterStop[2].content === 'Is anyone there?', { held, working, thinking, onStop, back, focusAfter, afterStop: afterStop.map((m) => `${m.role}: ${String(m.content).slice(0, 40)}`) });
+
+      // The same with a mouse: one click on Stop, then no key and no click until the reply has ended.
+      await box.fill('Still nobody there?');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const mouseStop = await stop.waitFor({ timeout: 3_000 }).then(() => true, () => false);
+      if (mouseStop) await stop.click();
+      const backAgain = await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 20_000 }).then(() => true, () => false);
+      const focusAfterMouse = await focus();
+      const clicked = (await thread(tid)).messages;
+      check('Stop pressed with the mouse ends the reply and leaves the focus in the message box', held === 2 && mouseStop && backAgain && focusAfterMouse === 'Message' && clicked.length === 6 && clicked[4].content === 'Still nobody there?' && clicked[5].stopped === true, { held, mouseStop, backAgain, focusAfterMouse, clicked: clicked.map((m) => `${m.role}: ${String(m.content).slice(0, 40)}, stopped ${m.stopped}`) });
       await page.unroute(MESSAGES);
 
       // Error: the send is refused; the typed message is kept with Retry, and Retry sends it.
@@ -104,7 +114,7 @@ await withUiStack(
       await settled(retried);
       await page.getByText('Check my limits').last().waitFor({ timeout: 30_000 }).catch(() => undefined);
       const afterRetry = await thread(tid);
-      check('a refused send shows why and keeps the message, and Retry sends it', refused && reason && afterRetry.messages.length === 6 && afterRetry.messages[4].content === 'Check my limits', { refused, reason, messages: afterRetry.messages.length });
+      check('a refused send shows why and keeps the message, and Retry sends it', refused && reason && afterRetry.messages.length === 8 && afterRetry.messages[6].content === 'Check my limits', { refused, reason, messages: afterRetry.messages.length });
 
       // The chats column pages by cursor as it scrolls, and search runs on the server: the oldest thread, past the first page, is found by
       // words in its question that its title does not show.
