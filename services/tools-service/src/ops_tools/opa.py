@@ -135,11 +135,13 @@ class OpaClient:
         return policy_hash(str(r.json()["result"]["raw"]))
 
     async def decide(self, query: dict[str, JsonValue]) -> Decision:
-        """OPA's decision. An OPA that does not answer decides nothing: the call is refused as an outage (503
-        `unavailable`), which a workflow step waits out, and not as a decision against it."""
+        """OPA's decision. An OPA that does not answer, or answers 5xx, decides nothing: the call is refused as an
+        outage (503 `unavailable`), which may be tried again, and not as a decision against it."""
         try:
             return await self._decided(query)
-        except httpx.TransportError as e:
+        except httpx.HTTPError as e:
+            if isinstance(e, httpx.HTTPStatusError) and not e.response.is_server_error:
+                raise
             log.warning("policy_engine_unreachable", error=type(e).__name__)
             raise ServiceUnavailable(
                 "The rules for tool calls could not be checked, so this call was not run. Please try again."

@@ -27,14 +27,17 @@ UNAVAILABLE = (503, "unavailable")
 
 
 class Away(httpx.AsyncBaseTransport):
-    """The tests' OPA, whose decisions fail with `error` while it is set; the start-up writes go through."""
+    """The tests' OPA, whose decisions fail with `error`, raised or answered as a status, while it is set; the start-up
+    writes go through."""
 
     def __init__(self, opa: httpx.AsyncClient) -> None:
         self.opa = opa
-        self.error: type[httpx.TransportError] | None = None
+        self.error: type[httpx.TransportError] | int | None = None
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if self.error is not None and request.url.path == DECISION:
+            if isinstance(self.error, int):
+                return httpx.Response(self.error, request=request)
             raise self.error("the policy engine is away", request=request)
         return await self.opa.request(
             request.method, request.url.path, content=await request.aread(), headers={"Content-Type": "text/plain"}
@@ -49,13 +52,13 @@ async def _away_opa() -> AsyncGenerator[tuple[Away, httpx.AsyncClient]]:
             yield away, opa
 
 
-@pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.ConnectError])
+@pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.ConnectError, 503])
 async def test_a_write_is_refused_as_unavailable_and_the_same_call_runs_once_the_engine_answers(
     engine: AsyncEngine,
     seed: dict[str, Any],
     tenant: str,
     catalog_tools: list[dict[str, Any]],
-    error: type[httpx.TransportError],
+    error: type[httpx.TransportError] | int,
 ) -> None:
     await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog_tools)
     async with _away_opa() as (away, opa):
