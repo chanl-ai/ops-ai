@@ -2011,17 +2011,26 @@ standby you restore a backup onto (<a href="https://github.com/chanl-ai/ops-ai/b
 <h2 id="install-cli-h"><span class="n">14</span>Install the command line</h2>
 <p>If you manage many agent definitions, apply the same change to staging and production, or let a pipeline publish after a review, the Ops AI command line lets you script your team&#39;s agents, workflows, knowledge, apps and tasks from a terminal and keep them in version control. The console is the place to look at a run.</p>
 <p>The <code>opsai</code> command line works against an Ops AI install that someone else runs. It installs on its own, without the
-platform. It needs only Python 3.11 or newer and three small packages, so you can also install it through a company
-package mirror, or with no network at all. The steps below install it, sign you in and check that it works.</p>
+platform. It needs only Python 3.11 or newer (tested on 3.11 to 3.13) and three small packages, so you can also install
+it through a company package mirror, or with no network at all. The steps below install it, sign you in and check that
+it works.</p>
 <h3 id="install-cli-install">Install</h3>
-<p>The package is not on the public Python index yet, so you install it from a clone or from the wheel your operator gives
-you. Publishing it is planned.</p>
+<p>You install the package from a clone or from the wheel your operator gives you.</p>
 <p>From a clone of the repository, with uv:</p>
 <div class="cmd"><pre><code>uv tool install ./sdk/python
 opsai --help                             # prints &quot;usage: opsai ...&quot; and the areas</code></pre></div>
 <p>With pip, give <code>python -m pip install --user</code> the same folder.</p>
-<p>From a wheel your operator built, or a company index that holds it:</p>
-<div class="cmd"><pre><code>uv tool install ops-ai                   # or: python -m pip install --user ops-ai</code></pre></div>
+<p>From a wheel your operator built. They make it in a clone:</p>
+<div class="cmd"><pre><code>uv build --out-dir dist sdk/python       # in the clone: writes ops_ai-&lt;version&gt;-py3-none-any.whl to dist/</code></pre></div>
+<p>On your machine, in the folder that holds only that file:</p>
+<div class="cmd"><pre><code>uv tool install ./ops_ai-*.whl           # or: python -m pip install --user ./ops_ai-*.whl</code></pre></div>
+<p>Install <code>ops-ai</code> from the clone or from a built file, and never by its name until this page says so. The name alone is
+right only with a company index or a folder of wheels that holds the package.</p>
+<p>To check and test <a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/plugins.md">plugins</a> with <code>opsai plugin</code>, install the plugin library too (tested on Python 3.11 to
+3.13, and it refuses newer ones). Name both files, with uv and with pip:</p>
+<div class="cmd"><pre><code>uv build --out-dir dist packages/ops_plugin_sdk                     # in the clone, beside the first build
+uv tool install ./ops_ai-*.whl --with ./ops_plugin_sdk-*.whl        # on your machine
+python -m pip install --user ./ops_ai-*.whl ./ops_plugin_sdk-*.whl  # the same with pip</code></pre></div>
 <p>The package is <code>ops-ai</code> and the command is <code>opsai</code>. The package also installs an <code>ops</code> command for one release, which
 only prints a message that <code>opsai</code> is the new name.</p>
 <p>If your shell cannot find <code>opsai</code> after the install, its folder is not on your PATH. Run <code>uv tool update-shell</code> and open
@@ -2075,8 +2084,8 @@ uv&#39;s <code>UV_INDEX_&lt;NAME&gt;_USERNAME</code> and <code>UV_INDEX_&lt;NAME
 <tr><td>idna</td><td>any that anyio and httpx accept</td><td>3.20</td></tr>
 <tr><td>certifi</td><td>any</td><td>2026.10.23</td></tr>
 </tbody></table></div>
-<p>Installing from a clone also builds the package, which needs <code>hatchling</code>, <code>packaging</code>, <code>pathspec</code>, <code>pluggy</code> and
-<code>trove-classifiers</code> from the mirror. Installing a built wheel needs none of them.</p>
+<p>Installing from a clone also builds the package, which needs <code>hatchling</code>, <code>packaging</code>, <code>pathspec</code>, <code>pluggy</code>, <code>tomlkit</code>
+and <code>trove-classifiers</code> from the mirror. Installing a built wheel needs none of them.</p>
 <h3 id="install-cli-with-no-network">With no network</h3>
 <p>On a machine with internet, put the wheel and its dependencies in one folder:</p>
 <div class="cmd"><pre><code>python -m pip wheel --no-deps --wheel-dir wheelhouse ./sdk/python

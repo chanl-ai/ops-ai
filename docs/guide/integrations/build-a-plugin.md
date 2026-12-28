@@ -98,7 +98,8 @@ plugin = Plugin.beside(__file__)
 
 ## Run the plugin commands
 
-The plugin commands come from the plugin kit, a separate package installed beside the command line with `ops-ai[plugin]`.
+The plugin commands come from the plugin kit, a separate package beside the command line:
+[Install the command line](../install-cli.md) shows how to install both from their files.
 From a checkout of Ops AI, run them with `uv run`, as below. Without the kit, `opsai plugin` stops with an install hint.
 
 ```bash

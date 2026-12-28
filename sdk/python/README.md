@@ -4,8 +4,12 @@ Calls the Ops AI platform's public API from Python: agents, workflows, runs, hum
 files, with an API key acting in one team. Full guide: https://opsai.chanl.ai/docs/sdk/python
 
 ```bash
-pip install ops-ai   # not published yet: install from this folder with `pip install ./sdk/python`
+pip install ./sdk/python      # from a clone of the repository
+pip install ./ops_ai-*.whl    # from a built file (`uv build --out-dir dist sdk/python` makes it)
 ```
+
+It needs Python 3.11 or newer and is tested on 3.11 to 3.13. Never install it by its
+name until the full guide says so.
 
 ```python
 from ops_ai import OpsAI

@@ -5,13 +5,13 @@ Status: current.
 If you manage many agent definitions, apply the same change to staging and production, or let a pipeline publish after a review, the Ops AI command line lets you script your team's agents, workflows, knowledge, apps and tasks from a terminal and keep them in version control. The console is the place to look at a run.
 
 The `opsai` command line works against an Ops AI install that someone else runs. It installs on its own, without the
-platform. It needs only Python 3.11 or newer and three small packages, so you can also install it through a company
-package mirror, or with no network at all. The steps below install it, sign you in and check that it works.
+platform. It needs only Python 3.11 or newer (tested on 3.11 to 3.13) and three small packages, so you can also install
+it through a company package mirror, or with no network at all. The steps below install it, sign you in and check that
+it works.
 
 ## Install
 
-The package is not on the public Python index yet, so you install it from a clone or from the wheel your operator gives
-you. Publishing it is planned.
+You install the package from a clone or from the wheel your operator gives you.
 
 From a clone of the repository, with uv:
 
@@ -22,10 +22,28 @@ opsai --help                             # prints "usage: opsai ..." and the are
 
 With pip, give `python -m pip install --user` the same folder.
 
-From a wheel your operator built, or a company index that holds it:
+From a wheel your operator built. They make it in a clone:
 
 ```bash
-uv tool install ops-ai                   # or: python -m pip install --user ops-ai
+uv build --out-dir dist sdk/python       # in the clone: writes ops_ai-<version>-py3-none-any.whl to dist/
+```
+
+On your machine, in the folder that holds only that file:
+
+```bash
+uv tool install ./ops_ai-*.whl           # or: python -m pip install --user ./ops_ai-*.whl
+```
+
+Install `ops-ai` from the clone or from a built file, and never by its name until this page says so. The name alone is
+right only with a company index or a folder of wheels that holds the package.
+
+To check and test [plugins](plugins.md) with `opsai plugin`, install the plugin library too (tested on Python 3.11 to
+3.13, and it refuses newer ones). Name both files, with uv and with pip:
+
+```bash
+uv build --out-dir dist packages/ops_plugin_sdk                     # in the clone, beside the first build
+uv tool install ./ops_ai-*.whl --with ./ops_plugin_sdk-*.whl        # on your machine
+python -m pip install --user ./ops_ai-*.whl ./ops_plugin_sdk-*.whl  # the same with pip
 ```
 
 The package is `ops-ai` and the command is `opsai`. The package also installs an `ops` command for one release, which
@@ -96,8 +114,8 @@ If a firewall policy on the mirror blocks packages, allow the ones below, which 
 | idna | any that anyio and httpx accept | 3.20 |
 | certifi | any | 2026.10.23 |
 
-Installing from a clone also builds the package, which needs `hatchling`, `packaging`, `pathspec`, `pluggy` and
-`trove-classifiers` from the mirror. Installing a built wheel needs none of them.
+Installing from a clone also builds the package, which needs `hatchling`, `packaging`, `pathspec`, `pluggy`, `tomlkit`
+and `trove-classifiers` from the mirror. Installing a built wheel needs none of them.
 
 ## With no network
 

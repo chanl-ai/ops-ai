@@ -19,4 +19,7 @@ the requests it will send. How to write a plugin: [docs/guide/plugins.md](../../
 | `uv run opsai plugin install <folder>` | Validates, then copies the package into the install's plugins folder (`--into` names another) |
 | `uv run opsai plugin remove <id>` | Takes it out of the plugins folder |
 
+It installs outside a checkout too, from a built file beside `ops-ai`, tested on Python 3.11 to 3.13:
+[Install the command line](../../docs/guide/install-cli.md).
+
 Run the kit's own tests with `make test PKG=packages/ops_plugin_sdk` from the root, or `uv run pytest` in this folder.

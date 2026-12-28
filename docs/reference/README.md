@@ -45,7 +45,7 @@ changes, and direct HTTP callers have to handle them.
 
 ## What is not built yet
 
-Agents over MCP are planned, and so are the public package indexes for the SDKs. Everything else on this tab is built.
+Agents over MCP are planned. Everything else on this tab is built. Install each SDK the way its own page says.
 
 ## Next
 

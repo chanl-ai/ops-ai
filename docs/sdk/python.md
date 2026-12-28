@@ -4,13 +4,13 @@ Status: current.
 
 A nightly job collects the day's disputed card charges and has to start a dispute workflow for each one. Some of those
 runs stop at a Human task, where a disputes lead approves a credit, and your job needs to know how each run ended. The
-Python SDK, version 1.0.0, starts the runs, waits for them and decides their tasks, and it works with agents, cases,
+Python SDK starts the runs, waits for them and decides their tasks, and it works with agents, cases,
 tools, knowledge and files as one person acting in one team.
 
 ## Start a workflow from a script
 
 <!-- site: steps -->
-1. **Install the package.** With a company package mirror, run `pip install ops-ai`. To install from a clone of the repository instead, [Install the CLI](../guide/install-cli.md) shows how; it installs the same package. The package is not on the public package index yet, which is planned.
+1. **Install the package.** From a clone of the repository, run `pip install ./sdk/python`; from a built file, `pip install ./ops_ai-*.whl`. It needs Python 3.11 or newer and is tested on 3.11 to 3.13. Never install it by its name until this page says so. [Install the CLI](../guide/install-cli.md) shows how to build the file and how to install through a company mirror or with no network; it installs the same package.
 2. **Create an API key.** In the console, open Settings › Team › API keys, in the team the script acts in, and give the
    key the `write` scope, because starting a run is a write.
 3. **Start a run and wait for it.** The run ends, or stops at a Human task, a step that waits for a person to decide.
