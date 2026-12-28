@@ -3,10 +3,31 @@
 import type { QueryClient } from '@tanstack/react-query';
 
 /**
- * Every read that shows an app's state: the catalog, the app's page and its accounts, Mine and the chat picker. A
- * change to an app, an account, an auth config or a sign-in reads all of them again, so no surface keeps an old state
- * until it remounts.
+ * Every read that shows an app's state: the catalog, the app's page with its accounts and what it brings, Mine and the
+ * chat picker, then what turned-on apps offer: the Tools list, an agent's and a step's tools, the tool pickers of a
+ * skill, an MCP link and the @ menu, the templates and the kinds of knowledge source. A change to an app, an account,
+ * an auth config or a sign-in reads all of them again, so no surface keeps an old state until it remounts.
  */
-const APP_STATE_READS = [['systems'], ['accounts'], ['apps'], ['connections', 'mine'], ['chat', 'connectors']] as const;
+const APP_STATE_READS = [
+  ['systems'],
+  ['accounts'],
+  ['apps'],
+  ['app-resources'],
+  ['connections', 'mine'],
+  ['chat', 'connectors'],
+  ['tools'],
+  ['agent-grantable-tools'],
+  ['tool-options'],
+  ['link-tool-options'],
+  ['skills', 'options'],
+  ['references'],
+  ['templates'],
+  ['engine', 'options'],
+  ['knowledge', 'source-kinds'],
+] as const;
 
-export const refreshAppState = (qc: QueryClient) => Promise.all(APP_STATE_READS.map((queryKey) => qc.invalidateQueries({ queryKey })));
+/** Any agent's tools by app (agent-tool-apps-queries.ts), without reading the rest of the agent again. */
+const agentToolApps = ({ queryKey }: { queryKey: readonly unknown[] }) => queryKey[0] === 'agent' && queryKey[2] === 'tool-apps';
+
+export const refreshAppState = (qc: QueryClient) =>
+  Promise.all([...APP_STATE_READS.map((queryKey) => qc.invalidateQueries({ queryKey })), qc.invalidateQueries({ predicate: agentToolApps })]);
