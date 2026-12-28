@@ -71,8 +71,8 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 | 17 | On a stack with the certificate test app and the fake token endpoint, she connects it in the window with its certificate pasted and its key from a file, tests and saves, then opens its Accounts tab | The test works; the account reads working; no private key in the page |
 | 19 | On a stack with the fake Salesforce, she connects Salesforce with her own app and signs in, then presses Connect again with Test account ticked, gives the sandbox app and its sign-in address, and signs in | The window suggests "Salesforce test account"; both accounts work, each on its own instance |
 | 21 | The fake refuses the next call and the refresh; she presses Test now on the account, reloads, presses Reconnect on the expired account and signs in again | The account reads Expired with Reconnect; after signing in, the account is healthy and Working |
-| 20 | Priya lists `GET /v1/systems` | 200; the test plugins, and no built-in app (each has its own menu) |
-| 21 | Priya turns the header-key desk on with its key (`PUT /v1/plugins/test.header-key/team`), reads its card, tests the team account, reads it again | Not connected before the test; status connected after it |
+| 20 | Priya lists `GET /v1/apps` | 200; the test plugins, and no built-in app (each has its own menu) |
+| 21 | Priya turns the header-key desk on with its key (`PUT /v1/apps/plugin:test.header-key/team`), reads its card, tests the team account, reads it again | Not connected before the test; status connected after it |
 | 22 | Ravi (viewer) lists `GET /v1/apps` and turns the query-key desk on | The list 200; the turn-on 403 |
 | 23 | Priya reads `GET /v1/apps/plugin:test.header-key` | Its accounts list the team account first, default, state connected |
 | 24 | Priya, through the SDK, calls `ops.apps.list(connected=True)` and `ops.apps.get` | The app among only connected cards; its name |
@@ -82,7 +82,7 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 | 29 | Priya turns the person desk on with `signIn: person`; James signs in with his own account; a call acting for James reads a record | 200; the record is read as James's own account, with no team account |
 | 30 | James reads the person desk's page after his sign-in in step 29, without pressing Test | His row's `test` reads ok with when it ran |
 | 31 | Security removes the desk's API host; Maya signs in with her own account | The sign-in answers 200; her row's `test` reads failed with the reason |
-| 32 | Priya reads the person desk's account (`GET /v1/connections/{id}`) | Production's `pluginSettings` hold the saved address; `pluginSecrets` names none |
+| 32 | Priya reads the person desk's account (`GET /v1/apps/{app_id}/accounts/{id}`) | Its `pluginSettings` hold the saved address; `pluginSecrets` names none |
 | 33 | Priya changes the client id of the person desk's app credential (`PATCH /v1/app-credentials/{id}`) | `signInAgain` 1; James's own sign-in reads refused |
 | 34 | Priya starts the team's sign-in and hands back the system's refusal (`error=access_denied`) | 422 `sign_in_refused`, "Person desk access was not given. Connect again to retry.", who person; the account reads refused with that sentence |
 | 35 | Priya turns the person desk on with a sign-in place outside its choices | 400 `setting_not_offered` naming login.multi.test |
@@ -93,7 +93,7 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 | 45 | Priya's run waits for her own Person desk account, which each person signs in to with no team account behind it; she opens the run's page, then the task, and presses Sign in to the app | the page shows the Human Task with Sign in to the app and no team option; after she connects, the run goes on and reads as priya.person |
 | 44 | James opens Read a record's page and its Logs tab | tabs General and Logs; the log lists Read a record, as j.richardson@harborpine.example, Succeeded |
 | 46 | James opens Tools, then Read a record's row | tabs All tools, Custom tools and Logs; the row reads Read a record, Person desk, App tool, Ready, Ticket desk; the tool's page names Ticket desk under Used by |
-| 28 | Priya makes a tool from a full URL (`POST /v1/tool-modules`), lists `GET /v1/systems`, and reads the tool's connection page and `builtin:files` | The tool's own connection, the built-in apps and module cards are not listed; both pages answer 200 |
+| 28 | Priya makes a tool from a full URL (`POST /v1/tool-modules`), lists `GET /v1/apps`, and reads the tool's connection page and `builtin:files` | The tool's own connection, the built-in apps and module cards are not listed; both pages answer 200 |
 
 ## Acceptance layers
 
