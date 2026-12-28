@@ -324,6 +324,8 @@ async def test_a_follow_up_is_sent_the_passages_found_beside_the_earlier_questio
     assert f"[2] Wire Transfer Policy — 3 Limits (version v2): {WIRES['text']}" in question(request, "What is the wire")
     assert earlier_reply(request, "It is $10,000") == "It is $10,000 [2]."
     assert str(WIRES["text"]) not in system_text(request), "a passage is among the instructions"
+    assert "the person did not send it" in system_text(request), system_text(request)
+    assert "shortened" not in system_text(request), "the rule is for a shortened passage only"
     assert second["content"] == "I looked up the wire limit: $10,000 [2].", second["content"]
     [cited] = second["citations"]
     assert (cited["documentId"], cited["section"], cited["version"]) == ("itm_wire", "3 Limits", "v2"), cited
@@ -346,6 +348,7 @@ async def test_a_long_passage_sent_again_says_that_the_earlier_answer_was_writte
     earlier = question(request, "What is the wire")
     assert str(WIRES["text"]) in earlier and whole not in earlier, earlier
     assert "shortened here; the earlier answer was written from the whole passage" in earlier, earlier
+    assert "take back an earlier answer because the rest is not shown" in system_text(request), system_text(request)
 
 
 async def test_an_attached_file_is_sent_once_and_not_as_a_passage_of_a_base(desk: Desk) -> None:
