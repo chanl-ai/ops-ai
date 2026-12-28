@@ -280,6 +280,7 @@ export function createChatMock(deps: Deps): ChatApi {
         overridesByThread.set(tid, overrides);
         return settingsOf(tid);
       },
+      messageLimits: async () => respond(() => ({ filesPerMessage: 50 })),
       // The mock agent holds no app's tools, so the picker lists none; the live service joins them from the apps.
       newChatConnectors: async () => respond(() => ({ threadId: '', connectors: [] })),
       connectors: async (tid) => respond(() => ({ threadId: tid, connectors: [] })),

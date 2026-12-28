@@ -34,6 +34,7 @@ export function AddDocumentsDialog({
   initialFiles,
   startWith,
   uploadTitle = 'Upload new files',
+  limit,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -51,6 +52,8 @@ export function AddDocumentsDialog({
   /** Opens the file or folder chooser at once. */
   startWith?: 'files' | 'folder';
   uploadTitle?: string;
+  /** Where only so many files fit: `what` takes `max`, and `held` are the ids it has already. */
+  limit?: { max: number; held: string[]; what: string };
 }) {
   const limits = useUploadLimits();
   const purposes = (limits.data?.perPurpose ?? []).map((l) => l.purpose);
@@ -71,6 +74,9 @@ export function AddDocumentsDialog({
   const uploaded = uploads.flatMap((u) => (u.phase === 'ready' && u.fileId ? [u.fileId] : []));
   const busy = uploads.some((u) => u.phase === 'hashing' || u.phase === 'uploading' || u.phase === 'scanning');
   const ids = [...new Set([...uploaded, ...picked])];
+  const over = limit ? new Set([...limit.held, ...ids]).size - limit.max : 0;
+  // A listed upload that failed keeps its place, so trying it again never passes the limit.
+  const room = limit && { max: limit.max, what: limit.what, room: Math.max(0, limit.max - new Set([...limit.held, ...picked]).size - uploads.length) };
 
   const submit = async () => {
     setError(undefined);
@@ -90,11 +96,15 @@ export function AddDocumentsDialog({
       description={description}
       footer={
         <div className="flex w-full items-center justify-end gap-2">
-          {error && <p className="mr-auto text-xs text-destructive-text">{error}</p>}
+          {(error || over > 0) && (
+            <p className="mr-auto text-xs text-destructive-text" role="alert">
+              {error ?? `${limit!.what.replace(/^./, (c) => c.toUpperCase())} takes ${plural(limit!.max, noun)}${limit!.held.length ? `, and ${limit!.held.length} ${limit!.held.length === 1 ? 'is' : 'are'} attached` : ''}. Remove ${over} to continue.`}
+            </p>
+          )}
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isPending}>
             Cancel
           </Button>
-          <LoadingButton isLoading={isPending} disabled={busy || !ids.length} onClick={submit} data-testid="add-documents-submit">
+          <LoadingButton isLoading={isPending} disabled={busy || !ids.length || over > 0} onClick={submit} data-testid="add-documents-submit">
             {ids.length ? `Add ${plural(ids.length, noun)}` : `Add ${noun}s`}
           </LoadingButton>
         </div>
@@ -118,7 +128,7 @@ export function AddDocumentsDialog({
           </FormField>
         )}
         {/* Keyed on the purpose: a new purpose starts a new upload under its own limits. */}
-        {purpose && <FileUpload key={purpose} purpose={purpose} multiple onChange={setUploads} title={uploadTitle} testId="add-documents-upload" folder={folder} initialFiles={initialFiles} startWith={startWith} />}
+        {purpose && <FileUpload key={purpose} purpose={purpose} multiple onChange={setUploads} title={uploadTitle} testId="add-documents-upload" folder={folder} room={room} initialFiles={initialFiles} startWith={startWith} />}
         {pick && (
           <div className="flex flex-col gap-1.5">
             <p className="text-sm font-medium">Or pick from Files</p>

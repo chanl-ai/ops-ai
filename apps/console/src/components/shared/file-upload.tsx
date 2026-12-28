@@ -81,16 +81,25 @@ export async function filesFromDrop(dt: DataTransfer): Promise<File[]> {
   return files.filter((f) => !hidden(f));
 }
 
-/** The files of a folder that were not taken, and why. */
-interface LeftOut extends UploadRefusal {
+/** How many files the caller can hold: `what` takes `max`, and `room` more fit beside those it has already. */
+export interface FileRoom {
+  max: number;
+  room: number;
+  what: string;
+}
+
+/** The files of a folder that were not taken, and why; `room` is a file past what the caller can hold. */
+interface LeftOut {
+  kind: UploadRefusal['kind'] | 'room';
+  error: string;
   origin: string;
   path: string;
 }
 
 /** "3 files left out: 2 not an accepted type, 1 over 10 MB"; one reason alone needs no number. */
 function leftOutLine(left: LeftOut[], maxSizeMb = 0) {
-  const words: Record<UploadRefusal['kind'], string> = { type: 'not an accepted type', size: `over ${maxSizeMb} MB`, empty: 'empty' };
-  const kinds = (Object.keys(words) as UploadRefusal['kind'][]).map((kind) => ({ kind, files: left.filter((l) => l.kind === kind) })).filter((k) => k.files.length);
+  const words: Record<LeftOut['kind'], string> = { type: 'not an accepted type', size: `over ${maxSizeMb} MB`, empty: 'empty', room: 'no room left' };
+  const kinds = (Object.keys(words) as LeftOut['kind'][]).map((kind) => ({ kind, files: left.filter((l) => l.kind === kind) })).filter((k) => k.files.length);
   return `${plural(left.length, 'file')} left out: ${kinds.map((k) => (kinds.length > 1 ? `${k.files.length} ${words[k.kind]}` : words[k.kind])).join(', ')}`;
 }
 
@@ -154,6 +163,7 @@ export function FileUpload({
   others = [],
   shown,
   folder = false,
+  room,
   initialFiles,
   startWith,
 }: {
@@ -180,6 +190,8 @@ export function FileUpload({
   shown?: (item: UploadItem) => boolean;
   /** Offers "Choose a folder" beside the drop zone; every supported file inside it is added (needs `multiple`). */
   folder?: boolean;
+  /** Set where the caller holds only so many files: a folder adds its first ones by name that fit, and names the rest. */
+  room?: FileRoom;
   /** Files already chosen elsewhere (dropped on the page), added once the purpose's limits have loaded. */
   initialFiles?: File[];
   /** Opens the file or folder chooser as soon as the control mounts, for a menu item that names one. */
@@ -224,7 +236,7 @@ export function FileUpload({
       return;
     }
     const refused: LeftOut[] = [];
-    const take: File[] = [];
+    let take: File[] = [];
     let held = false;
     for (const f of files) {
       const origin = originOf(f);
@@ -238,8 +250,17 @@ export function FileUpload({
         if (had.phase === 'error' && had.retryable) up.retry(had.key);
       }
     }
-    setLeftOut((now) => [...now, ...refused.filter((r) => !now.some((l) => l.origin === r.origin))]);
-    setFolderNote(take.length ? undefined : held ? 'Every file of this folder that can be added is already in the list.' : files.length ? 'This folder has no file that can be added here.' : 'This folder has no files in it.');
+    const inFolder = take.filter((f) => originOf(f)).sort((a, b) => folderPath(a)!.localeCompare(folderPath(b)!, undefined, { numeric: true }));
+    const fits = room ? Math.max(0, room.room - (take.length - inFolder.length)) : inFolder.length;
+    const over = inFolder.slice(fits);
+    if (over.length) {
+      take = take.filter((f) => !over.includes(f));
+      refused.push(...over.map((f) => ({ kind: 'room' as const, error: 'no room left', origin: originOf(f)!, path: folderPath(f)!.split('/').slice(1).join('/') })));
+    }
+    const taken = new Set(take.map(originOf));
+    setLeftOut((now) => [...now.filter((l) => !taken.has(l.origin)), ...refused.filter((r) => !now.some((l) => l.origin === r.origin))]);
+    const tooMany = room && over.length ? `This folder has ${plural(inFolder.length, 'file')} to add and ${room.what} takes ${room.max}. ${fits ? `The first ${fits} by name ${fits === 1 ? 'was' : 'were'} added.` : 'None was added.'}` : undefined;
+    setFolderNote(tooMany ?? (take.length ? undefined : held ? 'Every file of this folder that can be added is already in the list.' : files.length ? 'This folder has no file that can be added here.' : 'This folder has no files in it.'));
     if (!take.length) return;
     onPick?.(take);
     up.add(take, originOf);

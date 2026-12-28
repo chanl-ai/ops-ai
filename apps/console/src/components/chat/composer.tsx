@@ -16,6 +16,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useMessageLimits } from '@/hooks/chat-settings-queries';
 import { useFileDetails } from '@/hooks/file-queries';
 import { chatAgentOptions, useOptionSearch } from '@/hooks/options-queries';
 import { useKnowledgeBaseSearch } from '@/hooks/knowledge-queries';
@@ -278,6 +279,7 @@ export function Composer({
   const [attaching, setAttaching] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
   const fileDetails = useFileDetails();
+  const limits = useMessageLimits(canAttach);
   const attach = async (ids: string[]) => {
     setAdding(true);
     try {
@@ -411,6 +413,7 @@ export function Composer({
         folder
         uploadTitle="Drop files or a folder here, or choose files"
         noun="file"
+        limit={limits.data && { max: limits.data.filesPerMessage, held: files.map((f) => f.fileId), what: 'a message' }}
         isPending={adding}
         onSubmit={attach}
       />
