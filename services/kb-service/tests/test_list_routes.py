@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.store import KnowledgeStore, knowledge
 from ops_kb.store.document_list import document_page
-from ops_kb.store.knowledge import NewBase, NewSource, kb_chunks, kb_items, kb_runs
+from ops_kb.store.knowledge import NewBase, NewSource, kb_chunks, kb_items, kb_runs, kb_sources
 from ops_service_kit.listing import ListParams
 from ops_store import isolation
 from ops_store.team_scope import acting_as
@@ -305,6 +305,37 @@ async def test_the_health_facet_counts_a_base_whose_only_document_failed_as_its_
     page = await _page(kb, "/v1/knowledge-bases")
     assert [(r["name"], r["health"]) for r in page["data"]] == [("Teller", "degraded")]
     assert page["facets"]["health"] == {"degraded": 1}
+
+
+async def test_a_base_whose_source_cannot_sync_is_degraded_in_its_row_its_page_and_the_facet(
+    kb: httpx.AsyncClient,  # noqa: F811
+    engine: AsyncEngine,
+    tenant: str,
+) -> None:
+    """fails-when: a base reads "healthy" while a source it reads fails to sync or waits for its connection to be
+    signed in again, or the facet and the filter count that base under another word than its row."""
+    broken, signed_out, fine = await _seed_sources(engine, tenant, "team_ops", "Rates", "Notices", "Fees")
+    src = kb_sources.c
+    with isolation.scope(tenant, "team_ops"):
+        store = KnowledgeStore(engine)
+        async with store.tx() as c:
+            mine = sa.update(kb_sources).where(src.tenant_id == tenant)
+            await c.execute(mine.where(src.id == broken).values(failing_since=AT, failures_in_row=3))
+            await c.execute(mine.where(src.id == signed_out).values(config={"paused": "needs_reconnect"}))
+        both = base_row(tenant, "team_ops", "Lending desk")
+        await store.create_base(both, [broken, signed_out, fine])
+        await store.create_base(base_row(tenant, "team_ops", "Fee desk"), [fine])
+
+    page = await _page(kb, "/v1/knowledge-bases")
+    assert {r["name"]: r["health"] for r in page["data"]} == {"Lending desk": "degraded", "Fee desk": "healthy"}
+    assert page["facets"]["health"] == {"degraded": 1, "healthy": 1}
+    kept = await _page(kb, "/v1/knowledge-bases", health="degraded")
+    assert [r["name"] for r in kept["data"]] == ["Lending desk"]
+    detail = await _page(kb, f"/v1/knowledge-bases/{both['id']}")
+    assert (detail["health"], detail["healthReasons"]) == (
+        "degraded",
+        ["1 source failed to sync", "1 source needs its connection signed in again"],
+    )
 
 
 # The store's own team predicate, with the row policy widened to every team of the tenant: only the query's

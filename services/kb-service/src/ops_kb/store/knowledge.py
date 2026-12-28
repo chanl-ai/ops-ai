@@ -37,7 +37,17 @@ from ops_store.audit import AUDIT_EVENT, AUDIT_ROUTE
 from ops_store.audit import record as record_audit
 from ops_store.background import DbHeartbeats, heartbeats_table
 from ops_store.database import open_database, reachable
-from ops_store.dialect import Vector, db_after, db_epoch, db_now, in_one_trip, insert_ignore, lock_key, locked
+from ops_store.dialect import (
+    Vector,
+    db_after,
+    db_epoch,
+    db_now,
+    in_one_trip,
+    insert_ignore,
+    json_text,
+    lock_key,
+    locked,
+)
 from ops_store.jobs import CLAIMED, DONE, FAILED, QUEUED, Job, Jobs, jobs_table
 from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.outbox import Event, KbChanged, Poster, Relay, outbox_table, relay
@@ -1474,12 +1484,13 @@ def _word(word: str) -> sa.ColumnClause[str]:
     return sa.literal_column(f"'{word}'", sa.String())
 
 
-def base_health(failures: int, refreshed: bool) -> str:
-    """A knowledge base's health word: degraded while a document of a source it reads failed, else never when it has
-    not been refreshed, else healthy. Failures come first: a base whose documents all failed has no refresh time, and
-    "never" would hide why. `base_page` counts its Health facet in SQL in this same order, so the facet and the row
-    (`service._base`) give one answer for one base."""
-    return "degraded" if failures else "healthy" if refreshed else "never"
+def base_health(problems: int, refreshed: bool) -> str:
+    """A knowledge base's health word: degraded while a source it reads has a failed document, fails to sync or needs
+    its connection signed in again (`problems` counts them), else never when it has not been refreshed, else healthy.
+    Problems come first: a base whose documents all failed has no refresh time, and "never" would hide why.
+    `base_page` counts its Health facet in SQL in this same order, so the facet and the row (`service._base`) give one
+    answer for one base."""
+    return "degraded" if problems else "healthy" if refreshed else "never"
 
 
 class BasePage(NamedTuple):
@@ -1930,10 +1941,10 @@ class KnowledgeStore(Store):
         """One page of the team's knowledge bases, newest first, searched by name, description or owner, filtered by
         `templateId` and `health` and counted by health in SQL; then the page's links and the sources they read, so
         the statements are the same number whatever the page size. Health is the row's (`service._base`), in
-        `base_health`'s order: degraded while a document of a source it reads failed, else never refreshed, else
-        healthy."""
-        b, link, item = kb_bases.c, kb_base_sources.c, kb_items.c
-        failed = (
+        `base_health`'s order: degraded while a source it reads has a failed document or cannot sync, else never
+        refreshed, else healthy."""
+        b, link, item, src = kb_bases.c, kb_base_sources.c, kb_items.c, kb_sources.c
+        by_document = (
             sa.select(link.kb_id)
             .select_from(
                 kb_base_sources.join(
@@ -1942,11 +1953,21 @@ class KnowledgeStore(Store):
             )
             .where(link.tenant_id == tenant, item.status == "failed")
             .where(team_visible(kb_base_sources), team_visible(kb_items))
-            .distinct()
-            .subquery("failed")
         )
+        # The two states `service.source_state` calls failing and needs_reconnect.
+        by_source = (
+            sa.select(link.kb_id)
+            .select_from(
+                kb_base_sources.join(kb_sources, sa.and_(src.tenant_id == link.tenant_id, src.id == link.source_id))
+            )
+            .where(link.tenant_id == tenant)
+            .where(sa.or_(src.failing_since.is_not(None), json_text(src.config, "paused") == "needs_reconnect"))
+            .where(team_visible(kb_base_sources), team_visible(kb_sources))
+        )
+        # UNION answers each base once, so the join below adds no row.
+        failed = sa.union(by_document, by_source).subquery("failed")
         health = sa.case(
-            # The derived table holds only bases with a failed document: a match is the test, with no value bound.
+            # The derived table holds only bases with a problem: a match is the test, with no value bound.
             (failed.c.kb_id.is_not(None), _word("degraded")),
             (b.last_refreshed_at.is_(None), _word("never")),
             else_=_word("healthy"),

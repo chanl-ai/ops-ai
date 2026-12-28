@@ -133,7 +133,7 @@ export function KbOverview({
                 ))}
               </ul>
               <p className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
-                Healthy: the last refresh succeeded with no failures. Degraded: failures, or more than 10% of documents past their review-by date. Failed: the last refresh failed.
+                Healthy: every document is indexed and every source syncs. Degraded: a document failed to index, a source failed to sync, or a source needs its connection signed in again.
               </p>
               <div className="flex flex-wrap gap-2">
                 {may && !kb.indexing && (

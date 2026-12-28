@@ -213,7 +213,7 @@ export function SourceHealthText({ health, failed = 0 }: { health?: SourceHealth
   if (h.state === 'failing')
     return (
       <span className="inline-flex items-center gap-1 text-sm whitespace-nowrap text-destructive-text">
-        <XCircle className="size-3.5" /> Failing {h.daysFailing === 1 ? '1 day' : `${h.daysFailing} days`} · {h.failedRuns === 1 ? '1 run' : `${h.failedRuns} runs`} in a row{removed}
+        <XCircle className="size-3.5" /> Failing {h.daysFailing === 0 ? 'since today' : h.daysFailing === 1 ? '1 day' : `${h.daysFailing} days`} · {h.failedRuns === 1 ? '1 run' : `${h.failedRuns} runs`} in a row{removed}
       </span>
     );
   if (h.state === 'needs_reconnect')

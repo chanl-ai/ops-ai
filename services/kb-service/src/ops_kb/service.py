@@ -1080,6 +1080,7 @@ class KnowledgeService:
             "chunks": n.get("chunks", 0),
             "synced": s.last_sync_at,
             "freshness": self.freshness_of(s),
+            "state": source_state(s),
         }
 
     async def _jobs(self, tenant: str, source_ids: list[str]) -> list[IndexJob]:
@@ -1113,11 +1114,18 @@ class KnowledgeService:
         # Every document the documents table lists, failed ones included, so a badge never reads 0 over a failure.
         documents = sum(c.get("documents", 0) for c in mine)
         failures = sum(c.get("failed", 0) for c in mine)
-        health = base_health(failures, b.last_refreshed_at is not None)
-        reasons = {
-            "degraded": [f"{failures} document{'s' if failures != 1 else ''} failed to index"],
-            "never": ["Never indexed"],
-        }.get(health, [])
+        states = [c.get("state") for c in mine]
+        failing, signed_out = states.count("failing"), states.count("needs_reconnect")
+        health = base_health(failures + failing + signed_out, b.last_refreshed_at is not None)
+        reasons = ["Never indexed"] if health == "never" else []
+        if failures:
+            reasons.append(f"{failures} document{'s' if failures != 1 else ''} failed to index")
+        if failing:
+            reasons.append(f"{failing} source{'s' if failing != 1 else ''} failed to sync")
+        if signed_out == 1:
+            reasons.append("1 source needs its connection signed in again")
+        elif signed_out:
+            reasons.append(f"{signed_out} sources need their connections signed in again")
         settings = settings_of(b, table_rows=self.table_rows)
         return {
             "id": b.id,
@@ -1533,8 +1541,8 @@ class KnowledgeService:
     async def get_source(self, who: Who, source_id: str) -> SourceDetailView:
         by_kb, by_source = await self._joined(who.tenant_id)
         readers = [b for b in await self.store.bases(who.tenant_id) if b.id in by_source.get(source_id, [])]
-        # This source and every source its readers read, in one read: a reader's health counts the failed documents of
-        # all its sources, so a count from this source alone would call a base degraded by another source healthy.
+        # This source and every source its readers read, in one read: a reader's health counts the problems of all
+        # its sources, so a count from this source alone would call a base degraded by another source healthy.
         found = await self.store.sources(
             who.tenant_id, sorted({source_id, *(sid for b in readers for sid in by_kb.get(b.id, []))})
         )
@@ -5802,6 +5810,15 @@ def _retry_reason(r: RunRow) -> RunParts:
     return RunParts(retryReason=str(r.log[-1]).removeprefix(f"Try {r.attempt} of {TRIES}: "))
 
 
+def source_state(s: SourceRow) -> str:
+    """The one word for whether a source syncs, on its own row and in the health of each base that reads it."""
+    if json_object(s.config).get("paused") == "needs_reconnect":
+        return "needs_reconnect"
+    if s.failing_since:
+        return "failing"
+    return "healthy" if s.last_good_sync_at or s.last_sync_at else "never"
+
+
 def health_of(s: SourceRow) -> SourceHealth:
     """A source's health in one place: never synced, healthy, failing (since when, for how many days) or waiting for
     its connection to be signed in again, and degraded while any of its documents failed to index (the rule the base
@@ -5809,11 +5826,9 @@ def health_of(s: SourceRow) -> SourceHealth:
     cfg = dict(s.config or {})
     since: datetime | None = s.failing_since
     good: datetime | None = s.last_good_sync_at
-    reconnect = cfg.get("paused") == "needs_reconnect"
-    state = "needs_reconnect" if reconnect else "failing" if since else "healthy" if good or s.last_sync_at else "never"
     return SourceHealth.model_validate(
         {
-            "state": state,
+            "state": source_state(s),
             **({"lastGoodSyncAt": _iso(good)} if good else {}),
             **({"failingSince": _iso(since)} if since else {}),
             "daysFailing": (datetime.now(UTC) - since).days if since else 0,
@@ -6461,8 +6476,8 @@ class ItemCounts(TypedDict):
 
 
 class SourceCounts(TypedDict, total=False):
-    """What a base's reply reads of one source: its documents indexed and failed, its chunks, when it last synced and
-    how fresh it is. A source with no row reads as {}: no documents and never synced."""
+    """What a base's reply reads of one source: its documents indexed and failed, its chunks, when it last synced, how
+    fresh it is and whether it syncs (`source_state`). A source with no row reads as {}: no documents, never synced."""
 
     indexed: int
     failed: int
@@ -6470,6 +6485,7 @@ class SourceCounts(TypedDict, total=False):
     chunks: int
     synced: datetime | None
     freshness: str
+    state: str
 
 
 class Rights(TypedDict):
