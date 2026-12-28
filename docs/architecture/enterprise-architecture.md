@@ -354,7 +354,7 @@ Configuration comes from the process environment through one settings class per 
 | `OPS_SWEEP_INTERVAL_SECONDS` | 3 | How often each process checks for expired leases |
 | `OPS_REVIEW_TOKEN_TTL_SECONDS` | 900 | Approval token lifetime |
 | `OPS_TURN_DEADLINE_SECONDS` | 120 | Upper bound on one chat turn |
-| `OPS_CHAT_FILES_PER_MESSAGE` | 50 | The most files one chat message takes; a message with more is refused with 422 `too_many_files` |
+| `OPS_CHAT_FILES_PER_MESSAGE` | unset | Set: a chat message with more files is refused with 422 `too_many_files`, and the console's Attach dialog stops at the number. Unset: a message takes any number of files, and the dialog stops at 50 |
 | `OPS_PRICES` | empty | Model prices per million tokens by alias, used for cost and budgets |
 
 ### Health and what to watch

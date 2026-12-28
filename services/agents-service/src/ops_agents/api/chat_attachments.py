@@ -37,11 +37,16 @@ NO_TEXT = "it has no text to read, even by OCR"
 STILL_READING = "it is still being read; ask again in a moment"
 
 
-def require_room(attachments: Sequence[ChatAttachment] | None, most: int) -> None:
-    """Refuses a message, or a chat started with files, that names more files than one message takes
-    (settings.chat_files_per_message). Every way a chat takes files in asks it before anything is saved."""
+# How many files a client offers for one message where the installation sets no number.
+FILES_OFFERED = 50
+
+
+def require_room(attachments: Sequence[ChatAttachment] | None, most: int | None) -> None:
+    """Refuses a message, or a chat started with files, that names more files than the installation set
+    (settings.chat_files_per_message); with no number set any number is taken. Every way a chat takes files in asks it
+    before anything is saved."""
     sent = len(attachments or [])
-    if sent > most:
+    if most is not None and sent > most:
         raise Unprocessable(
             f"A message takes up to {most} files, and this one has {sent}. Send the rest with another message.",
             code="too_many_files",

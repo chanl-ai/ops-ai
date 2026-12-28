@@ -7503,7 +7503,7 @@
       },
       "ChatLimits": {
         "additionalProperties": false,
-        "description": "What one chat message takes, as this installation sets it.",
+        "description": "How much a client offers for one chat message.",
         "properties": {
           "filesPerMessage": {
             "title": "Filespermessage",
@@ -58044,7 +58044,7 @@
     },
     "/v1/chat-targets/limits": {
       "get": {
-        "description": "How many files a chat message takes, so a client can say so before it sends one. A person needs chat.run in\nthe team, as for the other pickers.",
+        "description": "How many files a client offers for one chat message: the number this installation set, above which a message is\nrefused, or 50 when it set none; a message with more is then still taken. A person needs chat.run in the team, as\nfor the other pickers.",
         "operationId": "agents_chat_limits",
         "parameters": [
           {

@@ -1631,8 +1631,9 @@ export interface paths {
         };
         /**
          * Chat Limits
-         * @description How many files a chat message takes, so a client can say so before it sends one. A person needs chat.run in
-         *     the team, as for the other pickers.
+         * @description How many files a client offers for one chat message: the number this installation set, above which a message is
+         *     refused, or 50 when it set none; a message with more is then still taken. A person needs chat.run in the team, as
+         *     for the other pickers.
          */
         get: operations["agents_chat_limits"];
         put?: never;
@@ -7119,7 +7120,7 @@ export interface components {
         };
         /**
          * ChatLimits
-         * @description What one chat message takes, as this installation sets it.
+         * @description How much a client offers for one chat message.
          */
         ChatLimits: {
             /** Filespermessage */

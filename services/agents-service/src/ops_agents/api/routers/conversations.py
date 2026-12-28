@@ -28,6 +28,7 @@ from ops_service_kit.http import Envelope, In, OptionsPage, Out
 from ops_store import isolation
 
 from ..auth import Principal, principal, require_chat_use
+from ..chat_attachments import FILES_OFFERED
 from ..chat_threads import CHAT_GRAPH
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -125,18 +126,22 @@ async def chat_connectors_for(
 
 
 class ChatLimits(Out):
-    """What one chat message takes, as this installation sets it."""
+    """How much a client offers for one chat message."""
 
-    # OPS_CHAT_FILES_PER_MESSAGE; a message with more is refused with 422 `too_many_files`.
+    # OPS_CHAT_FILES_PER_MESSAGE, above which a message is refused with 422 `too_many_files`; 50 where it is not set,
+    # and then a message with more is taken.
     files_per_message: int
 
 
 @targets_router.get("/chat-targets/limits", name="chat_limits", tags=["agents"], response_model=Envelope[ChatLimits])
 async def chat_limits(rt: Rt, me: Me) -> JSONResponse:
-    """How many files a chat message takes, so a client can say so before it sends one. A person needs chat.run in
-    the team, as for the other pickers."""
+    """How many files a client offers for one chat message: the number this installation set, above which a message is
+    refused, or 50 when it set none; a message with more is then still taken. A person needs chat.run in the team, as
+    for the other pickers."""
     require_chat_use(me, team_id=me.team_id or None)
-    return ok(ChatLimits(files_per_message=rt.settings.chat_files_per_message).model_dump(by_alias=True))
+    return ok(
+        ChatLimits(files_per_message=rt.settings.chat_files_per_message or FILES_OFFERED).model_dump(by_alias=True)
+    )
 
 
 @targets_router.get("/default-agent", name="get_default", tags=["agents"], response_model=Envelope[TeamDefaultAgent])

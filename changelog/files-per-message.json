@@ -1,6 +1,6 @@
 {
   "date": "2026-12-28",
-  "title": "A chat message takes up to 50 files",
-  "description": "A chat message with more than 50 files is refused before anything is saved. Your administrator can change the number.",
+  "title": "Attach up to 50 files to a chat message",
+  "description": "Attach takes up to 50 files for one message. If your administrator sets a number, a message with more is refused before anything is saved.",
   "tag": "new"
 }
