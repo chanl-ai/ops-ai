@@ -36,6 +36,7 @@ from langgraph.types import interrupt
 
 from ops_checkpointer import LeaseSupersededError
 from ops_contracts import readings as readings_contract
+from ops_contracts.amounts import bare_amount
 from ops_contracts.errors import CODES, code_of
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
@@ -416,10 +417,11 @@ _NUMBER = re.compile(r"^[-+]?(\d{1,3}(,\d{3})+|\d+)?(\.\d+)?$")
 NUMERIC = ("number", "money", "rate")
 
 
-def _fact(value: Any, numeric: bool) -> Any:
+def _fact(value: Any, numeric: bool, money: bool = False) -> Any:
     """A value as Combine compares it: an extracted field's `value`; a number as a number; text without case or
     spacing; anything else as its JSON. Text reads as a number (1,200.00 is 1200) only in a `numeric` field: digits in
-    a case number or an account id are text, and their leading zeros count."""
+    a case number or an account id are text, and their leading zeros count. In a `money` field a short amount is read in
+    full (1.2m is 1200000); one that names a currency stays text, so 5 USD never equals 5 EUR."""
     if isinstance(value, Mapping) and "value" in value:
         value = cast(Mapping[str, JsonValue], value)["value"]
     if isinstance(value, bool):
@@ -430,15 +432,17 @@ def _fact(value: Any, numeric: bool) -> Any:
         text = value.strip()
         if numeric and text and _NUMBER.match(text) and any(ch.isdigit() for ch in text):
             return float(text.replace(",", ""))
+        if money and (amount := bare_amount(text)) is not None:
+            return amount
         return _plain_text(text)
     return json.dumps(value, sort_keys=True, default=str)
 
 
-def _numeric(declared: Any, values: list[Any]) -> bool:
-    """A field is a number when the builder typed it number, money or rate, or, untyped, when a read value is one."""
+def _typed_as(kinds: tuple[str, ...], declared: Any, values: list[Any]) -> bool:
+    """A field is one of `kinds` when the builder typed it so, or, untyped, when a read value is one."""
     if declared:
-        return declared in NUMERIC
-    return any(isinstance(v, Mapping) and cast(Mapping[str, JsonValue], v).get("type") in NUMERIC for v in values)
+        return declared in kinds
+    return any(isinstance(v, Mapping) and cast(Mapping[str, JsonValue], v).get("type") in kinds for v in values)
 
 
 def _blank(value: Any) -> bool:
@@ -474,8 +478,9 @@ async def data_combine(call: NodeCall) -> Outcome:
         if not present:
             continue
         values[field], picked[field] = present[0][1], present[0][0]
-        numeric = _numeric(typed.get(field), [v for _, v in present])
-        if len({json.dumps(_fact(v, numeric), default=str) for _, v in present}) > 1:
+        given = [v for _, v in present]
+        numeric, money = (_typed_as(k, typed.get(field), given) for k in (NUMERIC, ("money",)))
+        if len({json.dumps(_fact(v, numeric, money), default=str) for v in given}) > 1:
             conflicts.append({"field": field, "values": [{"source": n, "value": v} for n, v in present]})
     out = {"values": values, "sources": picked, "conflicts": conflicts, "hasConflicts": bool(conflicts)}
     return Outcome("disagree" if conflicts and call.params.get("onDisagreement") == "port" else "out", out)

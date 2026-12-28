@@ -20,13 +20,15 @@ source with `table_rows` alone splits every table into rows, of any length.
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
+from ops_contracts.amounts import SCALES
 from ops_ingest.models import Chunk, ColumnRole, Paragraph, ParsedDocument, Section, Table, TableColumn
 from ops_ingest.strategies.base import SplitContext
 from ops_ingest.text import snake_case
 
 _BAND_HEADER = re.compile(r"band|amount|range", re.IGNORECASE)
-_NUMBER = r"\$?\s*(\d[\d,]*(?:\.\d+)?)\s*([kKmM])?"
+_NUMBER = rf"\$?\s*(\d[\d,]*(?:\.\d+)?)\s*({'|'.join(SCALES)})?"
 # The least a table needs to be looked up by row: a header and a value to find by it need two columns, and one row
 # alone is a statement rather than a list to choose from.
 MIN_COLUMNS, MIN_ROWS = 2, 2
@@ -89,10 +91,7 @@ def keep_lookup_tables(document: ParsedDocument) -> ParsedDocument:
 
 
 def _num(digits: str, suffix: str | None) -> float:
-    value = float(digits.replace(",", ""))
-    if suffix:
-        value *= 1_000 if suffix.lower() == "k" else 1_000_000
-    return value
+    return float(Decimal(digits.replace(",", "")) * (SCALES[suffix.casefold()] if suffix else 1))
 
 
 def parse_band(value: str) -> tuple[float, float | None] | None:
@@ -106,7 +105,7 @@ def parse_band(value: str) -> tuple[float, float | None] | None:
         return (_num(m.group(1), m.group(2)), None)
     if m := re.fullmatch(rf"{_NUMBER}\s*(?:-|\u2013|to)\s*{_NUMBER}", v, re.IGNORECASE):
         return (_num(m.group(1), m.group(2)), _num(m.group(3), m.group(4)))
-    if m := re.fullmatch(_NUMBER, v):
+    if m := re.fullmatch(_NUMBER, v, re.IGNORECASE):
         n = _num(m.group(1), m.group(2))
         return (n, n)
     return None

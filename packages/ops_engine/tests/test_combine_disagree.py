@@ -1,6 +1,6 @@
 """Combine facts' disagree port, by failure mode: sources that disagree going on by `out` when the step asks
 for its own way; sources that agree taken down `disagree`; the port offered when the step did not ask for it; and the
-field picker not knowing the port."""
+field picker not knowing the port; and an amount written short (1.2m) set beside the same amount in full."""
 
 from __future__ import annotations
 
@@ -48,3 +48,17 @@ async def test_the_field_picker_offers_the_same_values_on_the_disagree_port() ->
     )
     shaped = await BUILDERS[COMBINE.executor](node, COMBINE, Lookups())  # type: ignore[arg-type]
     assert set(shaped) == {"out", "disagree"} and shaped["disagree"] == shaped["out"], shaped
+
+
+async def test_a_short_amount_agrees_with_the_same_amount_in_full_and_not_across_currencies() -> None:
+    async def disagree(letter: object, bank: object, kind: str | None = "money") -> bool:
+        sources = [{"name": "letter", "values": {"balance": letter}}, {"name": "bank", "values": {"balance": bank}}]
+        fields = [{"field": "balance", "type": kind} if kind else {"field": "balance"}]
+        out = await data_combine(call("ops.data.combine", {"sources": sources, "fields": fields}))
+        return bool(out.out["hasConflicts"])
+
+    assert not await disagree("1.2m", 1200000) and await disagree("1.2m", 1.2)
+    assert await disagree("5m USD", "5m EUR") and await disagree("12m", 12000000, "number")
+    # A field with no type of its own is money when one of the reads says so.
+    read = {"value": 1200000, "type": "money"}
+    assert not await disagree("1.2m", read, None) and await disagree("1.2m", 1200000, None)

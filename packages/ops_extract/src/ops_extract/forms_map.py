@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import re
 
-from ops_contracts.field_values import normalise
+from ops_contracts.field_values import UNCLEAR, VALID, normalise
 from ops_extract.boxes import BOX, PAGE
 from ops_extract.checks import broken_rule, fold
 from ops_extract.result import asked
@@ -49,26 +49,27 @@ def _yes_no(field: FieldDefinition) -> dict[bool, str] | None:
     return {True: spelled["yes"], False: spelled["no"]}
 
 
-def _value_of(field: FieldDefinition, form: FormField) -> JsonValue:
-    """What the form field says for the field, or None when it is no value of the field's type."""
+def _value_of(field: FieldDefinition, form: FormField) -> tuple[JsonValue, float]:
+    """What the form field says for the field, or None when it is no value of the field's type, and how sure it is:
+    typed text is certain unless its letter may be a unit or a scale ("12m" in a number field)."""
     kind = kind_of(field)
     if form.kind == "checkbox":
         if form.value not in (_CHECKED, _UNCHECKED):
-            return None
+            return None, 0.0
         ticked = form.value == _CHECKED
         if kind == "boolean":
-            return ticked
+            return ticked, VALID
         spelled = _yes_no(field) if kind == "enum" else None
-        return None if spelled is None else spelled[ticked]
+        return (None, 0.0) if spelled is None else (spelled[ticked], VALID)
     # A true-or-false field is filled by a checkbox alone: a typed word in a text box ("N/A") is the model's to read.
     if kind == "boolean":
-        return None
-    value, _ = normalise(field, form.value)
-    return value
+        return None, 0.0
+    value, signal = normalise(field, form.value)
+    return value, (UNCLEAR if signal == UNCLEAR else VALID)
 
 
 def _leaf(field: FieldDefinition, form: FormField, *, file_id: str) -> Json | None:
-    value = _value_of(field, form)
+    value, sure = _value_of(field, form)
     if value is None:
         return None
     # A checkbox's "checked" is no text to hold to a pattern; a typed value is held to the field's rules as typed.
@@ -77,8 +78,8 @@ def _leaf(field: FieldDefinition, form: FormField, *, file_id: str) -> Json | No
     leaf: Json = {
         "value": value,
         "extractedValue": form.value,
-        "confidence": 1.0,
-        "needsReview": bool(field.get("alwaysReview")),
+        "confidence": sure,
+        "needsReview": bool(field.get("alwaysReview")) or sure == UNCLEAR,
         "citation": {"fileId": file_id, "page": form.page, "kind": FORM_FIELD, "name": form.name},
     }
     if form.box is not None:

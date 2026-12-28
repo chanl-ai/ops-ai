@@ -11,10 +11,12 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from decimal import Decimal
 
 import regex
 
 # The value types and their canonical forms are shared with case types (ops_contracts.field_values).
+from ops_contracts.amounts import cents
 from ops_contracts.field_values import (
     BOOLEAN_WORDS,
     DEFAULT_DATE_ORDER,
@@ -24,6 +26,7 @@ from ops_contracts.field_values import (
     normalise,
     rate_numbers,
 )
+from ops_contracts.printed_amounts import printed_amounts
 from ops_extract.shapes import GROUP, LIST, FieldDefinition, children, kind_of
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import Malformed, entries
@@ -134,6 +137,8 @@ def in_quote(field: FieldDefinition, value: JsonValue, quote: str | None) -> boo
             # Parsed as the value was (a decimal comma is a point), and compared to the printed precision: 5.12 is not
             # the 5.125 a quote prints, which the cent tolerance below would pass.
             return any(abs(n - float(value)) < 1e-6 for n in rate_numbers(quote))
+        if kind == "money":
+            return cents(Decimal(str(float(value)))) in printed_amounts(quote)
         numbers = [as_number(m)[0] for m in re.findall(r"-?[\d][\d.,\s]*\d|\d", quote)]
         return any(n is not None and abs(n - float(value)) < 0.005 for n in numbers)
     if kind == "date":
