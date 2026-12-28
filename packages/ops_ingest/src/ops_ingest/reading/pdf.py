@@ -355,22 +355,22 @@ class PdfFile:
         text outside tables."""
         if self._sizes is None:
             counts: Counter[float] = Counter()
-            segments: list[_Segment] = []
+            # Each rounded size's largest size: one entry per size, so nothing here grows with the page count.
+            largest: dict[float, float] = {}
             for number, page in enumerate(self._pdf.pages, start=1):
                 if page.chars:
                     found = _layer(page, number).segments
-                    segments.extend(found)
                     # Summed line by line: a mapping keyed by size keeps one line per size, so a page's last short
                     # body line weighs less than its footnote, the footnote's size reads as the body and every body
                     # line becomes a heading with no text under it.
                     for s in found:
-                        counts[round(s.size, 1)] += len(s.text)
+                        size = round(s.size, 1)
+                        counts[size] += len(s.text)
+                        largest[size] = max(s.size, largest.get(size, 0.0))
                 # The page's parsed objects, else every page of the file is held at once.
                 page.close()
             body = counts.most_common(1)[0][0] if counts else 0.0
-            sizes = sorted(
-                {round(s.size, 1) for s in segments if body and s.size >= body * HEADING_RATIO}, reverse=True
-            )
+            sizes = sorted((size for size, at in largest.items() if body and at >= body * HEADING_RATIO), reverse=True)
             self._sizes = _Sizes(body=body, levels={size: i + 1 for i, size in enumerate(sizes)})
         return self._sizes
 
