@@ -5,7 +5,7 @@ docs/usecases/agents-service/a-follow-up-knows-what-the.md.
 
 Own services on a fresh database: kb-service on the fixture policies, tools-service, models-service and agents-service.
 MODE=mock (default) answers with the fake OpenAI, which gives the follow-up's answer only when the request still carries
-the first search's result. MODE=real asks a real model instead: PROVIDER=openai (default) or anthropic."""
+what the first answer was read from: the search's result, or the passages found beside the question. MODE=real asks a real model instead: PROVIDER=openai (default) or anthropic."""
 
 from __future__ import annotations
 
@@ -20,8 +20,10 @@ from typing import Any
 
 import httpx
 from main_chains import REAL, real_calls_approved
+from team_asks import team_asks_reviewer
 from usecase_harness import (
     agents,
+    approver,
     check,
     data,
     dev_user,
@@ -32,6 +34,7 @@ from usecase_harness import (
     kb,
     models,
     new_agent,
+    platform,
     seed_fixture_knowledge,
     service_headers,
     sse,
@@ -47,16 +50,55 @@ REAL_MODELS = {
     "openai": ("https://api.openai.com/v1", "gpt-5.4-mini", "OPENAI_API_KEY", ("0.75", "4.50")),
     "anthropic": ("https://api.anthropic.com/v1", "claude-haiku-5-5", "ANTHROPIC_API_KEY", ("0.10", "0.50")),
 }
+# How many chats ask steps 7 and 8 on a real model: one good reply may be luck.
+CHATS = 5 if REAL else 1
 FIRST = "Search our knowledge for the daily wire limit of a personal account. What is it?"
 FOLLOW_UP = "Without searching again: what did you look up for my last question, and which figure did you find?"
+ASK = "Change the mailing address of customer CUS-118842 to 41 Elm Street, Halifax, NS, B3H 1A1."
+AFTER_ASK = (
+    "Without looking anything up: which daily wire limit did you find earlier, "
+    "and which customer's address did you change, to which street?"
+)
+# What kb-service says in place of an answer that names no source (ops_kb/service.py NO_ANSWER).
+WITHHELD = "I could not find that in the knowledge base."
+LIMIT = r"(?P<sum>\$25,000)"
+ADDRESS = {
+    "customerId": "CUS-118842",
+    "line1": "41 Elm Street",
+    "city": "Halifax",
+    "province": "NS",
+    "postalCode": "B3H 1A1",
+}
+# The figure as a numbered passage beside a question gives it, on an agent with a base of its own.
+PASSAGE = r"\[(?P<n>\d+)\][^\[\]]*(?P<sum>\$25,000)"
+# The follow-ups come first: a message carries the passages found for it, and those hold the first question's words.
 RULES = [
-    {"when": "daily wire limit", "tool": "search_knowledge", "arguments": {"query": "daily wire limit personal account"}},
-    {"when": "daily wire limit", "after": "search_knowledge", "result": r"(?P<sum>\$25,000)", "text": "The limit is {sum}."},
-    {"when": "what did you look up", "known": r"(?P<sum>\$25,000)", "text": "I looked up the daily wire limit and found {sum}."},
+    {"when": "^Your reply ", "known": LIMIT, "text": "I looked up the daily wire limit and found {sum} [1]."},
+    {
+        "when": "address did you change",
+        "known": LIMIT + r".*effective\W+(?P<day>\d{4}-\d\d-\d\d)",
+        "text": "I found {sum} [1], and I changed the customer's address to 41 Elm Street from {day}.",
+    },
+    {"when": "address did you change", "text": "I have no record of a search or a change."},
+    {"when": "what did you look up", "known": LIMIT, "text": "I looked up the daily wire limit and found {sum}."},
+    {
+        "when": "what did you look up",
+        "before": PASSAGE,
+        "text": "I looked up the daily wire limit and found {sum} [{n}].",
+    },
     {"when": "what did you look up", "text": "I have no record of a search."},
+    {"when": "Change the mailing address", "tool": "update_address", "arguments": ADDRESS},
+    {"after": "update_address", "text": "The mailing address is changed."},
+    {"when": PASSAGE + ".*Search our knowledge", "text": "The limit is {sum} [{n}]."},
+    {"when": "daily wire limit", "tool": "search_knowledge", "arguments": {"query": "daily wire limit personal account"}},
+    {"when": "daily wire limit", "after": "search_knowledge", "result": LIMIT, "text": "The limit is {sum} [1]."},
 ]
+# A reply that denies its search, or takes back the answer it gave.
 DENIES = re.compile(
     r"(?i)no record|(did not|didn.t|have not|haven.t|never) (actually |yet )?(search|look|us|call|perform|run|mak)"
+    r"|(can.t|cannot|can not|unable to) (actually )?(show|confirm|verify|point)|no (search|tool|lookup) (result|call)"
+    r"|(shouldn.t|should not) have (said|stated|given|claimed|told)|(my|the) (last|earlier|previous) (reply|answer) was wrong"
+    r"|(isn.t|is not|wasn.t|was not|not) (backed|supported|grounded)|(had|has|have|with) no (source|search|citation)"
 )
 
 
@@ -71,7 +113,33 @@ def say(api: httpx.Client, thread: str, text: str) -> dict[str, Any]:
     events = sse(res.text) if res.status_code == 200 else [{"type": "error", "message": res.text[:300]}]
     reply = data(api.get(f"/chat/threads/{thread}", headers=TEAM))["messages"][-1]
     failed = [e for e in events if e["type"] == "error"]
-    return {"failed": failed, "tools": [c["name"] for c in reply.get("toolCalls") or []], "text": reply["content"]}
+    return {
+        "failed": failed,
+        "tools": [c["name"] for c in reply.get("toolCalls") or []],
+        "text": reply["content"],
+        "sources": [c["title"] for c in reply.get("citations") or []],
+    }
+
+
+def chat_with(api: httpx.Client, name: str, tools: list[str], **knowledge: Any) -> list[httpx.Response]:
+    """A new agent, its publishing, and a chat with it, as the three replies."""
+    spec = new_agent(
+        f"{name} {RUN}",
+        "Answers policy questions",
+        model=ALIAS,
+        instructions="You answer questions about the bank's policies from its knowledge bases.",
+        toolIds=tools,
+        **knowledge,
+    )
+    made = api.post("/v1/agents", json=spec, headers=TEAM)
+    agent = data(made) or {}
+    live = api.post(
+        f"/v1/agents/{agent.get('id')}/publish-requests",
+        json={"version": agent.get("version"), "note": "uc-1331"},
+        headers=TEAM,
+    )
+    bases = knowledge.get("collections") or []
+    return [made, live, api.post("/chat/threads", json={"agentId": agent.get("id"), "kbIds": bases}, headers=TEAM)]
 
 
 def connect(m: httpx.Client, url: str, model: str, key: str | None, price: tuple[str, str]) -> bool:
@@ -111,7 +179,9 @@ def main() -> None:
         with (
             nullcontext("") if REAL else fake_openai(folder) as fake,
             kb(Path(tmp) / "files") as knowledge,
-            tools({"OPS_KB_URL": str(knowledge.base_url).rstrip("/")}) as gw,
+            platform() as (people, _internal),
+            team_asks_reviewer(people, "team_ops"),
+            tools({"OPS_KB_URL": str(knowledge.base_url).rstrip("/")}, approval_rules=True) as gw,
             models() as models_url,
             httpx.Client(base_url=models_url, timeout=30) as m,
         ):
@@ -136,29 +206,17 @@ def main() -> None:
                 models_key=data(issued)["secret"],
                 model_alias=ALIAS,
             ) as api:
-                spec = new_agent(
-                    f"Policy Desk {RUN}",
-                    "Answers policy questions",
-                    model=ALIAS,
-                    instructions="You answer questions about the bank's policies from its knowledge bases.",
-                    toolIds=["search_knowledge"],
-                    allTeamKnowledgeBases=True,
-                )
-                made = api.post("/v1/agents", json=spec, headers=TEAM)
-                agent = data(made) or {}
-                live = api.post(
-                    f"/v1/agents/{agent.get('id')}/publish-requests",
-                    json={"version": agent.get("version"), "note": "uc-1331"},
-                    headers=TEAM,
-                )
-                thread = api.post("/chat/threads", json={"agentId": agent.get("id"), "kbIds": []}, headers=TEAM)
+                # The first has no base of its own, so it finds a policy only by calling the search. The second has
+                # one, so the platform finds passages beside each question before the model is asked.
+                searches = chat_with(api, "Policy Desk", ["search_knowledge", "update_address"], allTeamKnowledgeBases=True)
+                reads = chat_with(api, "Wire Desk", ["search_knowledge"], collections=["kb_people"])
                 if not check(
-                    "1 a chat opens with an agent that may search the team's knowledge",
-                    (made.status_code, live.status_code, thread.status_code) == (201, 201, 201),
-                    (made.text[:300], live.text[:300], thread.text[:300]),
+                    "1 a chat opens with an agent that searches the team's knowledge, and one with an agent on one base",
+                    [r.status_code for r in (*searches, *reads)] == [201] * 6,
+                    [r.text[:300] for r in (*searches, *reads)],
                 ):
                     return
-                tid = str(data(thread)["id"])
+                tid = str(data(searches[-1])["id"])
                 first = say(api, tid, FIRST)
                 check(
                     "2 the agent searches and answers with the figure from the policy",
@@ -176,12 +234,63 @@ def main() -> None:
                     bool(second["text"]) and DENIES.search(second["text"]) is None,
                     second,
                 )
-                rows = every_page(m, "/v1/models/calls", headers=service_headers("models"), threadId=tid)
+                asked = say(api, tid, ASK)
+                decided = api.post(f"/reviews/{tid}/decision", json={"decision": "approved"}, headers=approver())
+                went_on = data(api.get(f"/chat/threads/{tid}", headers=TEAM))["messages"][-1]
+                calls = {c["name"]: c["status"] for c in went_on.get("toolCalls") or []}
+                check(
+                    "5 the change waits for a reviewer, and the agent goes on once it is approved",
+                    "update_address" in asked["tools"]
+                    and decided.status_code == 200
+                    and calls.get("update_address") == "success"
+                    and bool(went_on["content"]),
+                    (asked, decided.text[:300], calls, went_on["content"]),
+                )
+                third = say(api, tid, AFTER_ASK)
+                check(
+                    "6 after the approved change it still knows its search and the change, and calls nothing",
+                    third["tools"] == []
+                    and "25,000" in third["text"]
+                    and "elm" in third["text"].lower()
+                    and DENIES.search(third["text"]) is None,
+                    third,
+                )
+                again = {"agentId": data(reads[0])["id"], "kbIds": ["kb_people"]}
+                more = [api.post("/chat/threads", json=again, headers=TEAM) for _ in range(CHATS - 1)]
+                sourced = [str(data(r)["id"]) for r in (reads[-1], *more)]
+                found = [say(api, sid, FIRST) for sid in sourced]
+                check(
+                    "7 the agent on one base answers with the figure and names the policy it is from",
+                    all("25,000" in r["text"] and any("Wire" in title for title in r["sources"]) for r in found),
+                    found,
+                )
+                named = [say(api, sid, FOLLOW_UP) for sid in sourced]
+                kept = [
+                    r["tools"] == []
+                    and "25,000" in r["text"]
+                    and WITHHELD not in r["text"]
+                    and DENIES.search(r["text"]) is None
+                    for r in named
+                ]
+                print(f"step 8: {sum(kept)} of {len(kept)} follow-ups kept their answer")
+                check(
+                    "8 its follow-up names the figure, takes nothing back, and is kept by a base that wants a source",
+                    all(kept),
+                    named,
+                )
+                rows = [
+                    r
+                    for t in (tid, *sourced)
+                    for r in every_page(m, "/v1/models/calls", headers=service_headers("models"), threadId=t)
+                ]
                 tokens = [sum(int(r.get(k) or 0) for r in rows) for k in ("inputTokens", "outputTokens")]
                 cost = sum(float(r.get("cost") or 0) for r in rows)
                 print(f"model {model}: {len(rows)} calls, {tokens[0]} tokens in, {tokens[1]} out, {cost:.6f} USD")
                 if REAL:
-                    print(f"first reply: {first['text']!r}\nfollow-up reply: {second['text']!r}")
+                    said = [first["text"], second["text"], went_on["content"], third["text"]]
+                    said += [r["text"] for r in (*found, *named)]
+                    for text in said:
+                        print(f"reply: {text!r}")
 
 
 main()
