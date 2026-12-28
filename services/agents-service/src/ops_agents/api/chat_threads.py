@@ -88,7 +88,7 @@ from ..store.reviews import DecisionOut, ReviewStore
 from ..store.tenancy import current_team
 from ..store.thread_list import ThreadReader
 from .auth import Principal, caller_of, graph_target, key_scope
-from .chat_history import PLAN_PART
+from .chat_history import AWAITING_APPROVAL, PLAN_PART
 from .deps import Runtime
 from .event_log import designed_type
 from .memory import fill_remembered
@@ -259,7 +259,7 @@ class AssistantBuilder:
             # A registry operation has no template: the gate is the approval itself, decided by a reviewer.
             tpl = definition.approval if definition else None
             gated = ToolGate(gate=tpl.gate if tpl else "Approval", reviewers=tpl.reviewers if tpl else "a reviewer")
-            output = cast(JsonValue, {"status": "awaiting_approval"})
+            output = {**AWAITING_APPROVAL}
         return ToolCall(
             id=str(c["id"]),
             name=str(c.get("tool")),

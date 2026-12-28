@@ -73,6 +73,10 @@ def test_many_calls_with_long_inputs_stay_within_a_fixed_size() -> None:
     kept = cast(list[dict[str, Any]], entry["calls"])
     assert len(json.dumps(kept)) < 2 * CALLS_CHARS + 2_000, len(json.dumps(kept))
     assert kept[-1]["output"] == {"saved": 59}, "the newest is kept with its result"
+    # A short result before long ones is kept: a line saying it is left out would take more room.
+    short = call("count_cases", {"open": 3})
+    [entry] = within_limit([{"role": "assistant", "content": "Done.", "calls": [*replayed(short, *long[:5])]}])
+    assert cast(list[dict[str, Any]], entry["calls"])[0]["output"] == {"open": 3}, entry
 
 
 async def test_a_long_thread_reads_older_turns_as_one_summary_made_once_per_ten_messages() -> None:

@@ -74,13 +74,15 @@ def defects(
     all_reads_succeeded: bool,
     tools: frozenset[str] = frozenset(),
     read_only: bool = False,
+    looked_before: bool = False,
 ) -> list[str]:
     """What is wrong with a finished answer, as phrases for the correction prompt; empty when it is clean.
 
     `needs_citation`: the turn had knowledge passages and called no tool, so its facts come from the passages.
     `all_reads_succeeded`: the turn called tools, every one a read and every one ok, so a question back is one the
     tools could have answered. `tools`: the names the turn offered, none of which a reply may show. `read_only`: no
-    call this turn was a write, so a question offering to read more asks for what the model may do itself."""
+    call this turn was a write, so a question offering to read more asks for what the model may do itself.
+    `looked_before`: the turn holds passages an earlier reply searched for, so words about that search have a source."""
     found: list[str] = []
     if (code := error_code(text)) is not None:
         found.append(f"repeats an error code ({code}): say what happened in plain words and the next step, no code")
@@ -96,6 +98,12 @@ def defects(
         found.append(
             "uses the knowledge passages without citing them: cite each fact taken from the passages with its [n]; "
             "what you can or cannot do, a question back and a next step need no citation, so keep them as they are"
+            + (
+                "; what you looked up earlier in this conversation is a fact too, so say it and cite the passage that "
+                "search returned by its n; leave out a fact that no passage gives"
+                if looked_before
+                else ""
+            )
         )
     return found
 

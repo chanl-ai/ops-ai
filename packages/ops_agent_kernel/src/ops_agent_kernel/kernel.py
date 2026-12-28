@@ -1172,7 +1172,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             state.plan_required = True
             state.unplanned.add(tool_call_id)
             return {"error": why}
-        if (why := _masked_value(state.req, arguments)) is not None:
+        if (why := _masked_value(arguments)) is not None:
             rec = state.record(tool_call_id, grant.name, arguments)
             rec.status, rec.output = "error", {"error": why}
             return {"error": why}
@@ -1333,9 +1333,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
         offered,
         gated=grant.gated,
         # A change refused for want of a plan is not asked about: its body says what to do first.
-        barred=lambda arguments: (
-            state.barred(grant.name) or state.plan_first(grant) or _masked_value(state.req, arguments)
-        ),
+        barred=lambda arguments: state.barred(grant.name) or state.plan_first(grant) or _masked_value(arguments),
         approved=lambda arguments: any(a.input_hash == input_hash(arguments) for a in state.req.approved_calls),
     )
 
@@ -1423,10 +1421,11 @@ def _said_before(transcript: list[TranscriptMessage], passages: list[Passage]) -
     return said
 
 
-def _masked_value(req: TurnRequest, arguments: Json) -> str | None:
+def _masked_value(arguments: Json) -> str | None:
     """Why a call is not sent when a value in it is only the mark masking left: a stored conversation is masked, so a
-    model that copies the value of an earlier call copies the mark. None when it may be sent."""
-    names = [k for k, v in arguments.items() if only_placeholder(v)] if req.settings.redact_pii else []
+    model that copies the value of an earlier call copies the mark, also once the agent no longer masks. None when it
+    may be sent."""
+    names = [k for k, v in arguments.items() if only_placeholder(v)]
     return MASKED_VALUE.format(names=", ".join(names)) if names else None
 
 
@@ -1732,11 +1731,20 @@ def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
 
 
 async def _end_check(
-    state: _TurnState, model: contract.ModelEndpoint, system_prompt: str, history: list[Json], block: int
+    state: _TurnState,
+    model: contract.ModelEndpoint,
+    system_prompt: str,
+    history: list[Json],
+    block: int,
+    *,
+    earlier: bool,
+    withheld: bool,
 ) -> tuple[str | None, TokenUsage]:
     """The end-clean check (answer_check.py) on the finished answer: None when it is clean, else the one correction,
     made by a tool-less agent told each defect. A correction that fails, comes back empty or has more defects than the
-    answer leaves the answer as it was; there is never a second one."""
+    answer leaves the answer as it was; there is never a second one. `earlier`: the turn holds passages of earlier
+    searches. When a base would withhold the answer (`withheld`), the correction may cite one of those, so "I searched
+    for ..." is said with its source instead of being replaced by "I could not find that"."""
     systems = _system_calls(state)
     # A question the model gave its likely answers for (present followUps) is the interview's own, not an offer.
     interviewed = any(
@@ -1746,8 +1754,10 @@ async def _end_check(
     offered = frozenset(state.grants)
     read_only = not interviewed and all(r.access == "read" for r in systems)
     # From knowledge only: the block with no call, or calls that each brought passages (search_knowledge).
-    from_knowledge = (block > 0 and not systems) or (
-        bool(systems) and all(r.tool_call_id in state.passage_calls for r in systems)
+    from_knowledge = (
+        (block > 0 and not systems)
+        or (bool(systems) and all(r.tool_call_id in state.passage_calls for r in systems))
+        or (earlier and withheld)
     )
     found = answer_check.defects(
         state.text,
@@ -1755,6 +1765,7 @@ async def _end_check(
         all_reads_succeeded=reads_ok,
         tools=offered,
         read_only=read_only,
+        looked_before=earlier,
     )
     if not found:
         return None, TokenUsage()
@@ -1778,6 +1789,7 @@ async def _end_check(
         all_reads_succeeded=reads_ok,
         tools=offered,
         read_only=read_only,
+        looked_before=earlier,
     )
     # Citing adds numbers to what was said; a citation fix that drops most of the answer (a full reply rewritten as
     # "I could not find it") is worse than the missing number, so the answer stays as written.
@@ -2088,6 +2100,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     yield StatusChanged("thinking")
     history: list[Json] = []
     user_prompt: str | None = None
+    # How many passages the turn began with: its own and those of earlier searches.
+    before = 0
     try:
         if req.resume:
             stable = [f.text for f in req.settings.instructions if f.stable]
@@ -2110,6 +2124,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                         yield finish("completed", "final", no_answer=True)
                         return
             said = _said_before(req.transcript, state.passages)
+            before = len(state.passages)
             ctx = assemble(
                 settings=req.settings,
                 tools=req.tools,
@@ -2427,9 +2442,25 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 yield _replace(state, again.text)
             elif again.text:
                 state.text = again.text
+    asked = req.knowledge_asked if req.knowledge_asked is not None else bool(req.kb_ids)
+
+    def base_message() -> str | None:
+        """The knowledge base's no-answer message when the answer has no source (see _base_withholds)."""
+        if req.output_schema is not None or not state.text.strip():
+            return None
+        return _base_withholds(state, len(passages) - len(req.attached), bool(asked and req.user_turn))
+
     if req.settings.end_check and req.output_schema is None and state.text.strip():
         # Checked before any guardrail, so a corrected answer is the one the guardrail checks.
-        corrected, spent = await _end_check(state, model, instructions(), all_messages, len(passages))
+        corrected, spent = await _end_check(
+            state,
+            model,
+            instructions(),
+            all_messages,
+            len(passages),
+            earlier=before > len(passages),
+            withheld=base_message() is not None,
+        )
         usage = TokenUsage(
             usage.input_tokens + spent.input_tokens,
             usage.output_tokens + spent.output_tokens,
@@ -2440,7 +2471,6 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 yield _replace(state, corrected)
             else:
                 state.text = corrected
-    asked = req.knowledge_asked if req.knowledge_asked is not None else bool(req.kb_ids)
     withheld_by_base = False
     fired: GuardrailFired | None = None
     noted: GuardrailFired | None = None
@@ -2452,12 +2482,6 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         # The answer is checked against them, so the turn records them as checked.
         checked.extend(skillset.guardrails_of(s))
     checks_answer = bool(guarded and state.text and rules)
-
-    def base_message() -> str | None:
-        """The knowledge base's no-answer message when the answer has no source (see _base_withholds)."""
-        if req.output_schema is not None or not state.text.strip():
-            return None
-        return _base_withholds(state, len(passages) - len(req.attached), bool(asked and req.user_turn))
 
     # A guardrail checks the answer the model wrote before the knowledge base withholds it, so a blocked topic gets the
     # guardrail's message and audit rather than a message that hides why; every other answer is withheld here.

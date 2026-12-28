@@ -17,8 +17,7 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
-from ops_agent_kernel.ask import NAME as ASK_PERSON
-from ops_agent_kernel.kernel import ALL_TEAM, SEARCH_KNOWLEDGE
+from ops_agent_kernel.kernel import SEARCH_KNOWLEDGE
 from ops_agent_kernel.types import (
     AgentSettings,
     AttachedFile,
@@ -77,15 +76,15 @@ def _carried_skills(source: Sequence[Mapping[str, JsonValue]]) -> list[Json]:
 
 def _said(source: Sequence[Json], held: set[str], bases: set[str] | None) -> list[TranscriptMessage]:
     """The earlier messages with the calls this turn may be sent again: those of a tool in `held`, and a knowledge
-    search only when each base it ran on is in `bases` (None: every base of the team)."""
+    search only when it names the bases it ran on and each is in `bases` (None: every base of the team)."""
 
     def may(call: Json) -> bool:
         if call["name"] not in held:
             return False
         if call["name"] != SEARCH_KNOWLEDGE or bases is None:
             return True
-        given = cast(Json, call["input"])
-        return not given.get(ALL_TEAM) and {str(b) for b in cast(JsonList, given.get("collections") or [])} <= bases
+        ran_on = {str(b) for b in cast(JsonList, cast(Json, call["input"]).get("collections") or [])}
+        return bool(ran_on) and ran_on <= bases
 
     return [
         TranscriptMessage(
@@ -373,7 +372,7 @@ def build(
         # The conversation's replies do not say which agent made each call, so once it was handed over no agent is sent
         # another's results: all read the text only.
         shared = any(aid != a.id for aid in state.get("loop_states") or {})
-        held = set[str]() if shared else {t.name for t in tools} | {ASK_PERSON}
+        held = set[str]() if shared else {t.name for t in tools}
         attached = [
             Passage(
                 cast(str, p["documentId"]),

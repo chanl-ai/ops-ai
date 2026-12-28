@@ -17,8 +17,11 @@ from ops_service_kit.http import Json, JsonList, JsonValue
 KERNEL_TOOLS = frozenset({"present", "load_skill", "search_tools", "plan", "step_done", "exit", "switch_skill"})
 # The id of a reply's plan part (chat_threads.PLAN_PART).
 PLAN_PART = "wp_plan"
-# The most a turn is sent of earlier calls, in characters of their inputs and results together: of one call, and of all
-# the conversation's. The newest are kept whole.
+# What a call that waits for a person holds in place of a result (chat_threads.py). Once decided, the reply that goes on
+# holds the call with what it returned, so this one is not sent again.
+AWAITING_APPROVAL: Json = {"status": "awaiting_approval"}
+# The most a turn is sent of earlier calls, in characters of their inputs and results together: of one call, of all the
+# conversation's newest calls, kept whole, and again of the shortened ones before them.
 CALL_CHARS = 4_000
 CALLS_CHARS = 12_000
 # In a shortened call a text value of the input is cut here, and the whole input is held to INPUT_CHARS.
@@ -88,26 +91,33 @@ def _shortened(call: Json, room: int) -> Json:
 
 def _replayed(c: ToolCall) -> Json | None:
     """A stored call as later turns are sent it, or None for one they are not: a kernel tool's, one that did not succeed
-    or has no result (refused, failed, waiting, stopped), and a repeat answered from the call before it."""
+    or has no result (refused, failed, waiting, stopped), the wait of one decided since, and a repeat answered from the
+    call before it."""
     if c.status != "success" or c.name in KERNEL_TOOLS or c.output is None:
         return None
-    if isinstance(c.output, dict) and "repeatOf" in c.output:
+    if c.output == AWAITING_APPROVAL or (isinstance(c.output, dict) and "repeatOf" in c.output):
         return None
     call: Json = {"name": c.name, "input": c.input, "output": c.output}
     return call if _size(call) <= CALL_CHARS else _shortened(call, CALL_CHARS)
 
 
 def within_limit(history: list[Json]) -> list[Json]:
-    """The history with its newest calls whole and, once CALLS_CHARS are used, every older one shortened, so a long
-    conversation still says what was looked up."""
-    left = CALLS_CHARS
+    """The history with its newest calls whole and, once CALLS_CHARS are used, the older ones shortened, so a long
+    conversation still says what was looked up; once those use as much again, the calls before them are left out."""
+    left = short = CALLS_CHARS
     out: list[Json] = []
     for entry in reversed(history):
         calls: JsonList = []
         for call in reversed(cast(list[Json], entry.get("calls") or [])):
-            fits = _size(call) <= left
-            calls.append(call if fits else min(call, _shortened(call, 0), key=_size))
-            left = left - _size(call) if fits else 0
+            if _size(call) <= left:
+                left -= _size(call)
+                calls.append(call)
+                continue
+            left = 0
+            brief = min(call, _shortened(call, 0), key=_size)
+            short -= _size(brief)
+            if short >= 0:
+                calls.append(brief)
         out.append({**entry, "calls": calls[::-1]} if calls else entry)
     return out[::-1]
 
