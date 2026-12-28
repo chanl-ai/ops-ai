@@ -41,7 +41,7 @@ A base with **Rewrite the question** on first has a model reword the question, a
 
 ### Keyword search
 
-Keyword search uses PostgreSQL full-text search with its English rules. Common words such as "the" and "is" are ignored, and endings are removed, so "withdrawals" finds "withdrawal".
+Keyword search follows English rules, through PostgreSQL's full-text search or, on SQL Server, a table of each chunk's words. Common words such as "the" and "is" are ignored, and endings are removed, so "withdrawals" finds "withdrawal".
 
 A chunk's keyword score is the share of the question's words it holds. A chunk with three of a question's four words scores 0.75. A question with more than six words is scored as if it had six, so a long question does not push every chunk under the floor. When a question has two or more words that count, a chunk must hold at least two of them.
 
