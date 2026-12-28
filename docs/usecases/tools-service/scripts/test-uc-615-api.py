@@ -1,13 +1,13 @@
 """uc-615, api layer: docs/usecases/tools-service/a-team-admin-sets-its-own.md, stories S1-S4 (steps 1-5).
 The Apps stack (docs/usecases/lib/apps_walk.py); the fake's sign-in server knows the client `multi-app`.
-A check whose behaviour is not built names the task it waits on. No model call."""
+No model call."""
 
 from __future__ import annotations
 
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from apps_walk import account_path, apps_stack, target
+from apps_walk import account_path, apps_stack
 from usecase_harness import check, data, finish
 
 APP = "plugin:test.person"
@@ -18,7 +18,8 @@ def team_account(w: Any, account: str) -> dict[str, Any]:
     return dict(data(w.kept(w.gw.get(account_path(APP, account), headers=w.who["admin"]))) or {})
 
 
-with apps_stack(ops_ai_apps={"test.person": "multi-zoom"}) as w:
+# A sign-in returns to the console, so its address is set (step 3).
+with apps_stack({"OPS_CONSOLE_URL": "https://console.acme.test"}, ops_ai_apps={"test.person": "multi-zoom"}) as w:
     secret = w.m["clients"]["multi-app"]
     admin, builder = w.who["admin"], w.who["builder"]
 
@@ -45,7 +46,7 @@ with apps_stack(ops_ai_apps={"test.person": "multi-zoom"}) as w:
         and not read.get("platformApp")
         and (read.get("settings") or {}).get("clientId") == "multi-app"
         and not any(secret in t for t in w.seen),
-        (target("P1: the account route takes the team's own client"), saved.status_code, saved.text[:200], read),
+        (saved.status_code, saved.text[:200], read),
     )
 
     # 3. Test with my account: a sign-in through the team's app, finished as every sign-in is.
@@ -54,18 +55,22 @@ with apps_stack(ops_ai_apps={"test.person": "multi-zoom"}) as w:
     url = str((data(started) or {}).get("authorizeUrl") or "") if started.status_code == 200 else ""
     client = parse_qs(urlsplit(url).query).get("client_id", [""])[0]
     back = w.m["sign_in"](url, "harbor.ops") if url else {}
-    finish = {"state": back.get("state"), "code": back.get("code")}
-    done = w.kept(w.gw.post("/v1/sign-ins/complete", json=finish, headers=admin))
+    answer = {"state": back.get("state"), "code": back.get("code")}
+    done = w.kept(w.gw.post("/v1/sign-ins/complete", json=answer, headers=admin))
     health = (data(done) or {}).get("health") or {}
     check(
         "3 Test with my account signs in through client multi-app and answers ok as harbor.ops",
         client == "multi-app" and health.get("status") == "ok" and health.get("account") == "harbor.ops",
-        (target("P1"), {"start": started.text[:200], "done": done.text[:200]}),
+        {"start": started.text[:200], "done": done.text[:200]},
     )
 
     # 4. Only an admin sets an app credential.
     refused = w.kept(
-        w.gw.patch(path, json={"revision": team_account(w, account).get("revision"), **own}, headers=builder)
+        w.gw.patch(
+            path,
+            json={"revision": team_account(w, account).get("revision"), "credentialId": own},
+            headers=builder,
+        )
     )
     check("4 the builder is refused setting the app credential (403)", refused.status_code == 403, refused.text[:200])
 

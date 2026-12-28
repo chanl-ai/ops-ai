@@ -3,8 +3,8 @@
 Status: current. Id: `uc-192`. Service: `agents-service`. Layers: api.
 
 A team mailbox read over IMAP, its password a Secrets-page secret that only tools-service reads. The worker asks
-tools-service's `/v1/mailboxes` for new mail (IDLE, with the poll as fallback) and starts one run per matching message,
-attachments in Files first. GreenMail in compose plays the mailbox; a real Gmail mailbox follows
+tools-service for new mail (`/v1/mailboxes/wait`, then `/v1/mailboxes/read`; IDLE, with the poll as fallback) and starts
+one run per matching message, attachments in Files first. GreenMail in compose plays the mailbox; a real Gmail mailbox follows
 `docs/packages/ops_email/test-with-gmail.md`.
 
 ## Preconditions
