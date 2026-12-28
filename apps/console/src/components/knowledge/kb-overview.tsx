@@ -81,6 +81,7 @@ export function KbOverview({
             {kb.attached.filter((l) => l.source.feed === 'synced').map((l) => (
               <Row
                 key={l.sourceId}
+                wrap
                 href={`/data/sources/${l.sourceId}`}
                 leading={<SourceKindIcon kind={l.source.kind} />}
                 title={l.source.name}
