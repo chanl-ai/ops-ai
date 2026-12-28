@@ -108,8 +108,8 @@ dashed box above that button. Every file the chat takes goes in, those in subfol
 were left out and why, and it opens to their names. Choosing the same folder again adds nothing twice. If the
 connection drops during the upload, **Retry** sends the files that did not arrive.
 
-A message takes up to 50 files unless your administrator set another number. Files already attached count. From a
-bigger folder the first files by name are added and the others are named, so you can choose those files for your next
+**Attach** takes up to 50 files for one message unless your administrator set another number. Files already attached
+count. From a bigger folder the first files by name are added and the others are named, so you can choose those files for your next
 message. The limit of 24,000 characters is for all files of the turn together: with many or long files, the assistant
 receives the text of the first ones and only the names of the rest, and the reply names the files it could not read in
 full.
