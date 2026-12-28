@@ -215,7 +215,7 @@ def _merge(
     text = sa.text(" ".join(parts) + ";").bindparams(*params)
     # `columns`, even with none: SQLAlchemy gives the driver no parameter types for a bare text, and the driver then
     # sends a long string as NTEXT, which a database with a UTF-8 collation refuses.
-    return text.columns(*[table.c[c] for c in returning])  # pyright: ignore[reportReturnType]
+    return text.columns(*[table.c[c] for c in returning])
 
 
 # The database's clock ---------------------------------------------------------------------------------------------
