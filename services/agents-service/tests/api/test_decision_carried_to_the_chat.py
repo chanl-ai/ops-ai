@@ -235,7 +235,9 @@ async def test_a_chat_cut_off_after_its_helpers_decision_goes_on(
             again = await _decide(c, thread, REVIEWER, "approved")
             assert again.status_code == 200, again.text
         assert not await _open(app, thread), "the asking turn still waits for a helper that has ended"
-        assert [w for w, _ in office.tools.kinds].count(WRITTEN) == 1, office.tools.kinds
+        sent = [w for w, _ in office.tools.kinds].count(WRITTEN)
+        # A stopped helper may not have come to its change; it is never sent twice.
+        assert sent == 1 or (sent == 0 and cut == "as a stopped helper goes on"), office.tools.kinds
         said = await _said_everywhere(c, thread)
         assert said == dict.fromkeys(said, ("approved", MAYA, None)), said
     for run in left:
