@@ -11,6 +11,7 @@ plain IMAP, which sends the password in clear, is refused outside dev and test."
 # No `from __future__ import annotations`: FastAPI reads the route signatures at import.
 
 import imaplib
+import re
 import socket
 import ssl
 from dataclasses import asdict
@@ -248,7 +249,8 @@ class SignInRefused(imaplib.IMAP4.error):
 
 
 # RFC 5530 codes of a refusal that passes by itself, and Gmail's words for its connection limit, which has no code.
-_PASSING = ("[UNAVAILABLE]", "[INUSE]", "[LIMIT]", "[SERVERBUG]", "TOO MANY")
+# Too many failed sign-ins is a refusal: asking again keeps the account locked.
+_PASSING = re.compile(r"\[(UNAVAILABLE|INUSE|LIMIT|SERVERBUG)\]|too many (\w+ )?connections", re.IGNORECASE)
 
 
 def sign_in(c: imaplib.IMAP4, user: str, password: str) -> None:
@@ -259,7 +261,7 @@ def sign_in(c: imaplib.IMAP4, user: str, password: str) -> None:
     except imaplib.IMAP4.abort:
         raise
     except imaplib.IMAP4.error as e:
-        if any(word in str(e).upper() for word in _PASSING):
+        if _PASSING.search(str(e)):
             raise
         raise SignInRefused(*e.args) from e
 

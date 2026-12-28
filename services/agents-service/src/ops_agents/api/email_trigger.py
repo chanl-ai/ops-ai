@@ -475,6 +475,8 @@ class EmailTriggers:
     async def poll_all(self) -> list[PollResult]:
         out: list[PollResult] = []
         for b in await self.bindings():
+            if self._left_alone(b):  # Refused in this pass, through another workflow on the same mailbox.
+                continue
             with isolation.tenant_wide(MAIL_LISTENER, tenant_id=b.tenant):
                 # One failing mailbox must not stop the others; its cursor stayed, so its next pass retries.
                 try:
