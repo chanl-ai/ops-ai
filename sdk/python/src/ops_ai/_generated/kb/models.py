@@ -1037,6 +1037,7 @@ class CreatedSource(TypedDict, closed=True):
     config: ToolSourceConfig | FileSourceConfig
     createdAt: str
     deletedAtSource: str
+    feed: Literal["uploaded", "synced"]
     files: NotRequired[list[AddedFile]]
     health: SourceHealth
     id: str
@@ -1083,6 +1084,7 @@ class DocumentRow(TypedDict, closed=True):
     errorClass: NotRequired[str | None]
     externalId: str
     family: str
+    feed: Literal["uploaded", "synced"]
     fileId: NotRequired[str | None]
     folder: NotRequired[str | None]
     freshness: str
@@ -1524,6 +1526,7 @@ class Source(TypedDict, closed=True):
     config: ToolSourceConfig | FileSourceConfig
     createdAt: str
     deletedAtSource: str
+    feed: Literal["uploaded", "synced"]
     health: SourceHealth
     id: str
     ingest: SourceIngest
@@ -1568,6 +1571,7 @@ class SourceDetail(TypedDict, closed=True):
     createdAt: str
     deletedAtSource: str
     errorGroups: list[ErrorGroup]
+    feed: Literal["uploaded", "synced"]
     governance: Governance
     health: SourceHealth
     id: str
@@ -1627,6 +1631,7 @@ class SourceRow(TypedDict, closed=True):
     config: ToolSourceConfig | FileSourceConfig
     createdAt: str
     deletedAtSource: str
+    feed: Literal["uploaded", "synced"]
     health: SourceHealth
     id: str
     ingest: SourceIngest
@@ -1938,6 +1943,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     stats: KbStats
     suggestedQuestions: list[str]
     sync: SyncSettings
+    syncedSources: int
     templateId: NotRequired[str | None]
 
 

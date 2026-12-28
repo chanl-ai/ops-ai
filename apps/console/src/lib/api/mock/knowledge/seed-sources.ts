@@ -41,7 +41,7 @@ const ingest = (preset: IngestSettings["preset"], strategies: IngestStrategy[], 
   ...extra,
 })
 
-const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] = [
+const seedRows: Omit<Source, "kindLabel" | "feed" | "aiStepsWaiting" | "waitingHosts">[] = [
   {
     id: "src_hr_sharepoint",
     aiCeiling: 5,
@@ -398,7 +398,7 @@ const MOCK_KIND_LABEL: Partial<Record<Source["type"], string>> = {
   zendesk: "Zendesk help centre articles",
 }
 
-export const sources: Source[] = seedRows.map((s) => ({ ...s, kindLabel: MOCK_KIND_LABEL[s.type] ?? "App source", aiStepsWaiting: [], waitingHosts: [] }))
+export const sources: Source[] = seedRows.map((s) => ({ ...s, kindLabel: MOCK_KIND_LABEL[s.type] ?? "App source", feed: s.type === "file" || s.type === "text" ? ("uploaded" as const) : ("synced" as const), aiStepsWaiting: [], waitingHosts: [] }))
 
 // ---- Items ----------------------------------------------------------------
 

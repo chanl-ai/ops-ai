@@ -961,6 +961,14 @@
             "title": "Deletedatsource",
             "type": "string"
           },
+          "feed": {
+            "enum": [
+              "uploaded",
+              "synced"
+            ],
+            "title": "Feed",
+            "type": "string"
+          },
           "files": {
             "default": [],
             "items": {
@@ -1151,6 +1159,7 @@
           "type",
           "kind",
           "kindLabel",
+          "feed",
           "name",
           "scopeSummary",
           "config",
@@ -1361,6 +1370,14 @@
           },
           "family": {
             "title": "Family",
+            "type": "string"
+          },
+          "feed": {
+            "enum": [
+              "uploaded",
+              "synced"
+            ],
+            "title": "Feed",
             "type": "string"
           },
           "fileId": {
@@ -1644,6 +1661,7 @@
           "staleReason",
           "openFlags",
           "sourceName",
+          "feed",
           "docType"
         ],
         "title": "DocumentRow",
@@ -5377,6 +5395,10 @@
           "sync": {
             "$ref": "#/components/schemas/SyncSettings"
           },
+          "syncedSources": {
+            "title": "Syncedsources",
+            "type": "integer"
+          },
           "templateId": {
             "anyOf": [
               {
@@ -5415,6 +5437,7 @@
           "sourceNames",
           "agentNames",
           "attached",
+          "syncedSources",
           "metadataKeys",
           "suggestedQuestions",
           "heldCount"
@@ -8993,6 +9016,14 @@
             "title": "Deletedatsource",
             "type": "string"
           },
+          "feed": {
+            "enum": [
+              "uploaded",
+              "synced"
+            ],
+            "title": "Feed",
+            "type": "string"
+          },
           "health": {
             "$ref": "#/components/schemas/SourceHealth"
           },
@@ -9175,6 +9206,7 @@
           "type",
           "kind",
           "kindLabel",
+          "feed",
           "name",
           "scopeSummary",
           "config",
@@ -9365,6 +9397,14 @@
             },
             "title": "Errorgroups",
             "type": "array"
+          },
+          "feed": {
+            "enum": [
+              "uploaded",
+              "synced"
+            ],
+            "title": "Feed",
+            "type": "string"
           },
           "governance": {
             "$ref": "#/components/schemas/Governance"
@@ -9604,6 +9644,7 @@
           "type",
           "kind",
           "kindLabel",
+          "feed",
           "name",
           "scopeSummary",
           "config",
@@ -10545,6 +10586,14 @@
             "title": "Deletedatsource",
             "type": "string"
           },
+          "feed": {
+            "enum": [
+              "uploaded",
+              "synced"
+            ],
+            "title": "Feed",
+            "type": "string"
+          },
           "health": {
             "$ref": "#/components/schemas/SourceHealth"
           },
@@ -10741,6 +10790,7 @@
           "type",
           "kind",
           "kindLabel",
+          "feed",
           "name",
           "scopeSummary",
           "config",
@@ -17599,7 +17649,7 @@
     },
     "/v1/knowledge-bases/{kb_id}/documents": {
       "get": {
-        "description": "A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over\nthe rows the other filters keep, so a chip's counts say what choosing it would show. Retired documents are\nlisted only when `state` asks for them. `format=csv` answers every row the filters keep, as a file.",
+        "description": "A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over\nthe rows the other filters keep, so a chip's counts say what choosing it would show. Retired documents are\nlisted only when `state` asks for them. `feed` keeps documents added by hand (`uploaded`: files and typed\npages, which change only when added again) or fed by a website, an app or a push (`synced`). `format=csv`\nanswers every row the filters keep, as a file.",
         "operationId": "knowledge_bases_list_documents",
         "parameters": [
           {
@@ -17648,6 +17698,29 @@
                 }
               ],
               "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "feed",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "uploaded",
+                      "synced"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Feed"
             }
           },
           {

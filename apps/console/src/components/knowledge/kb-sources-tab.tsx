@@ -1,11 +1,11 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { ExternalLink, Loader2, Plug, RefreshCw, Unlink } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
@@ -14,16 +14,13 @@ import { DataTableWithViews } from '@/components/data-table-with-views';
 import { retryLine, RUN_LABEL, scheduleLabel, SourceHealthText, SourceKindIcon, waitingWords } from '@/components/knowledge/knowledge-meta';
 import { emptySources } from '@/components/knowledge/add-choices';
 import { useAddDataSource } from '@/components/knowledge/add-data-source';
-import { DialogShell } from '@/components/shared/dialog-shell';
+import { DetachSourceDialog } from '@/components/knowledge/detach-source-dialog';
 import { ListCell, TextCell } from '@/components/shared/table-cells';
 import { EmptyState } from '@/components/shared/empty-state';
 import { StopRowClick } from '@/components/shared/form-field';
-import { LoadingButton } from '@/components/shared/loading-button';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { kk, useDetachSource, useSource, useSyncAsked, useSyncSource } from '@/hooks/knowledge-queries';
+import { kk, useSource, useSyncAsked, useSyncSource } from '@/hooks/knowledge-queries';
 import { facetFilterFn } from '@/hooks/use-list-params';
-import { useSticky } from '@/hooks/use-sticky';
 import { count, relativeTime } from '@/lib/format';
 import type { KbSourceView, KnowledgeBaseDetail, Source, SourceHealth, SyncRun } from '@/lib/types/knowledge';
 
@@ -93,16 +90,15 @@ function useWatchedRun(kbId: string) {
 }
 
 /**
- * The sources that feed this knowledge base, each with its kind, schedule, last sync, health as kb-service keeps it,
- * items and FAQ steps. Read from the base's own detail, which lists every attached source.
+ * The sources that keep feeding this knowledge base (a website, an app, a push), each with its kind, schedule, last
+ * sync, health as kb-service keeps it, items and FAQ steps. Read from the base's own detail, which lists every
+ * attached source; uploaded files and typed pages change only when added again, so they are listed under Documents.
  */
 /** `canBuild` is the knowledge base's own edit flag; adding, attaching, syncing and detaching are hidden from anyone without it. */
 export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBuild: boolean }) {
   const router = useRouter();
-  const detach = useDetachSource(kb.id);
   const syncSource = useSyncSource();
   const [detaching, setDetaching] = React.useState<KbSourceView | null>(null);
-  const detachingShown = useSticky(detaching);
 
   const watched = useWatchedRun(kb.id);
   const add = useAddDataSource(kb, { sourceCreated: (s) => watched.watch(s.id) });
@@ -117,7 +113,8 @@ export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBui
       ),
     [syncSource, watched.watch],
   );
-  const rows: Row[] = React.useMemo(() => kb.attached.map((a) => ({ ...a, onRowClick: openSource })), [kb.attached, openSource]);
+  const rows: Row[] = React.useMemo(() => kb.attached.filter((a) => a.source.feed === 'synced').map((a) => ({ ...a, onRowClick: openSource })), [kb.attached, openSource]);
+  const uploads = kb.attached.length - rows.length;
 
   const columns = React.useMemo<ColumnDef<Row>[]>(
     () => [
@@ -213,7 +210,6 @@ export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBui
     [openSource, syncNow, canBuild, watched.run, watched.sourceId],
   );
 
-  const lastWithPublicLink = kb.sources.length === 1 && kb.access.publicLink.enabled;
   // Facet values come from the base's own detail, which lists every source it reads, so nothing is fetched to fill them.
   const kindOptions = [...new Set(rows.map((r) => r.source.kindLabel))].map((t) => ({ label: t, value: t }));
 
@@ -237,54 +233,26 @@ export function KbSourcesTab({ kb, canBuild }: { kb: KnowledgeBaseDetail; canBui
         emptyState={
           <EmptyState
             icon={Plug}
-            title="No sources yet"
-            description={canBuild ? empty.description : 'Nobody has added a source here yet.'}
+            title="Nothing keeps this knowledge base up to date yet"
+            description={canBuild ? empty.description : 'No website or app feeds it.'}
             action={canBuild ? { label: empty.action.label, onClick: () => add.show(empty.action.opens) } : undefined}
             secondaryAction={canBuild ? { label: 'Attach existing source', onClick: () => add.show('attach') } : undefined}
           />
         }
       />
 
+      {uploads > 0 && (
+        <p className="text-xs text-muted-foreground" data-testid="kb-sources-uploads">
+          Uploaded files and typed pages do not sync, so they are not listed here.{' '}
+          <Link href={`/data/knowledge/${kb.id}?tab=documents&feed=uploaded`} className="underline underline-offset-2">
+            Show them in Documents
+          </Link>
+        </p>
+      )}
+
       {add.dialogs}
 
-      <DialogShell
-        open={!!detaching}
-        onOpenChange={(o) => !o && setDetaching(null)}
-        size="sm"
-        title={lastWithPublicLink ? 'Can’t detach the last source' : `Detach ${detachingShown?.source.name}?`}
-        description={
-          lastWithPublicLink
-            ? 'A knowledge base with a public link must keep at least one source. Turn the link off or attach another source first.'
-            : `Its chunks leave ${kb.name}. The source and its items are kept${detachingShown && detachingShown.source.usedByKbIds.length <= 1 ? '; no other knowledge base reads it' : ''}.`
-        }
-        footer={
-          <div className="flex w-full justify-end gap-2">
-            <Button variant="outline" onClick={() => setDetaching(null)} disabled={detach.isPending}>
-              {lastWithPublicLink ? 'Close' : 'Cancel'}
-            </Button>
-            {!lastWithPublicLink && (
-              <LoadingButton
-                variant="destructive"
-                isLoading={detach.isPending}
-                onClick={async () => {
-                  const d = detaching!;
-                  try {
-                    await detach.mutateAsync(d.sourceId);
-                    toast.success(`Detached ${d.source.name}`);
-                    setDetaching(null);
-                  } catch (e) {
-                    toast.error('Couldn’t detach', { description: (e as Error).message });
-                  }
-                }}
-              >
-                Detach
-              </LoadingButton>
-            )}
-          </div>
-        }
-      >
-        <p className="text-sm text-muted-foreground">Agents citing {kb.name} stop finding this source’s documents.</p>
-      </DialogShell>
+      <DetachSourceDialog kb={kb} source={detaching} onClose={() => setDetaching(null)} />
     </div>
   );
 }

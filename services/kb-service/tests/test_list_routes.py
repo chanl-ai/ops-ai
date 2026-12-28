@@ -420,6 +420,7 @@ async def test_documents_list_only_the_bases_team_rows_with_tags_and_shown_statu
             "sourceId": {cards["id"]: 3, rules["id"]: 1},
             "status": {"indexed": 3, "processing": 1},
             "collection": {"Cards": 3, "Compliance": 1},
+            "feed": {"uploaded": 4},
             "docType": {"pdf": 4},
             "freshness": {"no_schedule": 4},
             "sensitivity": {"internal": 4},

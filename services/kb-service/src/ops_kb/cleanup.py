@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 _COLUMNS = (
     ("Title", "title"),
     ("Type", "docType"),
+    ("Origin", "feed"),
     ("Source", "sourceName"),
     ("Status", "state"),
     ("Owner", "ownerName"),

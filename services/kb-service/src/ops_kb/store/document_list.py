@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import Any, Literal
 
 import sqlalchemy as sa
 
@@ -47,6 +47,20 @@ SLIDE_MIMES = {
     "application/vnd.ms-powerpoint.presentation.macroEnabled.12",
     "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
+
+
+# The kinds of source a person adds by hand: nothing outside changes them, so a document of theirs changes only when
+# it is added again. Every other kind (a website, an app, a push) keeps feeding its documents.
+UPLOADED_TYPES = ("file", "text")
+
+
+def feed_of(source_type: str) -> Literal["uploaded", "synced"]:
+    """How a source's documents are kept current. `feed_sql` is the same rule in SQL."""
+    return "uploaded" if source_type in UPLOADED_TYPES else "synced"
+
+
+def feed_sql() -> sa.ColumnElement[str]:
+    return sa.case((kb_sources.c.type.in_(UPLOADED_TYPES), "uploaded"), else_="synced")
 
 
 def doc_type(mime: str, source_type: str, has_url: bool) -> str:
@@ -188,6 +202,7 @@ async def document_page(
     source = sa.select(s.id, s.collection).where(s.tenant_id == tenant, team_visible(kb_sources))
     shown = SHOWN_ITEM_STATUS
     kind = doc_type_sql()
+    feed = feed_sql()
     own = owner_columns(tenant, today or datetime.now(UTC).date(), me, freshness, gone)
     if "state" not in params.filters:
         params = params.model_copy(update={"filters": {**params.filters, "state": list(LIVE_STATES)}})
@@ -199,8 +214,8 @@ async def document_page(
             search=[i.title, i.path],
             sortable=ITEM_SORTS,
             default_sort=i.created_at.asc(),
-            filters={"sourceId": i.source_id, "status": shown, "docType": kind, **own},
-            facets={"sourceId": i.source_id, "status": shown, "docType": kind, **own},
+            filters={"feed": feed, "sourceId": i.source_id, "status": shown, "docType": kind, **own},
+            facets={"feed": feed, "sourceId": i.source_id, "status": shown, "docType": kind, **own},
             facets_together=True,
             several={
                 "collection": Several(i.source_id, source),

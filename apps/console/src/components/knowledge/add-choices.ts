@@ -22,10 +22,10 @@ export const offers = (choice: Choice, connectApp: boolean = CONNECT_APP_SHOWN):
 
 export const addChoices = (connectApp: boolean = CONNECT_APP_SHOWN) => CHOICES.filter((c) => offers(c.value, connectApp));
 
-/** The empty Sources tab's words and first action, which name a website or an app only when one can be added. */
+/** The empty Sources tab's words and first action: only what keeps feeding the base, and an app only when one can be added. */
 export function emptySources(connectApp: boolean = CONNECT_APP_SHOWN): { description: string; action: { label: string; opens: Choice } } {
-  if (connectApp) return { description: 'Upload files, add a website, or connect an app.', action: { label: 'Connect an app', opens: 'apps' } };
-  return { description: 'Upload files, write a page, or attach a source the team already has.', action: { label: 'Upload files', opens: 'files' } };
+  if (connectApp) return { description: 'Add a website or connect an app, and its documents follow every change there.', action: { label: 'Connect an app', opens: 'apps' } };
+  return { description: 'Add a website, and its documents follow every change there.', action: { label: 'Website or sitemap', opens: 'website' } };
 }
 
 /** The empty Documents tab's hint to a person who may add data. */

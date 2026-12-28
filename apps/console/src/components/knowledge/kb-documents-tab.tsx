@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Archive, ArchiveRestore, BadgeCheck, CalendarClock, Download, ExternalLink, FileText, RefreshCw, Settings2, UserRound } from 'lucide-react';
+import { Archive, ArchiveRestore, BadgeCheck, CalendarClock, Download, ExternalLink, FileText, RefreshCw, Settings2, Unlink, Upload, UserRound } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { toastSync } from '@/components/knowledge/sync-toast';
@@ -13,6 +13,7 @@ import { DataTableWithViews } from '@/components/data-table-with-views';
 import { DOC_TYPE_LABEL, FreshnessBadge, ITEM_STATUS_LABEL, ItemStatusBadge, ItemStatusReason, MimeIcon, SensitivityBadge } from '@/components/knowledge/knowledge-meta';
 import { emptyDocumentsHint } from '@/components/knowledge/add-choices';
 import { useAddDataSource } from '@/components/knowledge/add-data-source';
+import { DetachSourceDialog } from '@/components/knowledge/detach-source-dialog';
 import { stillAnswers } from '@/components/knowledge/still-answers';
 import { DropZone, uploadRule } from '@/components/shared/file-upload';
 import { StopRowClick } from '@/components/shared/form-field';
@@ -31,7 +32,7 @@ import { useCan } from '@/hooks/me-queries';
 import { useCreatedRows } from '@/hooks/use-created-rows';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { count, relativeTime } from '@/lib/format';
-import type { DocType, DocumentFilters, DocumentRow, ItemStatus, KnowledgeBaseDetail } from '@/lib/types/knowledge';
+import type { DocType, DocumentFilters, DocumentRow, ItemStatus, KbSourceView, KnowledgeBaseDetail } from '@/lib/types/knowledge';
 
 import { DocumentPanel } from '@/components/knowledge/document-panel';
 import { DocumentsBulk, type BulkAsk } from '@/components/knowledge/documents-bulk';
@@ -49,6 +50,9 @@ function origin(d: DocumentRow) {
   const folder = d.docType === 'app' ? '' : d.path.split('/').slice(0, -1).join('/');
   return folder ? `${from} · ${folder}` : from;
 }
+
+/** How a document is kept current, by the `feed` kb-service gives it: added by hand, or by a website, app or push. */
+const FEED_LABEL: Record<DocumentRow['feed'], string> = { uploaded: 'Uploaded', synced: 'Synced' };
 
 const answersNote = (d: DocumentRow) => (d.answeringVersion ? stillAnswers(d.answeringVersion) : undefined);
 
@@ -69,7 +73,7 @@ const VIEWS: { id: string; label: string; filters: DocumentFilters; empty?: [str
 /**
  * The base's one data sources table: every document with its type, source, status, pieces, freshness, collection and
  * last refresh, filtered by kb-service. Builders add data from the Add data source menu or by dropping files or folders
- * anywhere on the tab. `?status=` and `?freshness=` preset the filters; `?doc=` opens one.
+ * anywhere on the tab. `?status=`, `?freshness=` and `?feed=` preset the filters; `?doc=` opens one.
  */
 export function KbDocumentsTab({ kb, canBuild, onNarrowed }: { kb: KnowledgeBaseDetail; canBuild: boolean; /** Told the one collection, source and tag the list is filtered to, for a test opened over it. */ onNarrowed?: (narrowing: StartNarrowing) => void }) {
   const params = useSearchParams();
@@ -81,7 +85,7 @@ export function KbDocumentsTab({ kb, canBuild, onNarrowed }: { kb: KnowledgeBase
   const limit = limits.data?.perPurpose.find((l) => l.purpose === 'knowledge_source');
   const add = useAddDataSource(kb, { pageAdded: (d) => created.show({ ...d, onRowClick: (x: DocumentRow) => setDoc(x.id) }) });
   const initialFilters = React.useMemo(
-    () => (['status', 'freshness'] as const).flatMap((k) => (params.get(k) ? [{ id: k, value: [params.get(k)!] }] : [])),
+    () => (['status', 'freshness', 'feed'] as const).flatMap((k) => (params.get(k) ? [{ id: k, value: [params.get(k)!] }] : [])),
     // Only the URL at mount presets filters; later changes come from the toolbar.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
@@ -105,6 +109,7 @@ export function KbDocumentsTab({ kb, canBuild, onNarrowed }: { kb: KnowledgeBase
   const exportCsv = useExportDocuments(kb.id);
   const [ask, setAsk] = React.useState<BulkAsk | null>(null);
   const [resetKey, setResetKey] = React.useState(0);
+  const [detaching, setDetaching] = React.useState<KbSourceView | null>(null);
   const download = () =>
     exportCsv.mutate(params2, {
       onSuccess: ({ url, name }) => {
@@ -136,6 +141,11 @@ export function KbDocumentsTab({ kb, canBuild, onNarrowed }: { kb: KnowledgeBase
     [sync],
   );
 
+  const attached = kb.attached;
+  // `add` is a new object each render; the ref keeps the columns from being rebuilt with it.
+  const showAdd = React.useRef(add.show);
+  showAdd.current = add.show;
+
   const columns = React.useMemo<ColumnDef<Row>[]>(
     () => [
       ...(canBuild ? [selectColumn<Row>((d) => d.title)] : []),
@@ -160,6 +170,7 @@ export function KbDocumentsTab({ kb, canBuild, onNarrowed }: { kb: KnowledgeBase
         enableHiding: false,
       },
       { accessorKey: 'docType', header: 'Type', cell: ({ row }) => <span className="whitespace-nowrap">{DOC_TYPE_LABEL[row.original.docType] ?? row.original.docType}</span>, filterFn: facetFilterFn },
+      { accessorKey: 'feed', header: 'Origin', cell: ({ row }) => <span className="whitespace-nowrap text-muted-foreground">{FEED_LABEL[row.original.feed]}</span>, filterFn: facetFilterFn },
       { accessorKey: 'sourceId', header: 'Source', cell: ({ row }) => <span className="whitespace-nowrap text-muted-foreground">{row.original.sourceName}</span>, filterFn: facetFilterFn },
       {
         accessorKey: 'status',
@@ -226,8 +237,17 @@ export function KbDocumentsTab({ kb, canBuild, onNarrowed }: { kb: KnowledgeBase
                 { label: 'Open', icon: ExternalLink, onClick: (r) => r.original.onRowClick(r.original) },
                 ...(canBuild
                   ? [
-                      { label: 'Refresh', icon: RefreshCw, onClick: (r: { original: Row }) => refresh(r.original) },
+                      // An uploaded document has nowhere to be read again from; it changes when its file is uploaded again.
+                      ...(row.original.feed === 'synced'
+                        ? [{ label: 'Refresh', icon: RefreshCw, onClick: (r: { original: Row }) => refresh(r.original) }]
+                        : row.original.docType === 'typed'
+                          ? []
+                          : [{ label: 'Upload again', icon: Upload, onClick: () => showAdd.current('files') }]),
                       { label: 'Settings', icon: Settings2, onClick: (r: { original: Row }) => router.push(`/data/sources/${r.original.sourceId}?tab=settings`) },
+                      // A synced source is detached from its own row under Sources.
+                      ...(row.original.feed === 'uploaded'
+                        ? [{ label: `Detach ${row.original.sourceName}`, icon: Unlink, variant: 'destructive' as const, onClick: (r: { original: Row }) => setDetaching(attached.find((a) => a.sourceId === r.original.sourceId) ?? null) }]
+                        : []),
                     ]
                   : []),
               ]}
@@ -237,13 +257,13 @@ export function KbDocumentsTab({ kb, canBuild, onNarrowed }: { kb: KnowledgeBase
         enableHiding: false,
       },
     ],
-    [canBuild, refresh, router],
+    [canBuild, refresh, router, attached],
   );
 
   if (query.isPending) return <PageSkeleton statCards={0} tableRows={8} />;
   if (query.isError && !query.data) return <QueryError what="documents" onRetry={() => query.refetch()} error={query.error} retrying={query.isFetching} />;
 
-  const rule = limits.isPending ? 'Loading limits…' : uploadRule(limit);
+  const rule = `${limits.isPending ? 'Loading limits…' : `${uploadRule(limit)}.`} Uploaded files do not sync: to change one, upload it again.`;
   const facet = (key: keyof DocumentFilters, value: string) => facets[key]?.[value] ?? 0;
   const types = Object.keys(facets.docType ?? {}).sort() as DocType[];
 
@@ -296,8 +316,9 @@ export function KbDocumentsTab({ kb, canBuild, onNarrowed }: { kb: KnowledgeBase
           </>
         }
         initialColumnFilters={initialFilters}
-        initialColumnVisibility={{ docType: true, sourceId: true, status: true, chunkCount: true, freshness: true, staleReason: false, collection: true, refreshed: true, sensitivity: false, tags: false }}
+        initialColumnVisibility={{ docType: true, feed: true, sourceId: true, status: true, chunkCount: true, freshness: true, staleReason: false, collection: true, refreshed: true, sensitivity: false, tags: false }}
         filters={[
+          { column: 'feed', title: 'Origin', options: (Object.keys(FEED_LABEL) as DocumentRow['feed'][]).map((f) => ({ label: FEED_LABEL[f], value: f, count: facet('feed', f) })) },
           { column: 'docType', title: 'Type', options: types.map((t) => ({ label: DOC_TYPE_LABEL[t] ?? t, value: t, count: facet('docType', t) })) },
           { column: 'status', title: 'Status', options: (['indexed', 'pending', 'processing', 'failed', 'partial'] as ItemStatus[]).map((s) => ({ label: ITEM_STATUS_LABEL[s], value: s, count: facet('status', s) })) },
           { column: 'sourceId', title: 'Source', options: kb.attached.map((a) => ({ label: a.source.name, value: a.sourceId, count: facet('sourceId', a.sourceId) })) },
@@ -322,6 +343,7 @@ export function KbDocumentsTab({ kb, canBuild, onNarrowed }: { kb: KnowledgeBase
         }
       />
       {canBuild && query.data?.bulkMax ? <p className="text-xs text-muted-foreground">Up to {query.data.bulkMax} documents at a time.</p> : null}
+      <DetachSourceDialog kb={kb} source={detaching} onClose={() => setDetaching(null)} />
       <DocumentsBulk ask={ask} onClose={() => setAsk(null)} onDone={() => setResetKey((k) => k + 1)} />
 
       <DocumentPanel

@@ -537,6 +537,9 @@ class Source(Out):
     kind: str
     # The kind in words: Files, or the plugin's title for the source (what Add source offered it as).
     kind_label: str
+    # Whether a person adds its documents by hand (files, typed pages) or something outside keeps feeding them
+    # (store.document_list.feed_of).
+    feed: Literal["uploaded", "synced"]
     name: str
     scope_summary: str
     config: ToolSourceConfig | FileSourceConfig
@@ -610,6 +613,8 @@ class EmbeddingCoverage(Out):
 
 class KnowledgeBaseDetail(KnowledgeBaseRow):
     attached: list[KbSourceView]
+    # How many of `attached` keep feeding it (`Source.feed` is synced): the Sources tab's count.
+    synced_sources: int
     # How many of the base's units have a vector of the environment's model; absent with no embedding model.
     embedding: EmbeddingCoverage | None = None
     metadata_keys: list[str]
@@ -756,6 +761,8 @@ class Item(Out):
 
 class DocumentRow(Item):
     source_name: str
+    # Its source's `feed`: an uploaded document changes only when it is added again.
+    feed: Literal["uploaded", "synced"]
     # What the document is, for the Documents table's Type column and filter (store.document_list.doc_type).
     doc_type: Literal["pdf", "word", "spreadsheet", "slides", "web", "text", "typed", "app", "other"]
 

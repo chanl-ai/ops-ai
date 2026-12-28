@@ -390,6 +390,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
               const source = sources.find((s) => s.id === l.sourceId);
               return source ? [{ ...l, source, running: !!runningRun(source.id) }] : [];
             }),
+            syncedSources: k.sources.filter((l) => sources.find((s) => s.id === l.sourceId)?.feed === 'synced').length,
             metadataKeys: Array.from(new Set(['owner', 'effective_date', 'version', 'topic', ...items.filter((i) => ids.has(i.sourceId)).flatMap((i) => Object.keys(i.metadata))])).sort(),
             suggestedQuestions: suggestedQuestions[k.id] ?? suggestedQuestions.kb_all,
             heldCount: items.filter((i) => ids.has(i.sourceId) && i.status === 'held').length,
@@ -529,11 +530,11 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
           const rows: DocumentRow[] = items
             .filter((it) => ids.has(it.sourceId) && it.status !== 'excluded' && (it.state === 'retired') === !!p.filters?.state?.includes('retired'))
             .filter((it) => (!p.filters?.empty || it.chunkCount === 0) && (!p.filters?.unowned || !it.owner) && (!p.filters?.needsCheck || it.state === 'check_requested') && !p.filters?.unused)
-            .map((it) => ({ ...it, sourceName: sources.find((s) => s.id === it.sourceId)?.name ?? it.sourceId, freshness: isStale(it) ? 'stale' : 'fresh', docType: mockDocType(it.mimeType, sources.find((s) => s.id === it.sourceId)?.type) }));
+            .map((it) => ({ ...it, sourceName: sources.find((s) => s.id === it.sourceId)?.name ?? it.sourceId, freshness: isStale(it) ? 'stale' : 'fresh', docType: mockDocType(it.mimeType, sources.find((s) => s.id === it.sourceId)?.type), feed: sources.find((s) => s.id === it.sourceId)?.feed ?? 'uploaded' }));
           return list(rows, p, {
             text: (d) => `${d.title} ${d.path}`,
             value: (d, key) => (key === 'tags' ? d.tags : String((d as unknown as Record<string, unknown>)[key])),
-            facetKeys: ['sourceId', 'status', 'collection', 'docType', 'freshness', 'sensitivity', 'tags'],
+            facetKeys: ['feed', 'sourceId', 'status', 'collection', 'docType', 'freshness', 'sensitivity', 'tags'],
           }, m);
         }),
       exportDocuments: (kid) =>
@@ -639,6 +640,7 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             collection: 'General',
             ...rest,
             kind,
+            feed: input.type === 'file' || input.type === 'text' ? 'uploaded' : 'synced',
             kindLabel: kind === 'file' ? 'Files' : kind === 'web' ? 'Website' : 'App source',
             aiStepsWaiting: [],
             waitingHosts: [],

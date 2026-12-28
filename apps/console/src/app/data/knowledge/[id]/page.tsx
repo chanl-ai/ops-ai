@@ -139,7 +139,7 @@ export default function KnowledgeBasePage() {
                 <TabsTrigger key={t} value={t}>
                   {LABEL[t]}
                   {t === 'documents' && <span className="ml-1 text-muted-foreground tabular-nums">{kb.stats.documents}</span>}
-                  {t === 'sources' && <span className="ml-1 text-muted-foreground tabular-nums">{kb.sources.length}</span>}
+                  {t === 'sources' && <span className="ml-1 text-muted-foreground tabular-nums">{kb.syncedSources}</span>}
                   {t === 'changes' && !!changes.data?.viewCounts.open && (
                     <span className="ml-1 rounded-full bg-primary px-1.5 text-[10px] text-primary-foreground tabular-nums">
                       {changes.data.viewCounts.open}

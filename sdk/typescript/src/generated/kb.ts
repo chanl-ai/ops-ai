@@ -489,7 +489,9 @@ export interface paths {
          * List Documents
          * @description A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over
          *     the rows the other filters keep, so a chip's counts say what choosing it would show. Retired documents are
-         *     listed only when `state` asks for them. `format=csv` answers every row the filters keep, as a file.
+         *     listed only when `state` asks for them. `feed` keeps documents added by hand (`uploaded`: files and typed
+         *     pages, which change only when added again) or fed by a website, an app or a push (`synced`). `format=csv`
+         *     answers every row the filters keep, as a file.
          */
         get: operations["knowledge_bases_list_documents"];
         put?: never;
@@ -1515,6 +1517,11 @@ export interface components {
             /** Deletedatsource */
             deletedAtSource: string;
             /**
+             * Feed
+             * @enum {string}
+             */
+            feed: "uploaded" | "synced";
+            /**
              * Files
              * @default []
              */
@@ -1629,6 +1636,11 @@ export interface components {
             externalId: string;
             /** Family */
             family: string;
+            /**
+             * Feed
+             * @enum {string}
+             */
+            feed: "uploaded" | "synced";
             /** Fileid */
             fileId?: string | null;
             /** Folder */
@@ -3032,6 +3044,8 @@ export interface components {
             /** Suggestedquestions */
             suggestedQuestions: string[];
             sync: components["schemas"]["SyncSettings"];
+            /** Syncedsources */
+            syncedSources: number;
             /** Templateid */
             templateId?: string | null;
         };
@@ -4257,6 +4271,11 @@ export interface components {
             createdAt: string;
             /** Deletedatsource */
             deletedAtSource: string;
+            /**
+             * Feed
+             * @enum {string}
+             */
+            feed: "uploaded" | "synced";
             health: components["schemas"]["SourceHealth"];
             /** Id */
             id: string;
@@ -4368,6 +4387,11 @@ export interface components {
             deletedAtSource: string;
             /** Errorgroups */
             errorGroups: components["schemas"]["ErrorGroup"][];
+            /**
+             * Feed
+             * @enum {string}
+             */
+            feed: "uploaded" | "synced";
             governance: components["schemas"]["Governance"];
             health: components["schemas"]["SourceHealth"];
             /** Id */
@@ -4734,6 +4758,11 @@ export interface components {
             createdAt: string;
             /** Deletedatsource */
             deletedAtSource: string;
+            /**
+             * Feed
+             * @enum {string}
+             */
+            feed: "uploaded" | "synced";
             health: components["schemas"]["SourceHealth"];
             /** Id */
             id: string;
@@ -8022,6 +8051,7 @@ export interface operations {
                 page?: number;
                 pageSize?: number;
                 search?: string | null;
+                feed?: ("uploaded" | "synced")[] | null;
                 sourceId?: string[] | null;
                 status?: string[] | null;
                 collection?: string[] | null;

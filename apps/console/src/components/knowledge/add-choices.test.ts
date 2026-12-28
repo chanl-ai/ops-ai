@@ -22,9 +22,9 @@ test('Connect an app is offered, and the menu follows the switch when nothing is
   assert.deepEqual(values(), values(CONNECT_APP_SHOWN));
 });
 
-test('the empty Sources and Documents tabs name a website or an app only when Connect an app is offered', () => {
-  assert.deepEqual(emptySources(true), { description: 'Upload files, add a website, or connect an app.', action: { label: 'Connect an app', opens: 'apps' } });
-  assert.deepEqual(emptySources(false), { description: 'Upload files, write a page, or attach a source the team already has.', action: { label: 'Upload files', opens: 'files' } });
+test('the empty Sources and Documents tabs name an app only when Connect an app is offered', () => {
+  assert.deepEqual(emptySources(true), { description: 'Add a website or connect an app, and its documents follow every change there.', action: { label: 'Connect an app', opens: 'apps' } });
+  assert.deepEqual(emptySources(false), { description: 'Add a website, and its documents follow every change there.', action: { label: 'Website or sitemap', opens: 'website' } });
   assert.match(emptyDocumentsHint(true), /a website, an app or typed text/);
   assert.doesNotMatch(emptyDocumentsHint(false), /website|app\b/);
 });

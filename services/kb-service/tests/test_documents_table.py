@@ -71,6 +71,23 @@ async def test_documents_filter_by_collection_and_type_and_facet_the_whole_base(
     assert every["pagination"]["total"] == 3, every["pagination"]
 
 
+async def test_uploaded_and_synced_documents_are_told_apart_and_filtered(client: httpx.AsyncClient) -> None:
+    kb = await library(client)
+    data(await client.post(f"/v1/knowledge-bases/{kb}/pages", json={"title": "Branch hours", "text": RULE}), 201)
+    path = f"/v1/knowledge-bases/{kb}/documents"
+    uploaded = data(await client.get(path, params={"feed": "uploaded"}))
+    assert [(r["title"], r["feed"]) for r in uploaded["data"]] == [("Branch hours", "uploaded")], uploaded["data"]
+    assert uploaded["facets"]["feed"] == {"synced": 3, "uploaded": 1}, uploaded["facets"]
+    synced = data(await client.get(path, params={"feed": "synced"}))
+    assert {r["feed"] for r in synced["data"]} == {"synced"} and synced["pagination"]["total"] == 3, synced["data"]
+    # The Sources tab lists by the same word, read from the base's own detail.
+    base = data(await client.get(f"/v1/knowledge-bases/{kb}"))
+    feeds = {(a["source"]["type"], a["source"]["feed"]) for a in base["attached"]}
+    assert (feeds, base["syncedSources"]) == ({("push", "synced"), ("text", "uploaded")}, 2)
+    exported = (await client.get(path, params={"feed": "uploaded", "format": "csv"})).text
+    assert "Branch hours" in exported and "Lost card" not in exported, exported
+
+
 async def test_a_test_question_narrowed_to_a_collection_cites_only_it(client: httpx.AsyncClient) -> None:
     kb = await library(client)
     found = data(

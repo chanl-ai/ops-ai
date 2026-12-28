@@ -403,6 +403,7 @@ export const kbOperations = {
       "page",
       "pageSize",
       "search",
+      "feed",
       "sourceId",
       "status",
       "collection",

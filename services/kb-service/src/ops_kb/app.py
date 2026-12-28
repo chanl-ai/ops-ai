@@ -589,6 +589,7 @@ def create_kb_app(
         page: Page = 1,
         page_size: PageSize = 25,
         search: str | None = None,
+        feed: Annotated[list[Literal["uploaded", "synced"]] | None, Query()] = None,
         source_id: Annotated[list[str] | None, Query(alias="sourceId")] = None,
         status: Annotated[list[str] | None, Query()] = None,
         collection: Annotated[list[str] | None, Query()] = None,
@@ -607,9 +608,12 @@ def create_kb_app(
     ) -> Response:
         """A base's documents. Each filter keeps rows matching any of its values; each facet counts its values over
         the rows the other filters keep, so a chip's counts say what choosing it would show. Retired documents are
-        listed only when `state` asks for them. `format=csv` answers every row the filters keep, as a file."""
+        listed only when `state` asks for them. `feed` keeps documents added by hand (`uploaded`: files and typed
+        pages, which change only when added again) or fed by a website, an app or a push (`synced`). `format=csv`
+        answers every row the filters keep, as a file."""
         # No `Tx`: the owners' names are asked of platform-service after the page's transaction ends.
         filters = {
+            "feed": feed,
             "sourceId": source_id,
             "status": status,
             "collection": collection,

@@ -64,8 +64,11 @@ await withUiStack(
       const H = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
       const found = (await (await fetch(`${kb}/v1/knowledge-bases/search`, { method: 'POST', headers: H, body: JSON.stringify({ kbIds: [kbId], question: 'night deposit bag tellers' }) })).json()).data;
       check('13 the base’s search returns the typed page', found?.passages?.some((p) => p.text.includes('two tellers')), found?.passages?.slice(0, 1));
-      const listed = await page.getByRole('row', { name: new RegExp(`Teller notes ${TAG} pages`) }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
-      check('the base’s Sources tab lists the typed source', listed);
+      const typed = page.getByRole('row', { name: /Night deposit.*Uploaded/ });
+      const listed = await typed.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      check('the base’s Documents tab lists the typed page as Uploaded', listed);
+      const sourceless = await page.getByRole('tab', { name: 'Sources' }).innerText();
+      check('the Sources tab counts no source for a typed page', /^Sources\s*0$/.test(sourceless.trim()), sourceless);
       await page.waitForTimeout(1200);
       const clipMs = Date.now() - started;
       const state = await context.storageState();
@@ -76,10 +79,10 @@ await withUiStack(
       // Stills of the same screens at both widths, from a second context signed in the same way.
       const still = await browser.newContext({ viewport: { width: 1440, height: 1000 }, storageState: state });
       const shots = await still.newPage();
-      const baseUrl = `${consoleUrl}/knowledge/${kbId}?tab=sources`;
+      const baseUrl = `${consoleUrl}/knowledge/${kbId}?tab=documents`;
       await shootBothWidths(shots, 'knowledge', 'uc-676-base-after-sync', async () => {
         await shots.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await shots.getByRole('row', { name: new RegExp(`Teller notes ${TAG} pages`) }).waitFor({ timeout: 60_000 });
+        await shots.getByRole('row', { name: /Night deposit/ }).waitFor({ timeout: 60_000 });
       });
       await shootBothWidths(shots, 'knowledge', 'uc-676-add-typed-text', async () => {
         await shots.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });

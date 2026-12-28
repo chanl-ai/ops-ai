@@ -93,10 +93,12 @@ await withUiStack(
       if (body?.run) body.run = await untilEnded(body.run, readRun(kb, H));
       check('one call adds the upload and the picked file, and both index', res?.status() === 200 && sent?.length === 2 && sent.includes(existing.id) && body?.run?.counts?.upserted === 2, { status: res?.status(), sent, counts: body?.run?.counts });
 
+      // Uploaded files are listed under Documents; Sources lists only what keeps feeding the base, and links there.
       await page.reload({ waitUntil: 'domcontentloaded' });
-      const row = await page.getByRole('row', { name: new RegExp(`${NAME} documents`) }).waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      await page.getByTestId('kb-sources-uploads').getByRole('link').click({ timeout: 60_000 }).catch(() => undefined);
+      const row = await page.getByRole('row', { name: new RegExp(`${existing.name.replace('.', '\\.')}.*Uploaded`) }).waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const src = (await (await fetch(`${kb}/v1/sources/${body?.sourceId}`, { headers: H })).json()).data;
-      check('after a reload the documents source is listed, active, with two indexed items', row && src?.status === 'active' && src?.itemsIndexed === 2, { row, status: src?.status, itemsIndexed: src?.itemsIndexed });
+      check('after a reload Sources links to the uploaded documents, and their source is active with two indexed items', row && src?.status === 'active' && src?.itemsIndexed === 2, { row, status: src?.status, itemsIndexed: src?.itemsIndexed });
       check('the source counts its two items, not their pieces', src?.itemCount === 2, { itemCount: src?.itemCount });
 
       const refs = await Promise.all(sent.map(async (id) => (await (await fetch(`${files}/v1/files/${id}`, { headers: H })).json()).data?.references ?? []));

@@ -152,7 +152,7 @@ from .source_settings import (
     wire,
 )
 from .store import DECIDABLE, KnowledgeStore
-from .store.document_list import doc_type, document_page
+from .store.document_list import doc_type, document_page, feed_of
 from .store.knowledge import (
     HELD,
     NEWEST_NOT_INDEXED,
@@ -559,6 +559,7 @@ def pagination(total: int, page: int, page_size: int) -> PageJSON:
 
 # The Documents table's filters that are facets, by the row field each counts.
 DOCUMENT_FACETS = (
+    "feed",
     "sourceId",
     "status",
     "collection",
@@ -1007,6 +1008,7 @@ class KnowledgeService:
             # The kind its defaults and its label come from: file, web (a plugin source of one site's pages) or tool.
             "kind": kind_of(s),
             "kindLabel": kind_label(s),
+            "feed": feed_of(s.type),
             "scopeSummary": scope_summary(s),
             "config": (
                 {
@@ -1260,6 +1262,7 @@ class KnowledgeService:
                 }
                 for s in attached
             ],
+            "syncedSources": sum(feed_of(s.type) == "synced" for s in attached),
             # The details its sources map onto their passages, each once: what a condition on document details may
             # name. Read from the sources' settings, so nothing stored is counted.
             "metadataKeys": sorted({m.key for s in attached for m in self.settings_of(s).metadata_mapping}),
@@ -5268,6 +5271,7 @@ class KnowledgeService:
             {
                 **self._item(i, sources[i.source_id], copies, named, flags),
                 "sourceName": sources[i.source_id].name,
+                "feed": feed_of(sources[i.source_id].type),
                 "docType": doc_type(i.mime, sources[i.source_id].type, bool(i.url)),
             }
             for i in items
@@ -6433,6 +6437,7 @@ class SourceView(SourceParts, ItemCounts):
     name: str
     kind: str
     kindLabel: str
+    feed: str
     scopeSummary: str
     # A plugin source's settings as stored (any JSON a plugin accepts), or a file source's files.
     config: Json | FileConfig
@@ -6527,6 +6532,7 @@ class DetailParts(TypedDict, total=False):
 
 class BaseDetailView(BaseRowView, Rights, DetailParts):
     attached: list[AttachedSource]
+    syncedSources: int
     metadataKeys: list[str]
     suggestedQuestions: list[str]
     heldCount: int
