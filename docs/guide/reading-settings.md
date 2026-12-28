@@ -29,9 +29,16 @@ SDKs for all of it. The samples below use the Python SDK. Routes on this page ar
 1. **Describe the fields.** A field is text, a number, money, a rate, a date, a true-or-false value (`boolean`, read
    from yes, no, true, false or checked) or one of a fixed list of values. A rate is a percentage read as the number
    printed beside the percent sign: "21.4% APR" and "21,4 %" both read as 21.4, and "2.0% per month" as 2.0. A rate is
-   never rescaled to a fraction, and a line that names two different rates, such as "2% to 5%", reads as no value. A
-   group holds fields that belong together, such as the billing address. A list holds rows with columns, such as the
-   lines of an invoice. Groups and lists nest up to three levels, with at most 150 fields and 30 columns. Add a few
+   never rescaled to a fraction, and a line that names two different rates, such as "2% to 5%", reads as no value.
+   Money written short is read in full: "1.2m" and "USD 1.2 million" as 1,200,000, "500k" as 500,000. M is a million,
+   never a thousand. Such a short form has at most three digits before its decimal mark. A comma before one or two
+   digits is a decimal: "12,50 EUR" is 12.50. A text with any other letter, or one that can be read two ways, gives no
+   value, so a person looks: "1.200 €", "3.49 B", "1,500 K" and "1,284.10 DR" are four of them. A correction of a
+   money field is an amount by the same rule; anything else is refused. A number field keeps 12 for "12m", since the
+   letter may mean months, and sends it to a person to check. Documents read before an update keep their values until
+   they are read again. A group holds fields that belong together, such as the billing address. A list holds rows with
+   columns, such as the lines of an invoice. Groups and lists nest up to three levels,
+   with at most 150 fields and 30 columns. Add a few
    lines of instructions when the document needs a hint, such as which total to read. Every field, group and list
    needs a `key` that you choose, such as `line_items`.
 
