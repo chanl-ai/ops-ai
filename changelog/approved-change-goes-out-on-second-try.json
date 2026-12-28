@@ -1,1 +1,1 @@
-{"date": "2026-12-28", "title": "An approved change goes out on its second try", "description": "If an approved change could not be sent the first time, it is sent again under the same approval, and only once.", "tag": "fix"}
+{"date": "2026-12-28", "title": "An approved change goes out on its second try", "description": "An approved change that could not be sent goes out once under the same approval. After a day the run asks again.", "tag": "fix"}

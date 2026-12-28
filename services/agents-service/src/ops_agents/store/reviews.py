@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ops_engine.journal import first_try
+from ops_engine.journal import attempt_of, first_try
 from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import now_iso
 from ops_store import Guarantee
@@ -265,12 +265,16 @@ class ReviewStore(RuntimeStore):
 
     async def approvals_of_input(self, thread_id: str, step: str, digest: str) -> list[tuple[str, str]]:
         """(approver, approved at) for every approval of this exact input. A run's tool step is found by the step,
-        whichever try asks: its review approved it under its first try's key."""
-        if step.startswith(f"{thread_id}:"):
-            step = first_try(step)
-        a = review_approvals.c
-        q = sa.select(a.approver, a.approved_at).where(
-            a.thread_id == thread_id, a.step == step, a.input_hash == digest, team_visible(review_approvals)
+        whichever try asks: its review approved it under its first try's key, and an approval given again, under the
+        key of the try that asked for it, takes the earlier one's place."""
+        a, first = review_approvals.c, first_try(step)
+        of_a_try = step.startswith(f"{thread_id}:") and (first != step or step.endswith(":1"))
+        same = a.step.startswith(first[:-1], autoescape=True) if of_a_try else a.step == step
+        q = sa.select(a.step, a.approver, a.approved_at).where(
+            a.thread_id == thread_id, same, a.input_hash == digest, team_visible(review_approvals)
         )
         async with self.tx() as c:
-            return [(str(r.approver), str(r.approved_at)) for r in (await c.execute(q)).all()]
+            found = [r for r in (await c.execute(q)).all() if not of_a_try or first_try(r.step) == first]
+        upto = [r for r in found if attempt_of(r.step) <= attempt_of(step)]
+        latest = max((attempt_of(r.step) for r in upto), default=1)
+        return [(str(r.approver), str(r.approved_at)) for r in upto if attempt_of(r.step) == latest]

@@ -9,6 +9,7 @@ the expired token, whose claims agents cannot verify. Anything else returns None
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 from ops_identity import ServiceCallError
@@ -26,6 +27,12 @@ from .runs import graph_store
 log = get_logger("ops_agents.api.approval_renewal")
 
 
+def too_old(rows: Sequence[tuple[str, str]], max_age_seconds: float) -> bool:
+    """Whether the oldest of the recorded approvals (approver, approved at) is past the age an approval acts for."""
+    oldest = min(datetime.fromisoformat(at.replace("Z", "+00:00")) for _, at in rows)
+    return datetime.now(UTC) - oldest > timedelta(seconds=max_age_seconds)
+
+
 class ApprovalRenewal:
     def __init__(self, rt: Runtime, gateway: TokenMinter) -> None:
         self.rt = rt
@@ -38,9 +45,7 @@ class ApprovalRenewal:
         rows = await ReviewStore(graph_store(self.rt).engine).approvals_of_input(thread, key, digest)
         if not rows:
             return None  # an approval was withdrawn or replaced by one of a different input
-        oldest = min(datetime.fromisoformat(at.replace("Z", "+00:00")) for _, at in rows)
-        max_age = timedelta(seconds=self.rt.settings.approval_renewal_max_age_seconds)
-        if datetime.now(UTC) - oldest > max_age:
+        if too_old(rows, self.rt.settings.approval_renewal_max_age_seconds):
             log.info("approval_renewal_refused", thread=thread, step=key, reason="too_old")
             return None
         store = graph_store(self.rt)

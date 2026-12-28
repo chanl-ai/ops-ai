@@ -32,6 +32,7 @@ from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_identity import ActingForTokens, ServiceClient, dev_service_signer
 from ops_service_kit.settings import Settings
+from tests.approval_minter import MAX_AGE_S
 from tests.conftest import FakeGraphModels, emptied, fixture_knowledge, scripted_model, signed_in, with_sign_in
 
 from .conftest import REVIEW_KEY, SEED, Gateway
@@ -125,7 +126,7 @@ async def stack(engine: AsyncEngine, gateway: Gateway) -> AsyncIterator[tuple[ht
         ports=EnginePorts(
             tools=GatewayTools(
                 worker_gateway,
-                ApprovalMinter(engine, worker_gateway),
+                ApprovalMinter(engine, worker_gateway, MAX_AGE_S),
             ),
             reviews=RunReviews(),
         ),

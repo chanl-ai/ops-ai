@@ -614,6 +614,27 @@ def step_accounts(value: object) -> dict[str, str]:
     return {str(k): v.strip() for k, v in given.items() if isinstance(v, str) and v.strip()}
 
 
+async def _approved_again(call: NodeCall, reviewer: str, held: Json, approval: Json) -> Json | None:
+    """The decision that stands in for the review step's when `call` is a second try and the approval is too old to
+    send on (the port's `approval_lapsed`): the step itself then waits as a review of the same call, decided by whom
+    the review step (`reviewer`) lets decide. None when the approval given still stands."""
+    woke = _resumed(0, _decided())
+    if isinstance(woke, dict) and "decision" in woke:
+        interrupt(None)  # this try's decision, already read
+        return cast(Json, woke)
+    lapsed = getattr(call.ports.tools, "approval_lapsed", None)
+    if woke is not None or call.attempt == 1 or lapsed is None or not await lapsed(call.run_id, held, approval):
+        return None
+    asker = call.definition.node(reviewer) if call.definition is not None else None
+    # Numbered by the try, so each new ask takes an answer of its own.
+    payload = _step_review(call, call.attempt, f"Approve {held.get('tool')} again for {call.node.name or call.node.id}")
+    payload |= _who_decides(cast(Json, resolve(asker.parameters, call.scope)) if asker is not None else {})
+    payload |= {"draft": "The approval is too old to act on, and the change has not gone out yet.", "call": held}
+    payload["review_id"] = await call.ports.reviews.open(call.run_id, call.node.id, call.iteration, payload)
+    decided: Any = interrupt(payload)
+    return cast(Json, decided) if isinstance(decided, dict) else {"decision": decided}
+
+
 async def gateway_call(call: NodeCall) -> Outcome:
     token = call.params.get("approvalToken")
     arguments = dict(cast(Json, call.params.get("input") or {}))
@@ -634,6 +655,11 @@ async def gateway_call(call: NodeCall) -> Outcome:
             # to the key this attempt sends, so a write sent again under the next attempt's key keeps its approval.
             approval = cast(Mapping[str, JsonValue] | None, out.get("approval"))
             bound = {**approved, "step": call.key}
+            if approval and (again := await _approved_again(call, str(reviewer), bound, dict(approval))) is not None:
+                if again.get("decision") != "approved":
+                    why = str(again.get("reason") or "The change was not approved again.")
+                    return Outcome("refused", {"reason": why, "by": again.get("by")})
+                approval = cast(Mapping[str, JsonValue] | None, again.get("approval"))
             token = await call.ports.tools.mint(call.run_id, bound, dict(approval)) if approval else None
         else:
             token = None
@@ -695,6 +721,19 @@ async def gateway_call(call: NodeCall) -> Outcome:
     return Outcome("error", {"error": result.output, "reason": result.reason})
 
 
+def _who_decides(params: Mapping[str, JsonValue]) -> Json:
+    """The limits a review step's settings (resolved) put on who may decide it, as its payload carries them."""
+    out: Json = {}
+    for key in ("notDecidedBy", "requestedBy"):
+        if key in params:
+            given = params.get(key)
+            named = cast(list[Any], given) if isinstance(given, list) else [given]
+            out[key] = [*sorted({str(x).strip().lower() for x in named if x})]
+    if role := params.get("reviewerRole"):
+        out["reviewerRole"] = str(role)
+    return out
+
+
 async def review_open(call: NodeCall) -> Outcome:
     options = call.type.output_ports(call.params)
     step_id = f"{call.run_id}:{call.node.id}:{call.iteration}"
@@ -714,13 +753,7 @@ async def review_open(call: NodeCall) -> Outcome:
         payload["slaHours"] = float(cast(float | str, call.params["slaHours"]))
     if call.params.get("remindEveryHours"):
         payload["remindEveryHours"] = float(cast(float | str, call.params["remindEveryHours"]))
-    for key in ("notDecidedBy", "requestedBy"):
-        if key in call.node.parameters:
-            given = call.params.get(key)
-            named = cast(list[Any], given) if isinstance(given, list) else [given]
-            payload[key] = [*sorted({str(x).strip().lower() for x in named if x})]
-    if role := call.params.get("reviewerRole"):
-        payload["reviewerRole"] = str(role)
+    payload |= _who_decides(call.params)
     editable = "editable" in call.node.parameters
     if editable:
         payload["editable"] = {"path": call.node.parameters["editable"], "value": call.params.get("editable")}

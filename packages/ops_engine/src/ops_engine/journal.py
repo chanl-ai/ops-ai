@@ -54,6 +54,11 @@ def first_try(key: str) -> str:
     return ":".join([*parts[:3], "1"])
 
 
+def attempt_of(key: str) -> int:
+    """Which try of its step the key of a tool step's try names; 1 for any other key."""
+    return 1 if first_try(key) == key else int(key.rsplit(":", 1)[1])
+
+
 def never_sent(error: Any) -> bool:
     return isinstance(error, dict) and cast(Json, error).get("code") in NEVER_SENT
 

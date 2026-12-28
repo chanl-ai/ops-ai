@@ -7,8 +7,12 @@ from dataclasses import dataclass, field
 
 from ops_agents.activities.gateway import ApprovalAsk
 from ops_policy.approval import Binding, mint_approval
+from ops_service_kit.settings import Settings
 
 KEY = "test-gateway-review-key"
+
+# How long an approval acts for in the tests: the platform's default.
+MAX_AGE_S = Settings().approval_renewal_max_age_seconds
 
 
 @dataclass

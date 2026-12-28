@@ -12,7 +12,7 @@ from ops_identity import ServiceCallError, dev_service_signer
 from ops_identity.testing import service_token
 from ops_policy import input_hash
 from ops_policy.approval import binding_of
-from tests.approval_minter import KEY, GatewayMint
+from tests.approval_minter import KEY, MAX_AGE_S, GatewayMint
 from tests.engine.answer_flows import Served
 from tests.engine.test_worker import CountingTools
 
@@ -44,7 +44,7 @@ class ApprovedWrites(CountingTools):
     def __init__(self, served: Served, tenant: str, breaks: BaseException | None = None) -> None:
         super().__init__()
         self.served, self.tenant, self.breaks = served, tenant, breaks
-        self.minter = ApprovalMinter(served.engine, self)
+        self.minter = ApprovalMinter(served.engine, self, MAX_AGE_S)
         self.wrote: list[tuple[str, dict[str, Any]]] = []
 
     async def access(self, operation: str) -> Access:
@@ -55,6 +55,9 @@ class ApprovedWrites(CountingTools):
         if not set(ask.approvers) <= set(found):
             raise ServiceCallError(409, "An approver named here approved nothing.", code="approver_not_recorded")
         return await GatewayMint().approval(ask)
+
+    async def approval_lapsed(self, run_id: str, call: dict[str, Any], approval: dict[str, Any]) -> bool:
+        return await self.minter.lapsed(run_id, call, approval)
 
     async def mint(self, run_id: str, call: dict[str, Any], approval: dict[str, Any]) -> str | None:
         return await self.minter.mint(run_id, call, approval)

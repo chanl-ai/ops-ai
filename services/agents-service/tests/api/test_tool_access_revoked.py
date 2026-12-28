@@ -38,6 +38,7 @@ from ops_identity import ActingForTokens, ServiceClient, dev_service_signer
 from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
+from tests.approval_minter import MAX_AGE_S
 from tests.conftest import SEED, FakeGraphModels, emptied, fixture_knowledge, scripted_model, with_sign_in
 
 DECIDER = {"X-Dev-User": "m.okafor@harborpine.example", "X-Team-Id": "team_ops"}
@@ -157,7 +158,7 @@ async def stack(url: str) -> AsyncIterator[Stack]:
     host = WorkerHost(
         tx=EngineTransactions(engine),
         registry=default_registry(),
-        ports=EnginePorts(tools=GatewayTools(tools, ApprovalMinter(engine, tools)), reviews=RunReviews()),
+        ports=EnginePorts(tools=GatewayTools(tools, ApprovalMinter(engine, tools, MAX_AGE_S)), reviews=RunReviews()),
         leases=ThreadLeases(Leases(engine, owner=owner, ttl=6.0)),
         events=RunEvents(EventLog(engine)),
         checkpointer=InMemorySaver(),
