@@ -77,6 +77,12 @@ def test_many_calls_with_long_inputs_stay_within_a_fixed_size() -> None:
     short = call("count_cases", {"open": 3})
     [entry] = within_limit([{"role": "assistant", "content": "Done.", "calls": [*replayed(short, *long[:20])]}])
     assert cast(list[dict[str, Any]], entry["calls"])[0]["output"] == {"open": 3}, entry
+    # Many replies, each with several calls near the size one call may have: all of them together share that size.
+    fields = {f"part_{n}": "x" * 650 for n in range(6)}
+    near = [call("save_letter", {"saved": n}).model_copy(update={"input": fields}) for n in range(4)]
+    replies = within_limit([{"role": "assistant", "content": "Done.", "calls": [*replayed(*near)]} for _ in range(10)])
+    sent = sum(len(json.dumps(e.get("calls") or [])) for e in replies)
+    assert sent < 2 * CALLS_CHARS + 2_000, sent
 
 
 def test_the_passages_of_many_answers_share_the_size_of_the_calls() -> None:
