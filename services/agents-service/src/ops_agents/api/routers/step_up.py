@@ -46,6 +46,7 @@ def _minted(rt: Runtime, subject: str) -> dict[str, str]:
 
 @router.post("/step-up", response_model=Envelope[StepUpToken])
 async def step_up(rt: Rt, me: Me, body: StepUpInput) -> JSONResponse:
+    """A step-up for the caller's password, development sign-in only."""
     if not secrets.compare_digest(body.password, DEV_PASSWORD):
         raise Unauthorized("That password is not right.")
     if body.code is not None and not secrets.compare_digest(body.code.replace(" ", ""), DEV_TOTP):
@@ -55,8 +56,8 @@ async def step_up(rt: Rt, me: Me, body: StepUpInput) -> JSONResponse:
 
 @router.post("/step-up/sso", response_model=Envelope[StepUpToken])
 async def sso_step_up(rt: Rt, me: Me, body: SsoStepUpInput) -> JSONResponse:
-    """The identity provider's step-up callback code. The dev mock IdP's code is the base64 of the account it
-    confirmed, so this checks that account is the caller; a real IdP adapter verifies its signed assertion instead."""
+    """A step-up for the identity provider's callback code, development sign-in only. The mock provider's code is the
+    base64 of the account it confirmed, so this checks that account is the caller."""
     try:
         confirmed = base64.b64decode(unquote(body.code), validate=True).decode().strip().lower()
     except (ValueError, UnicodeDecodeError) as e:

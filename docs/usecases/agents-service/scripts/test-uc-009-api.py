@@ -61,7 +61,7 @@ with platform() as (people, _internal), agents(env=AUTH) as api:
     url = f"/chat/threads/{thread['id']}/messages/{events[0]['messageId']}/widgets/{widget['id']}/actions"
 
     def step_up(who: dict[str, str]) -> str:
-        return data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"]
+        return data(people.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"]
 
     own = api.post(url, json={"type": "approve", "stepUpToken": step_up(james)}, headers=james)
     message = (own.json().get("error") or {}).get("message", "")
@@ -295,7 +295,7 @@ with ExitStack() as stack:
         return tid, api.post(f"/v1/threads/{tid}/runs/stream", json={"input": given}, headers=who)
 
     def decides(tid: str, who: dict[str, str]) -> httpx.Response:
-        token = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"]
+        token = data(people.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"]
         body = {"decision": "approved", "stepUpToken": token}
         return api.post(f"/reviews/{tid}/decision", json=body, headers=who)
 
