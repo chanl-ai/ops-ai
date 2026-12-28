@@ -5,12 +5,12 @@ connection while tools-service answers, so a slow tools-service would drain the 
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Any
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import event
-from sqlalchemy.pool import QueuePool
 
 from ops_agents.api import tool_access
 from ops_agents.api.deps import Runtime
@@ -28,6 +28,26 @@ from .test_hitl_facade import (  # noqa: F401  # a fixture
 from .test_team_default_agent import Stack  # pyright: ignore[reportUnusedImport]
 from .test_team_default_agent import stack as case_stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
+# Set around the test's own requests. The tasks a request starts inherit it; a background loop started with the app
+# does not, and may hold a connection of the same pool at any moment.
+_ASKED_HERE: ContextVar[bool] = ContextVar("asked_here", default=False)
+
+
+def _held_by_the_requests(engine: Any) -> set[int]:
+    """The pool connections taken and not given back by a request made while `_ASKED_HERE` is set."""
+    held: set[int] = set()
+
+    def taken(_dbapi: object, record: object, _proxy: object) -> None:
+        if _ASKED_HERE.get():
+            held.add(id(record))
+
+    def given_back(_dbapi: object, record: object) -> None:
+        held.discard(id(record))
+
+    event.listen(engine, "checkout", taken)
+    event.listen(engine, "checkin", given_back)
+    return held
+
 
 async def test_no_connection_is_held_while_tools_service_answers_a_review_route(
     stack: tuple[AsyncClient, Runtime],  # noqa: F811
@@ -35,12 +55,11 @@ async def test_no_connection_is_held_while_tools_service_answers_a_review_route(
 ) -> None:
     client, rt = stack
     tid = await paused_dispute(client)
-    held: list[int] = []
+    now, held = _held_by_the_requests(rt.db.sync_engine), list[int]()
+    _ASKED_HERE.set(True)
 
     async def watched(_rt: Any, _tool: str) -> WritePolicy:
-        pool = rt.db.pool
-        assert isinstance(pool, QueuePool)
-        held.append(pool.checkedout())
+        held.append(len(now))
         return WritePolicy("write", 1)
 
     monkeypatch.setattr(tool_access, "_policy_of", watched)
