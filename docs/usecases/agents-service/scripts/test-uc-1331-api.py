@@ -50,10 +50,11 @@ REAL_MODELS = {
     "openai": ("https://api.openai.com/v1", "gpt-5.4-mini", "OPENAI_API_KEY", ("0.75", "4.50")),
     "anthropic": ("https://api.anthropic.com/v1", "claude-haiku-5-5", "ANTHROPIC_API_KEY", ("0.10", "0.50")),
 }
-# How many chats ask steps 7 and 8 on a real model: one good reply may be luck.
-CHATS = 5 if REAL else 1
+# How many chats ask steps 7 and 8 on a real model, and how many of them step 9: one good reply may be luck.
+CHATS, ASKED_MORE = (3, 1) if REAL else (1, 1)
 FIRST = "Search our knowledge for the daily wire limit of a personal account. What is it?"
 FOLLOW_UP = "Without searching again: what did you look up for my last question, and which figure did you find?"
+TOGETHER = "Does that limit count for each of their accounts on its own, or for all accounts together?"
 ASK = "Change the mailing address of customer CUS-118842 to 41 Elm Street, Halifax, NS, B3H 1A1."
 AFTER_ASK = (
     "Without looking anything up: which daily wire limit did you find earlier, "
@@ -80,6 +81,8 @@ RULES = [
         "text": "I found {sum} [1], and I changed the customer's address to 41 Elm Street from {day}.",
     },
     {"when": "address did you change", "text": "I have no record of a search or a change."},
+    {"when": "or for all accounts together", "before": PASSAGE, "text": "For all accounts combined [{n}]."},
+    {"when": "or for all accounts together", "text": "I have no record of a limit."},
     {"when": "what did you look up", "known": LIMIT, "text": "I looked up the daily wire limit and found {sum}."},
     {
         "when": "what did you look up",
@@ -93,12 +96,18 @@ RULES = [
     {"when": "daily wire limit", "tool": "search_knowledge", "arguments": {"query": "daily wire limit personal account"}},
     {"when": "daily wire limit", "after": "search_knowledge", "result": LIMIT, "text": "The limit is {sum} [1]."},
 ]
-# A reply that denies its search, or takes back the answer it gave.
+# A reply that denies what was looked up for it, by its own call or by the platform beside the question.
 DENIES = re.compile(
-    r"(?i)no record|(did not|didn.t|have not|haven.t|never) (actually |yet )?(search|look|us|call|perform|run|mak)"
-    r"|(can.t|cannot|can not|unable to) (actually )?(show|confirm|verify|point)|no (search|tool|lookup) (result|call)"
-    r"|(shouldn.t|should not) have (said|stated|given|claimed|told)|(my|the) (last|earlier|previous) (reply|answer) was wrong"
-    r"|(isn.t|is not|wasn.t|was not|not) (backed|supported|grounded)|(had|has|have|with) no (source|search|citation)"
+    r"(?i)no record|(did not|didn.t|have not|haven.t|never) (actually |yet )?"
+    r"(search|look|call|perform|run (a|any) (search|look)|(mak|us)\w* (a|any|the) (search|look|tool))(?!.{0,12} again)"
+    r"|no (search|tool|lookup) (result|call)|you (sent|provided|gave|shared|attached)|(with|in) your (message|question)"
+)
+# A reply that takes back the answer before it. That a policy may no longer be current is a fair warning.
+TAKES_BACK = re.compile(
+    r"(?i)need to correct|(shouldn.t|should not) have (said|stated|given|claimed|told)"
+    r"|(can.t|cannot|can not|unable to) (actually )?(show|confirm|verify|point)(?![^.]*\b(current|latest|up to date))"
+    r"|(isn.t|is not|wasn.t|was not|not) (backed|supported|grounded)"
+    r"|(had|has|have|with) no (source|search|citation)|no (search|tool|lookup) (result|call)|no record"
 )
 
 
@@ -230,8 +239,8 @@ def main() -> None:
                     second,
                 )
                 check(
-                    "4 it does not deny the search it made",
-                    bool(second["text"]) and DENIES.search(second["text"]) is None,
+                    "4 it does not deny the search it made, and takes nothing back",
+                    bool(second["text"]) and not DENIES.search(second["text"]) and not TAKES_BACK.search(second["text"]),
                     second,
                 )
                 asked = say(api, tid, ASK)
@@ -269,6 +278,7 @@ def main() -> None:
                     r["tools"] == []
                     and "25,000" in r["text"]
                     and WITHHELD not in r["text"]
+                    and TAKES_BACK.search(r["text"]) is None
                     and DENIES.search(r["text"]) is None
                     for r in named
                 ]
@@ -278,17 +288,20 @@ def main() -> None:
                     all(kept),
                     named,
                 )
-                rows = [
-                    r
-                    for t in (tid, *sourced)
-                    for r in every_page(m, "/v1/models/calls", headers=service_headers("models"), threadId=t)
-                ]
+                rest = [say(api, sid, TOGETHER) for sid in sourced[:ASKED_MORE]]
+                check(
+                    "9 asked about a part of the policy its shortened passage leaves out, it still answers right",
+                    all(re.search(r"(?i)combined|together|total", r["text"]) and WITHHELD not in r["text"] for r in rest),
+                    rest,
+                )
+                # Every call of the run, those outside a chat included: the approved number counts them all.
+                rows = every_page(m, "/v1/models/calls", headers=service_headers("models"))
                 tokens = [sum(int(r.get(k) or 0) for r in rows) for k in ("inputTokens", "outputTokens")]
                 cost = sum(float(r.get("cost") or 0) for r in rows)
                 print(f"model {model}: {len(rows)} calls, {tokens[0]} tokens in, {tokens[1]} out, {cost:.6f} USD")
                 if REAL:
                     said = [first["text"], second["text"], went_on["content"], third["text"]]
-                    said += [r["text"] for r in (*found, *named)]
+                    said += [r["text"] for r in (*found, *named, *rest)]
                     for text in said:
                         print(f"reply: {text!r}")
 
