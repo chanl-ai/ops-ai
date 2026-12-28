@@ -129,7 +129,7 @@ export function EmbedChat({ agentName, suggestions, person, error, canSignIn, th
             key={m.id}
             message={m}
             streaming={isLive && streaming && !!m.content}
-            phaseLabel={isLive && streaming && !m.content ? 'Thinking…' : undefined}
+            phaseLabel={isLive && streaming && !m.content ? (live.lost ? 'The connection is lost. Waiting for it to come back…' : 'Thinking…') : undefined}
             readOnly={isLive}
             cardsReadOnly
             onOpenDocument={() => undefined}
@@ -147,8 +147,9 @@ export function EmbedChat({ agentName, suggestions, person, error, canSignIn, th
         <SendFailedAlert
           message={failed.message}
           onRetry={() => {
-            if (threadId && live?.failed) chat.dismiss(threadId);
-            void send(failed.text);
+            // Sent before: Retry first reads whether it arrived after all.
+            if (!notSent && threadId && live?.failed) chat.send(threadId, live.failed.input, live.cutFrom);
+            else void send(failed.text);
           }}
           onDismiss={() => (notSent ? setNotSent(null) : threadId && chat.dismiss(threadId))}
         />

@@ -4,7 +4,7 @@ which record and which version, with a decision's reason, and never holds the re
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal, TypedDict, Unpack
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -59,6 +59,8 @@ NAMED = {
     "tool_module": "moduleName",
     "egress_host": "host",
 }
+# The version of a web chat that follows its agent's newest published one.
+LATEST = "latest"
 # A target id the audit log holds; a longer one (a host) is named by its request.
 MAX_TARGET = 64
 
@@ -130,6 +132,75 @@ async def record_live(
     )
 
 
+class Serving(TypedDict):
+    """What a web chat serves and to which websites; a version of None follows its agent's newest published one."""
+
+    agent_version: int | None
+    origins: list[str]
+
+
+class ServingChange(TypedDict, total=False):
+    """The part of `Serving` a change names."""
+
+    agent_version: int | None
+    origins: list[str]
+
+
+class ServingChat(Serving):
+    """A web chat's row, as far as its entry needs."""
+
+    id: str
+    team_id: str
+    name: str
+
+
+class HeadChange(TypedDict, total=False):
+    """The columns that change with a record's live version, by the tables that have them."""
+
+    updated_at: str
+    updated_by: str
+    published_loading: str
+    status: str
+    draft: None
+
+
+async def record_live_chat(
+    c: AsyncConnection, held: ServingChat, changes: ServingChange, *, by: str, review_id: str | None
+) -> None:
+    """A web chat serving another version, or allowed on other websites, on the connection that made it so; none when
+    `changes` leaves both as they were. `held` is its row as it was, locked. The websites are not named: the review
+    holds them."""
+
+    def words(version: int | None) -> str:
+        return "the latest version" if version is None else f"v{version}"
+
+    was = held["agent_version"]
+    now = changes.get("agent_version", was)
+    said = [f"serves {words(now)} instead of {words(was)}"] if now != was else []
+    if "origins" in changes and changes["origins"] != held["origins"]:
+        said.append("allowed on other websites")
+    if not said:
+        return
+    detail: dict[str, JsonValue] = {
+        "name": held["name"],
+        "fromVersion": was or LATEST,
+        "toVersion": now or LATEST,
+        "reviewId": review_id,
+    }
+    await record_audit(
+        c,
+        agents_outbox,
+        tenant_id=current_tenant(),
+        team_id=held["team_id"],
+        actor=by,
+        action=PUBLISHED,
+        target_kind="deployment",
+        target_id=held["id"],
+        summary=f"Changed web chat {held['name']}: {'; '.join(said)}",
+        detail=detail,
+    )
+
+
 async def move_live(
     c: AsyncConnection,
     head: sa.Table,
@@ -139,7 +210,7 @@ async def move_live(
     by: str,
     review_id: str | None = None,
     name: str | None = None,
-    **values: Any,
+    **values: Unpack[HeadChange],
 ) -> None:
     """Points the record of `head` that `key` names at `version` and records it. `name` is for a table with no name
     of its own. The row is locked first, so two publishes at once take turns and each entry names what it replaced."""

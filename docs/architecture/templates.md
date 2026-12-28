@@ -212,7 +212,7 @@ These stay in code and are not templates: the Platform tools module (one per wor
 | Case types, task types | Written into each team on its first read and replaced when the file's version passes the team's (`store/typed_records.py:111`) | Core pack |
 | Skills, guardrails | Written at start if missing, never updated (`api/app.py:457-458`) | Starter pack |
 | Demo agents, workflows | Written at start in dev; followed until a person publishes (`api/agent_registry.py:291`, `api/workflow_registry.py:445`, `api/app.py:451`, `:459`) | Sample-team pack |
-| Demo knowledge bases | Written at start in dev (`services/kb-service/src/ops_kb/__main__.py:22`) | Sample-team pack knowledge sources |
+| Demo knowledge bases | Written at start in dev (`services/kb-service/src/ops_kb/__main__.py:41-59`) | Sample-team pack knowledge sources |
 | People, roles, fake model provider, mailboxes, deployments, test fixtures | Dev fixtures | Unchanged |
 
 Teams that were seeded keep their records and edits; the change runs over two releases. In the first, an adoption job in agents-service and

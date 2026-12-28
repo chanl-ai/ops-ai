@@ -2,9 +2,15 @@
 // out, fills the hosted form and gets the thank-you; the run reads the account, searches the knowledge source and waits;
 // Maya approves the hold in Human Tasks; the hold reaches the mock bank once and the run finishes held with a case.
 // Platform sign-in, a workflow worker, the fake bank on https; no model call.
-import { AGENTS_PORT, TOOLS_PORT, approveToolReview, check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { AGENTS_PORT, TOOLS_PORT, approveToolReview, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { scanMode } from '../../lib/scan_mode.mjs';
 import { JAMES, MAYA, PASSWORD, as, decideInConsole, saveAndPublish, settled, until, writeApprovalsOn } from '../../lib/workflow_ui.mjs';
 
+const SHOTS = evidenceDir('756', 'uc');
+mkdirSync(SHOTS, { recursive: true });
 const NADIA = 'n.petrov@harborpine.example';
 const SAM = 's.adeyemi@harborpine.example';
 const RUN = Math.random().toString(36).slice(2, 7);
@@ -43,7 +49,7 @@ await withUiStack(
       type: 'object',
       title: 'Hold my account',
       required: ['accountId', 'question'],
-      properties: { accountId: { type: 'string', title: 'Account number' }, question: { type: 'string', title: 'What do you need to know first' } },
+      properties: { accountId: { type: 'string', title: 'Account number' }, question: { type: 'string', title: 'What do you need to know first' }, letter: { type: 'string', format: 'file', title: 'A letter, if you have one' } },
     };
     const live = await saveAndPublish(J, {
       schemaVersion: 2,
@@ -84,6 +90,10 @@ await withUiStack(
       const target = new URL(form.url, stack.embedUrl);
       await outside.goto(`${stack.embedUrl}${target.pathname}${target.search}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await outside.getByTestId('hosted-form').waitFor({ timeout: 60_000 });
+      const { scanned } = await scanMode(J);
+      const opened = await outside.locator('main').innerText();
+      await outside.screenshot({ path: join(SHOTS, `hosted-form-scan-${scanned ? 'on' : 'off'}.png`), fullPage: true });
+      check('1a the page says its files are scanned exactly when they are', /files are scanned before anyone opens them/i.test(opened) === scanned, { scanned, opened: opened.slice(-300) });
       await outside.getByLabel('Account number').fill('CHQ-2219');
       await outside.getByLabel('What do you need to know first').fill('What is the daily wire limit for a personal account?');
       await outside.getByTestId('hosted-form-send').click();

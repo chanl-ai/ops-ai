@@ -54,6 +54,12 @@ with (
         and (live.get("fromVersion"), live.get("toVersion")) == (None, 1),
         rows,
     )
+    reasons = {r["action"]: r.get("reason") for r in rows}
+    check(
+        "4 the rejection gives its reason on its own and the other lines give none",
+        reasons.pop("publish.rejected", None) == WHY and set(reasons.values()) == {None},
+        {r["action"]: r.get("reason") for r in rows},
+    )
     refused = ravi.get("/v1/audit", params={"view": VIEW})
     check("5 a viewer who opens the log is refused (403)", refused.status_code == 403, refused.text[:200])
 

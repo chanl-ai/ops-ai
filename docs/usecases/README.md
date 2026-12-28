@@ -309,7 +309,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-563 | platform-service | A developer installs the sample team with one command, and a second run makes nothing | cli | passing |
 | uc-564 | tools-service | A team turns on the Salesforce plugin, and its agents work cases and cite its articles | api, sdk, cli, ui | draft |
 | uc-565 | agents-service | A SQL Server install migrates agents to the head | api | api passing machine |
-| uc-581 | tools-service | An agent queries Salesforce seven ways, a page at a time, and nothing it types changes a query | api, ui, cli | draft |
+| uc-581 | tools-service | An agent queries Salesforce seven ways, a page at a time, and nothing it types changes a query | api, ui, cli | current |
 | uc-566 | agents-service | Agents starts and a chat turn saves its checkpoint | api | api failing |
 | uc-567 | agents-service | Every workflow run ends with a clear outcome: a run nothing is working on shows Stuck with the reason and Retry, and an email whose run will not start is set aside with Run again | api,ui | passing |
 | uc-568 | agents-service | Document workflows: a builder reads any document as full text or proposed fields, shares a workflow as a form, runs it once per row of a CSV, and builds a two-source workflow from a description | api, ui, cli | passing |
@@ -433,7 +433,8 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
 | uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | draft |
 | uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |
-| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, ui | draft |
+| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, sdk, ui | current |
+| uc-1330 | agents-service | A chat reply survives rare connection faults | ui | current |
 | uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
 | uc-961 | agents-service | A chat answer from a code tool draws and reloads | api | draft |
 | uc-962 | agents-service | A builder describes an agent and gets a draft | api, sdk, cli | current |

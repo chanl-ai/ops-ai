@@ -25,6 +25,7 @@ from ops_service_kit.errors import Conflict, ServiceUnavailable
 from ops_service_kit.http import Envelope, In, Json, JsonList, Out
 from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
+from ops_store import isolation
 
 from ...store.team_defaults import TeamDefaults
 from ...store.template_copies import TemplateCopies, TemplateCopyRow
@@ -218,9 +219,11 @@ async def _skill_copies(
             name = base if n == 1 else f"{base} {n}"
             content = await _skill_content(rt, team, t, name, [])
             try:
-                sid = await skills(rt).create(
-                    content, owner_team=team, team_id=team, origin="imported", by=me.actor, published=True
-                )
+                async with isolation.request_transaction():  # a copy that is not live is never left behind
+                    sid = await skills(rt).create(
+                        content, owner_team=team, team_id=team, origin="imported", by=me.actor
+                    )
+                    await skills(rt).publish(sid, 1, by=me.actor, review_id="app_turn_on")
             except Conflict as e:
                 if e.code == "name_taken":
                     continue

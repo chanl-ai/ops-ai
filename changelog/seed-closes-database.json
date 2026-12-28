@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "A failed tool seed no longer holds database connections", "description": "When seeding tools fails at start, the service now closes the database connections it opened before it stops.", "tag": "fix"}

@@ -35,7 +35,9 @@ such as `agent.yaml`, `workflow.yaml` and `request.json`.
 1. **Chat.** Send one message and read the reply.
    `opsai chat say -m "What can you help me with?"`
    ([example](../../examples/chat/01-ask-once/README.md))
-2. **Knowledge.** Add one page to a knowledge base and search it.
+2. **Knowledge.** Make a knowledge base, add one page and search it. A knowledge base has an owner, the person who
+   answers for it, and the first command prints the `kb_...` id the other two take.
+   `opsai kb create "Branch handbook" --owner you@example.com`,
    `opsai kb add-text kb_... --title "ATM limits" --text "The daily limit is 500 dollars."`, then
    `opsai kb search kb_... "What is the daily limit?"`
    ([example](../../examples/knowledge/01-search-a-page/README.md))

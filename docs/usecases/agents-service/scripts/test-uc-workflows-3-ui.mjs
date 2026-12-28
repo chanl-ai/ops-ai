@@ -290,7 +290,7 @@ await withUiStack(
       for (const until = Date.now() + 60_000; !left && Date.now() < until; await new Promise((r) => setTimeout(r, 250))) left = (await runIds()).find((id) => !known.includes(id));
       if (!left) throw new Error('setup: the reply started no run');
       const shownWhileWaiting = { state: await stateOf(page, 'running', 10_000), runId: await runIdOnCard() };
-      await stack.restartAgents();
+      await stack.crashAgents(0);
       const cutReply = (await (await fetch(`${agents}/chat/threads/${cutId}`, { headers: J })).json()).data.messages.at(-1);
       const cut = cutReply.toolCalls?.find((c) => c.name === 'workflow__customer_summary')?.status === 'running';
       await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });

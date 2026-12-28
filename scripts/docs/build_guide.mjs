@@ -4,8 +4,12 @@
 //                                          buttons, Mermaid pre-rendered to inline SVG that follows the page theme);
 //   docs/deploy/install-guide.md           for a source clone (the package ships package-install.md as INSTALL.md): the install and operate
 //                                          sections, written only once the install section is no longer a placeholder.
-// Usage: node scripts/docs/build_guide.mjs [--check]
-//   --check  writes nothing; exits 1 when either output differs from what the build would write.
+// Usage: node scripts/docs/build_guide.mjs [--check | --self-test]
+//   --check  writes nothing; exits 1 when either output differs from what the build would write. It opens no browser:
+//            a drawn diagram's sizes depend on the machine's fonts, so a diagram is compared by the hash of its source
+//            (data-source on its figure) and everything else byte for byte.
+//   --self-test  plants a changed word, a changed diagram and a missing file in what the build writes, and fails when
+//            --check would let one pass.
 //
 // Markdown conventions, each of which still reads plainly on GitHub and on the docs site:
 //   docs/guide/README.md     the index: title, lede, an "At a glance" table (its State cells become the pills under the
@@ -23,11 +27,11 @@
 //   A table cell that is, or starts with, built, partial, planned or in progress is drawn with a status badge.
 //   Links to another guide file become links inside the page; links to other docs go to the public repository.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, normalize, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Lexer, Marked } from 'marked';
-import { renderMermaid } from './mermaid_svg.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const GUIDE = join(ROOT, 'docs/guide');
@@ -41,7 +45,8 @@ const STATUS = [
   ['Planned', 'plan'],
   ['Built', 'ok'],
 ];
-const CHECK = process.argv.includes('--check');
+const SELF_TEST = process.argv.includes('--self-test');
+const CHECK = SELF_TEST || process.argv.includes('--check');
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const slug = (s) =>
@@ -209,6 +214,8 @@ function sectionHtml(file, ctx, diagrams) {
       const exported = marker?.startsWith('diagram:') ? join(ROOT, 'docs/diagrams', `${marker.slice(8)}.svg`) : null;
       if (exported && tracked(exported)) diagrams.push({ id, svg: imageHtml(exported, marker.slice(8)), section: ctx.section });
       else diagrams.push({ id, code: t.text, section: ctx.section });
+      const { code } = diagrams.at(-1);
+      const source = code ? ` data-source="${createHash('sha256').update(code).digest('hex').slice(0, 16)}"` : '';
       let j = i + 1;
       while (tokens[j]?.type === 'space') j++;
       const cap = tokens[j];
@@ -217,7 +224,7 @@ function sectionHtml(file, ctx, diagrams) {
         caption = `<figcaption>${marked.parseInline(cap.text.trim().slice(1, -1))}</figcaption>`;
         i = j;
       }
-      out.push(`<figure id="${id}">@@${id}@@${caption}</figure>\n`);
+      out.push(`<figure id="${id}"${source}>@@${id}@@${caption}</figure>\n`);
       marker = null;
       continue;
     }
@@ -401,6 +408,34 @@ document.querySelectorAll('.cmd').forEach((box, i) => {
 
 // ---------- main ----------
 
+/** The page with each drawn diagram left out; its source's hash stays on the figure. */
+const withoutDrawings = (html) => html.replace(/(<figure id="[^"]+" data-source="[^"]+">)<svg[\s\S]*?<\/svg>(?=<figcaption>|<\/figure>)/g, '$1');
+
+/** The outputs that differ from their file, as `onDisk` reads it (null when there is none). */
+const outOfDate = (outputs, onDisk) =>
+  outputs.filter(([path, content]) => {
+    const have = onDisk(path);
+    return have === null || withoutDrawings(have) !== content;
+  });
+
+function selfTest(outputs) {
+  const built = new Map(outputs);
+  const html = built.get(HTML_OUT);
+  const figure = /(<figure id="[^"]+" data-source=")([^"]+)(">)/;
+  const drawn = html.replace(new RegExp(figure, 'g'), '$1$2$3<svg width="1"></svg>');
+  const cases = [
+    ['the page as it is built, its diagrams drawn', drawn, 0],
+    ['a changed word', drawn.replace('Ops AI', 'Ops'), 1],
+    ['a changed diagram', drawn.replace(figure, '$10000000000000000$3'), 1],
+    ['a missing page', null, 1],
+  ];
+  const wrong = cases.filter(([, page, want]) => outOfDate(outputs, (p) => (p === HTML_OUT ? page : built.get(p))).length !== want);
+  if (!figure.test(html)) wrong.push(['no diagram to change']);
+  for (const [name] of wrong) console.error(`build_guide: self-test: ${name} is judged wrongly`);
+  if (wrong.length) process.exit(1);
+  console.log(`build_guide: self-test passed (${cases.length} cases)`);
+}
+
 async function main() {
   const index = readIndex();
   const ids = new Set(index.sections.map((s) => s.id));
@@ -409,7 +444,8 @@ async function main() {
     if (!existsSync(join(GUIDE, s.file))) throw new Error(`docs/guide/README.md lists ${s.file}, which does not exist`);
     return { ...s, html: sectionHtml(s.file, { section: s.id, href: hrefFor(s.file, ids) }, diagrams) };
   });
-  const svgs = await renderMermaid(diagrams.filter((d) => d.code));
+  const drawn = diagrams.filter((d) => d.code);
+  const svgs = CHECK ? new Map(drawn.map((d) => [d.id, ''])) : await (await import('./mermaid_svg.mjs')).renderMermaid(drawn);
   for (const d of diagrams) if (d.svg) svgs.set(d.id, d.svg);
   for (const s of sections) s.html = s.html.replace(/@@(fig-[a-z0-9-]+)@@/g, (_m, id) => svgs.get(id));
   const outputs = [[HTML_OUT, page(index, sections)]];
@@ -417,22 +453,18 @@ async function main() {
   if (install) outputs.push([INSTALL_OUT, install]);
   else console.log('build_guide: install.md is a placeholder, so docs/deploy/install-guide.md is left as it is');
 
-  let stale = 0;
-  for (const [path, content] of outputs) {
-    const rel = relative(ROOT, path);
-    if (CHECK) {
-      const same = existsSync(path) && read(path) === content;
-      if (!same) {
-        stale++;
-        console.error(`build_guide: ${rel} differs from what docs/guide/ builds; run node scripts/docs/build_guide.mjs`);
-      }
-    } else {
+  if (SELF_TEST) return selfTest(outputs);
+  if (!CHECK) {
+    for (const [path, content] of outputs) {
       writeFileSync(path, content);
-      console.log(`build_guide: wrote ${rel} (${content.length} bytes, ${diagrams.length} diagrams)`);
+      console.log(`build_guide: wrote ${relative(ROOT, path)} (${content.length} bytes, ${diagrams.length} diagrams)`);
     }
+    return;
   }
-  if (CHECK && stale) process.exit(1);
-  if (CHECK) console.log(`build_guide: ${outputs.length} output(s) match docs/guide/ (${index.sections.length} sections, ${diagrams.length} diagrams)`);
+  const stale = outOfDate(outputs, (path) => (existsSync(path) ? read(path) : null));
+  for (const [path] of stale) console.error(`build_guide: ${relative(ROOT, path)} differs from what docs/guide/ builds; run node scripts/docs/build_guide.mjs`);
+  if (stale.length) process.exit(1);
+  console.log(`build_guide: ${outputs.length} output(s) match docs/guide/ (${index.sections.length} sections, ${diagrams.length} diagrams)`);
 }
 
 main().catch((e) => {

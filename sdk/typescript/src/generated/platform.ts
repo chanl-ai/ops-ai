@@ -2824,6 +2824,11 @@ export interface components {
              * @enum {string}
              */
             kind: "invited" | "joined" | "role_changed" | "deleted" | "created" | "revoked" | "login" | "edited" | "checked" | "requested" | "approved" | "rejected" | "returned" | "withdrawn" | "published";
+            /**
+             * Reason
+             * @description The reason recorded; null when the entry holds none
+             */
+            reason?: string | null;
             /** Requestid */
             requestId: string;
             /**
@@ -5028,6 +5033,8 @@ export interface components {
             id: string;
             /** Kind */
             kind: string;
+            /** Reason */
+            reason: string | null;
             /** Requestid */
             requestId: string;
             /** Summary */

@@ -46,7 +46,7 @@ It assumes a team whose publishes are reviewed; each script turns review on for 
 | 1 | James asks to publish version 1 of both agents (`POST /v1/agents/{id}/publish-requests`) | Both requests are pending |
 | 2 | James approves his own request; Maya rejects the other and gives no reason | 403 and 400 |
 | 3 | Maya approves the first and rejects the second with a reason, then tries to approve the second (`POST /v1/publish-requests/{id}/decision`) | 200, 200 and 409 |
-| 4 | Priya reads the log's Publishes view (`GET /v1/audit?view=publishes`) | Five entries: asked, approved and published for the first, asked and rejected for the second, each with the person, the agent's name and the version, the rejection with its reason, the publish with the version it replaced. Nothing from step 2 and no second decision from step 3 |
+| 4 | Priya reads the log's Publishes view (`GET /v1/audit?view=publishes`) | Five entries: asked, approved and published for the first, asked and rejected for the second, each with the person, the agent's name and the version, the rejection with its reason in the line and on its own (`reason`), the publish with the version it replaced. Nothing from step 2 and no second decision from step 3 |
 | 5 | Ravi reads the same view | 403 |
 | 6 | The SDK asks for two publishes, approves one and rejects one | Each call answers with the request as it now stands |
 | 7 | The SDK reads the Publishes view | The same five entries |

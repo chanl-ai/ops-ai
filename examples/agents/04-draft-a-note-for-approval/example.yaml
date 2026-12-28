@@ -27,6 +27,4 @@ surfaces:
   typescript: planned
 setupSeconds: 40
 gaps:
-- opsai chat send
-- agent.eval
 - public replay of an approval token with a changed input

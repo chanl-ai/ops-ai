@@ -12,11 +12,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable
-from typing import Any
+from typing import Any, cast
 
 from langgraph.types import Command
 
 from ops_engine.store import RUN_PREFIX, TURN, WorkQueue, reconciler
+from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import an_object
@@ -27,10 +28,13 @@ from ..store.background import BackgroundJobs
 from ..store.engine import EngineTransactions
 from ..store.leases import LeaseHeldError
 from ..store.tenancy import RUN_RECONCILER
+from .agent_input import sent_to_agent, turn_input
 from .deps import Runtime
 from .email_trigger import POLL_LEASE_PREFIX
+from .run_person import requester_in_record
 from .runs import config, execute, graph_store, require_graphs, resolve
 from .tenant_tasks import as_thread_tenant
+from .turn_stop import request_stop, stop_of
 
 log = get_logger("ops_agents.api.sweeper")
 
@@ -48,6 +52,8 @@ async def recover(
         return None  # Another process's sweeper, or a new run, took it first.
     row, graph = await resolve(rt, thread_id)
     snapshot = await graph.aget_state(config(thread_id))
+    # The takeover recorded the dead run as crashed (Leases.on_dead_run); this adds which nodes were running, and
+    # records it where no hook is set.
     await store.mark_crashed(
         dead_run_id,
         now_iso(),
@@ -56,11 +62,20 @@ async def recover(
         generation=dead_generation,
         by_generation=generation,
     )
+    # A stop the person asked for after the reply died names the dead run: it holds for the run that continues it.
+    if (asked := stop_of(await store.meta(thread_id), dead_run_id)) is not None:
+        await request_stop(store, thread_id, run_id, str(asked.get("by") or ""))
     graph_input: Any = None
     if not snapshot.created_at:
         dead = await store.run(dead_run_id)
         journal = an_object((dead.input if dead else None) or {}, "the dead run's input")
         graph_input = Command(resume=journal["resume"]) if "resume" in journal else journal.get("input")
+        # A run the route started goes on with the caller's fields, for the person its thread records.
+        if isinstance(graph_input, dict) and dead is not None and dead.kind == "input" and sent_to_agent(row):
+            stored = cast(Json, graph_input)
+            graph_input = turn_input(
+                str(row["graph"]), stored, person=requester_in_record(row), sent_at=stored.get("sent_at")
+            )
     if not await store.start_run(
         run_id, thread_id, "recovery", now_iso(), {"recovers": dead_run_id}, generation=generation
     ):

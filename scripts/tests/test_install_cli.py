@@ -1,6 +1,6 @@
 """scripts/ops_cli.sh and scripts/install_cli.sh, by failure mode: a CLI target that syncs the developer workspace or
-runs with no `ops` and says nothing useful, an installer that ignores the mirror the machine is set up for, and an
-offline install that still reaches for an index."""
+runs with no `ops` and says nothing useful, an installer that ignores the mirror the machine is set up for, an
+offline install that still reaches for an index, and a wheel folder that holds one system's compiled wheel only."""
 
 from __future__ import annotations
 
@@ -236,3 +236,31 @@ def test_from_index_installs_the_package_by_name_without_building_the_checkout(t
     assert result.returncode == 0, result.stderr
     install = next(line for line in log.read_text().splitlines() if line.startswith("tool install"))
     assert install.endswith("ops-ai") and "--no-index" not in install and "sdk/python" not in install
+
+
+def test_the_wheel_folder_covers_mac_linux_and_windows_on_every_supported_python_by_default(tmp_path: Path) -> None:
+    log = tmp_path / "py.log"
+    python = executable(tmp_path / "bin" / "fakepython", f'echo "$@" >> {log}\n')
+    scripts = checkout(tmp_path)
+    shutil.copy(SCRIPTS / "wheelhouse.sh", scripts / "wheelhouse.sh")
+    result = run(scripts / "wheelhouse.sh", str(tmp_path / "out"), PYTHON=str(python))
+    assert result.returncode == 0, result.stderr
+    asked = [line.split() for line in log.read_text().splitlines() if "pip download" in line]
+    named = {(w[w.index("--python-version") + 1], w[w.index("--platform") + 1]) for w in asked}
+    systems = ("macosx_11_0_arm64", "macosx_10_13_x86_64", "manylinux2014_x86_64", "manylinux2014_aarch64", "win_amd64")
+    assert named == {(v, p) for v in ("3.11", "3.12", "3.13", "3.14") for p in systems}
+
+
+def test_the_wheel_folder_fetches_the_packages_of_each_system_and_python_on_its_own(tmp_path: Path) -> None:
+    log = tmp_path / "py.log"
+    python = executable(tmp_path / "bin" / "fakepython", f'echo "$@" >> {log}\n')
+    scripts = checkout(tmp_path)
+    shutil.copy(SCRIPTS / "wheelhouse.sh", scripts / "wheelhouse.sh")
+    systems, pythons = ("macosx_11_0_arm64", "win_amd64"), ("3.12", "3.13")
+    env = {"PLATFORMS": " ".join(systems), "PYTHONS": " ".join(pythons), "PYTHON": str(python)}
+    result = run(scripts / "wheelhouse.sh", str(tmp_path / "out"), **env)
+    assert result.returncode == 0, result.stderr
+    asked = [line.split() for line in log.read_text().splitlines() if "pip download" in line]
+    named = [[w[i + 1] for i, a in enumerate(w) if a in ("--python-version", "--platform")] for w in asked]
+    # pip keeps one wheel per package and call, so a call that names two systems leaves one of them out.
+    assert named == [[v, p] for v in pythons for p in systems]

@@ -216,7 +216,7 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | python-pptx | 1.0.2 | MIT | direct | no | No | Required by the workspace |
 | pytokens | 0.4.1 | MIT License | transitive (dev) | yes | No | Required by black |
 | pywin32 | 312 | PSF-2.0 (PyPI; Windows only) | transitive | no | No | Required by docker, mcp |
-| pyyaml | 6.0.3 | MIT | direct | yes | No | Reads OpenAPI documents (tools-service) and workflow definitions (ops-engine) |
+| pyyaml | 6.0.3 | MIT | direct | yes | No | Reads OpenAPI documents (tools-service), workflow definitions (ops-engine) and definition files (the Python client) |
 | referencing | 0.37.0 | MIT | transitive | no | No | Required by jsonschema, jsonschema-path, jsonschema-specifications, openapi-schema-validator |
 | regex | 2026.9.10 | Apache-2.0 AND CNRI-Python | direct | yes | No | Field pattern checks with a timeout (ops_extract) |
 | reportlab | 5.0.1 | BSD License | direct (dev) | no | No | Required by the workspace |

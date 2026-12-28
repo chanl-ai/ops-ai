@@ -102,7 +102,7 @@ The workflow below takes a support request, maps its fields onto one shape and e
 
 3. **See it in the console.** Open **Agent Builder › Workflows › Runs** and pick the run. Each step shows its input and output.
 
-4. **Call it from Python.** The Python client signs in with the same profile.
+4. **Call it from Python.** The Python client signs in with the same profile. Save this as `call.py`:
 
    ```python
    from ops_ai import OpsAI
@@ -112,6 +112,14 @@ The workflow below takes a support request, maps its fields onto one shape and e
        input={"customerEmail": "ada@example.test", "subject": "Card", "message": "Where is my refund?"})
    print(run["status"], run.get("outcome"))
    ```
+
+   `uv tool install` keeps the client in a Python of its own, so run the script with that one:
+
+   ```bash
+   "$(uv tool dir)/ops-ai/bin/python" call.py
+   ```
+
+   If you installed with pip, run `python call.py`.
 
 A new run is a test run unless you ask for a live one with `--live`. A live run needs a published version, which
 [Workflows](workflows.md) explains.

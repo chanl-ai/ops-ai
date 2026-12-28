@@ -9,7 +9,9 @@ from typing import Any
 
 import pytest
 
+from ops_agent_kernel.testing import system_text
 from ops_agents.store.tenancy import tenant_scope
+from ops_service_kit.http import Json
 from tests.api.test_registry_tenant_pins import person, published_agent, started, tenants
 
 
@@ -33,10 +35,20 @@ async def test_another_tenants_agent_id_is_not_found_on_every_chat_route(databas
         assert mine.status_code == 201, mine.text
 
 
-async def test_a_wrapper_run_naming_another_tenants_agent_is_not_found(database_url: str) -> None:
+async def test_a_wrapper_run_naming_another_tenants_agent_is_not_found(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     a, b = tenants()
+    told: list[str] = []
+
+    def answered(messages: list[Json], tools: list[Json]) -> str:
+        told.append(system_text(messages))
+        return "Hello."
+
+    monkeypatch.setattr("tests.conftest.scripted", answered)
     async with started(database_url, seed=False) as (client, rt):
         agent = await published_agent(client, rt, a, "Payee desk")
+        mine = await published_agent(client, rt, b, "Refund desk")
     async with started(database_url, seed=False) as (client, rt):
         theirs = person(b)
         # Its own graph reads as an unknown one, as a deleted agent's does.
@@ -52,6 +64,18 @@ async def test_a_wrapper_run_naming_another_tenants_agent_is_not_found(database_
         state = {"agent_id": agent, "messages": [{"role": "user", "content": "hi"}]}
         with tenant_scope(b), pytest.raises(ValueError, match="not live"):
             await rt.graphs["agent_wrapper"].ainvoke(state, {"configurable": {"thread_id": tid}})
+        # A thread of this tenant's own agent is answered by this tenant's agents.
+        own = await client.post("/v1/threads", json={"graph": f"agent:{mine}"}, headers=theirs)
+        assert own.status_code == 201, own.text
+        runs = f"/v1/threads/{own.json()['data']['threadId']}/runs/stream"
+        first = await client.post(runs, json={"input": {"message": "Hello"}}, headers=theirs)
+        assert first.status_code == 200 and [t for t in told if "Refund desk" in t], (first.text, told)
+        at = {"configurable": {"thread_id": own.json()["data"]["threadId"]}}
+        with tenant_scope(b):
+            await rt.graphs[f"agent:{mine}"].aupdate_state(at, {"active_agent": agent}, as_node="agent")
+        again = await client.post(runs, json={"input": {"message": "Hello again"}}, headers=theirs)
+        assert again.status_code == 200, again.text
+        assert not [t for t in told if "Payee desk" in t], "this tenant's agent answers"
 
 
 async def test_two_tenants_teams_of_one_id_each_get_their_own_assistant(database_url: str) -> None:

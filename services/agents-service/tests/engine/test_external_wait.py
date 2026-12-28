@@ -2,13 +2,15 @@
 forged or misdirected token resumes a step; a second callback resumes it again; another team's event wakes a step; the
 time limit leaves a wait row that a late event or callback still wakes; two resumes at once both run; a sign-in
 from before a refusal, delivered late, wakes the step that refusal parked; a Full text step woken by a failed reading
-reads the file again; a reading that ends before its step parks never wakes it."""
+reads the file again; a reading that ends before its step parks never wakes it; the link of a waiting run
+is read by whoever started the run, or by the workflow's editors when nobody or a key did."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
@@ -16,12 +18,16 @@ from httpx import ASGITransport, AsyncClient, Response
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ops_agents.api import ops_tools
 from ops_agents.api.app import create_app
+from ops_agents.api.auth import Principal
+from ops_agents.api.chat_threads import MessageDraft
 from ops_agents.api.engine_resume import resume_link, resumed
 from ops_agents.api.service_events import deliver
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.events import EventLog
 from ops_agents.store.tenancy import tenant_scope
+from ops_contracts.chat import ToolCall
 from ops_engine.definition import parse
 from ops_engine.ports import ToolResult
 from ops_engine.store import DefinitionStore, RunStore
@@ -29,26 +35,31 @@ from ops_engine.worker import Worker
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
-from tests.engine.test_lifecycle_rights import introspect, jwks
+from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, TENANT, VIEWER, jwks, person
 from tests.engine.test_worker import CountingTools, drain, worker
 from tests.engine.test_worker import start as start_basic
 from tests.run_rows import write_run
 
 
-def _flow(wid: str, seconds: float) -> Any:
+def _flow(wid: str, seconds: float, *, trigger: str = "ops.trigger.request", ask: bool = False) -> Any:
+    waits: dict[str, Any] = {"event": "extraction.finished", "key": "$.input.key", "timeoutSeconds": seconds}
+    if ask:
+        waits = {"prompt": "Is the refund right?", "timeoutSeconds": seconds}
+    ok, late = ("replied", "timedOut") if ask else ("ok", "timeout")
     return parse(
         {
             "schemaVersion": 2,
             "id": wid,
             "nodes": [
-                {"id": "start", "type": "ops.trigger.request", "typeVersion": 1, "parameters": {}},
+                {"id": "start", "type": trigger, "typeVersion": 1, "parameters": {}},
                 {
                     "id": "wait",
-                    "type": "ops.flow.waitFor",
+                    "type": "ops.flow.ask" if ask else "ops.flow.waitFor",
                     "typeVersion": 1,
                     "name": "Wait for the core system",
-                    "parameters": {"event": "extraction.finished", "key": "$.input.key", "timeoutSeconds": seconds},
+                    "parameters": waits,
                 },
                 {
                     "id": "done",
@@ -65,8 +76,8 @@ def _flow(wid: str, seconds: float) -> Any:
             ],
             "connections": [
                 {"from": {"node": "start", "port": "payload"}, "to": {"node": "wait", "port": "in"}},
-                {"from": {"node": "wait", "port": "ok"}, "to": {"node": "done", "port": "in"}},
-                {"from": {"node": "wait", "port": "timeout"}, "to": {"node": "late", "port": "in"}},
+                {"from": {"node": "wait", "port": ok}, "to": {"node": "done", "port": "in"}},
+                {"from": {"node": "wait", "port": late}, "to": {"node": "late", "port": "in"}},
             ],
         }
     )
@@ -82,6 +93,23 @@ async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
 @pytest.fixture
 def settings(database_url: str) -> Settings:
     return Settings(database_url=database_url, seed_dir=SEED)
+
+
+# Two keys of team_ops with no scopes, as platform-service answers for them.
+KEYS = {"ok_started_the_run": "key_starter", "ok_of_the_same_team": "key_other"}
+
+
+async def introspect(api_key: str) -> dict[str, Any] | None:
+    if (key_id := KEYS.get(api_key)) is None:
+        return None
+    return {
+        "sub": key_id,
+        "name": key_id,
+        "tenantId": TENANT,
+        "teamId": "team_ops",
+        "scopes": [],
+        "apiKey": {"id": key_id},
+    }
 
 
 @pytest.fixture
@@ -106,8 +134,8 @@ async def client(engine: AsyncEngine, settings: Settings) -> AsyncIterator[Async
         yield c
 
 
-def _worker(engine: AsyncEngine, settings: Settings) -> Worker:
-    w = worker(engine, CountingTools(), InMemorySaver())
+def _worker(engine: AsyncEngine, settings: Settings, tools: CountingTools | None = None) -> Worker:
+    w = worker(engine, tools or CountingTools(), InMemorySaver())
     key = settings.session_token_key.get_secret_value()
     w.host.resume_link = lambda run, waiting, seconds: resume_link(
         key,
@@ -167,13 +195,13 @@ async def test_a_callback_resumes_the_step_once_and_a_forged_or_misdirected_toke
     parked = await _run(engine, tenant, run_id)
     link = parked["waiting"]["payload"]["resume"]
 
-    async def post(url: str, token: str) -> Response:
-        return await client.post(url, json={"approved": True}, headers={"Authorization": f"Bearer {token}"})
+    async def post(url: str, token: str, approved: bool = True) -> Response:
+        return await client.post(url, json={"approved": approved}, headers={"Authorization": f"Bearer {token}"})
 
     forged = await post(link["url"], link["token"][:-4] + "AAAA")
     elsewhere = await post(link["url"].replace("/steps/wait/", "/steps/start/"), link["token"])
     real = await post(link["url"], link["token"])
-    again = await post(link["url"], link["token"])
+    again = await post(link["url"], link["token"], approved=False)
     await drain(w)
     done = await _run(engine, tenant, run_id)
     assert parked["status"] == "waiting" and link["url"] == f"/v1/runs/{run_id}/steps/wait/resume", parked
@@ -408,3 +436,258 @@ async def test_a_reading_that_ends_between_the_ask_and_the_park_wakes_the_step_a
     await drain(w)
     done = await _run(engine, tenant, run_id)
     assert (done["status"], done["outcome"], done["output"]["text"]) == ("succeeded", "ok", "Page 1 of 1"), done
+
+
+# A builder of team_ops who starts runs; BUILDER is another builder of the same team.
+STARTER = person("sam", "team_ops", "builder")
+SAM = "sam@harborpine.example"
+STARTER_KEY, OTHER_KEY = ({"X-API-Key": k} for k in KEYS)
+
+
+async def _stored_link(engine: AsyncEngine, settings: Settings, tenant: str, team: str, run_id: str) -> dict[str, str]:
+    """The link a run waits with, written on its waiting payload when the worker left it out."""
+    runs = RunStore(EngineTransactions(engine))
+    with tenant_scope(tenant):
+        waiting = (await runs.get(run_id) or {})["waiting"]
+        if not (link := waiting["payload"].get("resume")):
+            key = settings.session_token_key.get_secret_value()
+            link = resume_link(key, tenant=tenant, team=team, run_id=run_id, waiting=waiting, seconds=600)
+            await runs.update(run_id, waiting=waiting | {"payload": waiting["payload"] | {"resume": link}})
+    return link
+
+
+async def _parked(
+    engine: AsyncEngine, settings: Settings, *, by: str, via: str | None = None, trigger: str = "ops.trigger.request",
+    ask: bool = False, w: Worker | None = None,
+) -> tuple[str, str, dict[str, str]]:  # fmt: skip
+    """A run of team_ops waiting at its step with its link stored, started as `by` (`{wid}` is its workflow) records
+    it; returns the run, its workflow and the link. `w`: the worker that parks it, for a test that runs it on."""
+    flow = _flow(f"wait_{uuid4().hex[:6]}", 600, trigger=trigger, ask=ask)
+    tx = EngineTransactions(engine)
+    with tenant_scope(TENANT):
+        version, _ = await DefinitionStore(tx).publish(
+            flow.id, name="Wait", definition=flow.wire(), digest=flow.digest(), now="n", by="a@x", stage="live",
+            team="team_ops",
+        )  # fmt: skip
+        run_id = new_id("wfrun")
+        await write_run(
+            tx,
+            {"id": run_id, "team_id": "team_ops", "workflow_id": flow.id, "version": version, "digest": flow.digest()}
+            | {"run_key": run_id, "mode": "live", "input": {"key": f"ext_{uuid4().hex[:8]}"}}
+            | {"created_by": by.format(wid=flow.id), "started_via": via},
+        )
+    await drain(w or _worker(engine, settings))
+    return run_id, flow.id, await _stored_link(engine, settings, TENANT, "team_ops", run_id)
+
+
+def _holds_link(reply: Response, link: dict[str, str]) -> bool:
+    """Whether a reply carries a way to answer the step: the stored token, its URL, or any token beside a URL."""
+
+    def found(value: Any) -> bool:
+        if isinstance(value, dict):
+            held = cast(dict[str, Any], value)
+            return ("url" in held and "token" in held) or any(found(v) for v in held.values())
+        return isinstance(value, list) and any(found(v) for v in cast(list[Any], value))
+
+    return link["token"] in reply.text or link["url"] in reply.text or found(reply.json())
+
+
+async def _reads(client: AsyncClient, who: dict[str, str], run_id: str, wid: str, link: dict[str, str]) -> str:
+    """Where `who` reads the run's link: in its detail, in its row of the run list, in both or in neither."""
+    detail = await client.get(f"/v1/runs/{run_id}", headers=who)
+    listed = await client.get("/v1/runs", params={"workflowId": wid}, headers=who)
+    assert (detail.status_code, listed.status_code) == (200, 200), (detail.text[:300], listed.text[:300])
+    body: Any = listed.json()["data"]
+    rows = cast(list[Any], body["data"] if isinstance(body, dict) else body)
+    assert [r["id"] for r in rows] == [run_id] and detail.json()["data"]["status"] == "waiting", rows
+    held = [name for name, reply in (("detail", detail), ("list", listed)) if _holds_link(reply, link)]
+    return " and ".join(held) or "neither"
+
+
+async def test_a_reader_who_did_not_start_a_waiting_run_reads_no_link_to_answer_it(
+    engine: AsyncEngine, settings: Settings, client: AsyncClient
+) -> None:
+    run_id, wid, link = await _parked(engine, settings, by=SAM)
+    seen = {
+        "a viewer of the team": await _reads(client, VIEWER, run_id, wid, link),
+        "another key of the team": await _reads(client, OTHER_KEY, run_id, wid, link),
+    }
+    assert seen == {"a viewer of the team": "neither", "another key of the team": "neither"}, seen
+
+
+async def test_the_link_is_read_in_the_run_detail_by_its_starter_or_by_editors_when_nobody_started_it(
+    engine: AsyncEngine, settings: Settings, client: AsyncClient
+) -> None:
+    mine = await _parked(engine, settings, by=SAM, via="start:form")
+    keyed = await _parked(engine, settings, by="key:key_starter", via="start:form")
+    timed = await _parked(engine, settings, by="trigger:schedule:{wid}", via="schedule", trigger="ops.trigger.schedule")
+    # Mail read from a mailbox is started by the mailbox, never by the address that wrote it.
+    mailed = await _parked(engine, settings, by="trigger:email:claims@harborpine.example", trigger="ops.trigger.email")
+    seen = {
+        "the person who started it": await _reads(client, STARTER, *mine),
+        "another builder, on a run a person started": await _reads(client, BUILDER, *mine),
+        "the key that started it": await _reads(client, STARTER_KEY, *keyed),
+        "a builder, on a scheduled run": await _reads(client, BUILDER, *timed),
+        "a viewer, on a scheduled run": await _reads(client, VIEWER, *timed),
+        "a builder, on a mail run": await _reads(client, BUILDER, *mailed),
+        "a viewer, on a mail run": await _reads(client, VIEWER, *mailed),
+    }
+    assert seen == {
+        "the person who started it": "detail",
+        "another builder, on a run a person started": "neither",
+        "the key that started it": "detail",
+        "a builder, on a scheduled run": "detail",
+        "a viewer, on a scheduled run": "neither",
+        "a builder, on a mail run": "detail",
+        "a viewer, on a mail run": "neither",
+    }, seen
+
+
+async def test_a_sign_in_wait_is_not_answered_through_a_link_and_a_viewer_reads_none_on_an_ask_step(
+    engine: AsyncEngine, settings: Settings, client: AsyncClient
+) -> None:
+    tenant = f"t-{uuid4().hex[:8]}"
+    run_id = await start_basic(engine, tenant, {"customerId": "C-1", "amount": 250})
+    w = _worker(engine, settings, SignInFirst())
+    await drain(w)
+    link = await _stored_link(engine, settings, tenant, "team_a", run_id)
+    before = await _run(engine, tenant, run_id)
+    answered = await client.post(link["url"], json={"id": "C-9"}, headers={"Authorization": f"Bearer {link['token']}"})
+    await drain(w)
+    after = await _run(engine, tenant, run_id)
+    assert (before["status"], before["waiting"]["node"]) == ("waiting", "lookup"), before
+    asked = await _parked(engine, settings, by=SAM, via="start:form", ask=True)
+    seen = {
+        "a sign-in wait answered through its link": "refused" if 400 <= answered.status_code < 500 else "taken",
+        "a viewer, on a run waiting on Ask": await _reads(client, VIEWER, *asked),
+    }
+    assert seen == {
+        "a sign-in wait answered through its link": "refused",
+        "a viewer, on a run waiting on Ask": "neither",
+    }, (seen, answered.status_code, answered.text)
+    assert answered.status_code != 401, answered.text
+    assert (after["status"], after["waiting"]["interruptId"]) == ("waiting", before["waiting"]["interruptId"]), after
+
+
+async def test_a_wait_for_and_an_ask_step_parked_earlier_are_answered_and_the_event_names_no_person(
+    engine: AsyncEngine, settings: Settings, client: AsyncClient
+) -> None:
+    reply = {"approved": True, "note": "Checked with the branch"}
+    w = _worker(engine, settings)
+    answers: dict[str, tuple[int, Any]] = {}
+    events: dict[str, Any] = {}
+    for step in ("wait for", "ask"):
+        run_id, _, _ = await _parked(engine, settings, by=SAM, ask=step == "ask", w=w)
+        # The link as its starter reads it, with the team's masking on: it has to answer the step as read.
+        link = (await client.get(f"/v1/runs/{run_id}", headers=STARTER)).json()["data"]["waiting"]["payload"]["resume"]
+        answered = await client.post(link["url"], json=reply, headers={"Authorization": f"Bearer {link['token']}"})
+        await drain(w)
+        done = await _run(engine, TENANT, run_id)
+        with tenant_scope(TENANT):
+            logged = await EventLog(engine).run_events(run_id, run_id, 0)
+        answers[step] = (answered.status_code, (done["status"], done["outcome"], done["output"]))
+        [events[step]] = [e.data for e in logged if e.type == "resumed_by_callback"]
+    went_on = (202, ("succeeded", "answered", reply))
+    assert answers == {"wait for": went_on, "ask": went_on}, answers
+    for step, data in events.items():
+        hashes = [v for k, v in data.items() if "hash" in k.lower() and isinstance(v, str) and v]
+        assert data.get("source") and len(hashes) == 1, (step, data)
+        recorded = json.dumps(data)
+        assert "sam" not in recorded and "Checked with the branch" not in recorded, (step, data)
+
+
+async def test_a_child_run_shows_its_link_to_whoever_started_the_first_run(
+    engine: AsyncEngine, settings: Settings, client: AsyncClient
+) -> None:
+    # A viewer, who reads no link by any right over the workflow: only as the one who started the work.
+    parent, _, _ = await _parked(engine, settings, by="vera@harborpine.example", via="start:form")
+    child = await _parked(engine, settings, by=f"run:{parent}")
+    seen = {
+        "the person who started the parent": await _reads(client, VIEWER, *child),
+        "another builder": await _reads(client, BUILDER, *child),
+    }
+    assert seen == {"the person who started the parent": "detail", "another builder": "neither"}, seen
+
+
+async def test_the_editors_answer_a_wait_that_a_key_started(
+    engine: AsyncEngine, settings: Settings, client: AsyncClient
+) -> None:
+    # A key may be limited to one workflow, so it cannot open a child of another, or be gone.
+    w = _worker(engine, settings)
+    parent, _, _ = await _parked(engine, settings, by="key:key_starter", via="start:form")
+    child = await _parked(engine, settings, by=f"run:{parent}", w=w)
+    orphan = await _parked(engine, settings, by="key:key_deleted")
+    seen = {
+        "a viewer, on the child": await _reads(client, VIEWER, *child),
+        "another key, on the child": await _reads(client, OTHER_KEY, *child),
+        "a builder, on the child": await _reads(client, BUILDER, *child),
+        "a builder, on the run of a key that is gone": await _reads(client, BUILDER, *orphan),
+    }
+    assert seen == {
+        "a viewer, on the child": "neither",
+        "another key, on the child": "neither",
+        "a builder, on the child": "detail",
+        "a builder, on the run of a key that is gone": "detail",
+    }, seen
+    link = (await client.get(f"/v1/runs/{child[0]}", headers=BUILDER)).json()["data"]["waiting"]["payload"]["resume"]
+    answered = await client.post(link["url"], json={}, headers={"Authorization": f"Bearer {link['token']}"})
+    await drain(w)
+    done = await _run(engine, TENANT, child[0])
+    assert (answered.status_code, done["status"], done["outcome"]) == (202, "succeeded", "answered"), done
+
+
+async def test_a_run_not_waiting_on_a_link_shows_its_starter_none(
+    engine: AsyncEngine, settings: Settings, client: AsyncClient
+) -> None:
+    stuck, _, link = await _parked(engine, settings, by=SAM)
+    with tenant_scope(TENANT):
+        await RunStore(EngineTransactions(engine)).update(stuck, status="stuck")
+    # A sign-in wait is not answered through a link, so a link left on it is not shown either.
+    signing, _, other = await _parked(engine, settings, by=SAM, w=_worker(engine, settings))
+    with tenant_scope(TENANT):
+        runs = RunStore(EngineTransactions(engine))
+        waiting = (await runs.get(signing) or {})["waiting"]
+        await runs.update(signing, waiting=waiting | {"node": "start"})
+    shown = {
+        "a stuck run": _holds_link(await client.get(f"/v1/runs/{stuck}", headers=STARTER), link),
+        "a step no link answers": _holds_link(await client.get(f"/v1/runs/{signing}", headers=STARTER), other),
+    }
+    assert shown == {"a stuck run": False, "a step no link answers": False}, shown
+
+
+async def test_a_run_card_in_a_chat_reply_carries_no_link(
+    engine: AsyncEngine, settings: Settings, client: AsyncClient
+) -> None:
+    run_id, _, link = await _parked(engine, settings, by=SAM, via="start:form")
+    call = ToolCall(
+        id="c1", name="get_run", server="ops", input={}, output={"cards": [{"type": "run", "id": run_id}]},
+        status="success", duration_ms=1,
+    )  # fmt: skip
+    message = MessageDraft(id="m1", role="assistant", content="", at="2026-12-25T00:00:00Z", tool_calls=[call])
+    starter = Principal(
+        name="sam", email=SAM, team_id="team_ops", tenant_id=TENANT, team_ids=("team_ops",), role="builder",
+        roles={"team_ops": "builder"},
+    )  # fmt: skip
+    with isolation.scope(TENANT, "team_ops"):
+        await ops_tools.fill_cards(cast(Any, client)._transport.app.state.runtime, starter, [message])
+    (filled,) = message.tool_calls or []
+    card = cast(dict[str, Any], filled.output)["cards"][0]
+    assert card["view"]["status"] == "waiting", card
+    text = json.dumps(card, default=str)
+    assert link["token"] not in text and link["url"] not in text, card
+
+
+async def test_cancelling_retrying_or_redriving_a_run_answers_without_its_link(
+    engine: AsyncEngine, settings: Settings, client: AsyncClient
+) -> None:
+    held: dict[str, bool] = {}
+    for action in ("cancel", "retry", "redrive"):
+        run_id, _, link = await _parked(engine, settings, by=SAM)
+        if action != "cancel":
+            # A run whose pass was lost while it waited: Stuck, still holding what it waits on.
+            with tenant_scope(TENANT):
+                await RunStore(EngineTransactions(engine)).update(run_id, status="stuck")
+        answered = await client.post(f"/v1/runs/{run_id}/{action}", headers=ADMIN)
+        assert answered.status_code == 200, (action, answered.status_code, answered.text)
+        held[action] = _holds_link(answered, link)
+    assert held == {"cancel": False, "retry": False, "redrive": False}, held

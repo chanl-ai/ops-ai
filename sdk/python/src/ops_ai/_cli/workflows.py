@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from ops_ai._io import (
     BASE,
     COPY,
@@ -20,7 +22,7 @@ from ops_ai._io import (
     read_definition,
 )
 from ops_ai._workflows import PLANNED, WorkflowCheck
-from ops_ai.errors import RunFailed, StaleBase
+from ops_ai.errors import OpsError, RunFailed, StaleBase
 
 from .common import _field, client, emit, parser, payload, refuse, short, table  # pyright: ignore[reportPrivateUsage]
 
@@ -165,6 +167,16 @@ def main(argv: list[str]) -> int:
         return refuse(exc)
 
 
+def _live_stage(wf: Any, workflow_id: str) -> str:
+    """What a finished publish left: a paused workflow stays paused, which the review does not say. The publish is done,
+    so a read that fails is no error of the command."""
+    try:
+        paused = wf.get_definition(workflow_id)["paused"]
+    except (OpsError, httpx.HTTPError):
+        return "published"
+    return "published and still paused" if paused else "live"
+
+
 def _dispatch(ns: argparse.Namespace) -> int:
     if ns.verb == "init":
         return _init(ns)
@@ -198,7 +210,9 @@ def _dispatch(ns: argparse.Namespace) -> int:
         return emit(ns, changes, text=_diff_text(changes))
     if ns.verb == "publish":
         review = wf.publish(ns.id, note=ns.note, working_copy=ns.working_copy)
-        stage = "waiting for review" if review.get("id") and not review.get("liveVersion") else "live"
+        if ns.as_json or ns.quiet:
+            return emit(ns, review)
+        stage = _live_stage(wf, ns.id) if review.get("status") == "approved" else "waiting for review"
         return emit(ns, review, text=f"{ns.id} {stage}")
     if ns.verb == "pause":
         return emit(ns, wf.pause(ns.id))

@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, NotRequired, TypedDict
+from typing import Any, ClassVar, NotRequired, TypedDict, Unpack
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -18,7 +18,7 @@ from ops_store.team_scope import any_team, team_visible
 
 from .base import metadata
 from .graphs import mine
-from .publish_log import move_live
+from .publish_log import HeadChange, move_live
 from .tenancy import OWNER, TOOL_GRANTS, UNIQUE_KEY, current_tenant
 from .versioned import VersionedRegistry
 
@@ -295,7 +295,7 @@ class WorkflowRegistry(VersionedRegistry[RegistryWorkflowRow, WorkflowVersionRow
             )
 
     async def point_to(
-        self, workflow_id: str, version: int, *, by: str, review_id: str | None = None, **values: Any
+        self, workflow_id: str, version: int, *, by: str, review_id: str | None = None, **values: Unpack[HeadChange]
     ) -> None:
         """Points new threads at `version`, by a publish or a roll back; `values` change with it."""
         t = registry_workflows
@@ -309,8 +309,7 @@ class WorkflowRegistry(VersionedRegistry[RegistryWorkflowRow, WorkflowVersionRow
                 version=version,
                 by=by,
                 review_id=review_id,
-                updated_at=now_iso(),
-                **values,
+                **{"updated_at": now_iso(), **values},
             )
 
     async def add_version(self, row: NewWorkflowVersion) -> None:

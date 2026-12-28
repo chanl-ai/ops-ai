@@ -125,7 +125,6 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict channel_retired 0 state
 * conflict chat_needs_message 0 state
 * conflict conflict 0 state
-* conflict connect_wait 0 state
 * conflict connection_in_use 0 state
 * conflict connection_secret 0 state
 * conflict copy_edited 0 state
@@ -175,6 +174,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict not_a_draft 0 state
 * conflict not_a_member 0 state
 * conflict not_an_account_admin 0 state
+* conflict not_answered_by_link 0 state
 * conflict not_archived 0 state
 * conflict not_closed 0 state
 * conflict not_email_triggered 0 state

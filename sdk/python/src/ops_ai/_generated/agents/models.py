@@ -4835,6 +4835,7 @@ class FieldReview(TypedDict, closed=True):
 
 
 class FormFields(TypedDict, closed=True):
+    filesScanned: NotRequired[bool | None]
     schema: dict[str, JsonValue]
     takesFiles: NotRequired[bool | None]
 
@@ -6653,10 +6654,12 @@ class ChatMessage(TypedDict, closed=True):
     remembered: list[RememberedItem] | None
     role: Literal["user", "assistant"]
     runId: str | None
+    running: bool | None
     settings: EffectiveSettings | None
     skillRun: SkillRunState | None
     skills: list[LoadedSkill] | None
     stopped: bool | None
+    stopping: bool | None
     toolCalls: list[ToolCall] | None
     trace: dict[str, JsonValue] | None
     turn: TurnBlocks | None
@@ -6916,6 +6919,7 @@ class ThreadReview(TypedDict, closed=True):
     dueAt: NotRequired[str | None]
     error: NotRequired[dict[str, JsonValue] | None]
     evidence: list[Evidence]
+    finishedBy: NotRequired[str | None]
     id: str
     kind: Literal["approval", "connect_account", "question"]
     option: NotRequired[str | None]
