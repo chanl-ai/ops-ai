@@ -546,3 +546,26 @@ async def test_a_mailbox_tools_service_refuses_is_not_read_again_until_it_change
         await MailboxStore(env.db).update(f"mbx_{MAILBOX.split('@', maxsplit=1)[0]}", {"updated_at": "later"})
     await listener.poll_all()
     assert len(asked) == 2, "a changed mailbox is read again"
+
+
+async def test_a_refused_mailbox_is_read_again_once_its_secret_is_replaced(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A new secret or an allowed host leaves the mailbox record as it was: the listener asks again by itself."""
+    secret = "old"
+
+    def tools(_: httpx.Request) -> httpx.Response:
+        if secret == "old":
+            error = {"code": "mailbox_sign_in_refused", "message": "The mail server refused the sign-in"}
+            return httpx.Response(422, json={"success": False, "error": error})
+        return httpx.Response(200, json={"success": True, "data": {"items": [], "deltaLink": "1:1"}})
+
+    http = httpx.AsyncClient(base_url="http://tools", transport=httpx.MockTransport(tools))
+    mail = ServiceClient(http, dev_service_signer(), "agents", "tools", tenant=lambda: TENANT)
+    listener = env.listener(sources=lambda m, folder: GatewayMailSource(mail, m, folder))
+    await env.publish()
+    assert await listener.poll_all() == []
+    secret = "new"
+    assert await listener.poll_all() == [], "not asked again before its time"
+    monkeypatch.setattr(listener, "refused_seconds", 0, raising=False)
+    assert [r.first_sync for r in await listener.poll_all()] == [True]
