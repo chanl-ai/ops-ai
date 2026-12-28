@@ -90,10 +90,10 @@ async def record_approval(
     levy review's hold or flag); else the payload's `call`."""
     row, graph = await resolve(rt, thread_id)
     waiting = pending(await graph.aget_state(config(thread_id)))
-    # The checkpoint's value as it is: a payload or call that is not an object fails its first read, as it did.
     if waiting and (helper := hitl_facade.nested_thread(waiting[0])) is not None:
         # The turn waits on a helper agent's change: the approval is of that change, as a decision is.
         return await record_approval(rt, approver, helper, step_up_token)
+    # The checkpoint's value as it is: a payload or call that is not an object fails its first read, as it did.
     if call is None:
         call = cast(Json | None, cast(Json, waiting[0]["payload"]).get("call")) if waiting else None
     if call is None:

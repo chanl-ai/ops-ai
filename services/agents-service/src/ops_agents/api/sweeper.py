@@ -27,12 +27,13 @@ from ops_store.background import HeartbeatStore
 from ..store.background import BackgroundJobs
 from ..store.engine import EngineTransactions
 from ..store.leases import LeaseHeldError
+from ..store.reviews import ReviewStore
 from ..store.tenancy import RUN_RECONCILER
 from .agent_input import sent_to_agent, turn_input
 from .deps import Runtime
 from .email_trigger import POLL_LEASE_PREFIX
 from .run_person import requester_in_record
-from .runs import config, execute, graph_store, require_graphs, resolve
+from .runs import config, execute, graph_store, pending, require_graphs, resolve
 from .tenant_tasks import as_thread_tenant
 from .turn_stop import request_stop, stop_of
 
@@ -65,7 +66,20 @@ async def recover(
     # A stop the person asked for after the reply died names the dead run: it holds for the run that continues it.
     if (asked := stop_of(await store.meta(thread_id), dead_run_id)) is not None:
         await request_stop(store, thread_id, run_id, str(asked.get("by") or ""))
+    from .hitl_facade import carry_on, nested_thread  # noqa: PLC0415 - the reviews' module; only a recovery needs it
+
+    waiting = pending(snapshot)
+    if asked is None and waiting and nested_thread(waiting[0]) is not None:
+        # The turn waits on its helper agent, so it has no step of its own to run again: it goes on as decided.
+        await store.set_thread_status(thread_id, "interrupted", now_iso(), generation=generation)
+        await leases.release(thread_id, run_id)
+        return await carry_on(rt, thread_id)
     graph_input: Any = None
+    if waiting and nested_thread(waiting[0]) is not None:
+        # Stopped once its helper's decision was copied here: the run reads the decision and ends by the stop, since a
+        # decided card has nothing left to press.
+        kept = (await ReviewStore(store.engine).decisions_of(thread_id)).get(str(waiting[0]["id"]))
+        graph_input = Command(resume=kept.review["resume"]) if kept is not None else None
     if not snapshot.created_at:
         dead = await store.run(dead_run_id)
         journal = an_object((dead.input if dead else None) or {}, "the dead run's input")
@@ -84,9 +98,8 @@ async def recover(
     log.info("recovery_started", thread=thread_id, crashed_run=dead_run_id, run=run_id, owner=leases.owner)
     async for _ in execute(rt, row, graph, graph_input=graph_input, run_id=run_id, kind="recovery"):
         pass
-    from .hitl_facade import carry_on  # noqa: PLC0415 - hitl_facade is the reviews' module; only a recovery needs it
-
-    await carry_on(rt, thread_id)
+    if asked is None:  # A stopped turn, or one that waits on a stopped helper, does not go on by itself.
+        await carry_on(rt, thread_id)
     log.info("recovery_finished", thread=thread_id, run=run_id)
     return run_id
 

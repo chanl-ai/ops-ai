@@ -27,6 +27,7 @@
       "tests/api/test_publish_requests_left_behind.py",
       "tests/api/test_tool_access_revoked.py",
       "tests/api/test_same_call_at_one_moment.py",
+      "tests/api/test_helper_decision.py",
       "tests/store/test_access_run_starter_migration.py"
     ],
     "models-service": [

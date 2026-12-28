@@ -11,7 +11,7 @@ the decision standing with `resumed_at` unset, and the next decide with the same
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, NotRequired, TypedDict, cast
@@ -1624,7 +1624,11 @@ def option_call(option: Json, inputs: Json | None, amount: float | None, reason:
     return apply_inputs(option, given)
 
 
-async def _resume(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
+async def _resume(
+    rt: Runtime, thread_id: str, recorded: DecisionOut, *, first: Callable[[], Awaitable[None]] | None = None
+) -> None:
+    """The thread goes on with `recorded`. `first` runs once the thread is held and still waits, so a stop after it
+    leaves a lease for the sweeper to find."""
     store, leases = graph_store(rt), rt.leases
     assert leases is not None
     attempt = recorded.attempts + 1
@@ -1642,6 +1646,8 @@ async def _resume(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
         # Another process resumed it since the decision was read.
         await leases.release(thread_id, run_id)
         return
+    if first is not None:
+        await first()
     await reviews.update_decision(thread_id, recorded.decision_id, attempts=attempt, run_id=run_id)
     if not await store.start_run(run_id, thread_id, "resume", now_iso(), {"resume": resume}, generation=generation):
         await leases.release(thread_id, run_id)
@@ -1684,56 +1690,63 @@ async def _carry_up(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
     waiting = pending(await graph.aget_state(config(parent_id)))
     if not waiting or nested_thread(waiting[0]) != thread_id:
         return
-    if pending(await (await resolve(rt, thread_id))[1].aget_state(config(thread_id))):
-        return  # the helper paused again: the asking turn waits on that pause now
+    if helper.status == "busy" or pending(await (await resolve(rt, thread_id))[1].aget_state(config(thread_id))):
+        return  # the helper works on, or paused again: the asking turn waits for its end
     decision_id = cast(str, waiting[0]["id"])
+    earlier = (await _decisions(rt, [parent_id])).get(parent_id)
+    if earlier is not None and earlier.decision_id != decision_id:
+        earlier = None
     view = await review_view(rt, row, waiting[0], datetime.now(UTC))
-    if await ReviewStore(store.engine).record_decision(
-        parent_id,
-        decision_id,
-        decision=recorded.decision,
-        reason=recorded.reason,
-        by=recorded.decided_by,
-        review=cast(
-            Json,
-            view
-            | {
-                "resume": {"decision": "approved"},
-                HELPER: thread_id,
-                # Who may decide it is the helper's rule, for a repeat too.
-                DECIDED_STEP: recorded.review.get(DECIDED_STEP) or {},
-            },
-        ),
-        step_up_ref=recorded.step_up_ref,
-    ):
-        await EventLog(store.engine).append(
-            thread_id=parent_id,
-            team_id=row["team_id"],
-            run_id=None,
-            type_="decided",
-            data={
-                "decision": recorded.decision,
-                "option": None,
-                "decisionId": decision_id,
-                "decidedBy": recorded.decided_by,
-            },
-        )
-    carried = (await _decisions(rt, [parent_id]))[parent_id]
-    if carried.resumed_at is not None:
-        return
+    # Who may decide it is the helper's rule, for a repeat too.
+    own: Json = {HELPER: thread_id, DECIDED_STEP: recorded.review.get(DECIDED_STEP) or {}}
+    carried = earlier or recorded.model_copy(
+        update={
+            "decision_id": decision_id,
+            "review": view | {"resume": {"decision": "approved"}} | own,
+            "attempts": 0,
+        }
+    )
+
+    async def copied() -> None:
+        if await ReviewStore(store.engine).record_decision(
+            parent_id,
+            decision_id,
+            decision=recorded.decision,
+            reason=recorded.reason,
+            by=recorded.decided_by,
+            review=carried.review,
+            step_up_ref=recorded.step_up_ref,
+        ):
+            await EventLog(store.engine).append(
+                thread_id=parent_id,
+                team_id=row["team_id"],
+                run_id=None,
+                type_="decided",
+                data={
+                    "decision": recorded.decision,
+                    "option": None,
+                    "decisionId": decision_id,
+                    "decidedBy": recorded.decided_by,
+                },
+            )
+
     try:
-        await _resume(rt, parent_id, carried)
+        await _resume(rt, parent_id, carried, first=copied)
     except Conflict as e:
-        # Another process carries the same decision, or a run holds the thread: the decision stands, and the turn goes
-        # on with that run, or with the next repeat.
+        # Another process carries the same decision, or a run holds the thread: the turn goes on with that run, or
+        # stays open to the same decision.
         log.info("carried_decision_waits", thread=parent_id, helper=thread_id, reason=e.code)
 
 
-async def carry_on(rt: Runtime, thread_id: str) -> None:
+async def carry_on(rt: Runtime, thread_id: str) -> str | None:
     """After a run of `thread_id` that another process left was taken over (sweeper.recover): when it was a helper
-    agent's, or a turn that waits on one, the asking turn goes on with the helper's recorded decision."""
+    agent's, or a turn that waits on one, the asking turn goes on with the helper's recorded decision. Returns the run
+    the thread itself went on in, if it did."""
+    before = (await _decisions(rt, [thread_id])).get(thread_id)
     _, graph = await resolve(rt, thread_id)
     waiting = pending(await graph.aget_state(config(thread_id)))
     helper = (nested_thread(waiting[0]) if waiting else None) or thread_id
     if (recorded := (await _decisions(rt, [helper])).get(helper)) is not None:
         await _carry_up(rt, helper, recorded)
+    own = (await _decisions(rt, [thread_id])).get(thread_id)
+    return own.run_id if own is not None and own.run_id != (before.run_id if before else None) else None

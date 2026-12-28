@@ -1,6 +1,6 @@
 """Whether a thread's calls are made as test or as live, which picks the app account they use (an app with no test
-account has one for both). One rule for every run
-of the thread: its first, one that goes on after an approval, a timer or a restart, and the approvals it asks for.
+account has one for both). One rule for every run of the thread: its first, one that goes on after an approval, a timer
+or a restart, and the approvals it asks for.
 
 A chat's own mark says it. A thread another one started (a helper agent's, a workflow's) keeps its starter's kind in
 its metadata from the moment it is opened."""
@@ -19,8 +19,8 @@ from .agent_input import is_agent_graph
 
 async def kind_of(store: GraphStore, thread: Mapping[str, object]) -> str | None:
     """`thread` is a stored thread as its row. A thread opened without the mark takes the kind of the thread that
-    started it; when that one cannot be read it is test, which never reaches a live account. An agent's own thread is
-    live. None for a workflow started on its own: its calls name no kind, and the gateway takes them as a test's."""
+    started it; when that one cannot be read it is test. An agent's own thread is live. None for a
+    workflow started on its own: its calls name no kind, and the gateway takes them as a test's."""
     seen: set[str] = set()
     while True:
         meta = cast(Json, thread.get("meta") or {})
