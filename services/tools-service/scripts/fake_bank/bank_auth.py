@@ -13,6 +13,7 @@ banking API brings none of these operations along.
 | `POST /oauth2/token` | client_credentials, authorization_code with S256 PKCE, refresh_token (rotating) |
 | `GET /oauth2/authorize` | Redirects at once to `redirect_uri` with a code and the state, as on consent |
 | `POST /oauth2/revoke-access` | Test control: every access token issued so far stops working; refresh still works |
+| `POST /oauth2/outage` | Test control: the next token request answers 503, as a sign-in system down for a moment |
 | `GET /oauth2/stats` | Test control: how many tokens each grant issued |
 | `POST /mcp/screening` | An MCP server that answers only a token issued for it (`resource`) |
 | `GET /.well-known/oauth-protected-resource/mcp/screening` | Its protected resource metadata (RFC 9728) |
@@ -92,9 +93,20 @@ def _client(authorization: str | None, client_id: str | None, client_secret: str
     return client_id or "", client_secret
 
 
+_outages: list[int] = []
+
+
+@router.post("/oauth2/outage")
+def outage() -> dict[str, int]:
+    _outages.append(503)
+    return {"next": 503}
+
+
 @router.post("/oauth2/token")
 async def token(request: Request) -> JSONResponse:
     """Form-encoded, read by hand: the stand-in needs no multipart parser."""
+    if _outages:
+        return _refuse("temporarily_unavailable", _outages.pop())
     form = {k: v[0] for k, v in parse_qs((await request.body()).decode()).items()}
     cid, secret = _client(request.headers.get("authorization"), form.get("client_id"), form.get("client_secret"))
     if cid not in CLIENTS or (secret is not None and secret != CLIENTS[cid]):
