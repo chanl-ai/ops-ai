@@ -136,6 +136,11 @@ def _in_teams(column: sa.ColumnElement[Any], teams: tuple[str, ...]) -> sa.Colum
     return column.in_(teams)
 
 
+def _off(flag: sa.ColumnElement[bool]) -> sa.ColumnElement[bool]:
+    """The flag is missing or false. Spelled out: SQL Server takes no comparison inside coalesce."""
+    return sa.or_(flag.is_(None), flag == sa.false())
+
+
 def _starter(r: sa.Table) -> sa.ColumnElement[Any]:
     """A run's actor as api/actors.py parses it: created_by, with ` via <event>` when an event carried the request."""
     return sa.case((r.c.started_via.is_not(None), r.c.created_by + " via " + r.c.started_via), else_=r.c.created_by)
@@ -180,7 +185,7 @@ def _threads(kind: Kind, scope: Scope) -> sa.Select[*tuple[Any, ...]]:
     t = graph_threads
     meta = t.c.meta
     is_chat = meta["chat"].as_boolean() == sa.true()
-    shown = sa.or_(meta["hidden"].as_boolean().is_(None), meta["hidden"].as_boolean() == sa.false())
+    shown = _off(meta["hidden"].as_boolean())
     status = sa.case(
         (t.c.status.in_(("busy", "running", "route", "resume", "input")), "running"),
         (t.c.status == "interrupted", "waiting"),
@@ -195,7 +200,7 @@ def _threads(kind: Kind, scope: Scope) -> sa.Select[*tuple[Any, ...]]:
         where = [is_chat, shown, readable]
     else:
         title = agent_name
-        where = [sa.not_(sa.func.coalesce(is_chat, False)), t.c.parent_thread_id.is_(None)]
+        where = [_off(meta["chat"].as_boolean()), t.c.parent_thread_id.is_(None)]
     where.append(team_visible(t))
     # A chat started from an embedded widget belongs to that widget's channel; one in the console, to its agent.
     w = widget_deployments
@@ -362,14 +367,15 @@ def _thread_tool_calls(scope: Scope) -> sa.Select[*tuple[Any, ...]]:
         w, sa.and_(w.c.tenant_id == t.c.tenant_id, w.c.id == t.c.deployment_id)
     )
     meta = t.c.meta
-    is_chat = sa.func.coalesce(meta["chat"].as_boolean(), False)
+    is_chat = meta["chat"].as_boolean() == sa.true()
     own = meta["ownerEmail"].as_string() == scope.owner
     chat_teams, agent_teams = scope.teams.get("chat", ()), scope.teams.get("agent_run", ())
     chat_ok = sa.and_(
         _in_teams(t.c.team_id, chat_teams),
         sa.or_(t.c.team_id.in_(scope.chat_all), own),
     )
-    visible = sa.or_(sa.and_(is_chat, chat_ok), sa.and_(sa.not_(is_chat), _in_teams(t.c.team_id, agent_teams)))
+    is_run = _off(meta["chat"].as_boolean())
+    visible = sa.or_(sa.and_(is_chat, chat_ok), sa.and_(is_run, _in_teams(t.c.team_id, agent_teams)))
     status = e.c.data["status"].as_string()
     from_widget = t.c.deployment_id.is_not(None)
     agent_name = sa.func.coalesce(meta["agentName"].as_string(), t.c.graph)
