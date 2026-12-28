@@ -195,10 +195,17 @@ await withUiStack(async (consoleUrl, stack) => {
       await option.click();
       await page.getByTestId('setting-approvals-team').getByRole('button', { name: 'Save' }).click();
       await page.getByText(/Saved: Ask before/).first().waitFor();
+      const answered = page.waitForResponse((r) => r.url().endsWith('/v1/policies') && r.request().method() === 'GET' && r.ok());
       await page.reload({ waitUntil: 'domcontentloaded' });
+      const rule = (await (await answered).json()).data.find((p) => p.key === 'appChanges')?.value ?? {};
+      const stored = Object.entries(rule).flatMap(([team, v]) => (team !== '*' && v.answer === 'reviewer' && v.reviewerRole ? [v.reviewerRole] : []));
       const role = page.getByRole('combobox', { name: 'Reviewer role' });
       await role.waitFor();
-      check('5 the reviewer role is still chosen after a reload', ((await role.textContent()) ?? '').trim() === chosen, chosen);
+      // The box shows the role's id until its name has been read, so it is read again until the name is there.
+      const shownNow = async () => ((await role.textContent()) ?? '').trim();
+      let shown = await shownNow();
+      for (const end = Date.now() + 30_000; shown !== chosen && Date.now() < end; shown = await shownNow()) await page.waitForTimeout(250);
+      check('5 the reviewer role is still chosen after a reload', stored.length === 1 && shown === chosen, { chosen, shown, stored });
     });
 
         await step('6 A member reads why a setting is locked, from the permission check', async () => {
