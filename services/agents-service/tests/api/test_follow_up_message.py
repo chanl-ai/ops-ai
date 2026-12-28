@@ -1,17 +1,17 @@
-"""What a follow-up message sends the model of the calls earlier replies made, through the chat's own routes on the real
-agent graph, by failure mode: the model is not told that it searched, so it denies it or searches again; what a tool
-returned is sent among the instructions, where text from outside reads as the operator's; an answer from an earlier
-search has no source to cite, so a base that withholds uncited answers replaces it, also when it only says what was
-looked up; passages found beside a question, with no search call, are gone from the next message, so the model
-takes back its own answer, also for a person who is not told which bases a chat searches; an old source number
-names another passage of this turn, or earlier passages take every number this turn's search needs; an
-attached file is sent a second time as a passage of a base; a search stored without its bases is sent after the agent
-lost them; an approved change is sent twice, once as still waiting; a result stays in the conversation after the agent
-lost the tool; a call that never ran, or one answered by an earlier copy, is sent as a call with no result; every
-result of a long chat is sent whole; a masked value is sent to a system as if it were real; an agent the conversation
-comes back to, or one a mention moves it to, reads what another looked up; a
-reply that goes on after a review is written under other instructions than the one that paused, or an instruction
-that cannot be filled any more drops the approved change."""
+"""What a follow-up message sends the model of the calls earlier replies made, through the chat's own routes on the
+real agent graph, by failure mode: the model is not told that it searched, so it denies it or searches again; what a
+tool returned is sent among the instructions, where text from outside reads as the operator's; an answer from an
+earlier search has no source to cite, so a base that withholds uncited answers replaces it, also when it only says what
+was looked up; passages found beside a question, with no search call, are gone from the next message, so the model
+takes back its own answer, also for a person who is not told which bases a chat searches; an old source number names
+another passage of this turn, or earlier passages take every number this turn's search needs; an attached file is sent
+a second time as a passage of a base; a passage cut short reads as all the answer had; a search stored without its
+bases is sent after the agent lost them; an approved change is sent twice, once as still waiting; a result stays in the
+conversation after the agent lost the tool; a call that never ran, or one answered by an earlier copy, is sent as a
+call with no result; every result of a long chat is sent whole; a masked value is sent to a system as if it were real;
+an agent the conversation comes back to, or one a mention moves it to, reads what another looked up; a reply that goes
+on after a review is written under other instructions than the one that paused, or an instruction that cannot be filled
+any more drops the approved change."""
 
 from __future__ import annotations
 
@@ -332,6 +332,20 @@ async def test_a_follow_up_is_sent_the_passages_found_beside_the_earlier_questio
     await desk.say(thread, "And which limit was it?", "It was $10,000 [1].")
     [request] = desk.model.requests
     assert f"[1] Wire Transfer Policy — 3 Limits (version v2): {WIRES['text']}" in question(request, "What is the wire")
+
+
+async def test_a_long_passage_sent_again_says_that_the_earlier_answer_was_written_from_all_of_it(desk: Desk) -> None:
+    desk.kb.answers = {"kb_people": WITHHOLDS}
+    whole = f"{WIRES['text']} {'Limits reset at midnight. ' * 20}They cover all accounts together."
+    desk.kb.passages = [{**WIRES, "text": whole, "kbId": "kb_people"}]
+    thread = await desk.chat(FRAUD, "kb_people")
+    await desk.say(thread, "What is the wire limit?", "It is $10,000 over all accounts together [1].")
+    desk.kb.passages = []
+    await desk.say(thread, "What did you look up?", "The wire limit [1].")
+    [request] = desk.model.requests
+    earlier = question(request, "What is the wire")
+    assert str(WIRES["text"]) in earlier and whole not in earlier, earlier
+    assert "shortened here; the earlier answer was written from the whole passage" in earlier, earlier
 
 
 async def test_an_attached_file_is_sent_once_and_not_as_a_passage_of_a_base(desk: Desk) -> None:
