@@ -158,6 +158,23 @@ class Desk:
         self.rt.catalog.agents[at] = self.rt.catalog.agents[at].model_copy(update=update)
 
 
+def search_from_a_row(rt: Runtime) -> None:
+    """The registry's knowledge search, answered from a row of its own."""
+    rt.catalog.tools.append(
+        ToolDefinition(
+            name="search_knowledge",
+            server="kb",
+            description="Search knowledge",
+            access="read",
+            input_schema={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+            kind="lookup",
+            dataset="policies",
+            match_fields=["topic"],
+        )
+    )
+    rt.catalog.datasets["policies"] = cast(Any, [{"topic": "wire limits", "passages": [WIRES]}])
+
+
 @pytest.fixture
 async def desk(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Desk]:
     model, kb = Model(conftest.scripted), Kb()
@@ -179,20 +196,7 @@ async def desk(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Desk]:
         AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
     ):
         rt = cast(Runtime, app.state.runtime)
-        # The registry's knowledge search, answered from a row of its own.
-        rt.catalog.tools.append(
-            ToolDefinition(
-                name="search_knowledge",
-                server="kb",
-                description="Search knowledge",
-                access="read",
-                input_schema={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
-                kind="lookup",
-                dataset="policies",
-                match_fields=["topic"],
-            )
-        )
-        rt.catalog.datasets["policies"] = cast(Any, [{"topic": "wire limits", "passages": [WIRES]}])
+        search_from_a_row(rt)
         yield Desk(client, rt, kb, model, engine)
 
 
@@ -403,6 +407,41 @@ async def test_a_person_not_told_the_bases_still_gets_an_agent_that_knows_what_i
     [request] = model.requests
     assert found in question(request, ask), request
     assert "kb_people" not in second.text, "the reply names a base to a person who may not read knowledge"
+
+
+async def test_a_person_who_may_not_read_knowledge_is_shown_no_base_a_search_ran_on(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = Model(conftest.scripted)
+    monkeypatch.setattr(conftest, "scripted", model)
+    c, rt = stack
+    search_from_a_row(rt)
+    lena = person("lena", "team_ops", "chat_user")
+    made = await c.post("/v1/chat/threads", json={"agentId": FRAUD, "kbIds": []}, headers=lena)
+    thread = made.json()["data"]["id"]
+    model.then([SEARCH], "It is $10,000 [1].")
+    stream = await c.post(
+        f"/v1/chat/threads/{thread}/messages", json={"content": "What is the wire limit?"}, headers=lena
+    )
+    run = (await c.get(f"/v1/threads/{thread}/runs", headers=lena)).json()["data"][-1]["runId"]
+    shown = {"the reply as it streams": stream}
+    for way, path in {
+        "the conversation": f"/v1/chat/threads/{thread}",
+        "the run's state": f"/v1/threads/{thread}/state",
+        "the run's events": f"/v1/threads/{thread}/runs/{run}/events?follow=false",
+        "the run's steps": f"/v1/threads/{thread}/runs/{run}/trace",
+    }.items():
+        shown[way] = await c.get(path, headers=lena)
+    for way, read in shown.items():
+        assert read.status_code == 200, (way, read.text)
+    assert "search_knowledge" in stream.text, stream.text
+    named = [way for way, read in shown.items() if "kb_people" in read.text]
+    assert named == [], "these name the base to a person who may not read knowledge"
+    model.then("The wire limit.")
+    await c.post(f"/v1/chat/threads/{thread}/messages", json={"content": "What was it?"}, headers=lena)
+    [request] = model.requests
+    assert str(WIRES["text"]) in json.dumps(returned(request, every=True)), request
 
 
 async def test_a_result_is_not_sent_once_the_agent_lost_the_tool(desk: Desk) -> None:
