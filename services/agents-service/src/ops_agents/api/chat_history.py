@@ -137,7 +137,10 @@ def within_limit(history: list[Json]) -> list[Json]:
             short -= _size(brief)
             if short >= 0:
                 calls.append(brief)
-        kept: Json = {**entry, "calls": calls[::-1]} if calls else {**entry}
+        # An entry goes out with the calls kept here and no others: with none kept, it has none.
+        kept: Json = {k: v for k, v in entry.items() if k != "calls"}
+        if calls:
+            kept["calls"] = calls[::-1]
         if "knowledgeBaseIds" in kept:
             left = max(0, left - len(_text(kept["sources"])))
             if not left:
