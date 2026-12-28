@@ -84,7 +84,10 @@
       "tests/test_scope_rules.py",
       "tests/test_search_access_rules.py",
       "tests/test_unit_words.py",
-      "tests/test_write_order.py"
+      "tests/test_write_order.py",
+      "tests/test_search_filters.py",
+      "tests/test_documents_table.py",
+      "tests/test_embedder_across_accounts.py"
     ],
     "platform-service": [
       "tests/test_store_both_databases.py",

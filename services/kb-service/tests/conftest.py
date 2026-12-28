@@ -1,7 +1,7 @@
 """kb-service in-process on the compose PostgreSQL (`make db-up`), migrated by its own chain, and on a scratch SQL
 Server database holding the chain's golden DDL when OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set
-(ops_store.testing). The store, isolation and outbox tests in BOTH_DATABASES run on both; the rest read the
-PostgreSQL-only meaning lane or have not been run on SQL Server yet, and run on PostgreSQL alone."""
+(ops_store.testing). The test files in BOTH_DATABASES run on both; the rest have not been run on SQL Server yet and
+run on PostgreSQL alone."""
 
 from __future__ import annotations
 
@@ -79,6 +79,9 @@ BOTH_DATABASES = frozenset(
         "test_search_access_rules.py",
         "test_unit_words.py",
         "test_write_order.py",
+        "test_search_filters.py",
+        "test_documents_table.py",
+        "test_embedder_across_accounts.py",
     }
 )
 

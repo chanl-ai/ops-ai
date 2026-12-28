@@ -70,14 +70,15 @@ class Accounts:
         """One kb-service process serving both accounts, with an embedder that has heard from no model yet. Opening it
         again is a restart: the vectors and files stay, what the embedder remembered does not."""
         embedder = ModelsEmbedder(ModelCalls(self.http, "kb-key"), "bank-embed", 64)
-        files_a, files_b = KnowledgeFiles(self.tmp_path / "a"), KnowledgeFiles(self.tmp_path / "b")
-        readings_a, readings_b = LocalReadings(files_a), LocalReadings(files_b)
+        # One file store for both: either client's worker takes the next due job, whichever account it is for.
+        files = KnowledgeFiles(self.tmp_path)
+        readings = LocalReadings(files)
         async with (
-            kb_client(self.engine, self.a, files=files_a, readings=readings_a, embedder=embedder) as client_a,
-            kb_client(self.engine, self.b, files=files_b, readings=readings_b, embedder=embedder) as client_b,
+            kb_client(self.engine, self.a, files=files, readings=readings, embedder=embedder) as client_a,
+            kb_client(self.engine, self.b, files=files, readings=readings, embedder=embedder) as client_b,
         ):
-            stack_a = Stack(client_a, embedder, readings_a)  # pyright: ignore[reportArgumentType]
-            stack_b = Stack(client_b, embedder, readings_b)  # pyright: ignore[reportArgumentType]
+            stack_a = Stack(client_a, embedder, readings)  # pyright: ignore[reportArgumentType]
+            stack_b = Stack(client_b, embedder, readings)  # pyright: ignore[reportArgumentType]
             yield embedder, stack_a, stack_b
 
 
