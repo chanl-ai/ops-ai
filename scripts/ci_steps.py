@@ -2,7 +2,8 @@
 """The local twin of every CI step, from one list (scripts/ci_steps.json).
 
   ci_steps.py --check              fail when a `run:` step in ci.yml or in an action under .github/actions has no twin
-                                   and no no_local_twin reason, or the list names a job, action or step that is gone
+                                   and no no_local_twin reason, two steps of one job or action share a name, or the
+                                   list names a job, action or step that is gone
                                    (running them is scripts/ci_local.py, `make ci-local`, which reads this list)
   ci_steps.py --self-test          plants one unlisted step and one stale entry and sees both refused
 
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +47,11 @@ def check(workflow: dict[str, Any], listed: dict[str, list[dict[str, str]]], whe
     actual = ci_steps(workflow)
     for job, steps in actual.items():
         entries = {e["step"]: e for e in listed.get(job, [])}
+        for sid, count in Counter(steps).items():
+            if count > 1:
+                problems.append(
+                    f"{job}: {count} steps are {sid!r}, so one entry would cover them all; give each its own `name:`"
+                )
         for sid in steps:
             e = entries.get(sid)
             if e is None:
@@ -67,7 +74,7 @@ def load() -> tuple[dict[str, Any], dict[str, list[dict[str, str]]]]:
 
 def load_actions() -> tuple[dict[str, Any], dict[str, list[dict[str, str]]]]:
     """The repository's own actions, each read as one job; a step moved into one keeps its entry."""
-    jobs = {p.parent.name: yaml.safe_load(p.read_text())["runs"] for p in sorted(ACTIONS.glob("*/action.yml"))}
+    jobs = {p.parent.name: yaml.safe_load(p.read_text())["runs"] for p in sorted(ACTIONS.glob("*/action.y*ml"))}
     return {"jobs": jobs}, json.loads(LIST.read_text())["actions"]
 
 

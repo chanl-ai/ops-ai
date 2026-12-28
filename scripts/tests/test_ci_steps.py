@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ci_steps
 
@@ -66,3 +68,23 @@ def test_a_step_moved_into_an_action_with_no_entry_is_refused(tmp_path, monkeypa
     monkeypatch.setattr(ci_steps, "ACTIONS", tmp_path, raising=False)
     assert ci_steps.main(["--check"]) == 1
     assert "Planted step" in capsys.readouterr().out
+
+
+def test_a_job_that_holds_the_same_step_twice_is_refused() -> None:
+    """One entry covered both, so the second ran in CI with no twin and no reason of its own."""
+    # The second has no name: its first command line is the first step's name.
+    twice = [{"name": "make lint", "run": "true"}, {"run": "make lint\nmake docs"}]
+    listed = {"one": [{"step": "make lint", "twin": "make lint"}], "two": [{"step": "make lint", "twin": "make lint"}]}
+    jobs = {"one": {"steps": twice}, "two": {"steps": twice[:1]}}
+
+    problems = ci_steps.check({"jobs": jobs}, listed)
+
+    assert problems == ["one: 2 steps are 'make lint', so one entry would cover them all; give each its own `name:`"]
+
+
+def test_an_action_written_as_yaml_is_read_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "made-up").mkdir()
+    (tmp_path / "made-up/action.yaml").write_text("runs:\n  using: composite\n  steps:\n    - run: echo planted\n")
+    monkeypatch.setattr(ci_steps, "ACTIONS", tmp_path)
+
+    assert ci_steps.ci_steps(ci_steps.load_actions()[0]) == {"made-up": ["echo planted"]}

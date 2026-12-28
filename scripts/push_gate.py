@@ -28,7 +28,7 @@ A branch with an open pull request created before GATE_FROM is exempt (OPS_GH na
 A branch whose own commits (against the merge base with origin/develop) change only documents, or that only merges
 origin/develop, needs no card; agent guides, skills, workflow prompts, use-case pages and CLAUDE.md keep the check.
 Housekeeping, a diff inside .github/, scripts/, make/, Makefile and docs/ only, needs no card either, except the gate's
-own files, hooks, workflows, owner list, agent guides and use-case pages (LOCKED).
+own files, hooks, workflows and actions, owner list, agent guides and use-case pages (LOCKED).
 With a card, a diff under SMALL_LINES changed lines that touches no console route or page, OpenAPI document, migration
 or access package skips the plan and design-review checks; a diff over LARGE_LINES only prints a warning. Lines
 exclude generated files and test fixtures.
@@ -250,8 +250,9 @@ def docs_only(files: list[str]) -> bool:
 
 HOUSEKEEPING = re.compile(r"^(\.github/|scripts/|make/|Makefile$|docs/)")
 # Rule files and guides keep the full gate everywhere: the gate, the hooks and the scripts they call, the merge queue's
-# review check, the workflows, the owner list, agent guides and use-case pages. The gate's own scripts (push_gate,
-# box_gate, local_verify, pr_flow, walk_log) are also in .github/CODEOWNERS and strong in config/review-levels.txt.
+# review check, the workflows and actions, the owner list, agent guides and use-case pages. The gate's own scripts
+# (push_gate, box_gate, local_verify, pr_flow, walk_log) are also in .github/CODEOWNERS and strong in
+# config/review-levels.txt.
 LOCKED = re.compile(
     r"^\.githooks/|^\.github/(actions|workflows|rulesets|prompts)/|^\.github/CODEOWNERS$"
     r"|^scripts/(ci_ok|push_gate|box_gate|local_verify|pr_flow|walk_log|git-rules|agent-guard)\.py$"
