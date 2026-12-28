@@ -6,7 +6,8 @@ looked up; an old source number names another passage of this turn, or earlier p
 search needs; a search stored without its bases is sent after the agent lost them; an approved change is sent twice,
 once as still waiting; a result stays in the conversation after the agent lost the tool; a call that never ran, or one
 answered by an earlier copy, is sent as a call with no result; every result of a long chat is sent whole; a masked
-value is sent to a system as if it were real; an agent the conversation comes back to reads what another looked up."""
+value is sent to a system as if it were real; an agent the conversation comes back to reads what another looked up; a
+reply that goes on after a review is written under other instructions than the one that paused."""
 
 from __future__ import annotations
 
@@ -24,8 +25,9 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from ops_agent_kernel.context import PLATFORM_RULES
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, last_user_text, system_text
-from ops_agents.activities.catalog import SpecLoop, ToolDefinition
+from ops_agents.activities.catalog import Fragment, SpecLoop, ToolDefinition
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
@@ -408,3 +410,18 @@ async def test_an_agent_the_conversation_comes_back_to_is_not_sent_the_other_age
     last = await desk.say(thread, "What are your hours?", "Nine to five.")
     assert last["content"] == "Nine to five.", last
     assert ON_RECORD not in json.dumps(desk.model.requests), desk.model.requests
+
+
+async def test_a_reply_that_goes_on_after_a_review_has_the_instructions_it_paused_with(desk: Desk) -> None:
+    own, added = Fragment(text="You help the branch."), Fragment(text="Answer in two sentences.", stable=False)
+    desk.change(BRANCH, instructions=[own, added])
+    thread = await desk.chat(BRANCH)
+    asks = ToolCall("request_document", {"customerId": "CUS-4471", "document": "proof of address", "reason": "Moved"})
+    await desk.say(thread, "Ask for proof of address", [asks])
+    paused = system_text(desk.model.requests[-1])
+    desk.model.then("It is sent.")
+    await decide(desk.client, thread, "approved")
+    [request] = desk.model.requests
+    first = "\n\n".join([own.text, PLATFORM_RULES, added.text])
+    assert paused.startswith(first), paused
+    assert system_text(request).startswith(first), system_text(request)
