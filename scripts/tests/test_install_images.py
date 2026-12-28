@@ -79,6 +79,8 @@ def compose(rest):
             if name != "migrate" and name != os.environ.get("FAKE_DOWN"):
                 print(name, image, "running", "healthy")
     elif verb == "run" and "agents" in rest:
+        if "--password-stdin" in rest:
+            sys.stdin.read()
         print("OPS_MODELS_KEY=key")
     elif verb == "exec":
         print("dump")
@@ -114,7 +116,10 @@ match args:
     case ["cp", _, to]:
         Path(to).mkdir(parents=True)
 """
+# Reads what it is told to send (`--data-binary @-`): one that ends first breaks the installer's pipe. No other call has
+# an input, so none waits for one.
 FAKE_CURL = """#!/bin/sh
+case " $* " in *" @- "*) cat >/dev/null ;; esac
 case " $* " in *" -w "*) printf 200 ;; *) printf '{"token":"t","teamId":"team"}' ;; esac
 """
 
@@ -199,6 +204,14 @@ def test_build_makes_every_image_the_install_starts(machine: Machine, args: list
     assert "Ops AI 1.2.3 is running" in run.stdout
     assert "ops-ai-local/runner:1.2.3" in machine.images("started")
     assert ("ops-ai-local/converter:1.2.3" in machine.images("started")) == bool(env)
+
+
+def test_a_sign_in_larger_than_a_pipe_holds_is_read_to_its_end(machine: Machine) -> None:
+    """A stand-in that ends before it has read the sign-in fails the install: always when the sign-in is this long."""
+    (machine.clone / "password.txt").write_text("p" * 100_000 + "\n")
+    run = machine.install("--build", "--yes", "--version", "1.2.3", "--admin-password-file", "password.txt")
+    assert run.returncode == 0, (run.stdout + run.stderr)[-2000:]
+    assert "signs in" in run.stdout
 
 
 def test_build_makes_the_image_of_a_service_added_to_the_compose_file(machine: Machine) -> None:

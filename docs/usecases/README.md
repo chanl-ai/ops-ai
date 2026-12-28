@@ -190,7 +190,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-125 | console | A page on sample data says so and cannot be saved, while a live setting persists | ui | superseded |
 | uc-127 | console | The live console's fields are lighter than the page, widget columns resize, tab labels fit, record lists select and show ids | ui | superseded |
 | uc-152 | console | The live settings follow the approved tree: a settings sidebar with Find, and moved pages that old routes redirect to | ui | passing |
-| uc-170 | console | Govern > Policies lists the workspace's policies from platform-service, a Security admin saves one, a builder is told he cannot see them | ui | passing |
+| uc-170 | console | Govern > Policies lists the workspace's policies from platform-service, a Security admin saves one, a builder may change the ones his role covers | ui | passing |
 | uc-124 | agents-service | A workflow turns an uploaded invoice into fields a person can check | api, ui | passing |
 | uc-128 | agents-service | Chat starts on the team's default agent, which asks specialists; @ hands the chat over and back | api, ui | passing |
 | uc-130 | console | An agent's Channels tab shows its chat default, embeds with sites, keys and usage, and calling workflows; an embed retires for good | api, ui | passing |

@@ -3,7 +3,8 @@
 // where each kind the loops route lists is one card and a kind this release cannot run is disabled with its reason;
 // choosing a kind saves the spec's loop through PUT /spec with the version read, and no PATCH is sent. Helpers adds an
 // agent the same way. A save from a copy someone else replaced shows the newer-copy notice, and a viewer sees the
-// tabs read only and is refused on PUT /spec. Steps 25 to 27: Evals adds a case to the spec's `evals.cases` through PUT
+// tabs read only and is refused on PUT /spec. Step 29: choosing another kind keeps every setting that kind also has, and
+// a line names the ones it does not have before the save. Steps 25 to 27: Evals adds a case to the spec's `evals.cases` through PUT
 // /spec, Run evals scores it and shows the publish gate blocked, and Publish lists the failed eval and is refused.
 import { approvePublishRequest, asRole, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync } from 'node:fs';
@@ -73,6 +74,30 @@ await withUiStack(
       const { loop: _l, ...restBefore } = before.spec;
       const { loop: _m, ...restSent } = body.spec ?? {};
       check('21 saving the loop is one PUT /spec from the version read, changing only the loop, and no PATCH is sent', res?.status() === 200 && body.baseVersion === before.version && body.baseDigest === before.digest && JSON.stringify(restSent) === JSON.stringify(restBefore) && after.spec.loop?.kind === pick?.kind && !sent.some(([m]) => m === 'PATCH'), { status: res?.status(), base: [body.baseVersion, before.version], loop: after.spec.loop, sent: sent.map(([m, p]) => `${m} ${p}`) });
+
+      // 29 A loop with settings of its own: choosing another kind keeps each setting that kind also has, one turned off
+      // included, and names the ones it does not have before anything is saved. Choosing the first kind again loses nothing.
+      const own = { maxSteps: 12, parallelReads: false, replans: 3, reviewPlan: true };
+      const cur = await readSpec();
+      const given = await fetch(`${agents}/v1/agents/${agent.id}/spec`, { method: 'PUT', headers: J, body: JSON.stringify({ spec: { ...cur.spec, loop: { kind: 'plan_execute', ...own } }, baseVersion: cur.version, baseDigest: cur.digest }) });
+      if (!given.ok) throw new Error(`setup: the loop's settings were refused (${given.status})`);
+      await page.goto(`${consoleUrl}/build/agents/${agent.id}/loop`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const steps = page.locator('#agent-loop-maxSteps');
+      const dropped = page.getByTestId('agent-loop-dropped');
+      await seen(steps, 60_000);
+      const quiet = (await dropped.count()) === 0;
+      await page.getByTestId('agent-loop-card-single').click();
+      const named29 = (await seen(dropped, 5_000)) ? (await dropped.innerText()).trim() : '';
+      const kept29 = await steps.inputValue();
+      await shoot('agent-loop-dropped');
+      await page.getByTestId('agent-loop-card-plan_execute').click();
+      const back = { steps: await steps.inputValue(), replans: await page.locator('#agent-loop-replans').inputValue(), line: await dropped.count() };
+      await page.getByTestId('agent-loop-card-single').click();
+      const lput = specPut();
+      await page.getByTestId('agent-loop-save').click();
+      const lres = await lput;
+      const loop29 = (await readSpec()).spec.loop ?? {};
+      check('29 another way of working keeps every setting it also has, and a line names the settings it does not have before saving', quiet && kept29 === '12' && named29 === 'Single step does not have these settings, so saving drops them: Replans, Review plan.' && back.steps === '12' && back.replans === '3' && back.line === 0 && lres?.status() === 200 && loop29.kind === 'single' && loop29.maxSteps === 12 && loop29.parallelReads === false && loop29.replans === undefined && loop29.reviewPlan === undefined, { quiet, kept: kept29, line: named29, back, status: lres?.status(), saved: loop29 });
 
       // 22 Under a loop that runs without helpers, Add is off with the reason; under supervisor, Helpers starts empty and
       // adding an agent saves the spec's agents the same way, as a tool.

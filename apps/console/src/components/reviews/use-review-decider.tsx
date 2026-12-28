@@ -105,7 +105,7 @@ export function useReviewDecider({
     onDone();
     };
     stepUp
-      .withStepUp(`Approving ${target.id}`, (stepUpToken) => decide.mutateAsync({ id: target.id, decision, reason, conditions, actingAsId, addTestCase, inputs, stepUpToken }), { upfront: decision === 'approved' && !!target.stepUp })
+      .withStepUp(`Approving ${target.id}`, (stepUpToken) => decide.mutateAsync({ id: target.id, approvalId: target.approvalId, decision, reason, conditions, actingAsId, addTestCase, inputs, stepUpToken }), { upfront: decision === 'approved' && !!target.stepUp })
       .then(decided, (e) => {
         const blocked = publishBlockedOf(e);
         const closed = closedTaskToast(e);
@@ -131,7 +131,7 @@ export function useReviewDecider({
       ...(approving && confirmed && Object.keys(confirmed).length ? { confirmed } : {}),
     };
     stepUp
-      .withStepUp(`Deciding ${target.id}`, (stepUpToken) => decide.mutateAsync({ id: target.id, decision: option.name, inputs, reason: input.reason || undefined, stepUpToken }), { upfront: !!option.stepUp })
+      .withStepUp(`Deciding ${target.id}`, (stepUpToken) => decide.mutateAsync({ id: target.id, approvalId: target.approvalId, decision: option.name, inputs, reason: input.reason || undefined, stepUpToken }), { upfront: !!option.stepUp })
       .then(
         (updated) => {
           if (updated.status === 'in_review') {

@@ -8,7 +8,7 @@ import getpass
 import sys
 from typing import Any
 
-from ops_ai import OpsAI, OpsError
+from ops_ai import Forbidden, OpsAI, OpsError
 
 from .common import client, emit, parser, payload, refuse, short, table, verb_options
 
@@ -147,13 +147,24 @@ def _tasks(ns: argparse.Namespace, ops: OpsAI) -> int:
         # A password on the command line or in the environment would sit in shell history and process lists, and a
         # standing one would confirm every step-up without the approver being asked: it is read from standard input
         # on request, and otherwise asked for, without echo, each time the write asks to confirm it is them.
-        if ns.password_stdin:
-            return emit(ns, ops.tasks.approve(ns.task, password=sys.stdin.readline().rstrip("\n"), reason=ns.reason))
+        # Read once, so the calls before and after the password prompt name the same approval.
+        # Someone who may decide a task may not be let read it: the decision is then sent with no name.
         try:
-            return emit(ns, ops.tasks.approve(ns.task, reason=ns.reason))
+            held = (ops.tasks.get(ns.task) or {}).get("approvalId")
+        except Forbidden:
+            held = None
+        if ns.password_stdin:
+            return emit(
+                ns,
+                ops.tasks.approve(
+                    ns.task, password=sys.stdin.readline().rstrip("\n"), reason=ns.reason, approval_id=held
+                ),
+            )
+        try:
+            return emit(ns, ops.tasks.approve(ns.task, reason=ns.reason, approval_id=held))
         except OpsError as exc:
             if exc.code != "step_up_required":
                 raise
         password = getpass.getpass("Confirm it is you. Password: ")
-        return emit(ns, ops.tasks.approve(ns.task, password=password, reason=ns.reason))
+        return emit(ns, ops.tasks.approve(ns.task, password=password, reason=ns.reason, approval_id=held))
     return 2

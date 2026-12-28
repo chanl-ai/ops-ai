@@ -4,6 +4,7 @@ import * as React from 'react';
 import { keepPreviousData, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
+import { PICK_LIST } from '@/lib/pick-lists';
 import type { Ref, RefKind, ReferenceContext, ReferenceItem, ReferenceSearch } from '@/lib/types/references';
 
 import { teamKey, useTeamInfiniteQuery, useTeamQuery } from './team-query';
@@ -21,7 +22,7 @@ export function useReferenceSearch(context: ReferenceContext): (query: string, k
   const owner = of(context);
   return React.useCallback(
     // Not asked again on failure: the menu says the search failed at once, and the next letter typed asks again.
-    (query, kind) => client.fetchQuery({ queryKey: teamKey([...REFERENCES, owner, 'search', query, kind ?? '']), queryFn: () => api.references.search(context, { search: query, kind }), staleTime: 30_000, retry: false }),
+    (query, kind) => client.fetchQuery({ queryKey: teamKey([...REFERENCES, owner, 'search', query, kind ?? '']), queryFn: () => api.references.search(context, { search: query, kind }), meta: PICK_LIST, staleTime: 30_000, retry: false }),
     // `owner` stands for `context`, which callers build inline.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [client, owner],
@@ -33,6 +34,7 @@ export function useReferenceLabels(context: ReferenceContext, ids: string[]) {
   return useTeamQuery({
     queryKey: [...REFERENCES, of(context), 'labels', ids],
     queryFn: () => api.references.labels(context, ids),
+    meta: PICK_LIST,
     select: (found): ReferenceItem[] => found.groups.flatMap((g) => g.items),
     enabled: ids.length > 0,
     // The chips keep their names while a changed document asks again.
@@ -63,6 +65,7 @@ export function useReferencePicker(context: ReferenceContext, kind: RefKind, sea
   const query = useTeamInfiniteQuery({
     queryKey: [...REFERENCES, of(context), 'pick', kind, debounced],
     queryFn: ({ pageParam }) => api.references.search(context, { search: debounced, kind, cursor: pageParam, limit: 25 }),
+    meta: PICK_LIST,
     initialPageParam: null as string | null,
     getNextPageParam: (last: ReferenceSearch) => last.groups.find((g) => g.kind === kind)?.nextCursor ?? undefined,
     placeholderData: keepPreviousData,
