@@ -219,8 +219,9 @@ class _TurnState:
     kb_answers: dict[str, BaseAnswer] = field(default_factory=dict[str, BaseAnswer])
     # What the model is told beside the knowledge block when none of its passages answers.
     knowledge_note: str = ""
-    # Whether a knowledge search did not run or ran in part (TurnResult.search_unfinished).
-    search_unfinished: bool = False
+    # The model step whose knowledge search last failed or ran in part, 0 for the search before the first step; None
+    # when no search did or a later step's search ran whole (TurnResult.search_unfinished).
+    unfinished_at: int | None = None
     # Calls being made now, by (tool, input hash): the same call made twice in one step waits for the first.
     inflight: dict[tuple[str, str], asyncio.Event] = field(default_factory=dict[tuple[str, str], asyncio.Event])
     # How many of `loads` were journalled before this turn's own loads (kept at a pause, or carried from a reply).
@@ -258,6 +259,14 @@ class _TurnState:
     plan_required: bool = False
     # Calls refused for want of a plan: kept off the record and the stream; only the model is told.
     unplanned: set[str] = field(default_factory=set[str])
+
+    def searched(self, *, whole: bool) -> None:
+        """Notes how a knowledge search ended. One that ran whole makes up for those of earlier steps, never for one
+        asked beside it in the same step, which was for something else."""
+        if not whole:
+            self.unfinished_at = self.step
+        elif self.unfinished_at is not None and self.unfinished_at < self.step:
+            self.unfinished_at = None
 
     def mode(self, name: ModeName, reason: str) -> None:
         """Names `name` at its first use this turn; its event goes out with the call's result."""
@@ -1228,8 +1237,8 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             rec.status, rec.not_ended = "ok" if outcome.ok else "error", outcome.not_ended
             if outcome.refused_as_asked and rec.tool_call_id in state.sent_searches:
                 state.refused_searches.add(rec.tool_call_id)
-            elif not outcome.ok and rec.tool_call_id in state.sent_searches:
-                state.search_unfinished = True
+            elif rec.tool_call_id in state.sent_searches:
+                state.searched(whole=outcome.ok and not _ran_in_part(outcome.output))
             # A run that goes on has no result yet: the call neither ticks the plan nor passes the skill's step. The
             # run remembers its conversation and its step, so a later reply reads it again.
             state.ran(outcome)
@@ -1312,6 +1321,12 @@ def _given_token(approved: list[ApprovedCall], key: str, digest: str) -> str | N
     return next((a.token for a in approved if a.key == key and a.input_hash == digest), None)
 
 
+def _ran_in_part(output: JsonValue) -> bool:
+    """Whether a knowledge search's result says a part of the search did not run for now."""
+    skipped = output.get("skippedLanes") if isinstance(output, dict) else None
+    return isinstance(skipped, list) and cut_short(str(r.get("reason")) for r in skipped if isinstance(r, dict))
+
+
 def _numbered(state: _TurnState, output: JsonValue) -> Any:
     """A result's passages (`{"passages": [{text, title, section?, page?, knowledgeBase?, itemId?}]}`) numbered on from
     the turn's, so the model cites them as it cites the knowledge block; any other result as it is."""
@@ -1323,9 +1338,6 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
         for kb, a in answers.items():
             if isinstance(a, dict) and kb not in state.kb_answers:
                 state.kb_answers[str(kb)] = BaseAnswer.of(a)
-    skipped = result.get("skippedLanes")
-    if isinstance(skipped, list) and cut_short(str(row.get("reason")) for row in skipped if isinstance(row, dict)):
-        state.search_unfinished = True
     found = result.get("passages")
     if not isinstance(found, list) or not found:
         return result
@@ -1363,7 +1375,7 @@ async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> 
     if isinstance(found, KnowledgeFound):
         state.kb_answers.update(found.answers)
         state.knowledge_note = found.note
-        state.search_unfinished = state.search_unfinished or found.cut_short
+        state.searched(whole=not found.cut_short)
     return list(found)
 
 
@@ -1961,7 +1973,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 run=state.run.model_copy(deep=True) if state.tracks else None,
                 modes=list(state.modes.steps),
                 plan_required=state.plan_required,
-                search_unfinished=state.search_unfinished,
+                search_unfinished=state.unfinished_at is not None,
                 discovery_cap_reached=req.settings.max_builtin_calls if state.builtins_refused is not None else None,
                 **extra,
             )
@@ -1969,7 +1981,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
 
     if req.knowledge_withdrawn and not req.resume:
         state.text = KNOWLEDGE_WITHDRAWN
-        state.search_unfinished = True
+        state.searched(whole=False)
         yield TextDelta(KNOWLEDGE_WITHDRAWN)
         yield finish("completed", "final", no_answer=True)
         return
@@ -2032,7 +2044,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                     passages = [*req.attached, *await _retrieve(req, ports, state)]
                     state.passages = list(passages)
                 except KnowledgeUnavailableError:
-                    state.search_unfinished = True
+                    state.searched(whole=False)
                     # Asked for knowledge, the turn says it is unavailable; otherwise it goes on without passages
                     # (a tool call or a plain answer needs none).
                     if req.knowledge_asked is not False:

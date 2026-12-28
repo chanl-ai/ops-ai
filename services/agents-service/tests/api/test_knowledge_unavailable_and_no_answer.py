@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from ops_agent_kernel.kernel import KNOWLEDGE_REFUSED, KNOWLEDGE_UNAVAILABLE
+from ops_agent_kernel.testing import Reply, ToolCall
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.api.agent_registry import registry, spec_from_seed
 from ops_agents.api.app import create_app
@@ -34,8 +35,9 @@ from ops_engine.store import metadata as engine_metadata
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_service_kit.contract import response_checker
 from ops_service_kit.settings import Settings
+from tests import conftest
 from tests.api.test_action_roles import ADMIN, introspect
-from tests.conftest import SEED, FakeGraphModels, scripted_model, sse_events, started
+from tests.conftest import SEED, FakeGraphModels, scripted, scripted_model, sse_events, started
 from tests.engine.test_lifecycle_rights import jwks
 
 
@@ -272,24 +274,49 @@ async def test_a_search_the_turn_itself_refuses_is_never_said_to_be_the_knowledg
 
 
 DOWN = {"lane": "meaning", "reason": "embedding_unavailable: provider_unavailable"}
+NO_KEY = {"lane": "meaning", "reason": "embedding_unavailable: provider_key_missing"}
 WITHHOLDS = {"kb_people": {"shape": "answer_with_citations", "withholdUncited": True, "noAnswerMessage": "Not found."}}
 
 
+def searched(*skipped: dict[str, str]) -> dict[str, Any]:
+    lanes = {"skippedLanes": [*skipped]} if skipped else {}
+    return {"ok": True, "output": {"passages": [], "answers": WITHHOLDS, **lanes}}
+
+
+FAILED: dict[str, Any] = {"ok": False, "output": {"error": SEARCH_DOWN}}
+
+
 @pytest.mark.parametrize(
-    ("answer", "events"),
+    ("answers", "events"),
     [
-        ({"ok": True, "output": {"passages": [], "answers": WITHHOLDS}}, 1),
-        ({"ok": True, "output": {"passages": [], "answers": WITHHOLDS, "skippedLanes": [DOWN]}}, 0),
-        ({"ok": False, "output": {"error": SEARCH_DOWN}}, 0),
+        ([searched()], 1),
+        ([searched(DOWN)], 0),
+        ([FAILED], 0),
+        ([searched(NO_KEY)], 1),
+        ([FAILED, searched()], 1),
+        ([searched(), searched(DOWN)], 0),
     ],
-    ids=["whole", "ran_in_part", "not_reached"],
+    ids=["whole", "ran_in_part", "not_reached", "a_part_an_admin_must_set_up", "whole_on_the_retry", "in_part_last"],
 )
 async def test_only_a_tool_search_that_finished_sends_its_question_as_unanswered(
-    desk: tuple[AsyncClient, Tools, Runtime], answer: dict[str, Any], events: int
+    desk: tuple[AsyncClient, Tools, Runtime],
+    monkeypatch: pytest.MonkeyPatch,
+    answers: list[dict[str, Any]],
+    events: int,
 ) -> None:
     client, tools, rt = desk
-    tools.answer = answer
+    left = list(answers)
+
+    def searches_again(messages: list[Any], offered: list[Any]) -> Any:
+        """The scripted model, which searches once for each answer the gateway has left."""
+        if not left or not offered:
+            return scripted(messages, offered)
+        tools.answer = left.pop(0)
+        return Reply(tool_calls=[ToolCall("search_knowledge", {"query": f"staff canteen menu {len(left)}"})])
+
+    monkeypatch.setattr(conftest, "scripted", searches_again)
     reply, _ = await search_turn(client, "ag_fraud")
+    assert tools.calls == ["search_knowledge"] * len(answers), tools.calls
     assert reply["noAnswer"] is True, reply
     sent = sa.select(sa.func.count()).where(agents_outbox.c.name == WITHHELD)
     async with rt.db.connect() as c:

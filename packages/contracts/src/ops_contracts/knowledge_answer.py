@@ -8,6 +8,8 @@ import re
 from collections.abc import Iterable, Sequence
 from typing import Protocol, TypedDict
 
+from .errors import CODES
+
 # A tag naming any data block, opening or closing, in any letter case or spacing: text inside one block must neither end
 # it nor start another, or words from a file or a passage would read to the model as outside the data.
 _BLOCK_TAG = re.compile(r"<(?=\s*/?\s*(?:knowledge|attachments)\b)", re.IGNORECASE)
@@ -74,12 +76,16 @@ class LaneSkipped(TypedDict):
 
 def cut_short(reasons: Iterable[str]) -> bool:
     """Whether a part of a search did not run for a reason that passes by itself (the `reason` of its `lanes.skipped`
-    rows), so finding nothing does not yet show that the bases hold no answer. A stack with no embedding model is not
-    cut short: every search of it runs without that part."""
-    return any(
-        why == "words_not_ready" or (why.startswith("embedding_unavailable") and "alias_not_found" not in why)
-        for why in reasons
-    )
+    rows), so finding nothing does not yet show that the bases hold no answer. An embedding model an admin has to set up
+    (no model, no key, a spent budget) does not cut a search short: every search runs without that part until then."""
+    return any(why == "words_not_ready" or _passes(why) for why in reasons)
+
+
+def _passes(why: str) -> bool:
+    """Whether the model's refusal in `embedding_unavailable: <code>` may be gone at the next search, by the one error
+    table; a code the table does not hold (the search's own `timeout`) may be."""
+    lane, _, code = why.partition(": ")
+    return lane == "embedding_unavailable" and (code not in CODES or CODES[code].retryable)
 
 
 def search_note(no_answer: bool, skipped: Sequence[LaneSkipped], *, listed: bool) -> str:
