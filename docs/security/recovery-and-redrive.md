@@ -61,7 +61,7 @@ A model call is also sent again by the AI gateway when the provider is busy, up 
 |---|---|---|
 | Retry | A Stuck run | Continues from its last saved step and repeats no recorded step |
 | Redrive | A Failed or Stuck run | Runs again from the failed step, on the version the run started on. A publish made after the run started is not used unless you choose the live version. No earlier step is repeated |
-| Redrive on the live version | A Failed or Stuck run | Moves the run onto the workflow's live version, then runs again from the failed step. The steps the live version changed, and every step after the first of them, run again. A write among them is checked against the Data Gateway's record first |
+| Redrive on the live version | A Failed or Stuck run | Moves the run onto the workflow's live version. A Stuck run that waits at a step goes on waiting there. Any other run goes on from the failed step, and the steps the live version changed, with every step after the first of them, run again. A write among them is checked against the Data Gateway's record first. A run that would repeat a step it cannot do again is refused, as the table of codes below says |
 | Redrive of a failed write | A failed write step | Sends the change again, under its earlier approval and with the approved arguments, only when the answer shows it had no effect. That covers a refused call, a call that was never sent, a call the Data Gateway refused before sending, and a 4xx error from your system other than 408. After a timeout, a 5xx error, a broken connection or an unreadable answer, the Data Gateway's record decides. If the record is unclear, the run stops and waits for a person |
 
 Only the failed step runs again, unless you choose the live version and it changed earlier steps. The failed attempt stays on the run as history, marked redriven.
@@ -73,6 +73,7 @@ A redrive is refused with a 409 when it cannot go on.
 | `run_not_redrivable` | The run is neither Failed nor Stuck |
 | `not_live` | You chose the live version and the workflow has none |
 | `step_not_in_version` | You chose the live version and it no longer has the step that failed, or the step a Stuck run waits at |
+| `steps_changed` | You chose the live version and it changed or removed a step that asked a person. For a Stuck run, this also covers an agent step that finished and, when the run waits, every step up to where it waits. A step counts as changed when a step before it changed, and as removed when its id changed. A new name alone changes nothing |
 
 ## Who may do it
 
