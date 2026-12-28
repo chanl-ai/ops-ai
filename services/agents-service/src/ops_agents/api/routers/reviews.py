@@ -91,12 +91,21 @@ async def record_approval(
     row, graph = await resolve(rt, thread_id)
     waiting = pending(await graph.aget_state(config(thread_id)))
     # The checkpoint's value as it is: a payload or call that is not an object fails its first read, as it did.
+    if waiting and (helper := hitl_facade.nested_thread(waiting[0])) is not None:
+        # The turn waits on a helper agent's change: the approval is of that change, as a decision is.
+        return await record_approval(rt, approver, helper, step_up_token)
     if call is None:
         call = cast(Json | None, cast(Json, waiting[0]["payload"]).get("call")) if waiting else None
     if call is None:
         raise Conflict("This thread is not waiting on a call to approve.", code="nothing_to_approve")
-    policy = await policy_of(rt, cast(str, call["tool"]))
     payload: Json = cast(Json, waiting[0]["payload"]) if waiting else {}
+    if not hitl_facade.sent_by_tools(payload):
+        await hitl_facade.check_thread_decider(rt, approver, row, payload, [call])
+        raise Conflict(
+            "A plan needs no approval before its decision: POST /reviews/{threadId}/decision.",
+            code="nothing_to_approve",
+        )
+    policy = await policy_of(rt, cast(str, call["tool"]))
     # Every route that records an approval passes through the one decider check: the asker alone for a card the person
     # answers (ask_first), else a reviewer of the card's role who is not its asker unless they hold Approvals decide.
     await hitl_facade.check_thread_decider(rt, approver, row, payload, [call])

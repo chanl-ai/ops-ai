@@ -19,6 +19,7 @@ from typing import Any, NotRequired, TypedDict, cast
 from langgraph.types import Command
 
 from ops_access import can
+from ops_agent_kernel import plan as planner
 from ops_agent_kernel.pii import masked
 from ops_agents.graphs.definition import WorkflowDefinition, option_declarations, option_name
 from ops_contracts.chat import ApprovalWidget, ChatMessage, LabelValue
@@ -483,9 +484,19 @@ async def interrupt_view(rt: Runtime, row: Json, interrupt: Json) -> Json:
     return {**interrupt, "payload": payload}
 
 
+def sent_by_tools(payload: ThreadPayload | Json) -> bool:
+    """Whether the call a step waits on is one tools-service sends, so its policy and its pass are asked there. An
+    agent's plan, and its question to a helper agent whose own change waits, never reach it: they are decided by the
+    same people and need no pass."""
+    tool = _get(payload.get("call"), "tool")
+    return not payload.get("nested") and (payload.get("server"), tool) != (planner.SERVER, planner.NAME)
+
+
 async def _needs_step_up(rt: Runtime, payload: ThreadPayload | Json) -> bool:
     """Approving needs a step-up when the operation asks for one (its policy's `stepUp`, which two approvers imply).
     A step with options needs one when any option's call does."""
+    if not sent_by_tools(payload):
+        return bool(payload.get("step_up"))
     raw_listed: JsonList = list(cast(JsonList, payload.get("options") or []))
     listed_options: list[Json] = [dict(o) for o in raw_listed if isinstance(o, dict)]
     calls: list[object] = [payload.get("call"), *(o.get("call") for o in listed_options)]
@@ -775,7 +786,7 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
     # The checkpoint's value as it is: a payload that is not an object fails its first read, as it did.
     payload = cast(ThreadPayload, interrupt["payload"])
     call = cast(Json, payload.get("call") or {})
-    policy = await policy_of(rt, cast(str, call["tool"])) if call.get("tool") else None
+    policy = await policy_of(rt, cast(str, call["tool"])) if call.get("tool") and sent_by_tools(payload) else None
     access = policy.access if policy else "unknown"
     two = bool(policy and policy.approvers > 1)
     due = known.due.get(str(row["id"]))
@@ -988,6 +999,8 @@ async def ask_outside(rt: Runtime, reads: ReviewReads) -> None:
         if row.get("team_id"):
             teams.add(str(row["team_id"]))
         payload = waiting["payload"]
+        if isinstance(payload, dict) and not sent_by_tools(cast(Json, payload)):
+            continue
         raw_options: list[object] = list(_get(payload, "options") or [])
         calls: list[object] = [_get(payload, "call"), *(_get(o, "call") for o in raw_options)]
         by_option: Any = _get(payload, "calls") or {}
@@ -1490,7 +1503,7 @@ async def decide(
         resume["for_chat"] = True
     if call and option:
         resume["call"] = call
-    if call and rt.gateway:
+    if call and rt.gateway and sent_by_tools(payload):
         approval = await record_approval(rt, approver, thread_id, step_up_token, call=call)
         if approval["approvalToken"] is None:
             approvers = cast(JsonValue, approval["approvers"])
