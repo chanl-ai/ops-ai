@@ -2,7 +2,9 @@
 agent graph, by failure mode: the model is not told that it searched, so it denies it or searches again; what a tool
 returned is sent among the instructions, where text from outside reads as the operator's; an answer from an earlier
 search has no source to cite, so a base that withholds uncited answers replaces it, also when it only says what was
-looked up; an old source number names another passage of this turn, or earlier passages take every number this turn's
+looked up; passages found beside a question, with no search call, are gone from the next message, so the model
+takes back its own answer, also for a person who is not told which bases a chat searches; an old source number
+names another passage of this turn, or earlier passages take every number this turn's
 search needs; a search stored without its bases is sent after the agent lost them; an approved change is sent twice,
 once as still waiting; a result stays in the conversation after the agent lost the tool; a call that never ran, or one
 answered by an earlier copy, is sent as a call with no result; every result of a long chat is sent whole; a masked
@@ -38,6 +40,7 @@ from ops_engine.store import metadata as engine_metadata
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
 from tests import conftest
+from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.conftest import (
     SCRIPTED_PLAN,
     SEED,
@@ -48,6 +51,7 @@ from tests.conftest import (
     scripted_model,
     sse_events,
 )
+from tests.engine.test_lifecycle_rights import person
 
 FRAUD, BRANCH, DISPUTE = "ag_fraud", "ag_branch", "ag_dispute"
 MESSAGE = "I could not find that in the policies. A banker will call you back."
@@ -202,6 +206,19 @@ def assert_every_call_is_answered(request: Request) -> None:
     assert waiting == [], f"the request ends on calls with no result: {waiting}"
 
 
+def question(request: Request, words: str) -> str:
+    """The person's message that says `words`, as the model is sent it."""
+    texts = [
+        m["content"]
+        if isinstance(m["content"], str)
+        else "".join(str(p["text"]) for p in cast(list[Json], m["content"]))
+        for m in request
+        if m.get("role") == "user"
+    ]
+    [asked] = [t for t in texts if words in t]
+    return asked
+
+
 def earlier_reply(request: Request, words: str) -> str:
     """The text of the earlier reply that says `words`, as the model is sent it."""
     texts = [
@@ -283,14 +300,61 @@ async def test_a_search_after_a_long_one_is_still_numbered_so_it_can_be_cited(de
     assert [c["documentId"] for c in second["citations"]] == ["itm_wire"], second
 
 
-async def test_an_old_source_number_with_no_passage_behind_it_is_taken_out(desk: Desk) -> None:
+async def test_a_follow_up_is_sent_the_passages_found_beside_the_earlier_question(desk: Desk) -> None:
+    desk.kb.answers = {"kb_people": WITHHOLDS}
     desk.kb.passages = [{**WIRES, "kbId": "kb_people"}]
+    desk.change(FRAUD, tools=[])
     thread = await desk.chat(FRAUD, "kb_people")
     await desk.say(thread, "What is the wire limit?", "It is $10,000 [1].")
+    # Another piece of the same document takes number 1 in this turn.
     desk.kb.passages = [{**CARDS, "itemId": WIRES["itemId"]}]
+    desk.model.corrected = "I looked up the wire limit: $10,000 [2]."
+    second = await desk.say(thread, "What did you look up?", "I looked up the wire limit: $10,000.")
+    [request] = desk.model.requests
+    assert f"[2] Wire Transfer Policy — 3 Limits (version v2): {WIRES['text']}" in question(request, "What is the wire")
+    assert earlier_reply(request, "It is $10,000") == "It is $10,000 [2]."
+    assert str(WIRES["text"]) not in system_text(request), "a passage is among the instructions"
+    assert second["content"] == "I looked up the wire limit: $10,000 [2].", second["content"]
+    [cited] = second["citations"]
+    assert (cited["documentId"], cited["section"], cited["version"]) == ("itm_wire", "3 Limits", "v2"), cited
+    # Found again for a later question, the passage still stands beside the one it first answered.
+    desk.kb.passages = [{**WIRES, "kbId": "kb_people"}]
+    await desk.say(thread, "And which limit was it?", "It was $10,000 [1].")
+    [request] = desk.model.requests
+    assert f"[1] Wire Transfer Policy — 3 Limits (version v2): {WIRES['text']}" in question(request, "What is the wire")
+
+
+async def test_a_passage_is_not_sent_once_the_agent_lost_the_base_it_came_from(desk: Desk) -> None:
+    desk.kb.passages = [{**WIRES, "kbId": "kb_people"}]
+    thread = await desk.chat(FRAUD)
+    await desk.say(thread, "What is the wire limit?", "It is $10,000 [1].")
+    desk.kb.passages = [{**CARDS, "itemId": WIRES["itemId"]}]
+    desk.change(FRAUD, default_kb_ids=["kb_eng"])
     await desk.say(thread, "And a lost card?", "Five days [1].")
     [request] = desk.model.requests
-    assert earlier_reply(request, "It is $10,000") == "It is $10,000."
+    assert str(WIRES["text"]) not in json.dumps(request), request
+    assert earlier_reply(request, "It is $10,000") == "It is $10,000.", "its number names another passage here"
+
+
+async def test_a_person_not_told_the_bases_still_gets_an_agent_that_knows_what_it_found(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = Model(conftest.scripted)
+    monkeypatch.setattr(conftest, "scripted", model)
+    c, _ = stack
+    lena = person("lena", "team_ops", "chat_user")
+    made = await c.post("/v1/chat/threads", json={"agentId": FRAUD, "kbIds": []}, headers=lena)
+    sent = f"/v1/chat/threads/{made.json()['data']['id']}/messages"
+    ask = "What is the daily wire limit for a personal account?"
+    model.then("It is on file [1].")
+    first = sse_events((await c.post(sent, json={"content": ask}, headers=lena)).text)
+    [found] = [e["citations"][0]["snippet"] for e in first if e.get("type") == "citations"]
+    model.then("I looked it up.")
+    second = await c.post(sent, json={"content": "What did you look up?"}, headers=lena)
+    [request] = model.requests
+    assert found in question(request, ask), request
+    assert "kb_people" not in second.text, "the reply names a base to a person who may not read knowledge"
 
 
 async def test_a_result_is_not_sent_once_the_agent_lost_the_tool(desk: Desk) -> None:
@@ -305,7 +369,7 @@ async def test_a_result_is_not_sent_once_the_agent_lost_the_tool(desk: Desk) -> 
 
 async def test_a_search_is_not_sent_once_the_agent_lost_the_base_it_ran_on(desk: Desk) -> None:
     thread = await desk.chat(FRAUD)
-    await desk.say(thread, "What is the wire limit?", [SEARCH], "It is on file.")
+    await desk.say(thread, "What is the wire limit?", [SEARCH], "It is on file [1].")
     await desk.say(thread, "Anything else?", "No.")
     assert str(WIRES["text"]) in json.dumps(desk.model.requests), "the passage is there while the agent holds the base"
     desk.change(FRAUD, default_kb_ids=["kb_eng"])
@@ -328,7 +392,8 @@ async def test_a_search_stored_without_its_bases_is_not_sent_to_an_agent_held_to
         return {**kept, "input": stored} if "input" in kept and "search_knowledge" in kept.values() else kept
 
     thread = await desk.chat(FRAUD)
-    await desk.say(thread, "What is the wire limit?", [SEARCH], "It is on file.")
+    # What it cites came from that search, not from the agent's own bases, so it is not sent beside the question.
+    await desk.say(thread, "What is the wire limit?", [SEARCH], "It is on file [1].")
     async with desk.engine.begin() as c:
         for row in (await c.execute(sa.select(thread_events).where(thread_events.c.thread_id == thread))).all():
             await c.execute(
@@ -403,18 +468,22 @@ async def test_a_masked_value_from_an_earlier_call_is_never_sent_to_a_system(des
 
 
 async def test_an_agent_the_conversation_comes_back_to_is_not_sent_the_other_agents_results(desk: Desk) -> None:
-    desk.change(BRANCH, loop=SpecLoop(kind="swarm"), handoffs=[DISPUTE])
+    desk.kb.passages = [WIRES]
+    desk.change(BRANCH, loop=SpecLoop(kind="swarm"), handoffs=[DISPUTE], default_kb_ids=["kb_people"])
     desk.change(DISPUTE, loop=SpecLoop(kind="swarm"), handoffs=[BRANCH])
     thread = await desk.chat(BRANCH)
 
     def hand(to: str) -> list[ToolCall]:
         return [ToolCall("hand_over", {"agentId": to, "message": "Please take this"})]
 
+    await desk.say(thread, "What is the wire limit?", "It is on file [1].")
+    desk.kb.passages = []
     await desk.say(thread, "I dispute a charge", hand(DISPUTE), "Over to disputes.", [PRIYA], "I see one item.")
     await desk.say(thread, "Back to the branch", hand(BRANCH), "Over to the branch.", "Branch here.")
     last = await desk.say(thread, "What are your hours?", "Nine to five.")
     assert last["content"] == "Nine to five.", last
-    assert ON_RECORD not in json.dumps(desk.model.requests), desk.model.requests
+    sent = json.dumps(desk.model.requests)
+    assert ON_RECORD not in sent and str(WIRES["text"]) not in sent, desk.model.requests
 
 
 async def test_a_reply_that_goes_on_after_a_review_has_the_instructions_it_paused_with(
