@@ -82,7 +82,9 @@ export function useThreadActions(threadId: string | undefined, thread: ReturnTyp
       if (w.kind === 'form' && w.result) toast.success(w.result);
     } catch (e) {
       if (e instanceof StepUpCancelled) return;
-      const outOfDate = OUT_OF_DATE[(e as { code?: string }).code ?? ''];
+      const code = (e as { code?: string }).code ?? '';
+      // The service's own words for a decision already on its way (or a reply still running).
+      const outOfDate = code === 'run_active' ? (e as Error).message : OUT_OF_DATE[code];
       if (outOfDate) {
         await thread.refetch();
         toast.error(outOfDate);

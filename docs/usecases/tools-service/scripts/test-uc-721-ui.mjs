@@ -157,6 +157,19 @@ await withUiStack(
       check(`10 ${tag}: Send answer on the card that is still open answers the question`, !!answered, { toasts: await page.locator('[data-sonner-toast]').allInnerTexts() });
     }
 
+    /** The service says the decision is already on its way (the browser answers for it); the card stays as it is. */
+    async function beingSent(page, press, what) {
+      const actions = /\/widgets\/[^/]+\/actions$|\/reviews\/[^/]+\/decision$/;
+      const message = 'This decision is already being sent.';
+      await page.route(actions, (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'run_active', message } }) }));
+      await press();
+      const said = await told(page, message);
+      const plain = said.shown && !said.toasts.some((t) => /Couldn/.test(t));
+      check(`9 ${what}: a decision that is already being sent is said in those words`, plain, { toasts: said.toasts });
+      await page.unroute(actions);
+      await toastsGone(page);
+    }
+
     async function oldAnswer() {
       const { page, thread } = await ask(JAMES, 'member', SIZES[0], askQuestion(LATER), oldErrors);
       await page.locator('section').filter({ hasText: LATER.question }).last().getByRole('button', { name: 'Send answer' }).waitFor({ timeout: 90_000 });
@@ -180,6 +193,8 @@ await withUiStack(
       // A page that was not told does not read the conversation again: the next press needs the card that waits.
       if (!said.shown) await page.reload({ waitUntil: 'domcontentloaded' });
       await toastsGone(page);
+
+      if (tag === 'member-1440') await beingSent(page, () => page.getByTestId('ask-first-card').last().getByTestId('ask-first-allow').click(), `${tag} chat card`);
 
       for (const [button, elsewhere, label] of [['ask-first-allow', 'rejected', 'Allow'], ['ask-first-allow-chat', 'rejected', 'Allow for this chat'], ['ask-first-deny', 'approved', 'Deny']]) {
         const card = page.getByTestId('ask-first-card').last();
@@ -215,6 +230,11 @@ await withUiStack(
       await page.setViewportSize({ width: size.width, height: size.height });
       watch(page, tag, oldErrors);
       let held;
+      if (size === SIZES[0]) {
+        await page.goto(`${consoleUrl}/work/tasks?review=${encodeURIComponent(thread)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId('review-approve').waitFor({ timeout: 60_000 });
+        await beingSent(page, () => page.getByTestId('review-approve').click(), `${tag} task`);
+      }
       for (const [button, elsewhere, label] of [['review-approve', 'rejected', 'Approve'], ['review-reject', 'approved', 'Reject']]) {
         held = (await waitingCard(H, thread))?.approvalId;
         await page.goto(`${consoleUrl}/work/tasks?review=${encodeURIComponent(thread)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
