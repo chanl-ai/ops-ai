@@ -59,11 +59,14 @@ Reader: TypeAlias = Annotated[Principal, Depends(reader_of("reviews"))]  # noqa:
 
 class ApprovalInput(In):
     step_up_token: str | None = None
+    # The step the approval is for (`Review.approvalId`), refused with `approval_changed` when it is no longer the
+    # latest. Left out, the approval is for the step that waits.
+    approval_id: str | None = None
 
 
 @router.post("/{thread_id}/approvals", response_model=Envelope[Approval])
 async def approve(rt: Rt, me: Me, thread_id: str, body: ApprovalInput) -> JSONResponse:
-    return ok(await record_approval(rt, me, thread_id, body.step_up_token))
+    return ok(await record_approval(rt, me, thread_id, body.step_up_token, approval_id=body.approval_id))
 
 
 class ApprovalOut(TypedDict):
@@ -83,12 +86,15 @@ async def record_approval(
     step_up_token: str | None,
     *,
     call: Json | None = None,
+    approval_id: str | None = None,
 ) -> ApprovalOut:
     """Records `approver`'s approval of the call the thread waits on; the token is set once as many distinct people as
     the operation's policy names have approved. `call` is the one a decision chose when the step offers options (a
     levy review's hold or flag); else the payload's `call`."""
     row, graph = await resolve(rt, thread_id)
     waiting = pending(await graph.aget_state(config(thread_id)))
+    if approval_id:
+        await hitl_facade.check_latest(rt, thread_id, approval_id, waiting)
     # The checkpoint's value as it is: a payload or call that is not an object fails its first read, as it did.
     if call is None:
         call = cast(Json | None, cast(Json, waiting[0]["payload"]).get("call")) if waiting else None

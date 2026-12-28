@@ -5618,6 +5618,8 @@ export interface components {
         };
         /** ApprovalInput */
         ApprovalInput: {
+            /** Approvalid */
+            approvalId?: string | null;
             /** Stepuptoken */
             stepUpToken?: string | null;
         };

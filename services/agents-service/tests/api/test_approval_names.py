@@ -6,6 +6,7 @@
 - a bulk decision skips the row whose step has changed and decides the others;
 - a helper that stops a second time is decided under the step it waits on now;
 - a late decision, overtaken between its read and its write, is answered as already decided;
+- the approval route and the card's own route take the name too;
 """
 
 from __future__ import annotations
@@ -257,3 +258,14 @@ async def test_a_chat_with_a_helper_card_is_read_with_no_model_set_up(
     drawn = [w for m in messages for w in cast(list[dict[str, Any]], m.get("widgets") or [])]
     cards = [w for w in drawn if w["kind"] == "approval"]
     assert [w["approvalId"] for w in cards] == named, cards
+
+
+async def test_the_approval_route_takes_the_step_it_approves(chat: AsyncClient) -> None:  # noqa: F811
+    thread, card, _ = await _ask(chat, JAMES)
+    assert card is not None
+    url = f"/v1/threads/{thread}/approvals"
+    stale = await chat.post(url, json={"approvalId": "0" * 32}, headers=JAMES)
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["error"]["code"] == "approval_changed", stale.text
+    named = await chat.post(url, json={"approvalId": card["approvalId"]}, headers=JAMES)
+    assert named.status_code == 200, named.text

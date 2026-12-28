@@ -1344,6 +1344,17 @@ def _changed() -> Conflict:
     return Conflict(ALREADY_DECIDED, code="approval_changed")
 
 
+async def check_latest(rt: Runtime, thread_id: str, approval_id: str, waiting: list[Json]) -> None:
+    """Refuses an `approval_id` that is not the thread's latest approval: the step it waits on, else the one decided."""
+    if waiting:
+        latest = {step_name(await drawn_step(rt, waiting[0]))}
+    else:
+        d = (await _decisions(rt, [thread_id])).get(thread_id)
+        latest = {d.decision_id, cast(str, d.review.get(HELPER_APPROVAL))} if d else set[str]()
+    if approval_id not in latest:
+        raise _changed()
+
+
 async def get_review(rt: Runtime, thread_id: str) -> Review:
     """One thread's review, chat-agent threads included: decide serves every review-owned interrupt. A publish
     request's id (AGP-…, WFP-…) answers with that request."""

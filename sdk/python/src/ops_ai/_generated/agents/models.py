@@ -192,6 +192,7 @@ class Approval(TypedDict, closed=True):
 
 
 class ApprovalInput(TypedDict, closed=True):
+    approvalId: NotRequired[str | None]
     stepUpToken: NotRequired[str | None]
 
 

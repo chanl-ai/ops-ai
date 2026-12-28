@@ -2759,6 +2759,17 @@
       "ApprovalInput": {
         "additionalProperties": false,
         "properties": {
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalid"
+          },
           "stepUpToken": {
             "anyOf": [
               {
