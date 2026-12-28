@@ -63,7 +63,8 @@ finished. The sections below show how to avoid both.
 
 `OpsAI(api_key=..., base_url=...)` uses only what you pass. It reads no `OPS_*` variables, and with no credential it
 raises `MissingCredential`. A script that keeps its key in the environment reads it itself:
-`OpsAI(api_key=os.environ["OPS_API_KEY"], base_url=os.environ["OPS_BASE_URL"])`.
+`OpsAI(api_key=os.environ["OPS_API_KEY"], base_url=os.environ["OPS_BASE_URL"])`. An address that holds a user name or a
+password, as in `https://name:password@...`, is refused with a `ValueError`: the key goes in `api_key=`.
 
 `OpsAI.from_login()` uses the sign-in that `opsai login` saved (`OpsAI.from_login("builder")` names another profile),
 and `base_url=` or `team=` passed beside it win over the saved ones. When a saved login holds both a person's token and
