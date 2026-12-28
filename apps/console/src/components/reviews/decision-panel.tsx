@@ -15,14 +15,14 @@ import { TaskDecide } from '@/components/tasks/task-page';
 import { ConnectWait } from '@/components/reviews/connect-wait';
 import type { TaskView } from '@/components/tasks/task-regions';
 import { Button } from '@/components/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { money } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { Review, ReviewPlace } from '@/lib/types/domain';
 
 /**
  * The decision, top to bottom (layout A): where the task comes from and what is asked; what decides it (the
- * task's facts, its write and form, Details) with the choice; then Decide, Reassign and the evidence export. The header
+ * task's facts, its write and form, Details) with the choice; then Decide and the evidence export. The header
  * and the footer never scroll; only the middle does, and only when the window is too short for it.
  */
 export function DecisionPanel({
@@ -34,9 +34,7 @@ export function DecisionPanel({
   decider,
   me,
   owners,
-  reviewers,
   platformTeam,
-  onReassign,
   onAssignToMe,
   place,
   className,
@@ -49,10 +47,7 @@ export function DecisionPanel({
   decider: ReturnType<typeof useReviewDecider>;
   me: string[];
   owners: string[];
-  /** People a review can be assigned to. */
-  reviewers: string[];
   platformTeam: boolean;
-  onReassign: (to: string) => void;
   /** Takes the task for the person; offered to a decider while it is not already theirs. */
   onAssignToMe: () => void;
   /** Its place in the queue, with a way to open the task either side (the bar's up and down). */
@@ -61,10 +56,9 @@ export function DecisionPanel({
 }) {
   const open = isOpen(review);
   const canDecide = open && review.canDecide !== false;
-  // Each is offered only when its route will accept it; the server says so per person (hitl_facade.with_rights), and
-  // the mock sends the same flags.
-  const canAssign = review.canAssign === true;
-  const canReassign = review.canReassign === true;
+  // Offered only when its route will accept it; the server says so per person (hitl_facade.with_rights), and the mock
+  // sends the same flag.
+  const canTake = review.canAssign === true && !me.includes(review.assignee ?? '');
   // A person who may not act on the task sees no menu at all, as the mock's member view draws it.
   // Where the decision form draws Reject and Approve, and the Return it hands the More menu (publish requests only).
   const [slot, setSlot] = React.useState<HTMLDivElement | null>(null);
@@ -73,7 +67,7 @@ export function DecisionPanel({
   // the focus mid-close, the menu stayed mounted closed, and the next click on More did not open it.
   const returnAfterClose = React.useRef(false);
   const bar = React.useMemo<DecisionBar>(() => ({ slot, setReturn: (submit) => setReturnTask(() => submit) }), [slot]);
-  const more = canAssign || canReassign || (canDecide && !!review.caseId) || !!returnTask;
+  const more = canTake || (canDecide && !!review.caseId) || !!returnTask;
   return (
     <aside className={cn('flex min-h-0 min-w-0 flex-col rounded-lg border bg-card', className)} aria-label="Decision" data-testid="decision-panel">
       {/* The pinned bar: up and down through the queue, then the task's own actions under More. */}
@@ -111,28 +105,10 @@ export function DecisionPanel({
                 returnTask?.();
               }}
             >
-              {canAssign && !me.includes(review.assignee ?? '') && (
+              {canTake && (
                 <DropdownMenuItem onSelect={onAssignToMe} data-testid="assign-to-me">
                   Assign to me
                 </DropdownMenuItem>
-              )}
-              {(canAssign || canReassign) && (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger data-testid="reassign">{review.assignee ? 'Reassign…' : 'Assign to…'}</DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent className="w-56">
-                    <DropdownMenuLabel>{review.assignee ? 'Reassign this task to' : 'Assign this task to'}</DropdownMenuLabel>
-                    <DropdownMenuSeparator />
-                    {reviewers.length ? (
-                      reviewers.map((p) => (
-                        <DropdownMenuItem key={p} onSelect={() => onReassign(p)} data-testid={`reassign-to-${p}`}>
-                          {p}
-                        </DropdownMenuItem>
-                      ))
-                    ) : (
-                      <DropdownMenuLabel className="font-normal text-muted-foreground">No one else can be assigned</DropdownMenuLabel>
-                    )}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
               )}
               {returnTask && (
                 <DropdownMenuItem onSelect={() => (returnAfterClose.current = true)} data-testid="task-return">

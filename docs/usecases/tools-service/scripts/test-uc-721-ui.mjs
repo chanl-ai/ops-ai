@@ -266,6 +266,9 @@ await withUiStack(
         await page.goto(`${consoleUrl}/govern/reviews`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const row = page.getByRole('row').filter({ hasText: WRITE });
         await row.first().getByRole('checkbox').click({ timeout: 60_000 });
+        await page.getByRole('button', { name: /^Approve/ }).last().waitFor({ timeout: 30_000 });
+        const offered = (await page.locator('main').getByRole('button').allInnerTexts()).map(FLAT).filter(Boolean);
+        check(`9 ${tag}: Reviews filters by risk and type, not workflow, and offers no bulk Reassign`, offered.some((t) => /^Risk/.test(t)) && offered.some((t) => /^Type/.test(t)) && offered.some((t) => /^Reject/.test(t)) && !offered.some((t) => /^(Workflow|Reassign)/.test(t)), offered);
         await decideElsewhere(R, thread, 'approved');
         await sendElsewhere(H, thread, writeCall());
         await page.getByRole('button', { name: /^Reject/ }).last().click();

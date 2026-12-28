@@ -10,21 +10,40 @@ import { SampleData } from '@/components/shared/sample-data';
 import { SettingCard } from '@/components/shared/setting/setting-card';
 import { Input } from '@/components/ui/input';
 import { useCanInWorkspace, useRenameWorkspace, useWorkspaceIdentity } from '@/hooks/me-queries';
+import { useOnlyRealRecords } from '@/hooks/settings-queries';
 import { toast } from 'sonner';
 
 /** PATCH /v1/settings/workspace is checked against access.manage held in every team (a workspace admin). */
 const RENAME = { area: 'access', action: 'manage', everyTeam: true };
 
+/** The workspace's address, logo and ID: no service stores them yet, so the cards are sample data and say so. */
+function SampleWorkspaceCards({ name }: { name: string }) {
+  const [slug, setSlug] = React.useState('harborpine');
+  return (
+    <SampleData>
+      <SettingCard id="slug" title="Workspace address" description="The address people open to reach this workspace." help="Lowercase letters, digits and dashes. Changing it breaks saved links." onSave={() => undefined}>
+        <PrefixedInput prefix="ops.example.com/" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} aria-label="Workspace address" />
+      </SettingCard>
+      <ImageSettingCard title="Workspace logo" description="Shown beside the workspace name in the sidebar and in emails." name={name || 'Workspace'} onSave={() => undefined} />
+      <SettingCard id="workspace-id" title="Workspace ID" description="Your workspace's identifier." help="Used when interacting with the API.">
+        <div className="w-full sm:w-1/2">
+          <CopyField value="ws_5e1f09a7c3b24d68" label="workspace ID" />
+        </div>
+      </SettingCard>
+    </SampleData>
+  );
+}
+
 /**
- * Workspace › General: the name, address and logo every team shares. The name is platform-service's (PATCH
- * /v1/settings/workspace, workspace admins); the address and logo are not stored yet, so those cards are sample data.
+ * Workspace › General: the name every team shares, stored by platform-service (PATCH /v1/settings/workspace, workspace
+ * admins). The sample cards under it are drawn only on a console without real people.
  */
 export default function WorkspaceGeneralPage() {
   const identity = useWorkspaceIdentity();
   const rename = useRenameWorkspace();
   const canRename = useCanInWorkspace('access', 'manage') === true;
+  const realOnly = useOnlyRealRecords();
   const [name, setName] = React.useState('');
-  const [slug, setSlug] = React.useState('harborpine');
   React.useEffect(() => {
     if (identity?.workspace) setName(identity.workspace);
   }, [identity?.workspace]);
@@ -38,7 +57,7 @@ export default function WorkspaceGeneralPage() {
     }
   };
   return (
-    <SettingsPageLayout sample={false} section="General" description="The name, address and logo every team in this workspace shares.">
+    <SettingsPageLayout sample={false} section="General" description={realOnly ? 'The name every team in this workspace shares.' : 'The name, address and logo every team in this workspace shares.'}>
       <SettingCard
         id="name"
         title="Workspace name"
@@ -53,17 +72,7 @@ export default function WorkspaceGeneralPage() {
       >
         <Input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} aria-label="Workspace name" className="w-full bg-card sm:w-1/2" data-testid="workspace-name" />
       </SettingCard>
-      <SampleData>
-        <SettingCard id="slug" title="Workspace address" description="The address people open to reach this workspace." help="Lowercase letters, digits and dashes. Changing it breaks saved links." onSave={() => undefined}>
-          <PrefixedInput prefix="ops.example.com/" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())} aria-label="Workspace address" />
-        </SettingCard>
-        <ImageSettingCard title="Workspace logo" description="Shown beside the workspace name in the sidebar and in emails." name={name || 'Workspace'} onSave={() => undefined} />
-        <SettingCard id="workspace-id" title="Workspace ID" description="Your workspace's identifier." help="Used when interacting with the API.">
-          <div className="w-full sm:w-1/2">
-            <CopyField value="ws_5e1f09a7c3b24d68" label="workspace ID" />
-          </div>
-        </SettingCard>
-      </SampleData>
+      {!realOnly && <SampleWorkspaceCards name={name} />}
     </SettingsPageLayout>
   );
 }
