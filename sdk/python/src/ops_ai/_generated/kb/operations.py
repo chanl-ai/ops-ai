@@ -881,7 +881,7 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def sources_sync(self, source_id: str, body: SyncIn) -> SyncRun:
+    def sources_sync(self, source_id: str, body: SyncIn | None = None) -> SyncRun:
         "Sync"
         return self._t.call(SERVICE, OPERATIONS["sources_sync"], {"source_id": source_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -1286,7 +1286,7 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def sources_sync(self, source_id: str, body: SyncIn) -> SyncRun:
+    async def sources_sync(self, source_id: str, body: SyncIn | None = None) -> SyncRun:
         "Sync"
         return await self._t.call(SERVICE, OPERATIONS["sources_sync"], {"source_id": source_id}, {}, {}, body)  # type: ignore[no-any-return]
 

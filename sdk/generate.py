@@ -137,6 +137,7 @@ def operations(doc: dict[str, Any]) -> list[dict[str, Any]]:
                     "query": [p["name"] for p in params if p["in"] == "query"],
                     "headers": [p["name"] for p in params if p["in"] == "header"],
                     "body": "json" if "application/json" in body else ("multipart" if body else None),
+                    "bodyRequired": op.get("requestBody", {}).get("required", False),
                     "bodySchema": (body.get("application/json") or {}).get("schema"),
                     "stream": "text/event-stream" in content,
                     "data": data,
@@ -174,7 +175,8 @@ def python_operations(service: str, ops: list[dict[str, Any]], classes: set[str]
             for p in o["pathParams"]:
                 args.append(f"{snake(p)}: {py_type(o['params'][p], classes)}")
             if o["body"]:
-                args.append(f"body: {py_type(o['bodySchema'] or {}, classes) if o['body'] == 'json' else 'Any'}")
+                body = py_type(o["bodySchema"] or {}, classes) if o["body"] == "json" else "Any"
+                args.append(f"body: {body}" if o["bodyRequired"] else f"body: {body} | None = None")
             # Two wire names can share a Python name (`workflowId` and `workflow_id` on one route): the first is kept.
             taken = {snake(p) for p in o["pathParams"]}
             query_names = [q for q in o["query"] if not (snake(q) in taken or taken.add(snake(q)))]

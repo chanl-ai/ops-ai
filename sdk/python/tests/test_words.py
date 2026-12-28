@@ -169,6 +169,17 @@ def test_a_connector_is_disconnected_on_its_primary_account_not_the_apps_first()
         ops.me.connectors.disconnect("plugin:hubspot")
 
 
+def test_a_test_of_a_credential_finishes_where_every_sign_in_does() -> None:
+    seen: list[httpx.Request] = []
+    out = {"authorizeUrl": "https://login.example/authorize?state=s1"}
+    ops = client({("POST", "apps/desk/accounts/acc_1/test-credential"): out}, seen)
+    assert ops.credentials.test("desk", account="acc_1") == out
+    assert seen[-1].content == b""
+    ops.credentials.finish("s1", "c1")
+    assert seen[-1].url.path == "/api/tools/v1/sign-ins/complete"
+    assert json.loads(seen[-1].content) == {"state": "s1", "code": "c1"}
+
+
 def test_a_connector_signs_in_from_a_connect_link_or_itself_and_finishes_with_the_browsers_answer() -> None:
     rows = [{"appId": "con_sf", "name": "Salesforce claims", "primaryAccountId": None, "accountCount": 0}]
     seen: list[httpx.Request] = []

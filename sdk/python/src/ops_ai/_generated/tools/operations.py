@@ -1335,7 +1335,7 @@ class Operations:
         "Disconnect"
         return self._t.call(SERVICE, OPERATIONS["apps_disconnect"], {"account_id": account_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def apps_add_own_account(self, account_id: str, body: AnotherOwnIn) -> SignInStart:
+    def apps_add_own_account(self, account_id: str, body: AnotherOwnIn | None = None) -> SignInStart:
         "Add Own Account"
         return self._t.call(SERVICE, OPERATIONS["apps_add_own_account"], {"account_id": account_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -2139,7 +2139,7 @@ class AsyncOperations:
         "Disconnect"
         return await self._t.call(SERVICE, OPERATIONS["apps_disconnect"], {"account_id": account_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def apps_add_own_account(self, account_id: str, body: AnotherOwnIn) -> SignInStart:
+    async def apps_add_own_account(self, account_id: str, body: AnotherOwnIn | None = None) -> SignInStart:
         "Add Own Account"
         return await self._t.call(SERVICE, OPERATIONS["apps_add_own_account"], {"account_id": account_id}, {}, {}, body)  # type: ignore[no-any-return]
 
