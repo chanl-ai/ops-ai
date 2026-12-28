@@ -495,8 +495,9 @@ async def _loading_needed(rt: Runtime, t: OfferedTemplate) -> list[str]:
 
 
 async def _make_agent(rt: Runtime, me: Principal, team: str, t: OfferedTemplate, body: InstallInput) -> str:
-    """The agent create route's spec, through its checks: the tools offered to the team (400 `unknown_tool`), the
-    team's knowledge bases (422 `unknown_knowledge_base`) and a served model alias (422 `unknown_model_alias`)."""
+    """The agent create route's spec, through its checks: the tools offered to the team (400 `unknown_tool`,
+    `_loading_needed` aside), the team's knowledge bases (422 `unknown_knowledge_base`) and a served model alias (422
+    `unknown_model_alias`)."""
     b = t.get("body") or {}
     tools = await agent_routes.checked_tools(rt, list(t["requires"]["tools"]), await _loading_needed(rt, t))
     await agent_routes.check_knowledge(rt, body.knowledge_bases, [])
@@ -509,8 +510,8 @@ async def _make_agent(rt: Runtime, me: Principal, team: str, t: OfferedTemplate,
 
 
 async def _skill_content(rt: Runtime, team: str, t: OfferedTemplate | Json, name: str, bases: list[str]) -> Json:
-    """The skill create route's content, through `check_content` (a tool the team is not offered is refused). The team
-    assistant's turn-on passes an answer of `_offered` as it came."""
+    """The skill create route's content, through `check_content` (a tool the team is not offered is refused,
+    `_loading_needed` aside). The team assistant's turn-on passes an answer of `_offered` as it came."""
     t = cast(OfferedTemplate, t)
     b = t.get("body") or {}
     try:

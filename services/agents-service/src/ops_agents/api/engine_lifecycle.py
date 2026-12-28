@@ -145,8 +145,8 @@ def _on_trigger(definition: Json) -> str | None:
 
 async def _missing_tools(rt: Runtime, definition: Json) -> list[Blocker]:
     """A tool step whose operation the team's tool list does not offer, read as a skill save reads it (`known_tools`,
-    asked again fresh before refusing), unless it only loads knowledge and the team's calls of it run. So a workflow
-    never publishes a step that cannot run."""
+    asked again fresh before refusing), unless it only loads knowledge and the team's calls of it are not
+    refused. So nobody publishes a workflow with a step whose tool the team does not have or cannot call."""
     steps = [
         (nid, str(cast(Json, n.get("parameters") or {}).get("operation") or ""))
         for nid, n in nodes_of(definition).items()
