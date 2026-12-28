@@ -4,8 +4,6 @@ the API and the worker read types through it, so a worker that never served a re
 
 from __future__ import annotations
 
-import asyncio
-
 from ops_store.team_scope import acting_team
 
 from .. import task_types as tt
@@ -13,6 +11,7 @@ from ..store.engine import AsyncEngine
 from ..store.task_types import TaskTypeStore
 from ..store.tenancy import current_tenant
 from .deps import Runtime
+from .tenant_tasks import in_own_task
 
 # Teams whose seeds this process has checked, per database and tenant; a restart checks again, which inserts nothing
 # new.
@@ -26,7 +25,7 @@ async def seeded_store(db: AsyncEngine, team: str | None = None) -> TaskTypeStor
     if key not in _seeded:
         # In a task of its own, so in a transaction of its own: one saved with the request would be unseen by other
         # requests until it ends, and lost if it fails, while this process already counts the team as seeded.
-        await asyncio.create_task(store.ensure_seeds(tt.seeds()))
+        await in_own_task(lambda: store.ensure_seeds(tt.seeds()))
         _seeded.add(key)
     return store
 
