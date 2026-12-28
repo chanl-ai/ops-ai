@@ -24,6 +24,7 @@ import mcp_types as types
 
 from ops_access import Access
 from ops_access.catalogue import MEMBER_ROLE_TO_BUILTIN
+from ops_access.check import BUILTIN_NAMES
 from ops_agent_kernel.ports import ToolOutcome
 from ops_identity import ACTING_FOR_HEADER, ActingForTokens, Principal, ServiceClient
 from ops_policy import Ed25519Signer
@@ -96,14 +97,33 @@ def _invite(args: Json) -> tuple[str, Json]:
     return path, body | {"role": STORED_ROLE.get(role, role)}
 
 
+# Why a person was not invited, as the words after their address: platform-service's reason codes for an invite.
+NOT_INVITED = {
+    "already_member": "is already a member",
+    "already_invited": "was invited before and hasn't joined yet",
+}
+# A reason this version does not know: what is certain of anyone skipped.
+NOT_INVITED_OTHER = "was not invited"
+
+
 def _invited(args: Json, reply: Json) -> Json:
-    """Who was invited and as what, who was not and why, and where an invite's link is had."""
-    emails = [i["email"] for i in cast(list[Json], reply.get("invites") or [])]
+    """Who was invited and as what, who was not and why, and where an invite's link is had. A person is their email
+    and their member id: where the email is masked, someone who may read the team's people finds it by the id."""
+    invited = [
+        {"email": i["email"]} | ({"memberId": i["memberId"]} if i.get("memberId") else {})
+        for i in cast(list[Json], reply.get("invites") or [])
+    ]
     # The invites are made by now, so a skipped person the reply gives no email for is still answered, by the reason.
     said = cast(list[Json], reply.get("skipped") or [])
-    skipped = [{k: s[k] for k in ("email", "reason") if s.get(k)} for s in said]
-    answer = {"role": args.get("role"), "invited": emails, "notInvited": skipped}
-    pending = bool(emails) or any(s.get("reason") == "already_invited" for s in skipped)
+    skipped = [
+        {k: s[at] for k, at in (("email", "email"), ("memberId", "id")) if s.get(at)}
+        | {"reason": NOT_INVITED.get(str(s.get("reason")), NOT_INVITED_OTHER)}
+        for s in said
+    ]
+    role = str(args.get("role"))
+    # The role's name as the roles page has it (Reviewer).
+    answer = {"role": BUILTIN_NAMES.get(role, role), "invited": invited, "notInvited": skipped}
+    pending = bool(invited) or any(s.get("reason") == "already_invited" for s in said)
     return cast(Json, answer | ({"link": INVITE_LINK} if pending else {}))
 
 

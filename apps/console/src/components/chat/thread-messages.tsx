@@ -141,6 +141,7 @@ export function ThreadMessages({
             {m.skills?.length ? <UsedSkills skills={m.skills} /> : null}
             <AssistantMessage
               message={m}
+              asker={owner}
               streaming={isLive && streaming && !!m.content}
               phaseLabel={isLive && streaming ? phaseLabel(live, kbNames) : undefined}
               readOnly={readOnly || isLive}
