@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
@@ -92,6 +93,35 @@ async def test_run_as_the_team_account_sends_the_call_acting_for_nobody() -> Non
     state = await g.aget_state(config("c4"))
     assert state.values[channel("lookup")]["port"] == "ok", state.values[channel("lookup")]
     assert tools.as_team[-1] is True and AS_TEAM_ACCOUNT.get() is False, tools.as_team
+
+
+async def test_a_decided_account_is_kept_when_the_app_is_away_for_the_send_after_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Failure mode: the try after an outage forgets who the call runs as, and the run waits for a sign-in again."""
+
+    async def no_wait(_: float) -> None:
+        return None
+
+    class AwayOnce(NeedsAccount):
+        async def call(
+            self, operation: str, input: dict[str, Any], key: str, generation: int | None, token: str | None
+        ) -> ToolResult:
+            answer = await super().call(operation, input, key, generation, token)
+            if self.as_team.count(True) == 1 and AS_TEAM_ACCOUNT.get():
+                return ToolResult(False, {"error": {"code": "CONNECT_FAILED", "message": "no connection was made"}})
+            return answer
+
+    monkeypatch.setattr("ops_engine.compiler.sleep", no_wait)
+    tools, saver = AwayOnce(refusals=9), InMemorySaver()
+    g = build(tools, MemoryJournal(), saver)
+    await g.ainvoke({"input": PAYLOAD}, config("c6"), durability="sync")
+    await g.ainvoke(Command(resume={"teamAccount": {"by": "p.shah@bank.example"}}), config("c6"), durability="sync")
+    state = await g.aget_state(config("c6"))
+    asked = [i.value.get("title") for i in state.interrupts]
+    # The run has gone on to its own review step.
+    assert "Sign in to CRM to continue" not in asked, asked
+    assert state.values[channel("lookup")]["port"] == "ok", state.values
 
 
 class TeamSignInEnded(FakeTools):

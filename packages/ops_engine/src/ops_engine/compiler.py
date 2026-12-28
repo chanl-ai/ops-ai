@@ -204,6 +204,8 @@ class Answers:
 
     known: int = 0
     used: set[int] = dataclass_field(default_factory=set[int])
+    # How a tool step's wait for a sign-in ended, for a later try whose call is refused the same way.
+    signed_in: Json | None = None
 
 
 @dataclass(frozen=True)
@@ -695,7 +697,7 @@ async def gateway_call(call: NodeCall) -> Outcome:
         # again under its key. On the resumed pass the first send already succeeds, so this is reached again only
         # when the call is still refused after they connected, and then the step fails with the gateway's reason.
         app = str(wait.get("app") or "the app")
-        woke = park_external(
+        call.answers.signed_in = woke = call.answers.signed_in or park_external(
             call,
             event=str(wait["name"]),
             key=str(wait["key"]),
@@ -1998,8 +2000,8 @@ class Wrapper:
             except GraphInterrupt:
                 raise
             except Exception as e:
-                # The pass after a person's decision runs once, outside the retry loop: a failure ends the step on its
-                # row, as a review that cannot open does, so the run shows which step failed and why.
+                # A failure raised here ends the step on its row, as a review that cannot open does, so the run shows
+                # which step failed and why; one that can pass is tried again by the next pass.
                 detail = technical(e)
                 await self.journal.finish(woken, status="error", port=None, output=None, error=detail)
                 await self.ports.hooks.after_step(run_id, nid, "error")
