@@ -8,7 +8,7 @@ import getpass
 import sys
 from typing import Any
 
-from ops_ai import OpsAI, OpsError
+from ops_ai import Forbidden, OpsAI, OpsError
 
 from .common import client, emit, parser, payload, refuse, short, table, verb_options
 
@@ -148,7 +148,11 @@ def _tasks(ns: argparse.Namespace, ops: OpsAI) -> int:
         # standing one would confirm every step-up without the approver being asked: it is read from standard input
         # on request, and otherwise asked for, without echo, each time the write asks to confirm it is them.
         # Read once, so the calls before and after the password prompt name the same approval.
-        held = (ops.tasks.get(ns.task) or {}).get("approvalId")
+        # Someone who may decide a task may not be let read it: the decision is then sent with no name.
+        try:
+            held = (ops.tasks.get(ns.task) or {}).get("approvalId")
+        except Forbidden:
+            held = None
         if ns.password_stdin:
             return emit(
                 ns,

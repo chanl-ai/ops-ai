@@ -54,7 +54,7 @@ export function useThreadActions(threadId: string | undefined, thread: ReturnTyp
         // Allow for this chat; the resumed reply comes back with the thread.
         await widgetAction.mutateAsync({ threadId, messageId, widgetId, action: { ...action, approvalId: target.approvalId } });
         await thread.refetch();
-        toast.success(action.type === 'reject' ? 'Denied. Nothing was changed.' : action.forChat ? 'Allowed for the rest of this chat' : 'Allowed');
+        toast.success(action.type === 'reject' ? 'Denied. Nothing was changed.' : 'Allowed');
         return;
       }
       if (target?.kind === 'approval' && action.type !== 'submit') {
