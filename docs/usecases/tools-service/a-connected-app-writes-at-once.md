@@ -15,6 +15,7 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 | S3 | A tool the team turned off is refused with the app, the tool and where to turn it on | api | 6 | 6 |
 | S4 | The SDK shows the app's tools as the API does | sdk | 7 | 7 |
 | S5 | In chat, a member and an admin each get Allow / Deny before a write; Allow for this chat stops the asking there | ui | 8 | 8 |
+| S6 | A person pressing a button on an old card or task is told it was already decided, and what waits now stays waiting | ui | 9 | 9 |
 
 ## Steps
 
@@ -28,6 +29,7 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 | 6 | (api) Priya turns Close a record off; a run calls it | Refused TOOL_NOT_ADDED with the app, the tool's title and the app id |
 | 7 | (sdk) James reads the desk's page through the SDK | The same tools, all added, as the API answers |
 | 8 | (ui) James (member) and Priya (admin) ask the agent to close a record, at 1440 and 390 | An Allow / Deny card; Allow runs it; Allow for this chat runs the next one unasked; Deny runs nothing |
+| 9 | (ui) With the card decided or answered in another window: Send answer, Allow, Allow for this chat and Deny in chat (member and admin), Approve and Reject in Human Tasks, at 1440 and 390; a bulk Reject on Reviews at 1440 | Each says it was already decided or answered, and the newer card still waits; a run that no longer waits is said in those words |
 
 ## Layers
 
@@ -35,4 +37,4 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 |---|---|---|
 | api | `tools-service/scripts/test-uc-721-api.py` | see the latest run |
 | sdk | `tools-service/scripts/test-uc-721-sdk.py` | see the latest run |
-| ui | not written: the chat card is proven through the real routes in `services/agents-service/tests/api/test_ask_first_chat.py` | gap |
+| ui | `tools-service/scripts/test-uc-721-ui.mjs`; `UC721_OLD_CARDS=1` runs step 9 alone | step 8 is red: it looks for Approve inside the decision form, Human Tasks has it in the task bar |

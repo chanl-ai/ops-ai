@@ -7,6 +7,8 @@ import { AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, check, chromium, consoleSignIn,
 import { JAMES, MAYA, PASSWORD, PRIYA, as, openHeldChatWrite, until } from '../../lib/workflow_ui.mjs';
 import { specBody } from '../../lib/agent_save.mjs';
 
+// Step 9 alone (the old cards), without the walk of steps 2 to 8.
+const ONLY_OLD = !!process.env.UC721_OLD_CARDS;
 const SHOTS = evidenceDir('721', 'screens');
 mkdirSync(SHOTS, { recursive: true });
 const SAM = 's.adeyemi@harborpine.example';
@@ -65,28 +67,181 @@ await withUiStack(
     const browser = await chromium.launch();
     const errors = [];
     const failed = [];
-    const watch = (page, who) => {
-      page.on('console', (m) => m.type() === 'error' && errors.push(`${who} console: ${m.text().slice(0, 200)}`));
+    // Step 9's pages are refused on purpose, and the browser logs each refusal; any other error of theirs still counts.
+    const oldErrors = [];
+    const watch = (page, who, sink = errors, refused = sink === errors ? failed : []) => {
+      page.on('console', (m) => m.type() === 'error' && sink.push(`${who} console: ${m.text().slice(0, 200)}`));
       page.on('response', async (r) => {
         if (r.status() < 400) return;
-        failed.push(`${who} ${r.request().method()} ${r.status()} ${new URL(r.url()).pathname} ${FLAT(await r.text().catch(() => '')).slice(0, 240)}`);
+        refused.push(`${who} ${r.request().method()} ${r.status()} ${new URL(r.url()).pathname} ${FLAT(await r.text().catch(() => '')).slice(0, 240)}`);
       });
     };
     /** Signs `email` in at `size`, sends the write in a new chat, and returns the page and thread once the reply ends. */
-    async function ask(email, who, size) {
-      const page = await consoleSignIn(browser, consoleUrl, email, PASSWORD, errors);
+    async function ask(email, who, size, content = `call ${WRITE} ${JSON.stringify({ accountId: 'CHQ-2219' })}`, sink = errors) {
+      const page = await consoleSignIn(browser, consoleUrl, email, PASSWORD, sink);
       await page.setViewportSize({ width: size.width, height: size.height });
-      watch(page, `${who}@${size.name}`);
+      watch(page, `${who}@${size.name}`, sink);
       await page.goto(`${consoleUrl}/chat?agent=${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const box = page.getByRole('textbox', { name: /Message|Ask/ }).first();
       await box.waitFor({ timeout: 60_000 });
-      await box.fill(`call ${WRITE} ${JSON.stringify({ accountId: 'CHQ-2219' })}`);
+      await box.fill(content);
       await page.locator('button[aria-label="Send"]').first().click();
       await page.waitForURL(/\/chat\/[^/?#]+$/, { timeout: 60_000 }).catch(() => undefined);
       const thread = /\/chat\/([^/?#]+)/.exec(page.url())?.[1];
       return { page, thread };
     }
     const shot = (page, name) => page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: false });
+
+    // Step 9: what another window does while a page keeps showing the card it first drew.
+    const post = async (headers, path, body) => {
+      const send = () => fetch(`${agents}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+      let r = await send();
+      if (r.status === 401 && headers.renew) {
+        Object.assign(headers, await headers.renew());
+        r = await send();
+      }
+      const text = await r.text();
+      if (!r.ok) throw new Error(`POST ${path}: ${r.status} ${FLAT(text).slice(0, 200)}`);
+      return text;
+    };
+    let writes = 0;
+    const writeCall = () => `call ${WRITE} ${JSON.stringify({ accountId: `CHQ-${3000 + ++writes}` })}`;
+    const sendElsewhere = (headers, thread, content) => post(headers, `/v1/threads/${thread}/runs/stream`, { message: { content } });
+    const widgetsOf = async (headers, thread) => ((await call('GET', `${agents}/v1/threads/${thread}`, headers)).data?.messages ?? []).flatMap((m) => (m.widgets ?? []).map((w) => ({ ...w, messageId: m.id })));
+    const waitingCard = async (headers, thread) => (await widgetsOf(headers, thread)).filter((w) => w.kind === 'approval' && w.state === 'pending').at(-1);
+    let expectedRuns = 0;
+    const decideElsewhere = async (headers, thread, decision) => {
+      // The review's own name of what waits: a reviewer decides it without reading the asker's chat.
+      const { approvalId } = (await call('GET', `${agents}/reviews/${thread}`, headers)).data;
+      if (!approvalId) throw new Error(`nothing waits on ${thread}`);
+      await post(headers, `/reviews/${thread}/decision`, { decision, approvalId, reason: 'decided in another window' });
+      if (decision === 'approved') expectedRuns += 1;
+    };
+    /** A card newer than the one the page held still waits. The writes run are counted once, after every pass. */
+    const newerWaits = async (headers, thread, before) => {
+      const card = await waitingCard(headers, thread);
+      return { ok: !!card && card.approvalId !== before, card: card?.approvalId, before };
+    };
+    const told = async (page, text) => {
+      const toast = page.locator('[data-sonner-toast]').filter({ hasText: text }).first();
+      const shown = await toast.waitFor({ timeout: 20_000 }).then(() => true, () => false);
+      // Its slide in ends before any picture of it.
+      if (shown) await page.waitForTimeout(700);
+      return { shown, toasts: await page.locator('[data-sonner-toast]').allInnerTexts().then((t) => t.map(FLAT)), toast };
+    };
+    const toastsGone = (page) => page.locator('[data-sonner-toast]').first().waitFor({ state: 'hidden', timeout: 30_000 }).catch(() => undefined);
+    const QUESTION = { question: 'Which branch will sign?', fields: [{ key: 'branch', label: 'Branch', type: 'text', required: true }] };
+    const LATER = { ...QUESTION, question: 'Which branch will collect the papers?' };
+    const askQuestion = (q) => `call ask_person ${JSON.stringify(q)}`;
+    const sendAnswer = async (page, q) => {
+      const card = page.locator('section').filter({ hasText: q.question }).last();
+      await card.getByLabel('Branch', { exact: true }).fill('Camden');
+      await card.getByRole('button', { name: 'Send answer' }).click();
+      return card;
+    };
+
+    async function oldChatCards(email, who, size) {
+      const tag = `${who}-${size.name}`;
+      const H = await signedIn(email);
+      const { page, thread } = await ask(email, who, size, askQuestion(QUESTION), oldErrors);
+      await page.locator('section').filter({ hasText: QUESTION.question }).last().getByRole('button', { name: 'Send answer' }).waitFor({ timeout: 90_000 });
+      const question = (await widgetsOf(H, thread)).filter((w) => w.kind === 'form').at(-1);
+      await post(H, `/v1/chat/threads/${thread}/messages/${question.messageId}/widgets/${question.id}/actions`, { type: 'submit', values: { branch: 'Soho' } });
+      await sendElsewhere(H, thread, writeCall());
+      let held = (await waitingCard(H, thread))?.approvalId;
+      await sendAnswer(page, QUESTION);
+      let said = await told(page, 'This question was already answered.');
+      let state = await newerWaits(H, thread, question.approvalId);
+      check(`9 ${tag}: Send answer on an old question card says it was already answered, and the approval still waits`, said.shown && state.ok, { toasts: said.toasts, ...state });
+      // A page that was not told does not read the conversation again: the next press needs the card that waits.
+      if (!said.shown) await page.reload({ waitUntil: 'domcontentloaded' });
+      await toastsGone(page);
+
+      for (const [button, elsewhere, label] of [['ask-first-allow', 'rejected', 'Allow'], ['ask-first-allow-chat', 'rejected', 'Allow for this chat'], ['ask-first-deny', 'approved', 'Deny']]) {
+        const card = page.getByTestId('ask-first-card').last();
+        await card.getByTestId(button).waitFor({ timeout: 60_000 });
+        await decideElsewhere(H, thread, elsewhere);
+        await sendElsewhere(H, thread, writeCall());
+        await card.getByTestId(button).click();
+        said = await told(page, 'This approval was already decided.');
+        if (label === 'Allow') await shot(page, `old-card-${tag}`);
+        state = await newerWaits(H, thread, held);
+        check(`9 ${tag}: ${label} on an old card says it was already decided, and the newer one still waits`, said.shown && state.ok, { toasts: said.toasts, ...state });
+        held = state.card ?? held;
+        if (!said.shown) await page.reload({ waitUntil: 'domcontentloaded' });
+        await toastsGone(page);
+      }
+
+      // A run that stops waiting between the card being drawn and the press: the browser answers for the service.
+      await decideElsewhere(H, thread, 'rejected');
+      await sendElsewhere(H, thread, askQuestion(LATER));
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      const actions = /\/widgets\/[^/]+\/actions$|\/reviews\/[^/]+\/decision$/;
+      await page.route(actions, (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'run_not_waiting', message: 'This run is not waiting for a decision.' } }) }));
+      await sendAnswer(page, LATER);
+      said = await told(page, 'This run no longer waits.');
+      await shot(page, `no-longer-waits-${tag}`);
+      check(`10 ${tag}: a refused answer says in plain words that the run no longer waits`, said.shown, { toasts: said.toasts });
+      await page.unroute(actions);
+      await toastsGone(page);
+      const answered = await sendAnswer(page, LATER).then(() => until(async () => (await widgetsOf(H, thread)).filter((w) => w.kind === 'form').at(-1)?.state === 'submitted', 30));
+      check(`10 ${tag}: Send answer on the card that is still open answers the question`, !!answered, { toasts: await page.locator('[data-sonner-toast]').allInnerTexts() });
+      await page.context().close();
+    }
+
+    async function oldTasks(size) {
+      const tag = `reviewer-${size.name}`;
+      const H = await signedIn(JAMES);
+      const R = await signedIn(MAYA);
+      const { page: asker, thread } = await ask(JAMES, 'member', size, writeCall(), oldErrors);
+      await asker.getByTestId('approval-waiting-on').last().waitFor({ timeout: 90_000 });
+      await asker.context().close();
+      const page = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, oldErrors);
+      await page.setViewportSize({ width: size.width, height: size.height });
+      watch(page, tag, oldErrors);
+      let held;
+      for (const [button, elsewhere, label] of [['review-approve', 'rejected', 'Approve'], ['review-reject', 'approved', 'Reject']]) {
+        held = (await waitingCard(H, thread))?.approvalId;
+        await page.goto(`${consoleUrl}/work/tasks?review=${encodeURIComponent(thread)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await page.getByTestId(button).waitFor({ timeout: 60_000 });
+        await decideElsewhere(R, thread, elsewhere);
+        await sendElsewhere(H, thread, writeCall());
+        await page.getByTestId(button).click();
+        if (label === 'Reject') {
+          await page.locator('#decision-reason').fill('not this one');
+          await page.getByTestId(button).click();
+        }
+        const said = await told(page, /already decided|decided this task first/);
+        const state = await newerWaits(H, thread, held);
+        check(`9 ${tag}: ${label} on an old task says it was already decided, and the newer one still waits`, said.shown && state.ok, { toasts: said.toasts, ...state });
+        await toastsGone(page);
+      }
+      await page.context().close();
+      return thread;
+    }
+
+    async function oldList(thread, size) {
+      const tag = `reviewer-${size.name}`;
+      const H = await signedIn(JAMES);
+      const R = await signedIn(MAYA);
+      const page = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, oldErrors);
+      await page.setViewportSize({ width: size.width, height: size.height });
+      watch(page, tag, oldErrors);
+        const held = (await waitingCard(H, thread))?.approvalId;
+        await page.goto(`${consoleUrl}/govern/reviews`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        const row = page.getByRole('row').filter({ hasText: WRITE });
+        await row.first().getByRole('checkbox').click({ timeout: 60_000 });
+        await decideElsewhere(R, thread, 'approved');
+        await sendElsewhere(H, thread, writeCall());
+        await page.getByRole('button', { name: /^Reject/ }).last().click();
+        const dialog = page.getByRole('dialog');
+        await dialog.locator('#bulk-reason').fill('not this one');
+        await dialog.getByRole('button', { name: /^Reject/ }).click();
+        const said = await told(page, /already decided/);
+        const state = await newerWaits(H, thread, held);
+        check(`9 ${tag}: a bulk Reject on an old list skips the row as already decided, and the newer one still waits`, said.shown && state.ok, { toasts: said.toasts, ...state });
+      await page.context().close();
+    }
 
     try {
       const plan = [
@@ -97,7 +252,7 @@ await withUiStack(
       ];
       let expected = 0;
       let observed = false;
-      for (const step of plan) {
+      for (const step of ONLY_OLD ? [] : plan) {
         const tag = `${step.who}-${step.size.name}`;
         const { page, thread } = await ask(step.email, step.who, step.size);
         const card = page.getByTestId('ask-first-card').last();
@@ -141,6 +296,12 @@ await withUiStack(
         await page.context().close();
       }
 
+      expectedRuns = (await ran()).length;
+      // A member and an admin side by side, one width after the other.
+      for (const size of SIZES) await Promise.all([[JAMES, 'member'], [PRIYA, 'admin']].map(([email, who]) => oldChatCards(email, who, size)));
+      await until(async () => (await ran()).length >= expectedRuns, 60);
+      check('9 no write ran from any old chat card: only those the other window approved', (await ran()).length === expectedRuns, { runs: (await ran()).length, expectedRuns });
+
       // Ask a reviewer: the asker gets no decision; the reviewer decides in Human Tasks.
       const roles = (await call('GET', `${platform}/v1/roles`, P)).data;
       const list = Array.isArray(roles) ? roles : roles?.data ?? [];
@@ -148,7 +309,15 @@ await withUiStack(
       const sw = await put({ ask: true, answer: 'reviewer', reviewerRole, testAccountsNeverAsk: false });
       check('6 the admin switches to Ask a reviewer', sw.ok, { status: sw.status, reviewerRole, roles: list.map((r) => r.id ?? r.name) });
       await new Promise((r) => setTimeout(r, 35_000));
-      for (const size of SIZES) {
+      expectedRuns = (await ran()).length;
+      // The list is walked at 1440 only, while this walk's task is the one it holds.
+      await oldList(await oldTasks(SIZES[0]), SIZES[0]);
+      await oldTasks(SIZES[1]);
+      await until(async () => (await ran()).length >= expectedRuns, 60);
+      check('9 no write ran from any old task or list: only those the other window approved', (await ran()).length === expectedRuns, { runs: (await ran()).length, expectedRuns });
+      check('9 no page errors on the old pages but the refusals', oldErrors.every((e) => /status of 409/.test(e)), oldErrors.filter((e) => !/status of 409/.test(e)));
+      expected = (await ran()).length;
+      for (const size of ONLY_OLD ? [] : SIZES) {
         const { page, thread } = await ask(JAMES, 'member', size);
         const waiting = await page.getByTestId('approval-waiting-on').last().waitFor({ timeout: 90_000 }).then(() => true, () => false);
         await shot(page, `reviewer-asker-${size.name}`);

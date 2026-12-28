@@ -1325,6 +1325,7 @@ async def _answer(
     )
 
 
+# The console answers a question card here; a public route must exist before this one is removed.
 @router.post("/threads/{thread_id}/messages/{message_id}/widgets/{widget_id}/actions")
 async def widget_action(
     *, rt: Rt, me: Me, thread_id: str, message_id: str, widget_id: str, raw: Annotated[dict[str, Any], Body()]
