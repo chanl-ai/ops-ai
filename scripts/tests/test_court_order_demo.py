@@ -485,18 +485,21 @@ def test_a_password_the_mail_server_refuses_in_its_own_words_is_replaced(
     assert state.secrets == {SECRET: MAIL_PASSWORD}, capsys.readouterr().out
 
 
-def test_a_connected_mailbox_is_left_as_it_is_without_the_levy_story(
-    install: tuple[Install, dict[str, str]], capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(("stored", "works"), [(MAIL_PASSWORD, True), ("wrong-pw", False)], ids=["works", "refused"])
+def test_a_connected_mailbox_is_tested_and_left_as_it_is_without_the_levy_story(
+    install: tuple[Install, dict[str, str]], capsys: pytest.CaptureFixture[str], stored: str, works: bool
 ) -> None:
-    """Another server, paused, and a password the server refuses: `--no-levy` changes none of it."""
+    """Another server and paused: `--no-levy` changes none of it, and says so when the mailbox cannot be opened."""
     state, urls = install
-    state.secrets[SECRET] = "old-mailbox-pw"
+    state.secrets[SECRET] = stored
     connected = mailbox_at("mail.old.test:993", "mail.old.test:587") | {"paused": True}
     state.mailboxes = [dict(connected)]
     ensure_mailbox(urls, {"OPS_DEMO_MAILBOX_PASSWORD": MAIL_PASSWORD}, keep=True)
     out = capsys.readouterr().out
-    assert state.writes == [] and state.mailboxes == [connected], out
-    assert [line for line in said(out, "FOUND") if MAILBOX in line and "left as it is" in line], out
+    assert state.writes == [] and state.mailboxes == [connected] and state.secrets == {SECRET: stored}, out
+    failed = [line for line in said(out, "FAIL") if MAILBOX in line and "Channels > Email" in line]
+    assert (len(failed), len(sample_team.FAILED)) == ((0, 0) if works else (1, 1)), out
+    assert [line for line in said(out, "FOUND") if MAILBOX in line and "left as it is" in line] or not works, out
 
 
 def test_a_moved_and_resumed_mailbox_is_named_with_what_it_was(
