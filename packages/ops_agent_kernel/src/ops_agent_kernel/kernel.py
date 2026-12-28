@@ -226,8 +226,6 @@ class _TurnState:
     refused_searches: set[str] = field(default_factory=set[str])
     # Each searched base's answer settings by id, in search order, from the knowledge block and search_knowledge.
     kb_answers: dict[str, BaseAnswer] = field(default_factory=dict[str, BaseAnswer])
-    # What the model is told beside the knowledge block when none of its passages answers.
-    knowledge_note: str = ""
     # The model step whose knowledge search last failed or ran in part, 0 for the search before the first step; None
     # when no search did or a later step's search ran whole (TurnResult.search_unfinished).
     unfinished_at: int | None = None
@@ -1419,7 +1417,6 @@ async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> 
     found = await ports.knowledge.search(query, req.kb_ids)
     if isinstance(found, KnowledgeFound):
         state.kb_answers.update(found.answers)
-        state.knowledge_note = found.note
         state.searched(whole=not found.cut_short)
     return list(found)
 
@@ -2106,7 +2103,6 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 variables=req.variables,
                 attachments=req.attachments,
                 today=req.today,
-                knowledge_note=state.knowledge_note,
             )
             digest = ctx.digest
             history, system_prompt, user_prompt = ctx.history, ctx.system_prompt, ctx.user_prompt

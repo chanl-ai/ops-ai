@@ -17,7 +17,7 @@ from typing import Protocol, cast
 
 from ops_agent_kernel.ports import KnowledgeUnavailableError
 from ops_agent_kernel.types import BaseAnswer, KnowledgeFound, Passage
-from ops_contracts.knowledge_answer import NOTHING_ANSWERS, LaneSkipped, cut_short, search_note
+from ops_contracts.knowledge_answer import LaneSkipped, cut_short
 from ops_engine.ports import outside_call
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.errors import ApiError
@@ -27,13 +27,6 @@ from ops_service_kit.logging import get_logger
 from ..store.tenancy import current_tenant
 
 log = get_logger("ops_agents.knowledge")
-
-# Follows what the model is told of weak passages. Every message is searched, requests included, and a model told
-# that the bases hold no answer turns down a booking it has the tool for.
-_QUESTIONS_ONLY = (
-    " This is about questions only: when the message asks you to do something, do it with your tools as you would "
-    "without this note."
-)
 
 
 @dataclass(frozen=True)
@@ -98,11 +91,10 @@ class KbService:
         # Each base's answer settings, which the kernel applies to the answer written from these passages.
         answers = cast(dict[str, Json], found.get("answers") or {})
         skipped = cast(list[LaneSkipped], cast(Json, found.get("lanes") or {}).get("skipped") or [])
-        note = search_note(found.get("noAnswer") is True, skipped, listed=bool(passages))
-        # Every message is searched, so one no passage came near (a greeting) is not told that nothing answers it.
-        note = "" if note in ("", NOTHING_ANSWERS) else note + _QUESTIONS_ONLY
         rules = {k: BaseAnswer.of(a) for k, a in answers.items()}
-        return KnowledgeFound(passages, rules, note=note, cut_short=cut_short(row["reason"] for row in skipped))
+        # `noAnswer` is not passed on: every message is searched, and a model told that the matches are weak turns a
+        # request down. The bases' own answer rule decides what an uncited answer becomes.
+        return KnowledgeFound(passages, rules, cut_short=cut_short(row["reason"] for row in skipped))
 
 
 class NoKnowledgeService:

@@ -1,7 +1,5 @@
-"""What the model is told of the turn's own knowledge search, by failure mode: weak passages handed over with no word
-that they are weak; the model told never to answer from one that states the answer; a search which ran only in part said
-to hold no answer; a request to do something turned down for want of an answer; and any of it said of passages
-that do answer, or of a message no passage came near.
+"""The turn's own knowledge search hands the model its passages and no word on how well they match: every message is
+searched, a request too, and a model told that the matches are weak turned the request down or acted on an earlier one.
 kb-service is faked at its search route, so its reply is read by KbService and reaches the model through the turn."""
 
 from __future__ import annotations
@@ -22,11 +20,6 @@ from ops_service_kit.http import Json
 from tests.conftest import model_on
 
 ASK = "What does a wire cost?"
-WEAK = (
-    "The passages listed are weak matches for this question. Answer from one only if it states the answer; otherwise "
-    "say the knowledge bases do not hold it."
-)
-REQUESTS = "when the message asks you to do something, do it with your tools"
 SKIPPED = [{"lane": "meaning", "reason": "embedding_unavailable: provider_unavailable"}]
 
 
@@ -65,29 +58,10 @@ async def prompt_after(no_answer: bool, skipped: list[dict[str, str]], *, finds:
     return sent[0]
 
 
-@pytest.mark.parametrize(
-    ("no_answer", "skipped", "says"),
-    [
-        (True, [], [WEAK, REQUESTS]),
-        (True, SKIPPED, ["did not run", "only if it states the answer", REQUESTS]),
-        (False, SKIPPED, []),
-    ],
-    ids=["weak_passages", "weak_passages_of_a_partial_search", "a_passage_answers"],
-)
-async def test_the_model_is_told_after_the_passages_when_they_are_weak(
-    no_answer: bool, skipped: list[dict[str, str]], says: list[str]
+@pytest.mark.parametrize("skipped", [[], SKIPPED], ids=["whole_search", "partial_search"])
+async def test_a_search_with_only_weak_matches_adds_its_passages_and_nothing_else(
+    skipped: list[dict[str, str]],
 ) -> None:
-    prompt = await prompt_after(no_answer, skipped)
-    block, closing, after = prompt.partition("</knowledge>")
-    assert "Wires are sent the same day." in block and closing, prompt
-    note = after.removesuffix(ASK).strip()
-    assert after.endswith(ASK) and bool(note) is bool(says) and all(words in note for words in says), prompt
-    assert "Nothing in the knowledge bases answers" not in note and "do not answer from them" not in note, prompt
-
-
-async def test_with_no_passage_found_the_model_is_told_only_of_a_search_that_ran_in_part() -> None:
-    assert await prompt_after(True, [], finds=False) == ASK
-    partial = await prompt_after(True, SKIPPED, finds=False)
-    assert (
-        "did not run" in partial and REQUESTS in partial and "Nothing in the knowledge bases answers" not in partial
-    ), partial
+    block, closing, after = (await prompt_after(True, skipped)).partition("</knowledge>")
+    assert "Wires are sent the same day." in block and closing and after.strip() == ASK, after
+    assert await prompt_after(True, skipped, finds=False) == ASK
