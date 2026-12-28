@@ -38,7 +38,7 @@ the file by its number. The file is a two-page scan made by the script: no text 
 | 3 | Send "What does a replacement debit card cost?" | the reply cites the file (its file id) on page 2 |
 | 4 | Read the file's reading from documents-service | done, both pages read by `ocr` |
 
-In the console (ui layer), on a stack whose messages take 40 files (`OPS_CHAT_FILES_PER_MESSAGE`):
+In the console (ui layer), on a stack whose messages take 40 files (`OPS_CHAT_FILES_PER_MESSAGE`), and step 9 on one that sets no number:
 
 | # | Step | Expected |
 |---|---|---|
@@ -50,6 +50,7 @@ In the console (ui layer), on a stack whose messages take 40 files (`OPS_CHAT_FI
 | 6 | At 390 by 844 attach a folder of 40, remove one from the count above the box, and send | the box holds one count and Send is on the screen; the message goes out with 39 files |
 | 7 | Break the connection for every third upload of a folder of 9, then press Retry | the 6 that arrived stay, and the other 3 follow |
 | 8 | Open Attach while the number of files can't be read, drop a folder of 3 and one of 2, then press Try again | Choose a folder is off with a sentence why, and another says the folders wait. Once the number is read all 5 files are added |
+| 9 | On a stack that sets no number choose a folder of 60 papers and press Add | the first 50 by name are added and the other 10 named |
 
 ## Acceptance layers
 

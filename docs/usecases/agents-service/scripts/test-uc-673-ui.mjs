@@ -234,9 +234,17 @@ await withUiStack(async (consoleUrl) => {
       const waited = await button.isDisabled();
       const zone = await opened.locator('[role="button"][aria-label^="Drop files"]').boundingBox();
       const cdp = await context.newCDPSession(first);
-      for (const dir of [folder('Early', papers(3, '')), folder('Late', papers(2, ''))])
-        for (const type of ['dragEnter', 'dragOver', 'drop'])
-          await cdp.send('Input.dispatchDragEvent', { type, x: zone.x + zone.width / 2, y: zone.y + zone.height / 2, data: { items: [], files: [dir], dragOperationsMask: 1 } });
+      // The browser gives a drop up when the page is still drawing the one before, so each is made until it arrives.
+      await first.evaluate(() => {
+        window.drops = 0;
+        window.addEventListener('drop', () => (window.drops += 1), true);
+      });
+      for (const [n, dir] of [folder('Early', papers(3, '')), folder('Late', papers(2, ''))].entries())
+        for (let tries = 0; tries < 10 && (await first.evaluate(() => window.drops)) === n; tries++) {
+          for (const type of ['dragEnter', 'dragOver', 'drop'])
+            await cdp.send('Input.dispatchDragEvent', { type, x: zone.x + zone.width / 2, y: zone.y + zone.height / 2, data: { items: [], files: [dir], dragOperationsMask: 1 } });
+          await first.waitForFunction((had) => window.drops > had, n, { timeout: 500 }).catch(() => undefined);
+        }
       const held = await opened.getByText('are added as soon as it is known').waitFor({ timeout: 10_000 }).then(() => true, () => false);
       await first.unroute(limits);
       await retry.click();
@@ -251,5 +259,37 @@ await withUiStack(async (consoleUrl) => {
     await browser.close();
   }
 }, { agentsEnv: { OPS_CHAT_FILES_PER_MESSAGE: String(MAX) } });
+
+// The same dialog on a stack that sets no number.
+await withUiStack(async (consoleUrl) => {
+  const browser = await chromium.launch();
+  const UNSET = '9 where no number is set the dialog takes 50 files of a folder of 60 and names the other 10';
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    await page.addInitScript(() => sessionStorage.setItem('ops-team', 'team_ops'));
+    const agent = (await api('/chat/agents')).data[0].id;
+    const tid = (await api('/chat/threads', { method: 'POST', body: JSON.stringify({ agentId: agent, kbIds: [] }) })).data.id;
+    await page.goto(`${consoleUrl}/chat/${tid}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+    await page.getByTestId('chat-attach').click({ timeout: 120_000 });
+    const dialog = page.getByRole('dialog');
+    await dialog.locator('[data-testid="add-documents-upload-folder"]:not([disabled])').waitFor({ state: 'attached', timeout: 30_000 });
+    await dialog.getByTestId('add-documents-upload-folder').setInputFiles(folder('Many', papers(60, '')));
+    await dialog.locator('[data-phase="ready"]').nth(49).waitFor({ timeout: 60_000 });
+    const leftOut = dialog.getByTestId('add-documents-upload-left-out');
+    await leftOut.getByRole('button').click();
+    const named = await leftOut.getByRole('listitem').count();
+    const rows = await dialog.locator('[data-phase]').count();
+    const add = page.getByTestId('add-documents-submit');
+    const label = await add.innerText();
+    await add.click();
+    const kept = await page.getByTestId('chat-attached-files').filter({ hasText: '50 files' }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
+    check(UNSET, rows === 50 && named === 10 && label === 'Add 50 files' && kept, { rows, named, label, kept });
+  } catch (e) {
+    check(UNSET, false, String(e).slice(0, 400));
+  } finally {
+    rmSync(disk, { recursive: true, force: true });
+    await browser.close();
+  }
+});
 
 finish();
