@@ -299,8 +299,12 @@ checkout_version() {
 compose_at_tag() { OPS_IMAGE_PREFIX=$PREFIX OPS_IMAGE_TAG=$TAG compose "$@"; }
 
 # Every image this install needs, one per line: what the compose files name for its database, model and profiles.
+# No list, or an empty one, is a failure said here: `set -e` does not count inside `$(images_needed) || die`.
 images_needed() {
-  compose_at_tag config --images | sort -u
+  local images
+  images=$(compose_at_tag config --images) || return 1
+  [ -n "$images" ] || return 1
+  printf '%s\n' "$images" | sort -u
   if [ "$DB_MODE" = dba ]; then say "$PREFIX/db-scripts:$TAG"; fi
 }
 

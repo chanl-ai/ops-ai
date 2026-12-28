@@ -60,6 +60,8 @@ def compose(rest):
             if "image" in service and (not service.get("profiles") or set(service["profiles"]) & set(profiles)):
                 images[name] = fill(service["image"])
     verb, rest = rest[0], rest[1:]
+    if verb == "config" and "--images" in rest and "FAKE_LIST" in os.environ:
+        sys.exit(os.environ["FAKE_LIST"] or 0)
     if verb == "config":
         print("\n".join(images if "--services" in rest else images.values()))
     elif verb == "pull":
@@ -211,6 +213,21 @@ def test_an_offline_file_without_an_image_is_named_before_anything_starts(machin
     assert run.returncode != 0
     assert "ops-ai/runner:1.2.3" in run.stderr
     assert machine.images("started") == set()
+
+
+@pytest.mark.parametrize("way", ["--build", "--offline"])
+@pytest.mark.parametrize("answer", ["yaml: line 3: could not read the file", ""], ids=["an error", "an empty list"])
+def test_an_install_that_cannot_list_its_images_starts_nothing(
+    machine: Machine, tmp_path: Path, way: str, answer: str
+) -> None:
+    images = tmp_path / "images.tar.gz"
+    images.write_text("".join(f"ops-ai/{t}:1.2.3\n" for t in release_images()))
+    source = ["--build", "--version", "1.2.3"] if way == "--build" else ["--offline", str(images)]
+    run = machine.install(*source, "--yes", FAKE_LIST=answer)
+    assert run.returncode != 0
+    assert "docker compose could not list the images" in run.stderr
+    assert machine.images("started") == set()
+    assert way == "--offline" or machine.images("present") == set()
 
 
 def test_a_rerun_starts_a_runner_that_is_down(machine: Machine) -> None:
