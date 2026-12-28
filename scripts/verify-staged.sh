@@ -86,11 +86,12 @@ mapfile -t present < <(GIT_INDEX_FILE="$index" git -C "$root" diff --cached --na
 touches() { [ "${#staged[@]}" -gt 0 ] && grep -qE "$1" <<<"$(printf '%s\n' "${staged[@]}")"; }
 # The client guide page is built from docs/guide/ and committed after the text, and CI compares the two (guide-page). The
 # author reads it here, since most trees have no node packages to compare with.
-if ! touches '^docs/deploy/client-install-guide\.html$'; then
-  # Its pages are the index, the sections the index numbers, and the page linked in the paragraph after an include marker.
+if [ -f docs/guide/README.md ] && ! touches '^docs/deploy/client-install-guide\.html$'; then
+  # Its pages are the index, the sections the index numbers, and the page linked in the first line with text after an
+  # include marker (readSection in scripts/docs/build_guide.mjs).
   guide_pages="docs/guide/README.md
 $(sed -nE 's|^[0-9]+\. \[[^]]+\]\(([a-z0-9-]+\.md)\).*|docs/guide/\1|p' docs/guide/README.md)
-$(awk 'FNR == 1 || /^$/ { on = 0 } on { print } /<!-- guide: include / { on = 1 }' docs/guide/*.md | sed -nE 's|.*\]\(\.\./([a-z0-9/-]+\.md)[)#].*|docs/\1|p')"
+$(awk 'FNR == 1 { on = 0 } on && NF { print; on = 0 } /<!-- guide: include / { on = 1 }' docs/guide/*.md | sed -nE 's|.*\]\(\.\./([a-z0-9/-]+\.md)[)#].*|docs/\1|p')"
   for f in "${staged[@]}"; do
     grep -qxF -- "$f" <<<"$guide_pages" || continue
     echo "verify-staged: $f is part of the client guide page; build it with node scripts/docs/build_guide.mjs and commit it too, or CI's guide-page check fails"
