@@ -21,6 +21,9 @@ Rules (each finding is `<rule> <where>: <detail>`):
   draft         CI and the nightly leave out a row marked draft (ci_usecases.NOT_RUN; `make usecase-test` still runs
                 it), so one with a layer script, or a page with code tabs for a layer it lists, is set current. The rows that wait are listed in the baseline; `--commits`
                 reads its history, where a `draft` row added needs a maintainer's review.
+  deployed-only CI and the nightly leave out a row marked deployed-only as well, so the mark names an issue
+                (`deployed-only #12`) and every script of such a row is a
+                Node script that refuses to start without STG_ORIGIN (requireStagingOrigin) before it does anything.
 
 Findings listed in scripts/usecase-lint-baseline.txt (`<rule> <where>: <reason>`) are tolerated; the file only shrinks:
 an entry that no longer fails is an error, so it is deleted when the fault is fixed.
@@ -44,6 +47,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docs" / "usecases" / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import baseline_history
+from ci_usecases import DEPLOYED_ONLY
 from deployed_guard import MODEL_ROUTE, mark_layers
 
 USECASES = "docs/usecases"
@@ -229,6 +233,20 @@ def page_paths(root: Path) -> list[Path]:
 SCAFFOLD_STUB = re.compile(r"""check\(\s*["']1 script written["'],\s*False\b""")
 
 
+# A call at a script's top level, ahead of everything that waits or starts a browser.
+DEPLOYED_GUARD = re.compile(r"^(?:const \w+ = )?requireStagingOrigin\(", re.MULTILINE)
+WORK = re.compile(r"^(?!\s*//).*?(?:\bawait\b|\.launch\()", re.MULTILINE)
+
+
+# The mark names the issue that keeps the row's owner: `deployed-only #770`.
+DEPLOYED_MARK = re.compile(rf"(?:^|\s){DEPLOYED_ONLY} #\d+(?:\s|$)")
+
+
+def refuses_first(script: str) -> bool:
+    guard = DEPLOYED_GUARD.search(script)
+    return guard is not None and WORK.search(script[: guard.start()]) is None
+
+
 def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -> tuple[list[Finding], dict[str, int]]:
     found: list[Finding] = []
     stats = {"pages": 0, "legacy_pages": 0, "scripts": 0}
@@ -238,6 +256,7 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
     could_run: dict[str, str] = {}  # id -> one file a run would take, were the row not draft
     seen: dict[str, str] = {}
     area_ids: set[str] = set()
+    guarded: dict[str, bool] = {}  # id -> every script of it refuses without a deployed origin
 
     for page in page_paths(root):
         rel = page.relative_to(root).as_posix()
@@ -373,6 +392,7 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
         stats["scripts"] += 1
         could_run[uc] = script.relative_to(root).as_posix()
         text = script.read_text()
+        guarded[uc] = guarded.get(uc, True) and refuses_first(text)
         res = python_checks(text) if ext == "py" else js_checks(text)
         rel = script.relative_to(root).as_posix()
         if res is None:
@@ -394,6 +414,20 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
     for uc, row in sorted(registry.items()):
         if uc not in covered and not row.get("status", "").startswith(("retired", "deleted", "superseded")):
             found.append(Finding("check", uc, "no script or page names a check that can fail"))
+        status = row.get("status", "").lower()
+        if DEPLOYED_ONLY in status.split() and not DEPLOYED_MARK.search(status):
+            found.append(
+                Finding(DEPLOYED_ONLY, uc, f"the mark names no issue that keeps an owner; write `{DEPLOYED_ONLY} #<n>`")
+            )
+        if DEPLOYED_ONLY in status.split() and not guarded.get(uc):
+            found.append(
+                Finding(
+                    DEPLOYED_ONLY,
+                    uc,
+                    "marked deployed-only, so CI and the nightly leave it out, yet not every script of it refuses "
+                    "first to start without STG_ORIGIN (requireStagingOrigin, at a Node script's top level)",
+                )
+            )
         if "draft" in row.get("status", "").lower().split() and uc in could_run:
             found.append(
                 Finding(
