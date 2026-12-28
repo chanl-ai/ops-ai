@@ -1,5 +1,6 @@
 """Approval policies for an agent's changes to an app, through the policy routes, by failure mode: a new team asking
-before anyone switched it on, or a switch saved without who answers; a reviewer answer nobody can give; the old keys
+before anyone switched it on, or a switch saved without who answers; a reviewer answer nobody can give, or one saved
+earlier that stops every other app's answer from being saved; the old keys
 (toolWritesNeedApproval, appWritesNeedApproval, appsChangeWithoutAsking) drifting from the new ones during the release
 they stay readable; a builder loosening an app below the team; and a team moved to the new default keeping an old
 policy it never chose, or losing one a person saved."""
@@ -22,6 +23,7 @@ from .test_role_migration import _rows, _run  # pyright: ignore[reportPrivateUsa
 
 SALESFORCE = "plugin:opsai.salesforce"
 ZENDESK = "plugin:opsai.zendesk"
+GITHUB = "plugin:opsai.github"
 
 
 async def put(signin: SignInRig, key: str, value: Any, who: dict[str, str]) -> Any:
@@ -65,6 +67,25 @@ async def test_a_reviewer_answer_needs_a_role_that_can_approve(signin: SignInRig
         (400, "role_cannot_approve"),
         (400, "reviewer_role_unknown"),
     ], (none.text, cannot.text, nobody.text)
+
+
+async def test_an_apps_answer_is_saved_while_another_apps_reviewer_role_is_missing(signin: SignInRig) -> None:
+    team, admin = signin.admin["X-Team-Id"], signin.admin
+    # An entry saved under the old key names no role, and a role can be deleted after an entry names it.
+    assert (await put(signin, "appWritesNeedApproval", [ZENDESK], admin)).status_code == 200
+    cells = [{"area": "reviews", "action": "decide", "scope": "all"}]
+    made = await signin.public.post("/v1/roles", json={"name": "Desk", "permissions": cells}, headers=admin)
+    role = made.json()["data"]["id"]
+    held = (await get(signin, "appChangesByApp", admin))[team]
+    held |= {GITHUB: {"answer": "reviewer", "reviewerRole": role}}
+    named = await put(signin, "appChangesByApp", held, admin)
+    gone = await signin.public.delete(f"/v1/roles/{role}", headers=admin)
+    assert (named.status_code, gone.status_code) == (200, 204), (named.text, gone.text)
+    other = await put(signin, "appChangesByApp", held | {SALESFORCE: {"answer": "person"}}, admin)
+    assert other.status_code == 200, other.text
+    bare = await put(signin, "appChangesByApp", held | {SALESFORCE: {"answer": "reviewer"}}, admin)
+    moved = await put(signin, "appChangesByApp", held | {SALESFORCE: held[GITHUB]}, admin)
+    assert [r.json()["error"]["code"] for r in (bare, moved)] == ["reviewer_role_required", "reviewer_role_unknown"]
 
 
 async def test_the_old_keys_read_what_the_new_ones_say_and_their_writes_land_in_the_new_ones(signin: SignInRig) -> None:

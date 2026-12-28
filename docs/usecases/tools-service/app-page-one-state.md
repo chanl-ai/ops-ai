@@ -42,7 +42,7 @@ Status: current. Id: `uc-674`. Service: `tools-service` with platform-service. L
 | 9 | Ravi (viewer) opens Mine and GitHub's page | His GitHub card reads Not set up for your team yet with Ask an admin and nothing else; the page has no Settings tab |
 | 10 | Priya and Ravi open the chat picker and Mine; Nadia opens GitHub; Priya and Ravi open the missing plugin's Resources | Priya's GitHub row offers Set up, Ravi's says ask an admin; Ravi's Mine names someone who manages Operations' apps in Operations (James Richardson or Priya Shah), never an admin of every team; Nadia's header and account row read her own Needs sign-in, with no team login named; the Resources tab says it isn't installed with no failed call, and only Priya reads how apps are installed |
 | 11 | Ravi and Priya open the chat picker at 1440 and at 390 wide | Every row's app name is shown whole, none cut short; Ravi's rows at 1440 include one that says ask an admin, with that line under the name |
-| 12 | Priya, whose team has saved no approval setting, opens Salesforce's Tools, turns Ask before changes on, then off; with the team set to Ask the person, she opens GitHub's Tools and adds GitHub to Approvals › By app | Off at first; on saves Ask the person for Salesforce and shows on after a reload; off saves Don't ask and shows off; GitHub's switch is on, and it starts at Ask the person in By app |
+| 12 | Priya, whose team has saved no approval setting, opens Salesforce's Tools, turns Ask before changes on, then off; with the team set to Ask the person, she opens GitHub's Tools and adds GitHub to Approvals › By app | Off at first; on saves Ask the person for Salesforce and shows on after a reload; off saves Don't ask and shows off; GitHub's switch is on, and it starts at Ask the person in By app. With a reviewer and no role on the team, turning Salesforce's switch on makes it follow the team; with a minimum set by the Security team, the switch is locked and says so |
 | 7 | Ravi (viewer) and Priya (admin) open Salesforce's Accounts; Priya then presses a config's account count on Auth configs | Ravi: no Auth configs tab, no Auth config column, no config named; Priya: the Auth configs tab, no Auth config column on the plain list, and the column on the list her count opens |
 
 ## Acceptance layers
@@ -61,7 +61,8 @@ Step 11 fails while the picker keeps the ask-an-admin line beside the name above
 the same fixed width at every screen width, so at 1440 a member's names were cut to a letter or two.
 
 Step 12 fails when the switch reads anything but the answer a call would get, when a press saves no answer for the
-app, or when an added app starts at a fixed answer instead of the team's.
+app, or when an added app starts at a fixed answer instead of the team's. 12b fails when the switch copies a reviewer
+that has no role, and 12c when a locked switch gives only the app's own setting as its source.
 
 Step 7 fails with the Auth config column shown on every admin's Accounts list (the column's `config` gate removed
 from `app-accounts-tab.tsx`): the plain list then counts one Auth config column where it should count none.
