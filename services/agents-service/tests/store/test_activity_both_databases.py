@@ -2,8 +2,9 @@
 as the page calls it. By failure mode: a run's start row (`payload` is `null`) next to the decisions the list reads
 out of the same column; the same rows under a status filter; a chat's events without data or with only text next to
 the tool calls the list reads out of the same column; the activity of one case, which keeps the runs and chats linked
-to it; an email and a form, which name their channel by the text after the source's prefix. Each fails when the
-database refuses the query, or reads a path out of such a value before it keeps the rows the list is about. On
+to it; an email and a form, which name their channel by the text after the source's prefix; a full page of
+workflow tool calls with what each one sent; threads whose chat or hidden flag is missing, true or false. Each fails
+when the database refuses the query, or reads a path out of such a value before it keeps the rows the list is about. On
 PostgreSQL and SQL Server.
 
 There are a few hundred rows of each kind, so that the database has a choice of plan; a pass holds for the plan it
@@ -31,7 +32,8 @@ from ops_agents.store.graphs import graph_threads
 from ops_agents.store.mailboxes import mailboxes
 from ops_agents.store.tenancy import current_tenant, tenant_tx
 from ops_agents.store.trigger_events import trigger_events
-from ops_engine.store.tables import ENGINE_BUILD, engine_definitions, engine_runs, engine_work
+from ops_engine.store.tables import ENGINE_BUILD, engine_definitions, engine_runs, engine_steps, engine_work
+from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
@@ -342,4 +344,84 @@ async def test_an_email_and_a_form_name_their_channel(engine: AsyncEngine, tenan
     assert {(r.kind, r.source_id, r.source_name) for r in found.rows} == {
         ("email", f"{tenant}_box", "Disputes"),
         ("form", form_id, "Dispute a charge"),
+    }
+
+
+async def test_a_full_page_of_workflow_tool_calls_says_what_each_sent(engine: AsyncEngine, tenant: str) -> None:
+    run_id = (await _runs_with_a_decision(engine, tenant))[0]
+    async with tenant_tx(engine) as c:
+        await c.execute(
+            engine_steps.insert(),
+            [
+                {
+                    "tenant_id": tenant,
+                    "run_id": run_id,
+                    "node_id": f"send_{i // 2}",
+                    "iteration": 0,
+                    "attempt": i % 2 + 1,
+                    "status": "ok",
+                    "effects": "write",
+                    "key": f"{run_id}:{i}",
+                    "input": {"operation": "crm.note", "input": {"n": i}},
+                    "started_at": AT,
+                    "node_type": "ops.action.tool",
+                }
+                for i in range(100)
+            ],
+        )
+    found = await _page(engine, kinds=("tool_call",))
+    called = await Activity(engine).calls([r.model_dump() for r in found.rows])
+    assert called == {
+        f"{run_id}:send_{i // 2}:0:{i % 2 + 1}": {"tool": "crm.note", "input": {"n": i}} for i in range(100)
+    }
+
+
+async def test_a_flag_that_is_false_reads_as_one_that_is_missing(engine: AsyncEngine, tenant: str) -> None:
+    flags: dict[str, Json] = {
+        "run": {},
+        "run_not_a_chat": {"chat": False},
+        "chat": {"chat": True},
+        "chat_not_hidden": {"chat": True, "hidden": False},
+        "chat_hidden": {"chat": True, "hidden": True},
+    }
+    async with tenant_tx(engine) as c:
+        await c.execute(
+            graph_threads.insert(),
+            [
+                {
+                    "id": f"{tenant}_{name}",
+                    "graph": "agent_wrapper",
+                    "meta": {"ownerEmail": VERA, **meta},
+                    "team_id": TEAM,
+                    "owner": VERA,
+                    "created_at": AT,
+                    "updated_at": AT,
+                    "status": "idle",
+                }
+                for name, meta in flags.items()
+            ],
+        )
+        await c.execute(
+            thread_events.insert(),
+            [
+                {
+                    "id": f"{tenant}_{name}_called",
+                    "thread_id": f"{tenant}_{name}",
+                    "seq": 1,
+                    "type": "tool_end",
+                    "at": AT,
+                    "data": {"tool": "crm.lookup", "status": "ok", "input": {}},
+                    "team_id": TEAM,
+                }
+                for name in ("run", "run_not_a_chat")
+            ],
+        )
+    found = await _page(engine)
+    assert {(r.kind, (r.ref_id or "").removeprefix(f"{tenant}_")) for r in found.rows} == {
+        ("agent_run", "run"),
+        ("agent_run", "run_not_a_chat"),
+        ("chat", "chat"),
+        ("chat", "chat_not_hidden"),
+        ("tool_call", "run"),
+        ("tool_call", "run_not_a_chat"),
     }
