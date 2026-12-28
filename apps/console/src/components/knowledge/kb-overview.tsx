@@ -55,7 +55,7 @@ export function KbOverview({
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <StatTile label="Documents" value={count(kb.stats.documents)} hint={plural(kb.sources.length, 'source')} href={tabHref('sources')} />
+        <StatTile label="Documents" value={count(kb.stats.documents)} hint={plural(kb.syncedSources, 'synced source')} href={tabHref('documents')} />
         {/* No per-document figure: `stats.documents` counts failed documents too, and the reply holds no count of the indexed ones. */}
         <StatTile label="Chunks" value={count(kb.stats.chunks)} hint={kb.stats.chunks ? undefined : 'Nothing indexed'} />
         <EmbeddingTile embedding={kb.embedding} />
@@ -67,7 +67,7 @@ export function KbOverview({
       <div className="grid gap-4 lg:grid-cols-2">
         <Section
           title="Sources"
-          description="What this knowledge base reads"
+          description="What keeps this knowledge base up to date"
           actions={
             <Button asChild variant="ghost" size="sm" className="h-7">
               <Link href={tabHref('sources')}>
@@ -78,7 +78,7 @@ export function KbOverview({
           flush
         >
           <Rows>
-            {kb.attached.map((l) => (
+            {kb.attached.filter((l) => l.source.feed === 'synced').map((l) => (
               <Row
                 key={l.sourceId}
                 href={`/data/sources/${l.sourceId}`}
@@ -88,7 +88,7 @@ export function KbOverview({
                 trailing={<SourceHealthText health={l.source.health} failed={l.source.itemsFailed} />}
               />
             ))}
-            {kb.attached.length === 0 && <li className="px-4 py-6 text-sm text-muted-foreground">This knowledge base reads no sources. Attach one on the Sources tab.</li>}
+            {kb.syncedSources === 0 && <li className="px-4 py-6 text-sm text-muted-foreground">Nothing keeps this knowledge base up to date yet. Uploaded files and typed pages are listed on the Documents tab.</li>}
           </Rows>
         </Section>
 

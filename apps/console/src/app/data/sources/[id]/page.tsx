@@ -42,8 +42,8 @@ import { appPageHref } from '@/lib/app-links';
 
 /** Lower-cases a label for use inside a sentence, leaving acronyms such as FAQ alone. */
 const midSentence = (l: string) => (/^[A-Z]{2}/.test(l) ? l : l.charAt(0).toLowerCase() + l.slice(1));
-/** Where a source belongs: the Sources tab of the one knowledge base that reads it, else the list of knowledge bases. */
-const sourceHome = (s?: { readers: { id: string }[] }) => (s?.readers.length === 1 ? `/data/knowledge/${s.readers[0]!.id}?tab=sources` : '/data/knowledge');
+/** Where a source belongs: the tab that lists it in the one knowledge base that reads it, else the list of knowledge bases. */
+const sourceHome = (s?: { feed: 'uploaded' | 'synced'; readers: { id: string }[] }) => (s?.readers.length === 1 ? `/data/knowledge/${s.readers[0]!.id}?tab=${s.feed === 'synced' ? 'sources' : 'documents'}` : '/data/knowledge');
 
 const TABS = ['overview', 'items', 'history', 'settings'] as const;
 type Tab = (typeof TABS)[number];

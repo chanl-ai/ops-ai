@@ -130,9 +130,9 @@ export function toastAdded(a: Added, action?: { label: string; onClick: () => vo
 }
 
 /**
- * What the bases list says and opens once New knowledge base answers: the message, the tab the base opens on, and
- * how many of its files could not be read (for Try again). Files that were refused are said, and Documents opens.
+ * What the bases list says once New knowledge base answers: the message, files that were refused included, and how
+ * many of its files could not be read (for Try again).
  */
-export function baseCreated(r: { kb: { name: string }; added?: { files: readonly unknown[]; run: FilesRun }; addError?: string }): { added: Added; tab: 'documents' | 'sources'; failed: number } {
-  return { added: { what: 'base', name: r.kb.name, files: r.added && { added: r.added.files.length, notAdded: [], run: r.added.run }, addError: r.addError }, tab: r.added || r.addError ? 'documents' : 'sources', failed: r.added?.run.counts.failed ?? 0 };
+export function baseCreated(r: { kb: { name: string }; added?: { files: readonly unknown[]; run: FilesRun }; addError?: string }): { added: Added; failed: number } {
+  return { added: { what: 'base', name: r.kb.name, files: r.added && { added: r.added.files.length, notAdded: [], run: r.added.run }, addError: r.addError }, failed: r.added?.run.counts.failed ?? 0 };
 }

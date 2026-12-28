@@ -305,7 +305,7 @@ export default function KnowledgeBasesPage() {
           // Files that were refused or could not be read are said, never dropped: the base opens on Documents.
           const failed = said.failed ? { label: 'Try again', onClick: () => toastSync(retry.mutateAsync(made.kb.id), 'Retrying failed documents…', 'Couldn’t retry') } : undefined;
           toastAdded(said.added, made.addError ? { label: 'Try again', onClick: () => void addAgain(made.kb, fileIds, names) } : failed);
-          router.push(`/data/knowledge/${made.kb.id}?tab=${said.tab}`);
+          router.push(`/data/knowledge/${made.kb.id}?tab=documents`);
         }}
       />
 

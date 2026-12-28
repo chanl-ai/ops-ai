@@ -78,13 +78,11 @@ test('a base made with 51 files, one more than one request adds: it is made, the
     },
   };
   const said = baseCreated(await createBaseWithFiles(kbs, {}, Array.from({ length: 51 }, (_, n) => `file_${n}`)));
-  assert.equal(said.tab, 'documents');
   assert.deepEqual(addMessage(said.added), { tone: 'warning', title: 'Created Fees', description: 'Its files were not added: At most 50 files can be added at once. Add them again on the Documents tab.' });
 });
 
-test('a base made with files that were read opens Documents and counts the ones that failed, for Try again', async () => {
+test('a base made with files that were read counts the ones that failed, for Try again', async () => {
   const read = { ...run('partial', { upserted: 1, failed: 1 }), errors: [{ itemTitle: 'broken.pdf' }] };
   const said = baseCreated({ kb: { name: 'Fees' }, added: { files: ['a', 'b'], run: read } });
-  assert.deepEqual([said.tab, said.failed], ['documents', 1]);
-  assert.equal(baseCreated({ kb: { name: 'Fees' } }).tab, 'sources');
+  assert.equal(said.failed, 1);
 });

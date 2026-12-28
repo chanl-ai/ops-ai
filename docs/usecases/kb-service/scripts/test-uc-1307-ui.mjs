@@ -139,12 +139,12 @@ await withUiStack(
       await shootBothWidths(page, 'knowledge', 'uc-1307-agent-tab', async () => page.waitForTimeout(400));
       await page.setViewportSize({ width: 1440, height: 900 });
 
-      // 5 A base with nothing indexed says so, with a link to its Sources tab; the question and Run are off.
+      // 5 A base with nothing indexed says so, with a link to its Documents tab; the question and Run are off.
       await openTest(page, empty.id);
       const said = await drawn(page.getByTestId('pg-nothing-indexed').getByText('Nothing to search yet'));
-      const link = await page.getByTestId('pg-nothing-indexed').getByRole('link', { name: 'Open Sources' }).getAttribute('href').catch(() => null);
+      const link = await page.getByTestId('pg-nothing-indexed').getByRole('link', { name: 'Open Documents' }).getAttribute('href').catch(() => null);
       const off = (await page.locator('#pg-question').isDisabled()) && (await page.getByTestId('pg-ask').isDisabled());
-      check('5 an empty base says nothing can be searched yet, links to Sources and takes no question', said && /tab=sources/.test(link ?? '') && off, { said, link, off });
+      check('5 an empty base says nothing can be searched yet, links to Documents and takes no question', said && /tab=documents/.test(link ?? '') && off, { said, link, off });
       await shootBothWidths(page, 'knowledge', 'uc-1307-nothing-indexed', async () => page.waitForTimeout(400));
       await page.setViewportSize({ width: 1440, height: 900 });
 

@@ -172,8 +172,8 @@ function TestPanel({ kb, initial = '', canSave, narrowing }: { kb: KnowledgeBase
           <EmptyState
             icon={Database}
             title="Nothing to search yet"
-            description={`No document of ${kb.name} has been read. Sync a source, or add documents, on its Sources tab.`}
-            action={{ label: 'Open Sources', href: `/data/knowledge/${kb.id}?tab=sources` }}
+            description={`No document of ${kb.name} has been read. Add documents or connect a source on its Documents tab.`}
+            action={{ label: 'Open Documents', href: `/data/knowledge/${kb.id}?tab=documents` }}
           />
         </div>
       </div>

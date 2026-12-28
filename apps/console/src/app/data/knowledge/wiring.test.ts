@@ -15,7 +15,6 @@ test('the bases list says what became of a new base’s files through the one me
   const page = read('app', 'data', 'knowledge', 'page.tsx');
   assert.match(page, /const said = baseCreated\(made\);/);
   assert.match(page, /toastAdded\(said\.added,/);
-  assert.match(page, /\?tab=\$\{said\.tab\}/);
   assert.doesNotMatch(page, /toast\.success\(`Created /);
 });
 
