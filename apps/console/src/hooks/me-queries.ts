@@ -175,16 +175,16 @@ export function useCanInTeam(area: string, action: string): boolean | undefined 
  * Whether the person may open a nav page with these needs (lib/nav.ts): true for a page that needs nothing, undefined
  * while permissions load. The sidebar, the title switcher and search all read it, so none offers a page that refuses.
  */
-export function useNavAllows(): (needs?: NavGate, shared?: boolean) => boolean | undefined {
+export function useNavAllows(): (needs?: NavGate) => boolean | undefined {
   const can = useCanCheck();
   const flag = useFlagStates();
-  return (needs, shared = false) => {
+  return (needs) => {
     if (!needs) return true;
     if ('flag' in needs) {
       const state = flag(needs.flag);
       return state === 'loading' ? undefined : state === 'on';
     }
-    return can(needs.area, needs.action, needs.everyTeam, shared);
+    return can(needs.area, needs.action, needs.everyTeam);
   };
 }
 
@@ -222,15 +222,15 @@ export function useCanCheck(): (area: string, action: string, everyTeam?: boolea
  * The person's teams in which they hold `area.action`: `'all'` when a workspace role grants it in every team,
  * undefined while permissions load. A list that spans teams shows only these, and a team picker offers only these.
  */
-export function useTeamsAllowing(area: string, action: string, shared = false): string[] | 'all' | undefined {
+export function useTeamsAllowing(area: string, action: string): string[] | 'all' | undefined {
   const { team, teamId } = useTeam();
   const perms = useMyPermissions();
-  const here = useCanCheck()(area, action, false, shared);
+  const here = useCanCheck()(area, action);
   // Without per-team permissions only the current team's answer is known.
   if (!api.teams.me) return here === undefined ? undefined : here ? [team?.id ?? teamId] : [];
   if (!perms.data) return undefined;
-  if (holds(perms.data.workspace, area, action, shared)) return 'all';
-  return perms.data.teams.filter((t) => holds(t.permissions, area, action, shared)).map((t) => t.teamId);
+  if (holds(perms.data.workspace, area, action)) return 'all';
+  return perms.data.teams.filter((t) => holds(t.permissions, area, action)).map((t) => t.teamId);
 }
 
 /** Who may take `area.action` in the current team, asked only while `enabled` (a "View only" notice is showing). */
