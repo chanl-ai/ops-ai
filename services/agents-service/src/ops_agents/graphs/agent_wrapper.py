@@ -169,7 +169,7 @@ class AgentState(TypedDict):
     time_zone: NotRequired[str | None]
     sent_at: NotRequired[str]
     # The apps the person answered "Allow for this chat" for (module id, else server name): kept by the thread's
-    # checkpoint, so later turns of this chat only stop asking before their changes.
+    # checkpoint. A turn's own tool list does not pause for them; the tools service still decides each call.
     writes_allowed: NotRequired[list[str]]
     # Writes "Allow for this chat" was answered for on a repeated approval; the gateway still judges each call.
     tools_allowed: NotRequired[list[str]]

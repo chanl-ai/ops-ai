@@ -1429,7 +1429,7 @@ async def decide(
 ) -> Review:
     """Decides as `approver`, from the teams where they hold reviews.decide (any team for dev); a write whose app
     asks before changes is decided by the person who asked instead, and `for_chat` (their "Allow for this chat")
-    stops later writes of that app in the chat from asking. Records the decision,
+    is kept for the chat. Records the decision,
     then resumes the thread with it. See the module docstring for the retry contract. A publish request's id is decided
     under the publish rules instead (publish_reviews.decide).
 
@@ -1499,7 +1499,7 @@ async def decide(
         asked = None if current else cast(str | None, step.get("requester"))
         await check_thread_decider(rt, approver, row, step, [], requester=asked)
         _check_same(recorded, decision)
-        # "Allow for this chat" on a card approved elsewhere: later turns of this chat stop asking for that app too.
+        # "Allow for this chat" on a card approved elsewhere: the choice is kept for this chat too.
         if for_chat and recorded.decision == "approved" and step.get("ask_first") and step.get("tool"):
             await graph_store(rt).allow_tool(thread_id, str(step["tool"]), now=now_iso())
         if recorded.resumed_at is None and current:

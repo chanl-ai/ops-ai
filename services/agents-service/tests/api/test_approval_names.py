@@ -289,6 +289,7 @@ async def test_the_cards_own_route_takes_the_step_the_caller_holds(chat: AsyncCl
 
 
 async def test_allow_for_this_chat_is_kept_on_a_repeated_approval(chat: AsyncClient) -> None:  # noqa: F811
+    """The agent's side of the choice: no tools service runs here to judge the second write."""
     thread, card, _ = await _ask(chat, JAMES)
     assert card is not None
     first = str(card["approvalId"])

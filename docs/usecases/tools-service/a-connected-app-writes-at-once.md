@@ -14,7 +14,7 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 | S2 | Only a team admin turns asking on; the app's writes then wait for approval | api | 3-5 | 5 |
 | S3 | A tool the team turned off is refused with the app, the tool and where to turn it on | api | 6 | 6 |
 | S4 | The SDK shows the app's tools as the API does | sdk | 7 | 7 |
-| S5 | In chat, a member and an admin each get Allow / Deny before a write; after Allow for this chat the next write asks again | ui | 8 | 8 |
+| S5 | In chat, a member and an admin each get Allow / Deny before a write; after a member's Allow for this chat the next write asks again | ui | 8 | 8 |
 | S6 | A person pressing a button on an old card or task is told it was already decided, and what waits now is open for their answer | ui | 9 | 9 |
 
 ## Steps
