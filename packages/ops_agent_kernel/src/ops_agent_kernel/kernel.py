@@ -1405,6 +1405,9 @@ def _with_numbers(passages: list[Passage], result: Json, most: int | None = None
 
 # Passages of earlier searches are numbered up to here: a marker has two digits, and this turn's searches need theirs.
 EARLIER_NUMBERED = 60
+# How an earlier passage ends when only its start is kept: without it a model takes the start for all it had, and takes
+# back what it read in the rest.
+SHORTENED = "… (shortened here; the earlier answer was written from the whole passage)"
 
 
 def _said_before(transcript: list[TranscriptMessage], passages: list[Passage]) -> list[TranscriptMessage]:
@@ -1431,7 +1434,7 @@ def _said_before(transcript: list[TranscriptMessage], passages: list[Passage]) -
                     passages.append(s.found)
                     n = len(passages)
                 if n is not None:
-                    cut = "…" if len(s.snippet) >= CITED_CHARS else ""
+                    cut = SHORTENED if len(s.snippet) >= CITED_CHARS else ""
                     found.append((n, replace(s.found, text=s.found.text + cut)))
             now[s.n] = n
         if found and asked is not None:
