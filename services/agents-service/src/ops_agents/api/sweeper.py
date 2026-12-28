@@ -84,6 +84,9 @@ async def recover(
     log.info("recovery_started", thread=thread_id, crashed_run=dead_run_id, run=run_id, owner=leases.owner)
     async for _ in execute(rt, row, graph, graph_input=graph_input, run_id=run_id, kind="recovery"):
         pass
+    from .hitl_facade import carry_on  # noqa: PLC0415 - hitl_facade is the reviews' module; only a recovery needs it
+
+    await carry_on(rt, thread_id)
     log.info("recovery_finished", thread=thread_id, run=run_id)
     return run_id
 

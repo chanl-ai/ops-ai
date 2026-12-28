@@ -1,0 +1,191 @@
+"""A decision on a change a helper agent asked for, made in the chat that asked the helper, by failure mode: the
+reviews, Overview, the review itself, the chat's card or Activity do not load or say something else than was decided,
+also for a decision kept in the short form that names only the helper's thread; the same decision again records or
+sends it twice, or a different one passes; a chat whose helper ended while its own turn was cut off waits for ever; and
+two people who decide at once leave two decisions."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import suppress
+from typing import Any, cast
+
+import pytest
+from fastapi import FastAPI
+from httpx import AsyncClient, Response
+
+from ops_agents.api import hitl_facade
+from ops_agents.api.runs import config, execute, pending, resolve
+from ops_agents.api.sweeper import sweep_once
+from ops_agents.store.leases import db_now, thread_leases
+from ops_agents.store.reviews import ReviewStore, review_decisions
+from tests.api.test_action_roles import REVIEWER
+from tests.api.test_handed_on_kind import (
+    HELPER,
+    WRITTEN,
+    Office,
+    children,
+    live_or_test_chat,
+    office,  # noqa: F401  # pyright: ignore[reportUnusedImport]
+)
+from tests.api.test_team_default_agent import ask, say
+from tests.api.test_whom_a_tool_call_acts_for import ANA, SECOND_REVIEWER, WRITE
+from tests.engine.test_lifecycle_rights import ADMIN, VIEWER
+
+WHY = "The customer sent it last week. " * 20
+MAYA = "maya@harborpine.example"
+
+
+async def _asked(c: AsyncClient) -> str:
+    """A chat that waits on a change its helper asked for."""
+    thread = await live_or_test_chat(c, "live")
+    await say(c, thread, ask(HELPER, WRITE), ADMIN)
+    return thread
+
+
+async def _decide(
+    c: AsyncClient, thread: str, who: dict[str, str], decision: str, reason: str | None = None
+) -> Response:
+    return await c.post(f"/reviews/{thread}/decision", json={"decision": decision, "reason": reason}, headers=who)
+
+
+async def _data(c: AsyncClient, path: str, who: dict[str, str] = REVIEWER, **params: Any) -> Any:
+    res = await c.get(path, params=params, headers=who)
+    assert res.status_code == 200, f"{path}: {res.text}"
+    return res.json()["data"]
+
+
+async def _said_everywhere(c: AsyncClient, thread: str) -> dict[str, tuple[Any, ...]]:
+    """What each page that shows the chat's one decided review says of it."""
+    said: dict[str, tuple[Any, ...]] = {}
+    for view in ("resolved", "all"):
+        page = await _data(c, "/reviews", view=view, search=thread)
+        [row] = [r for r in page["data"] if r["id"] == thread]
+        assert row["title"] and row["createdAt"], row
+        said[view] = (row["status"], row["decidedBy"], row["decisionReason"])
+    assert [r for r in (await _data(c, "/reviews", view="open"))["data"] if r["id"] == thread] == []
+    await _data(c, "/v1/overview")
+    one = await _data(c, f"/reviews/{thread}")
+    said["review"] = (one["status"], one["decidedBy"], one["decisionReason"])
+    messages: list[Any] = (await _data(c, f"/v1/chat/threads/{thread}", ADMIN))["messages"]
+    widgets: list[Any] = [w for m in messages for w in cast(list[Any], m.get("widgets") or [])]
+    [card] = [w for w in widgets if w["kind"] == "approval"]
+    said["card"] = (card["state"], card["decidedBy"], card["reason"])
+    rows = (await _data(c, "/v1/activity", ADMIN, kind="decision"))["data"]
+    [told] = {(r["outcome"], r["actor"]["id"]) for r in rows if r["ref"]["id"] == thread}
+    said["activity"] = (*told, said["review"][2])
+    return said
+
+
+async def _open(app: FastAPI, thread: str) -> bool:
+    _, graph = await resolve(app.state.runtime, thread)
+    return bool(pending(await graph.aget_state(config(thread))))
+
+
+@pytest.mark.parametrize("kept", ["whole", "short"])
+@pytest.mark.parametrize("decision", ["approved", "rejected"])
+async def test_a_decided_helpers_change_shows_as_decided_everywhere(
+    office: Office,  # noqa: F811
+    decision: str,
+    kept: str,
+) -> None:
+    async with office.open() as (app, c):
+        thread = await _asked(c)
+        decided = await _decide(c, thread, REVIEWER, decision, WHY)
+        assert decided.status_code == 200 and decided.json()["data"]["status"] == decision, decided.text
+        assert not await _open(app, thread), "the asking turn goes on with the helper's answer"
+        if kept == "short":
+            [helper] = await children(app, thread)
+            short = {"resume": {"decision": "approved"}, "helperThreadId": helper.id}
+            row = review_decisions.update().where(review_decisions.c.thread_id == thread)
+            async with office.engine.begin() as conn:
+                await conn.execute(row.values(decision="approved", reason=None, review=short))
+        said = await _said_everywhere(c, thread)
+        assert said == dict.fromkeys(said, (decision, MAYA, WHY)), said
+        # The answer was lost and the person sends it again; then somebody else sends the other one.
+        sent = list(office.tools.kinds)
+        assert [w for w, _ in sent].count(WRITTEN) == (decision == "approved")
+        again = await _decide(c, thread, REVIEWER, decision, WHY)
+        assert again.status_code == 200 and again.json()["data"]["status"] == decision, again.text
+        other = "rejected" if decision == "approved" else "approved"
+        late = await _decide(c, thread, SECOND_REVIEWER, other, "No.")
+        assert late.status_code == 409 and late.json()["error"]["code"] == "already_decided", late.text
+        refused = await _decide(c, thread, VIEWER, decision, WHY)
+        assert refused.status_code == 403, refused.text
+        assert office.tools.kinds == sent and await _said_everywhere(c, thread) == said
+
+
+@pytest.mark.parametrize("cut", ["as the helper goes on", "once the helper has ended"])
+async def test_a_chat_cut_off_after_its_helpers_decision_goes_on(
+    office: Office,  # noqa: F811
+    cut: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    left: list[AsyncGenerator[Any]] = []
+
+    async def dies_midway(*args: Any, **more: Any) -> AsyncIterator[Any]:
+        """The process ends after the helper's first step: its lease and its checkpoint stay."""
+        left.append(execute(*args, **more))
+        async for e in left[0]:
+            yield e
+            if e["event"] == "node_end":
+                raise ProcessLookupError
+
+    async def not_reached(*_: Any) -> None:
+        return None
+
+    async with office.open() as (app, c):
+        thread = await _asked(c)
+        [helper] = await children(app, thread)
+        with monkeypatch.context() as dying:
+            if cut.startswith("as"):
+                dying.setattr(hitl_facade, "execute", dies_midway)
+            else:
+                dying.setattr(hitl_facade, "_carry_up", not_reached)
+            with suppress(ProcessLookupError):
+                await _decide(c, thread, REVIEWER, "approved")
+        assert await _open(app, thread), "the asking turn was cut off"
+    async with office.open() as (app, c):
+        if cut.startswith("as"):
+            async with office.engine.begin() as conn:
+                lease = thread_leases.update().where(thread_leases.c.thread_id == helper.id)
+                await conn.execute(lease.values(expires_at=db_now(office.engine) - 1, released_at=None))
+            await sweep_once(app.state.runtime)
+        else:
+            again = await _decide(c, thread, REVIEWER, "approved")
+            assert again.status_code == 200, again.text
+        assert not await _open(app, thread), "the asking turn still waits for a helper that has ended"
+        assert [w for w, _ in office.tools.kinds].count(WRITTEN) == 1, office.tools.kinds
+        said = await _said_everywhere(c, thread)
+        assert said == dict.fromkeys(said, ("approved", MAYA, None)), said
+    for run in left:
+        with suppress(Exception):
+            await run.aclose()
+
+
+async def test_two_people_who_decide_a_helpers_change_at_once_leave_one_decision(
+    office: Office,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    both, record = asyncio.Barrier(2), ReviewStore.record_decision
+    first: list[str] = []
+
+    async def together(self: ReviewStore, thread_id: str, *args: Any, **more: Any) -> bool:
+        if len(first) < 2:
+            first.append(thread_id)
+            await asyncio.wait_for(both.wait(), 20)
+        return await record(self, thread_id, *args, **more)
+
+    async with office.open() as (app, c):
+        thread = await _asked(c)
+        monkeypatch.setattr(ReviewStore, "record_decision", together)
+        yes, no = await asyncio.gather(
+            _decide(c, thread, REVIEWER, "approved"), _decide(c, thread, SECOND_REVIEWER, "rejected", WHY)
+        )
+        assert sorted((yes.status_code, no.status_code)) == [200, 409], (yes.text, no.text)
+        stands = ("approved", MAYA, None) if yes.status_code == 200 else ("rejected", ANA, WHY)
+        said = await _said_everywhere(c, thread)
+        assert said == dict.fromkeys(said, stands), said
+        assert not await _open(app, thread)
+        assert [w for w, _ in office.tools.kinds].count(WRITTEN) == (yes.status_code == 200)

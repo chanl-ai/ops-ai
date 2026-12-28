@@ -32,7 +32,7 @@ from .events import thread_events
 from .form_links import form_links
 from .graphs import graph_threads
 from .mailboxes import mailboxes
-from .reviews import review_decisions
+from .reviews import HELPER, review_decisions
 from .service_events import service_events
 from .tenancy import current_tenant, tenant_tx
 from .trigger_events import trigger_events
@@ -333,13 +333,28 @@ def _agent_decisions(teams: tuple[str, ...]) -> sa.Select[*tuple[Any, ...]]:
     v, t = review_decisions, graph_threads
     joined = v.outerjoin(t, sa.and_(t.c.tenant_id == v.c.tenant_id, t.c.id == v.c.thread_id))
     agent = sa.func.coalesce(t.c.meta["agentName"].as_string(), t.c.graph, "")
+    # A decision carried from a helper agent's thread in the short form names that thread, where what was decided is
+    # (ReviewStore._as_made).
+    own = review_decisions.alias("own")
+    made = (
+        sa.select(own.c.decision)
+        .where(
+            own.c.tenant_id == v.c.tenant_id,
+            own.c.thread_id == v.c.review[HELPER].as_string(),
+            own.c.decided_at <= v.c.decided_at,
+            v.c.review["id"].as_string().is_(None),
+        )
+        .order_by(own.c.decided_at.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
     return (
         sa.select(
             sa.literal("decision").label("kind"),
             v.c.decision_id.label("row_id"),
             sa.func.coalesce(v.c.review["title"].as_string(), agent).label("title"),
             sa.literal("done").label("status"),
-            v.c.decision.label("outcome"),
+            sa.func.coalesce(made, v.c.decision).label("outcome"),
             v.c.team_id.label("team_id"),
             sa.literal("agent").label("source_type"),
             sa.func.coalesce(t.c.meta["agentId"].as_string(), t.c.graph, "").label("source_id"),
