@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import html
 import re
+from typing import Any
 from urllib.parse import urlencode
 
 import httpx
@@ -16,6 +17,7 @@ import sqlalchemy as sa
 
 from ops_access import CHAT_USER
 from ops_platform.keys import dev_signer
+from ops_platform.store.members import accept_invite_on
 from ops_platform.store.signin import SignInStore
 from ops_platform.store.tables import audit_entries, members, signin_flows, signin_identities, users
 from ops_policy import Ed25519Verifier, verify
@@ -208,6 +210,32 @@ async def test_an_invite_links_only_who_it_was_made_for(signin: SignInRig, kind:
     raised = (await signin.public.post("/v1/settings/members/invite", headers=h, json=body)).json()["data"]
     r = await signin.sign_in_sso(f"vic@{domain}", invite=raised["invites"][0]["token"])
     assert r.query == {"error": "link_required"} and await _links(signin, viewer) == 0
+
+
+async def test_a_company_sign_in_from_a_link_renewed_meanwhile_does_not_join(
+    signin: SignInRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    domain = f"renew.{signin.zone}"
+    await signin.oidc(domain, jit=False)
+    h = {**signin.admin, "X-Team-Id": signin.ops_team}
+    new, url = f"new@{domain}", "/v1/settings/members/invite"
+    made = await signin.public.post(url, headers=h, json={"emails": [new], "role": "builder"})
+    old, fresh = made.json()["data"]["invites"][0]["token"], list[str]()
+
+    async def renewed_first(*args: Any, **kwargs: Any) -> bool:
+        # The link was read and found good; the admin's renewal lands before the accept writes.
+        if not fresh:
+            body = {"emails": [new], "role": "viewer", "renew": True}
+            again = await signin.public.post(url, headers=h, json=body)
+            fresh.append(again.json()["data"]["invites"][0]["token"])
+        return await accept_invite_on(*args, **kwargs)
+
+    monkeypatch.setattr("ops_platform.store.signin.accept_invite_on", renewed_first)
+    late = await signin.sign_in_sso(new, invite=old)
+    assert late.query == {"error": "link_required"}, late.location
+    joined = await signin.sign_in_sso(new, invite=fresh[0])
+    assert joined.completed is not None, joined.location
+    assert _claims(joined.completed.json()["data"]["token"])["roles"][signin.ops_team] == "viewer"  # type: ignore[index]
 
 
 async def test_the_handoff_works_once_and_only_for_the_browser_that_started(signin: SignInRig) -> None:

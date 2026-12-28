@@ -29,7 +29,7 @@ const tokenFor = (email: string, teamId: string) => `inv_${[...`${email}:${teamI
 /** Called by Settings → Members for every invite it sends (and for seeded invited members). Returns the link token. */
 export function registerInvite(i: Omit<StoredInvite, 'token' | 'acceptedAt' | 'acceptedName'>): string {
   const token = tokenFor(i.email, i.teamId);
-  if (!invites.has(token)) invites.set(token, { ...i, token });
+  if (!invites.get(token)?.acceptedAt) invites.set(token, { ...i, token });
   return token;
 }
 

@@ -101,6 +101,7 @@ class CardDraft(TypedDict):
     description: NotRequired[str | None]
     docsUrl: NotRequired[str | None]
     toolsAdded: NotRequired[int]
+    knowledgeOnly: NotRequired[bool]
     accountsCount: NotRequired[int]
     authKind: NotRequired[str | None]
     kindLabel: NotRequired[str | None]

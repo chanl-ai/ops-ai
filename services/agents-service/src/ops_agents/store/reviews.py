@@ -3,16 +3,17 @@ hitl-service owns them."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 import sqlalchemy as sa
 from pydantic import Field, JsonValue
-from sqlalchemy.exc import IntegrityError
 
 from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import now_iso
 from ops_store import Guarantee
-from ops_store.dialect import lock_key
+from ops_store.dialect import insert_ignore, lock_key
 from ops_store.rows import rows
 from ops_store.schema import TEAM_OWNED, TENANT_SCOPED
 from ops_store.team_scope import team_visible
@@ -61,6 +62,18 @@ def _team_of(thread_id: str) -> Any:
     refused."""
     t = graph_threads
     return sa.select(t.c.team_id).where(t.c.id == thread_id, team_visible(t)).scalar_subquery()
+
+
+def _stamp(at: str) -> str:
+    """A checkpoint's time as `approved_at` is written, so the two compare as text."""
+    moment = datetime.fromisoformat(at).astimezone(UTC)
+    return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _of_step(thread_id: str, step: str, *, before: str | None) -> sa.Delete:
+    a = review_approvals.c
+    q = review_approvals.delete().where(a.thread_id == thread_id, a.step == step)
+    return q.where(a.approved_at < before) if before else q
 
 
 class DecisionOut(Out):
@@ -132,28 +145,23 @@ class ReviewStore(RuntimeStore):
         review: Json,
         step_up_ref: str | None = None,
     ) -> bool:
-        """Records the decision of one step. False when the step already has one: the insert is the claim."""
-        try:
-            async with self.tx() as c:
-                await c.execute(
-                    review_decisions.insert().values(
-                        thread_id=thread_id,
-                        decision_id=decision_id,
-                        decision=decision,
-                        reason=reason,
-                        decided_by=by,
-                        decided_at=now_iso(),
-                        review=review,
-                        attempts=0,
-                        team_id=_team_of(thread_id),
-                        step_up_ref=step_up_ref,
-                    )
-                )
-        except IntegrityError:
-            if decision_id in await self.decisions_of(thread_id):
-                return False
-            raise
-        return True
+        """Records the decision of one interrupt; False when it already has one, which stands."""
+        values = {
+            "thread_id": thread_id,
+            "decision_id": decision_id,
+            "decision": decision,
+            "reason": reason,
+            "decided_by": by,
+            "decided_at": now_iso(),
+            "review": review,
+            "attempts": 0,
+            "tenant_id": current_tenant(),
+            "team_id": _team_of(thread_id),
+            "step_up_ref": step_up_ref,
+        }
+        async with self.tx() as c:
+            keys = ["thread_id", "decision_id"]
+            return (await c.execute(insert_ignore(c, review_decisions, values, keys=keys))).rowcount > 0
 
     async def update_decision(self, thread_id: str, decision_id: str, **values: Any) -> None:
         keys = (review_decisions.c.thread_id == thread_id, review_decisions.c.decision_id == decision_id)
@@ -161,29 +169,48 @@ class ReviewStore(RuntimeStore):
             await c.execute(review_decisions.update().where(*keys).values(**values))
 
     async def approve(
-        self, thread_id: str, step: str, approver: str, digest: str, *, distinct: bool, team_id: str | None = None
+        self,
+        thread_id: str,
+        step: str,
+        approver: str,
+        digest: str,
+        *,
+        needed: int,
+        team_id: str | None = None,
+        asked_at: str | None = None,
     ) -> list[str] | None:
         """Records `approver`'s approval of the call `step` with input `digest`, replacing any earlier approval of
-        theirs on the step, and returns the approvers of this exact input in order. With `distinct`, a second approval
-        of the same input by the same person is refused: None, nothing written. `team_id` is the owning workflow run's
-        team when `thread_id` is a run's id (an engine review); a graph thread's is read from the thread."""
+        theirs on the step, and returns the approvers of this exact input in order. When `needed` is more than one, a
+        second approval of the same input by the same person writes nothing: None while more people are needed, the
+        approvers once enough have approved, so a decision whose next call failed can be sent again. `team_id` is the
+        owning workflow run's team when `thread_id` is a run's id (an engine review); a graph thread's is read from
+        the thread. With `asked_at`, only approvals given since the step was asked count."""
         mine = (
             review_approvals.c.thread_id == thread_id,
             review_approvals.c.step == step,
             review_approvals.c.approver == approver,
         )
+        of_this_input = (
+            sa.select(review_approvals.c.approver)
+            .where(
+                review_approvals.c.thread_id == thread_id,
+                review_approvals.c.step == step,
+                review_approvals.c.input_hash == digest,
+                team_visible(review_approvals),
+            )
+            .order_by(review_approvals.c.approved_at)
+        )
+        asked = _stamp(asked_at) if asked_at else ""
         async with self.tx() as c:
             # One approval of a step at a time. Two people approving at once would each count only their own, so
             # neither would complete the step; one person approving twice at once would fail on the row's key.
             await lock_key(c, f"approval:{thread_id}:{current_tenant()}:{step}")
-            if distinct:
-                again = await c.execute(
-                    sa.select(review_approvals.c.approver).where(
-                        *mine, review_approvals.c.input_hash == digest, team_visible(review_approvals)
-                    )
-                )
-                if again.first() is not None:
-                    return None
+            if asked:
+                await c.execute(_of_step(thread_id, step, before=asked))
+            if needed > 1:
+                approved = [str(r[0]) for r in await c.execute(of_this_input)]
+                if approver in approved:
+                    return approved if len(approved) >= needed else None
             await c.execute(review_approvals.delete().where(*mine))
             await c.execute(
                 review_approvals.insert().values(
@@ -191,21 +218,21 @@ class ReviewStore(RuntimeStore):
                     step=step,
                     approver=approver,
                     input_hash=digest,
-                    approved_at=now_iso(),
+                    # Never before the asking, whose time another process's clock may have written.
+                    approved_at=max(now_iso(), asked),
                     team_id=team_id or _team_of(thread_id),
                 )
             )
-            rows = await c.execute(
-                sa.select(review_approvals.c.approver)
-                .where(
-                    review_approvals.c.thread_id == thread_id,
-                    review_approvals.c.step == step,
-                    review_approvals.c.input_hash == digest,
-                    team_visible(review_approvals),
-                )
-                .order_by(review_approvals.c.approved_at)
-            )
-            return [str(r[0]) for r in rows]
+            return [str(r[0]) for r in await c.execute(of_this_input)]
+
+    async def start_over(self, thread_id: str, steps: Iterable[str], *, asked_at: str | None = None) -> None:
+        """Removes the approvals of these calls, or with `asked_at` those given before then. A held call keeps its
+        step name when its review is asked again, and each asking is approved on its own."""
+        asked = _stamp(asked_at) if asked_at else None
+        async with self.tx() as c:
+            for step in sorted(set(steps)):
+                await lock_key(c, f"approval:{thread_id}:{current_tenant()}:{step}")
+                await c.execute(_of_step(thread_id, step, before=asked))
 
     async def withdraw(self, thread_id: str, step: str, approver: str) -> None:
         """Removes `approver`'s approval of the call `step`: the decision it was part of was refused."""

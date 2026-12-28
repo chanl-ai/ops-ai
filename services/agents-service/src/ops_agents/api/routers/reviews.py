@@ -92,7 +92,8 @@ async def record_approval(
     the operation's policy names have approved. `call` is the one a decision chose when the step offers options (a
     levy review's hold or flag); else the payload's `call`."""
     row, graph = await resolve(rt, thread_id)
-    waiting = pending(await graph.aget_state(config(thread_id)))
+    state = await graph.aget_state(config(thread_id))
+    waiting = pending(state)
     if call is None and waiting and (helper := hitl_facade.nested_thread(waiting[0])) is not None:
         # As in a decision: the turn waits on a helper agent's call, so the approval is of the helper's step.
         return await record_approval(rt, approver, helper, step_up_token, approval_id=approval_id)
@@ -115,7 +116,7 @@ async def record_approval(
     # of this exact input count: an approval of an earlier draft of the call is not one of these.
     step, tool = cast(str, call["step"]), cast(str, call["tool"])
     found = await ReviewStore(graph_store(rt).engine).approve(
-        thread_id, step, approver.email, digest, distinct=policy.approvers > 1
+        thread_id, step, approver.email, digest, needed=policy.approvers, asked_at=state.created_at
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")

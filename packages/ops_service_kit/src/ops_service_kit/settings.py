@@ -826,6 +826,9 @@ class Settings(ScopedSettings):
                 # risk:manage: its system tool hands an AI Risk review decided in the Reviews queue back to
                 # platform-service, which checks the deciding person's own cells.
                 "risk:manage",
+                # access:create: the assistant's invite_people adds people to the team for the person who asks. Each
+                # token holds it only when that person does, and platform-service checks their own cells again.
+                "access:create",
             ],
             # events:emit: it reports a deleted file as a service event, which purges what was derived from it, and a
             # watched folder's finished check. tools:view, tools:run: a watched folder's check reads the source

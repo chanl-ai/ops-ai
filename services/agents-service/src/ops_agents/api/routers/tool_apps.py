@@ -102,6 +102,8 @@ async def _read(rt: Runtime, p: Principal, agent_id: str) -> tuple[dict[str, Gro
     groups: dict[str, Group] = {}
     by_module: dict[str, Json] = {}
     for c in cards:
+        if c.get("knowledgeOnly"):
+            continue  # it has no tool to give an agent
         groups[str(c["id"])] = Group(str(c["id"]), str(c["name"]), str(c.get("kind") or "plugin"), c)
         for m in cast(list[str], c.get("moduleIds") or []):
             by_module[str(m)] = c

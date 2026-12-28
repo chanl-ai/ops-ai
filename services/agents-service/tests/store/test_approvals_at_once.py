@@ -1,5 +1,6 @@
 """Approvals of one step given at the same moment, on PostgreSQL and SQL Server: two people each count only their own,
-so the step never goes on, and one person's second approval fails on the row's key."""
+so the step never goes on, and one person's second approval fails on the row's key. Also which approvals count: those
+of this input, given since the step was asked."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -76,11 +78,11 @@ def both_reach(monkeypatch: pytest.MonkeyPatch) -> Callable[[type[sa.Delete | sa
     return hold
 
 
-async def approve_at_once(engine: AsyncEngine, *people: str, distinct: bool) -> list[list[str] | None]:
+async def approve_at_once(engine: AsyncEngine, *people: str, needed: int) -> list[list[str] | None]:
     store, run = ReviewStore(engine), f"run_{uuid4().hex[:12]}"
     with tenant_scope(f"t-{uuid4().hex[:8]}"):
         return await asyncio.gather(
-            *(store.approve(run, "pay", p, "hash", distinct=distinct, team_id="team_ops") for p in people)
+            *(store.approve(run, "pay", p, "hash", needed=needed, team_id="team_ops") for p in people)
         )
 
 
@@ -88,22 +90,40 @@ async def test_the_later_of_two_people_sees_both_approvals(
     engine: AsyncEngine, both_reach: Callable[[type[sa.Delete | sa.Insert]], None]
 ) -> None:
     both_reach(sa.Insert)
-    found = await approve_at_once(engine, ANA, BEN, distinct=True)
+    found = await approve_at_once(engine, ANA, BEN, needed=2)
     assert sorted(len(f or []) for f in found) == [1, 2]
     assert {ANA, BEN} in [set(f or []) for f in found]
 
 
-@pytest.mark.parametrize(("distinct", "second"), [(False, [ANA]), (True, None)], ids=["one-needed", "two-needed"])
+@pytest.mark.parametrize(("needed", "second"), [(1, [ANA]), (2, None)], ids=["one-needed", "two-needed"])
 async def test_one_person_approving_twice_counts_once(
     engine: AsyncEngine,
     both_reach: Callable[[type[sa.Delete | sa.Insert]], None],
-    distinct: bool,
+    needed: int,
     second: list[str] | None,
 ) -> None:
     both_reach(sa.Delete)
-    found = await approve_at_once(engine, ANA, ANA, distinct=distinct)
+    found = await approve_at_once(engine, ANA, ANA, needed=needed)
     assert [ANA] in found
-    assert found.count(second) == (1 if distinct else 2)
+    assert found.count(second) == (1 if needed > 1 else 2)
+
+
+async def test_an_approval_of_another_input_does_not_count(engine: AsyncEngine) -> None:
+    store, run = ReviewStore(engine), f"run_{uuid4().hex[:12]}"
+    with tenant_scope(f"t-{uuid4().hex[:8]}"):
+        await store.approve(run, "pay", ANA, "first draft", needed=2, team_id="team_ops")
+        assert await store.approve(run, "pay", BEN, "second draft", needed=2, team_id="team_ops") == [BEN]
+
+
+async def test_only_approvals_given_since_the_step_was_asked_count(engine: AsyncEngine) -> None:
+    store, run = ReviewStore(engine), f"run_{uuid4().hex[:12]}"
+    with tenant_scope(f"t-{uuid4().hex[:8]}"):
+        await store.approve(run, "pay", ANA, "hash", needed=2, team_id="team_ops")
+        asked_at = (datetime.now(UTC) + timedelta(seconds=1)).isoformat()
+        found = await store.approve(run, "pay", BEN, "hash", needed=2, team_id="team_ops", asked_at=asked_at)
+        assert found == [BEN]
+        both = await store.approve(run, "pay", ANA, "hash", needed=2, team_id="team_ops", asked_at=asked_at)
+        assert set(both or []) == {ANA, BEN}
 
 
 @pytest.mark.parametrize("other", ["allow", "chat_write"])

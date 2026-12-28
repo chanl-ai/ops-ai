@@ -1567,7 +1567,7 @@ async def decide(
         resume["approval_token"] = approval["approvalToken"]
     review = await review_view(rt, row, interrupt, datetime.now(UTC))
     # Recorded before the resume: the decision stands even if the resume fails, and a retry resumes once.
-    claimed = await ReviewStore(store.engine).record_decision(
+    first = await ReviewStore(store.engine).record_decision(
         thread_id,
         cast(str, interrupt["id"]),
         decision=recorded_as,
@@ -1576,9 +1576,11 @@ async def decide(
         review=cast(Json, review | {"resume": resume, DECIDED_STEP: _decider_fields(row, cast(Json, payload))}),
         step_up_ref=verified_step_up,
     )
-    if not claimed:
-        raise _changed()
     recorded = (await ReviewStore(store.engine).decisions_of(thread_id))[str(interrupt["id"])]
+    if not first:
+        # Someone decided this step after it was read above. Their decision stands and is being carried out.
+        _check_same(recorded, option or recorded_as)
+        raise Conflict("This decision is already being sent.", code="run_active")
     await EventLog(store.engine).append(
         thread_id=thread_id,
         team_id=row["team_id"],

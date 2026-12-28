@@ -61,7 +61,7 @@ from .connections.account_events import connected_key_parts
 from .egress import EgressPolicy, egress_client
 from .environments import RunKind
 from .executor import Executor, HttpExecutor
-from .gateway_calls import API, WRITES, CallRequest, GatewayCalls, Outcome, Refused
+from .gateway_calls import API, WRITES, CallRequest, GatewayCalls, Outcome, Refused, team_refusal
 from .held_hosts import install_held_hosts
 from .knowledge_tools import KnowledgeGrant
 from .mcp_server import McpAdapter
@@ -228,6 +228,11 @@ class ToolApproval(Out):
     step_up: bool
 
 
+class ToolUnavailable(Out):
+    code: str
+    message: str
+
+
 class ToolAccess(Out):
     """A tool's access class, the one the policy decides on, and what a step reading it needs."""
 
@@ -238,6 +243,12 @@ class ToolAccess(Out):
     output_schema: dict[str, JsonValue] | None
     # How long the gateway may take over one call, which the engine's step waits out.
     deadline_seconds: float | None
+    # Whether it only loads knowledge: nobody is offered it. A workflow step that names it runs; an agent whose skill
+    # names it is not handed it.
+    loads_knowledge: bool
+    # Why the gateway refuses the team's calls of it as the team set its app up: the tool not added, the app off, the
+    # tool hidden. None when a call goes on to its own checks, a missing sign-in among them.
+    unavailable: ToolUnavailable | None
 
 
 class Health(Out):
@@ -597,7 +608,7 @@ def create_gateway_app(
         on. The review service asks here how many approvers a call needs instead of reading the registry itself. Read
         under `tools:view`, as the grantable operations are; a tool of another team answers 404."""
         can(caller, "tools", "view", what="the tool's access")
-        access, policy, output, deadline = await registry.described(
+        access, policy, output, deadline, loading, resolved = await registry.described(
             name, caller.tenant_id, caller.team_id, team_view(caller)
         )
         if access == "unknown":
@@ -609,7 +620,16 @@ def create_gateway_app(
             if policy
             else ToolApproval(approvers=1, approver_team=None, step_up=False)
         )
-        found = ToolAccess(name=name, access=access, approval=approval, output_schema=output, deadline_seconds=deadline)
+        refused = team_refusal(resolved, loads_knowledge=loading)
+        found = ToolAccess(
+            name=name,
+            access=access,
+            approval=approval,
+            output_schema=output,
+            deadline_seconds=deadline,
+            loads_knowledge=loading,
+            unavailable=ToolUnavailable(code=refused[1], message=refused[2]) if refused else None,
+        )
         return ok(found.model_dump(by_alias=True))
 
     @app.post("/v1/fences", tags=["gateway"], response_model=Envelope[FenceResult], responses=error_responses())

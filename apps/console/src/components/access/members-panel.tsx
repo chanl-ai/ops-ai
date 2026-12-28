@@ -136,7 +136,7 @@ const STATUS_OPTIONS = [
 /**
  * The team's people and their roles: everyone reads the list, and an admin invites, changes roles and removes.
  * platform-service refuses the same writes from anyone else with 403 admin_required, keeps the last admin, and ends a
- * removed member's sessions at once. An invite's link is shown once, in a dialog, because no email is sent.
+ * removed member's sessions at once. An invite's link is shown once, in a dialog, for the admin to pass on; inviting the person again makes a fresh one.
  */
 /** The columns platform-service orders members by (`sortBy` name, role, status or teamId). */
 const SORT_COLUMNS = { name: 'name', role: 'role', status: 'status', teamId: 'teamId' };
@@ -224,7 +224,8 @@ export function MembersPanel({ inviteOpen, onInviteOpenChange }: { inviteOpen: b
         roles={MEMBER_ROLES}
         isPending={invite.isPending}
         onSubmit={async (input) => {
-          const res = await invite.mutateAsync(input);
+          // Someone who has not joined yet gets a fresh link, and the one they had stops working.
+          const res = await invite.mutateAsync({ ...input, renew: true });
           toastBulk(res, 'Invited', 'person');
           setLinks((res.invites ?? []).map((i) => ({ email: i.email, url: `${window.location.origin}/invite/${i.token}` })));
         }}
