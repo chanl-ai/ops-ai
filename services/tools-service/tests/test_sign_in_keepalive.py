@@ -23,6 +23,8 @@ from ops_tools.store.team_defaults import TeamDefaults
 from .conftest import credentials
 from .test_personal_sign_in import TEAM, AnyUrl, connection
 
+pytestmark = pytest.mark.usefixtures("signs_out_after")
+
 OTHER = "team_cards"
 
 
@@ -126,9 +128,6 @@ async def test_the_pass_ends_a_sign_in_only_on_an_error_about_the_grant(
     held, account = await store.token(tenant, conn, person), await store.get(tenant, conn)
     assert held is not None and held.refused_at is None, held
     assert account is not None and account.status == "healthy", account
-    # The pass reads every tenant's sign-ins: leave none due for the next test.
-    async with engine.begin() as c:
-        await c.execute(connection_tokens.delete().where(connection_tokens.c.tenant_id == tenant))
 
 
 async def test_the_pass_ends_a_sign_in_the_system_calls_a_bad_refresh_token_with_200(
