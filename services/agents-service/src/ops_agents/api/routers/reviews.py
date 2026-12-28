@@ -153,6 +153,9 @@ class ReviewDecisionInput(In):
     # "Allow for this chat": an approved write of an app that asks before changes stops asking for the rest of the
     # conversation the task was held in.
     for_chat: bool = False
+    # The waiting step the decision is for (`Review.approvalId`, `ApprovalWidget.approvalId`); a step that is no longer
+    # waiting is refused with `approval_changed`. Left out, the decision is for the step that waits.
+    approval_id: str | None = None
     conditions: list[dict[str, Any]] | None = None
     acting_as_id: str | None = None
     add_test_case: bool | None = None
@@ -272,6 +275,7 @@ async def decide(rt: Rt, me: Me, thread_id: str, body: ReviewDecisionInput) -> J
         amount=body.amount,
         inputs=body.inputs,
         for_chat=body.for_chat,
+        approval_id=body.approval_id,
     )
     # A decision posted again reaches here only for someone who may decide the task (hitl_facade.decide).
     return ok(hitl_facade.as_seen_by(me, review))
@@ -289,6 +293,8 @@ class BulkDecisionInput(In):
     decision: str
     reason: str | None = None
     step_up_token: str | None = None
+    # The waiting step each id is decided for, by review id; a row whose step has changed is skipped with its reason.
+    approval_ids: dict[str, str] | None = None
 
 
 class AssignInput(In):
@@ -306,16 +312,22 @@ async def bulk_decide(rt: Rt, me: Me, body: BulkDecisionInput) -> JSONResponse:
     updated: list[str] = []
     skipped: list[dict[str, str]] = []
     for thread_id in body.ids:
+        name = (body.approval_ids or {}).get(thread_id)
         try:
-            await hitl_facade.decide(
+            review = await hitl_facade.decide(
                 rt,
                 me,
                 thread_id,
                 decision=body.decision,
                 reason=body.reason,
                 step_up_token=body.step_up_token,
+                approval_id=name,
             )
-            updated.append(thread_id)
+            # A repeat of an earlier decision is answered, but the row now waits on a step this call did not decide.
+            if name and review.get("status") in ("pending", "in_review") and review.get("approvalId") != name:
+                skipped.append({"id": thread_id, "reason": hitl_facade.ALREADY_DECIDED})
+            else:
+                updated.append(thread_id)
         except ApiError as e:
             skipped.append({"id": thread_id, "reason": e.message})
     if not updated and not (teams := review_teams(me)):

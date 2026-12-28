@@ -362,6 +362,7 @@ class BudgetPause(TypedDict, closed=True):
 
 
 class BulkDecisionInput(TypedDict, closed=True):
+    approvalIds: NotRequired[dict[str, str] | None]
     decision: str
     ids: list[str]
     reason: NotRequired[str | None]
@@ -2171,6 +2172,7 @@ class ReviewDecisionInput(TypedDict, closed=True):
     actingAsId: NotRequired[str | None]
     addTestCase: NotRequired[bool | None]
     amount: NotRequired[float | None]
+    approvalId: NotRequired[str | None]
     conditions: NotRequired[list[dict[str, Any]] | None]
     decision: str
     forChat: NotRequired[bool]
@@ -3924,6 +3926,7 @@ class AiStepOut(TypedDict, closed=True):
 class ApprovalWidget(TypedDict, closed=True):
     action: str
     app: str
+    approvalId: str | None
     asOf: str
     askFirst: bool | None
     canDecide: bool | None
@@ -6896,6 +6899,7 @@ class ThreadReview(TypedDict, closed=True):
     actionTool: str
     agentSlug: str
     amount: NotRequired[float | None]
+    approvalId: NotRequired[str | None]
     approvals: list[str]
     approvalsNeeded: NotRequired[int]
     assignee: NotRequired[str | None]

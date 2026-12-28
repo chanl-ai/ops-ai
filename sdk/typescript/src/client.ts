@@ -271,16 +271,21 @@ export class Tasks extends Resource {
   /**
    * Approves a task, such as a write an agent's chat held (`decision` is the action the task offers; a task that
    * declares none is approved with 'approved'). A write asks the approver to confirm it is them first;
-   * given the approver's `password`, the step-up is made and the approval retried.
+   * given the approver's `password`, the step-up is made and the approval retried. `approvalId` (the task's) names
+   * the approval meant: 409 when that one was already decided.
    */
-  async approve(taskId: string, { decision = 'approved', password, reason }: { decision?: string; password?: string; reason?: string } = {}) {
+  async approve(
+    taskId: string,
+    { decision = 'approved', password, reason, approvalId }: { decision?: string; password?: string; reason?: string; approvalId?: string } = {},
+  ) {
+    const named = approvalId ? { approvalId } : {};
     try {
-      return await this.decide(taskId, decision, { reason });
+      return await this.decide(taskId, decision, { reason, ...named });
     } catch (error) {
       if ((error as { code?: string }).code !== 'step_up_required' || password === undefined) throw error;
     }
     const minted = (await this.raw.platform.auth_step_up({ body: { password } as never })) as { token?: string };
-    return this.decide(taskId, decision, { reason, stepUpToken: String(minted.token ?? '') });
+    return this.decide(taskId, decision, { reason, stepUpToken: String(minted.token ?? ''), ...named });
   }
 }
 

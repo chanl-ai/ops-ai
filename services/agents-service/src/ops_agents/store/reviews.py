@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import Any, ClassVar
 
 import sqlalchemy as sa
+from sqlalchemy.exc import IntegrityError
 
 from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import now_iso
@@ -127,22 +128,29 @@ class ReviewStore(RuntimeStore):
         by: str,
         review: Json,
         step_up_ref: str | None = None,
-    ) -> None:
-        async with self.tx() as c:
-            await c.execute(
-                review_decisions.insert().values(
-                    thread_id=thread_id,
-                    decision_id=decision_id,
-                    decision=decision,
-                    reason=reason,
-                    decided_by=by,
-                    decided_at=now_iso(),
-                    review=review,
-                    attempts=0,
-                    team_id=_team_of(thread_id),
-                    step_up_ref=step_up_ref,
+    ) -> bool:
+        """Records the decision of one step. False when the step already has one: the insert is the claim."""
+        try:
+            async with self.tx() as c:
+                await c.execute(
+                    review_decisions.insert().values(
+                        thread_id=thread_id,
+                        decision_id=decision_id,
+                        decision=decision,
+                        reason=reason,
+                        decided_by=by,
+                        decided_at=now_iso(),
+                        review=review,
+                        attempts=0,
+                        team_id=_team_of(thread_id),
+                        step_up_ref=step_up_ref,
+                    )
                 )
-            )
+        except IntegrityError:
+            if decision_id in await self.decisions_of(thread_id):
+                return False
+            raise
+        return True
 
     async def update_decision(self, thread_id: str, decision_id: str, **values: Any) -> None:
         keys = (review_decisions.c.thread_id == thread_id, review_decisions.c.decision_id == decision_id)

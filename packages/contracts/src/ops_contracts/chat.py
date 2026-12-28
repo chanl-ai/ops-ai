@@ -133,6 +133,8 @@ class ApprovalWidget(WidgetBase):
     # The app asks before changes: the person who asked answers it themselves, with Allow, Deny and Allow for this
     # chat, instead of a reviewer approving it.
     ask_first: bool | None = None
+    # What a decision on this card names it by (`approvalId` on the decision routes).
+    approval_id: str | None = None
 
 
 class FormWidgetField(ReplyShape):

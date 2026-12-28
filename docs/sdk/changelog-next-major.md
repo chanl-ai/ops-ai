@@ -142,6 +142,7 @@ follow each route.
 - `GET /v1/runs/{run_id}`, `POST /v1/runs/{run_id}/steps/{step}/resume`: behaviour: the link of a waiting step. Read the link as the run's starter. Old form works: no.
 - `POST /v1/agents/{agent_id}/eval-runs`: body. Send only `cases`; another field answers 400 `validation_failed`. Old form works: no.
 - `POST /v1/workflows/definitions/validate`: body `definition`. Send the fields the definition declares. Old form works: partly.
+- `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: a decision can name the approval it is for (`approvalId`, `approvalIds`). A newer SDK against an older server gets 400 for the unknown field. Follow: none. Old form works: partly: a newer sdk against an older server.
 <!-- breaking:end -->
 
 Every list route now answers the shared page (`data`, `pagination`, `facets`): the default page is 20 rows and the largest

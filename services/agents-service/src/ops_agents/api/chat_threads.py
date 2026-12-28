@@ -189,6 +189,9 @@ class AssistantBuilder:
     opens: Callable[[str | None], bool] | None = None
     # Whether the reader may open a cited knowledge document (may_open_document); None with no reader.
     reads_knowledge: bool | None = None
+    # By paused step, the step its helper agent waits on now (hitl_facade.approval_name); a card without one is
+    # named by its own step, or by the helper's step as the pause stored it.
+    names: dict[str, str] = field(default_factory=dict[str, str])
 
     def _turn(self) -> TurnBlocks:
         return self.message.turn or TurnBlocks()
@@ -276,8 +279,16 @@ class AssistantBuilder:
             if self.approvals.get(step)
             else "pending"
         )
+        step_id = str(interrupt.get("id"))
+        nested = json_object(p.get("nested"))
+        name = (
+            str(decision.review.get("helperApprovalId") or step_id)
+            if decision
+            else self.names.get(step_id) or str(nested.get("interruptId") or step_id)
+        )
         return ApprovalWidget(
             id=approval_widget_id(str(interrupt.get("id"))),
+            approval_id=name,
             title=fill(tpl.title, values) if tpl else self.titles.get(str(p.get("tool"))) or str(p.get("tool")),
             app=str(p.get("server") or ""),
             tool=str(p.get("tool")),
@@ -630,6 +641,21 @@ async def left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
     return now is not None and now.status == "running"
 
 
+async def _helper_names(rt: Runtime, events: list[EventOut], decisions: dict[str, DecisionOut]) -> dict[str, str]:
+    """One read for each undecided card that waits on a helper agent: the helper may have stopped again."""
+    from .hitl_facade import approval_name  # noqa: PLC0415 - hitl_facade draws replies through this module
+
+    names: dict[str, str] = {}
+    for e in events:
+        if e.type != "waiting_review":
+            continue
+        interrupt = json_object(e.data)
+        step = str(interrupt.get("id"))
+        if step not in decisions and json_object(interrupt.get("payload")).get("nested"):
+            names[step] = await approval_name(rt, interrupt)
+    return names
+
+
 async def _thread_messages(
     rt: Runtime,
     thread_id: str,
@@ -642,6 +668,7 @@ async def _thread_messages(
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
     titles = await tool_titles(rt) if runs else {}
+    names = await _helper_names(rt, events, decisions)
     per_run: dict[str, list[Any]] = {}
     superseded: set[str] = set()
     feedback: dict[str, JsonValue] = {}
@@ -689,6 +716,7 @@ async def _thread_messages(
             approvals,
             audit=audit,
             titles=titles,
+            names=names,
             think_alias=rt.settings.think_harder_alias,
             opens=(lambda team, me=me: may_open_helper(me, team)) if me is not None else None,
             reads_knowledge=may_open_document(me) if me is not None else None,
