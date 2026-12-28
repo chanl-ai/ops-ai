@@ -17,6 +17,7 @@ form fields (`packages/ops_ingest/tests/fixtures/`).
 | S3 | Asking for the same file again answers at once from the stored reading, and another team cannot read it | api | 5, 6 | 5 |
 | S4 | A knowledge base built from the three files answers from the scanned page and says it was read by OCR | api | 7, 8 | 8 |
 | S5 | A developer reads a file's reading through the Python SDK | sdk | 1 | 1 |
+| S6 | A developer reads a long PDF of text through the Python SDK, every page of it | sdk | 9 | 9 |
 
 ## Preconditions
 
@@ -37,6 +38,7 @@ form fields (`packages/ops_ingest/tests/fixtures/`).
 | 6 | Ask for the scan's reading as another team | 404, though its bytes' reading is stored |
 | 7 | Make a knowledge base with a file source holding the three files and sync it | the scans are `reading` at first, then indexed once documents-service reports `reading.finished` |
 | 8 | Ask the base "What is the late payment fee?" and read the scan's item | the answer cites `scanned.pdf` page 1, and the item says page 1 was read by OCR; asking for the policy number cites the form |
+| 9 | (sdk) Upload a 100-page PDF of text and ask for its reading through the SDK | done; 100 pages, none left unread |
 
 ## Acceptance layers
 

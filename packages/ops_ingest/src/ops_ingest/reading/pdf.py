@@ -365,6 +365,8 @@ class PdfFile:
                     # line becomes a heading with no text under it.
                     for s in found:
                         counts[round(s.size, 1)] += len(s.text)
+                # The page's parsed objects, else every page of the file is held at once.
+                page.close()
             body = counts.most_common(1)[0][0] if counts else 0.0
             sizes = sorted(
                 {round(s.size, 1) for s in segments if body and s.size >= body * HEADING_RATIO}, reverse=True
@@ -378,9 +380,12 @@ class PdfFile:
         if mode == "off":
             return False
         page = self._pdf.pages[number - 1]
-        if mode == "always" or not page.chars:
-            return True
-        return _covered(_image_rects(page), float(page.width), float(page.height)) >= MIXED_IMAGE_SHARE
+        try:
+            if mode == "always" or not page.chars:
+                return True
+            return _covered(_image_rects(page), float(page.width), float(page.height)) >= MIXED_IMAGE_SHARE
+        finally:
+            page.close()
 
     def page(self, number: int) -> Page:
         started = time.perf_counter()
@@ -409,7 +414,12 @@ class PdfFile:
         if read.unread_code == NO_WORDS and fields:
             read.warnings.append("The page has no text, but its form fields were read.")
         read.duration_ms = round((time.perf_counter() - started) * 1000)
+        page_obj.close()
         return read
+
+    def prepare(self) -> None:
+        """What is read over the whole file before its first page, so a caller can time it apart from any page."""
+        self._measure()
 
     def _render(self, page: Any) -> Image.Image:
         """The page drawn for OCR at `OCR_RESOLUTION`, or lower when that would pass `MAX_RENDER_PIXELS`."""

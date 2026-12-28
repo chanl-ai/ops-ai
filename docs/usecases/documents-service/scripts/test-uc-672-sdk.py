@@ -6,12 +6,14 @@ files-service, documents-service and kb-service; Tesseract on this machine; no m
 
 from __future__ import annotations
 
+import io
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
 import httpx
+from reportlab.pdfgen.canvas import Canvas
 from usecase_harness import ROOT, check, finish, in_team, kb, put_in_files, until
 
 sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
@@ -19,6 +21,20 @@ from ops_ai import OpsAI
 from ops_ai._transport import every_page
 
 SCAN = ROOT / "packages" / "ops_ingest" / "tests" / "fixtures" / "scanned.pdf"
+LONG_PAGES = 100
+
+
+def long_pdf() -> bytes:
+    """`LONG_PAGES` pages of plain text, about 3,000 characters each."""
+    out = io.BytesIO()
+    canvas = Canvas(out)
+    for n in range(1, LONG_PAGES + 1):
+        for line in range(32):
+            words = f"{n}.{line} The account holder agrees to the terms set out in this section and each later one."
+            canvas.drawString(36, 780 - line * 14, words)
+        canvas.showPage()
+    canvas.save()
+    return out.getvalue()
 
 
 def main() -> None:
@@ -52,6 +68,24 @@ def main() -> None:
             "2 files read one row a page and fifty a page are the same rows, three of them past the first page",
             len(small) >= 3 and [f["id"] for f in small] == [f["id"] for f in whole],
             {"small": len(small), "whole": len(whole)},
+        )
+
+        # 3. A long PDF of text is read whole.
+        long_id = put_in_files(k.files_url, "long.pdf", long_pdf())
+        client.raw.documents.documents_ask_reading({"fileId": long_id, "ocr": "auto"})
+        long_done: Any = (
+            until(
+                lambda: (r := client.raw.documents.documents_get_reading(long_id, ocr="auto"))["status"] == "done" and r,
+                timeout=180,
+            )
+            or {}
+        )
+        pages = long_done.get("pages") or []
+        unread = [p["number"] for p in pages if p.get("source") == "none"]
+        check(
+            "3 a 100-page text PDF is read through the SDK with no page left unread",
+            len(pages) == LONG_PAGES and not unread,
+            {"status": long_done.get("status"), "pages": len(pages), "unread": unread[:10]},
         )
 
 

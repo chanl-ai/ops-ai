@@ -205,7 +205,11 @@ def page_texts(pdf: bytes) -> list[str] | None:
             if len(doc.pages) > MAX_PAGES:
                 log.warning("rendition_too_long", extra={"pages": len(doc.pages), "limit": MAX_PAGES})
                 return None
-            return [_squeeze(p.extract_text() or "") for p in doc.pages]
+            texts: list[str] = []
+            for p in doc.pages:
+                texts.append(_squeeze(p.extract_text() or ""))
+                p.close()  # its parsed objects, else every page of the drawing is held at once
+            return texts
     except Exception as e:  # an encrypted or damaged drawing is read as text only, whatever opened it
         log.warning("rendition_unopenable", extra={"error": type(e).__name__})
         return None

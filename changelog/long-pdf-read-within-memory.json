@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "Long PDF files are read", "description": "A PDF with many pages of text is read within the memory limit of the service that reads it.", "tag": "fix"}
