@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
-from contextvars import Context
 from typing import Any
 
 import pytest
@@ -19,9 +18,9 @@ from ops_agents.api.review_sla import PlatformReviewSla
 from ops_agents.api.team_names import PlatformTeamNames
 from ops_agents.api.tool_access import WritePolicy
 from ops_identity import ServiceUnreachable
+from ops_store.testing import held_by_request
 from tests.engine.test_lifecycle_rights import BUILDER
 
-from .connections import held_by_request
 from .test_case_page import _waiting_on, typed_case  # pyright: ignore[reportPrivateUsage]
 from .test_hitl_facade import (  # noqa: F401  # a fixture
     paused_dispute,
@@ -41,8 +40,7 @@ async def held_elsewhere(rt: Runtime) -> AsyncGenerator[None]:
             taken.set()
             await done.wait()
 
-    # In a context of its own, as a timer started with the app has.
-    holding = asyncio.create_task(hold(), context=Context())
+    holding = asyncio.create_task(hold())
     await taken.wait()
     try:
         yield

@@ -12,13 +12,13 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy.pool import QueuePool
 
 from ops_identity import dev_service_signer
 from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_service_kit.logging import captured_logging
 from ops_service_kit.settings import Settings
 from ops_store.database import open_database
+from ops_store.testing import held_by_request
 from ops_tools.modules.policy import WriteApprovals
 from ops_tools.modules.seed import load
 from ops_tools.store.modules import ModuleStore
@@ -45,14 +45,12 @@ class Gateway:
 @pytest.fixture
 async def gateway(seed: dict[str, Any], tenant: str, catalog_tools: list[dict[str, Any]]) -> AsyncIterator[Gateway]:
     """The gateway on an engine whose transactions the request line counts, with platform-service's write approval
-    policy answering from memory and noting how many connections were out when it was asked."""
+    policy answering from memory and noting how many connections the asking request holds."""
     engine = open_database(Settings().database_url)
-    pool = engine.pool
-    assert isinstance(pool, QueuePool)
     held: list[int] = []
 
     def platform(request: httpx.Request) -> httpx.Response:
-        held.append(pool.checkedout())
+        held.append(holds())
         return httpx.Response(200, json={"success": True, "data": {"key": "appChanges", "value": {}}})
 
     await load(ModuleStore(engine), seed, tenant_id=tenant, now=datetime.now(UTC), catalog=catalog_tools)
@@ -60,7 +58,8 @@ async def gateway(seed: dict[str, Any], tenant: str, catalog_tools: list[dict[st
         approvals = WriteApprovals(fake_service(platform, "platform", ["settings:view"]))
         app = build_app(engine, seed, tenant, opa=opa, write_approvals=approvals)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as c:
-            yield Gateway(c, tenant, held)
+            with held_by_request() as holds:
+                yield Gateway(c, tenant, held)
     await engine.dispose()
 
 

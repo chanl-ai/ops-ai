@@ -16,6 +16,13 @@ does not depend on pytest, so the service's conftest makes the fixture:
               pytest.skip(NO_SQL_SERVER)
           yield url
 
+`held_by_request` counts the database connections a request holds, for a test that none is held while the route asks
+another service:
+
+  with held_by_request() as holds:
+      ...the stand-in for the other service notes holds() each time it is asked...
+      await client.get("/v1/things")
+
 A test that needs a PostgreSQL feature carries `@pytest.mark.postgresql_only("<why>")`; the conftest's
 `pytest_collection_modifyitems` drops its SQL Server case with `postgresql_only`, which names each one dropped.
 """
@@ -31,6 +38,7 @@ import time
 import uuid
 from collections.abc import Callable, Collection, Generator, Iterable
 from contextlib import contextmanager, redirect_stdout
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
@@ -40,7 +48,9 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.pool import Pool
 
 from ops_service_kit.settings import migrating
 from ops_service_kit.testdb import migration_refusal
@@ -189,6 +199,35 @@ async def lock_awaited(
             await c.rollback()
             await asyncio.sleep(POLL_S)
     raise AssertionError(f"no session waited for a lock on {table} within {within_s:g} s")
+
+
+# Connections held -----------------------------------------------------------------------------------------------
+
+# The connections taken by a task and by those it was started from. A task sees what its caller holds, never what a
+# task beside it does.
+_TAKEN: ContextVar[frozenset[object]] = ContextVar("taken", default=frozenset())
+
+
+@contextmanager
+def held_by_request() -> Generator[Callable[[], int]]:
+    """Yields a function that says how many connections the request it is called in holds right now. The app's loops
+    check out connections too; those do not count."""
+    out: dict[int, object] = {}
+
+    def take(_conn: object, record: object, _proxy: object) -> None:
+        out[id(record)] = taking = object()
+        _TAKEN.set(_TAKEN.get().intersection(out.values()) | {taking})
+
+    def give_back(_conn: object, record: object) -> None:
+        out.pop(id(record), None)
+
+    event.listen(Pool, "checkout", take)
+    event.listen(Pool, "checkin", give_back)
+    try:
+        yield lambda: len(_TAKEN.get().intersection(out.values()))
+    finally:
+        event.remove(Pool, "checkout", take)
+        event.remove(Pool, "checkin", give_back)
 
 
 # Both databases --------------------------------------------------------------------------------------------------

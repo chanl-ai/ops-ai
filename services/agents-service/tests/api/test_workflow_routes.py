@@ -20,8 +20,8 @@ from ops_agents.api.routers import workflows
 from ops_agents.graphs.definition import compile_definition
 from ops_identity import dev_service_signer
 from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
+from ops_store.testing import held_by_request
 
-from .connections import held_by_request
 from .test_reply_pins import FIXTURES, answer, compare
 from .test_workflow_registry import EMAIL
 

@@ -11,11 +11,10 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy.ext.asyncio import AsyncEngine
-from sqlalchemy.pool import QueuePool
 
 from ops_service_kit.logging import captured_logging
 from ops_service_kit.testing import SeedTeam
+from ops_store.testing import held_by_request
 from ops_tools.modules.policy import WriteApprovals
 
 from . import test_statement_budget as budget
@@ -45,33 +44,20 @@ async def test_a_modules_local_writes_each_hold_one_transaction(client: httpx.As
     assert counts == {name: 1 for name, *_ in steps}, counts
 
 
-@pytest.fixture
-def engines(monkeypatch: pytest.MonkeyPatch) -> list[AsyncEngine]:
-    """Every engine the app and the seed open, the app's first, so a test reads how many connections are out."""
-    made: list[AsyncEngine] = []
-    real = budget.open_database
-
-    def recording(url: str) -> AsyncEngine:
-        made.append(real(url))
-        return made[-1]
-
-    monkeypatch.setattr(budget, "open_database", recording)
-    return made
-
-
 async def test_no_connection_is_held_while_platform_says_which_writes_wait(
-    engines: list[AsyncEngine], client: httpx.AsyncClient, seed_team: SeedTeam, monkeypatch: pytest.MonkeyPatch
+    client: httpx.AsyncClient, seed_team: SeedTeam, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     seeded = await seed_team(1)
     held: list[int] = []
     asked = WriteApprovals.levels
 
     async def watched(self: WriteApprovals, tenant_id: str, team_id: str | None) -> tuple[Any, dict[str, Any]]:
-        held.append(sum(e.pool.checkedout() for e in engines if isinstance(e.pool, QueuePool)))
+        held.append(holds())
         return await asked(self, tenant_id, team_id)
 
     monkeypatch.setattr(WriteApprovals, "levels", watched)
-    r = await client.get(f"/v1/tool-modules/{seeded.ids['module_id']}", headers=dict(seeded.headers))
+    with held_by_request() as holds:
+        r = await client.get(f"/v1/tool-modules/{seeded.ids['module_id']}", headers=dict(seeded.headers))
     assert (r.status_code, held) == (200, [0]), r.text
 
 

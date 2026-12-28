@@ -8,15 +8,13 @@ route that changes a workspace or team writes no audit entry."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncEngine
-from sqlalchemy.pool import QueuePool
 
 from ops_access import ANY_TEAM, BUILTIN_ROLES
 from ops_access.catalogue import ADMIN
@@ -29,6 +27,7 @@ from ops_platform.store.tenancy import TenantDb
 from ops_platform.team_usage import TeamUsage, UsageUnavailable, team_usage
 from ops_platform.workspace_lifecycle import WorkspacePurge
 from ops_service_kit.ids import new_id, now_iso
+from ops_store.testing import held_by_request
 
 from .conftest import DEMO_PASSWORD, SignInRig
 
@@ -40,15 +39,12 @@ class FakeUsage:
     runs: dict[str, int] = field(default_factory=dict[str, int])
     live: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
     down: bool = False
-    # The platform database: no connection may be held while agents-service is asked (no transaction across a call).
-    engine: AsyncEngine | None = None
+    # How many connections the asking request holds: none while agents-service is asked (no transaction across a call).
+    holds: Callable[[], int] = lambda: 0
 
     async def of(self, tenant_id: str, team_id: str) -> TeamUsage:
-        if self.engine is not None:
-            pool = self.engine.pool
-            assert isinstance(pool, QueuePool)
-            held = pool.checkedout()
-            assert held == 0, f"{held} database connection(s) held while agents-service is asked"
+        held = self.holds()
+        assert held == 0, f"{held} database connection(s) held while agents-service is asked"
         if self.down:
             raise UsageUnavailable("agents-service did not answer")
         return TeamUsage(runs_in_progress=self.runs.get(team_id, 0), live_workflows=self.live.get(team_id, []))
@@ -56,9 +52,10 @@ class FakeUsage:
 
 @pytest.fixture
 def usage(signin: SignInRig) -> Iterator[FakeUsage]:
-    fake = FakeUsage(engine=signin.app_engine)
-    signin.app.dependency_overrides[team_usage] = lambda: fake
-    yield fake
+    with held_by_request() as holds:
+        fake = FakeUsage(holds=holds)
+        signin.app.dependency_overrides[team_usage] = lambda: fake
+        yield fake
     signin.app.dependency_overrides.pop(team_usage, None)
 
 
