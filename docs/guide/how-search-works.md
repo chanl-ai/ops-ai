@@ -80,7 +80,7 @@ A chunk can pass a floor and still not answer the question. When no chunk reache
 | Rare words count the same as common ones | In "Form K-17 fee", the form's number weighs no more than "fee". Rerank helps here |
 | No synonym list | Keyword search does not know that "leave" and "holiday" can mean the same. Search by meaning often does |
 | English word endings only | In other languages a word matches mostly in the form it is written, so rely on search by meaning with a model that covers your language |
-| PostgreSQL only | On SQL Server neither search is built, so nothing comes back ([Azure SQL](azure-sql.md)) |
+| No vector index on SQL Server | Both searches run there. Search by meaning compares the question with every chunk you may read, and its speed on a large base is not measured yet ([Azure SQL](azure-sql.md)) |
 
 ## Check for a real embedding model
 

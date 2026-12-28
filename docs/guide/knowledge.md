@@ -598,8 +598,6 @@ default for every source on the install, which starts the move below.
 - Per-item visibility, which sets who may see a single document, is stored but not enforced. Until it is, anyone who
   may search a base sees every item in it. Enforcement is planned.
 - Drafting and then publishing knowledge content and a query log are both planned.
-- On SQL Server, search matches words only. Search by meaning is not built there yet, so each search reports that it was
-  skipped.
 - Pages that need a browser to render, such as pages built with heavy JavaScript, are not read yet. Support is planned.
 
 ## Expected result

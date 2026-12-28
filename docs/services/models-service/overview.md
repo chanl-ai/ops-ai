@@ -96,7 +96,7 @@ and its `refusal` through. No other module names this service's model routes:
 `ops_service_kit.standards` fails on one (rule SC1, `make test PKG=packages/ops_service_kit T=tests/test_standards.py`).
 Agent turns, and the judge, guardrail and memory steps inside them, go through the agent kernel instead. The environment's one embedding model is `OPS_EMBEDDING_ALIAS` (default `bank-embed`) at
 `OPS_EMBEDDING_WIDTH` (default 1,536); a width above 1,998 stops every service at start-up, since no vector index on
-either database holds it. kb-service spends on its own key, `kb:index` in the dev seed, per tenant.
+PostgreSQL holds it, and one above 1,536 does on SQL Server, whose column is that wide. kb-service spends on its own key, `kb:index` in the dev seed, per tenant.
 
 agents-service is the first caller: with `OPS_MODELS_URL` and `OPS_MODELS_KEY` set, every agent turn comes here on
 its agent's alias with agents-service's key (`agents:dev` in the dev seed), and inside a graph run with the thread,

@@ -45,7 +45,10 @@ and this page links to it instead of repeating them. Table layout is in [data](d
 | Filters on collection, source, tags and metadata applied to search, each base its own, in both lanes; a per-request collection | Built | `retrieval.py` (`Scope`); `store/scope.py` (`in_scope`); `store/vectors.py` (`nearest`); `schemas.py` (`SearchIn.collection`) |
 | Filters from conversation variables; freshness and trust boosts | Designed, not built yet | |
 | Keyword lane on the shared `ops_store.dialect.full_text` | Designed, not built yet | the lane has its own PostgreSQL query (`store/fulltext.py:1-2`) |
-| Search on SQL Server | Partly built | The keyword lane reads `kb_unit_words` (`store/word_search.py`). kb-service has no vector table on SQL Server, so each result there names the meaning lane as skipped |
+| Search on SQL Server | Built, speed not measured | The keyword lane reads `kb_unit_words` (`store/word_search.py`) and the meaning lane `kb_unit_vectors` (`store/vectors.py`), comparing every vector the caller may read; both pass their tests on SQL Server 2025 |
+| Unprintable characters in a list | Known limit | A value that holds a NUL character is left out of a list sent to the database, so it matches nothing (`ops_store.dialect`) |
+| Questions to fix, several bases | Known limit | When one base in a search is still waiting to be searched by word, the question is listed for none of them, including the bases that were fully searched |
+| Questions to fix, model service out of reach | Known limit | The error table has no row for `models_unreachable` and `models_timeout`. A code it does not hold counts as passing, so such a search does not list its question |
 | Who-can-see enforced per item | Designed, not built yet | stored, not enforced |
 | Query log, unanswered list, gap job, evals over retrieval | Designed, not built yet | |
 | Draft then publish for knowledge content | Designed, not built yet | |
@@ -87,7 +90,7 @@ Because every item has a snapshot, a re-index never fetches from the web or the 
 | `kb_chunks` | Passages, the unit a search returns and an answer cites | Yes |
 | `kb_units` | Index units of a passage: its own text with context header, its children, its likely questions, its approved FAQ pairs; full-text vector | Yes |
 | `kb_unit_words` | Each unit's words, stemmed as English, with how often each is in the heading and in the text, on PostgreSQL and SQL Server. Stored with the unit; the `kb_words` background process fills units stored before the table. The keyword lane reads it on SQL Server | Yes |
-| `kb_unit_vectors` | Each unit's embedding, with the model and width it was made with (PostgreSQL with pgvector) | Yes |
+| `kb_unit_vectors` | Each unit's embedding, with the model and width it was made with (pgvector on PostgreSQL, `VECTOR(1536)` padded with zeros on SQL Server) | Yes |
 | `kb_changes` | Version replacements and FAQ drafts awaiting review | Yes |
 | `kb_runs` | Each sync or rebuild run with counts and model spend | Yes |
 | `kb_outbox` | Audit entries and events, delivered by a relay | Yes |
@@ -260,7 +263,7 @@ caller's `limit` only caps it (`service.py:2850-2866`).
 | Part | How it works | Default | Built |
 |---|---|---|---|
 | Keyword lane | A unit scored by the share of the question's terms it holds, with at least two shared terms when the question has two | Floor 0.5 | Yes, PostgreSQL only |
-| Meaning lane | The question embedded with the environment's model, compared by cosine similarity in pgvector with an iterative HNSW scan | Floor 0.38 (0.45 precise, 0.30 raw) | Yes |
+| Meaning lane | The question embedded with the environment's model, compared by cosine similarity: in pgvector with an iterative HNSW scan, on SQL Server against every vector in scope | Floor 0.38 (0.45 precise, 0.30 raw) | Yes |
 | Fusion | Reciprocal rank, k = 60, weighted toward meaning; a lane that returned nothing is not fused | Weight 0.6 | Yes |
 | Units to passages | A matching child, question or FAQ unit returns its passage once, naming the unit that matched | Always | Yes |
 | Limit | Passages per answer, and passages of one document (`chunksPerDocument`, 1 to 5) | 8 and 3 | Yes |
@@ -281,7 +284,7 @@ Embedding settings, one alias per environment (models-service resolves it to a m
 | Setting | Default | Rule |
 |---|---|---|
 | `OPS_EMBEDDING_ALIAS` | `bank-embed` | Every unit embedded with it |
-| `OPS_EMBEDDING_WIDTH` | 1536 | Refused at start above 1,998 (`settings.py:39`, `:483-488`), the pgvector HNSW limit |
+| `OPS_EMBEDDING_WIDTH` | 1536 | Refused at start above 1,998 (`settings.py:39`, `:483-488`), the pgvector HNSW limit; above 1,536 on SQL Server, the width of its column |
 
 models-service creates the alias at start-up when it is missing (`write_embedding_alias` in `shared_default.py`), on the shared connection with `OPS_PROVIDER_EMBEDDING_MODEL_ID`'s model, priced from the catalogue's `embeddings` section. models-service resolves the alias per account, so the embedder keeps, per account, the model of that account's last reply (`served` in `embedding.py`, read with `model_of_account`) and never one model for the process. Each refusal of the alias is kept per account on the embedder (`refused` in `embedding.py`) until a call answers; while nothing is embedded, search skips the meaning lane with `embedding_unavailable: <code>` rather than `no_vectors`, and the base's `embedding.refusal` carries the code for its Settings tab. A source's AI step and the query steps name `bank-standard`, which only development defines; both fall back to `default` on `alias_not_found` (`model_calls.py`).
 

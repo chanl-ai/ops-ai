@@ -180,7 +180,7 @@ catalogue's events are on the [tools service](../services/tools-service/overview
 | Store | Holds | Owner |
 |---|---|---|
 | PostgreSQL, main instance | Registry, versions, pointers, cases, reviews, journal, event log, outbox | Each service its own schema |
-| PostgreSQL with pgvector (built: the main instance, `kb_unit_vectors`; a separate instance is not needed yet) | Knowledge chunks and embeddings | kb-service |
+| The main database (built: `kb_unit_vectors`, with pgvector on PostgreSQL and `VECTOR(1536)` on SQL Server; a separate instance is not needed yet) | Knowledge chunks and embeddings | kb-service |
 | WORM object storage | Raw mail and attachments, evidence bundles, journal export, audit export | files-service |
 | Object storage (S3, Azure Blob, local) | Files referenced from state | files-service |
 
