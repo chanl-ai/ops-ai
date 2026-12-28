@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import ModuleType
@@ -448,6 +449,50 @@ def test_a_mailbox_connected_by_hand_on_the_same_servers_is_left_as_it_is(
     assert [w for w in state.writes if w.startswith("PATCH")] == [], out
     assert state.mailboxes == [connected]
     assert [line for line in said(out, "FOUND") if line.startswith(f"mailbox {MAILBOX}:")], out
+
+
+# ── A mailbox nobody reads ───────────────────────────────────────────────────────────────────────────────────────
+
+# A listener the mailbox refused reads it again only once the mailbox's record changes.
+MAILBOX_PATCH = "PATCH /v1/channels/mailboxes/mbx_0"
+
+
+def test_a_mailbox_whose_refused_password_was_replaced_is_changed_once_so_it_is_read_again(
+    install: tuple[Install, dict[str, str]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    state, urls = install
+    state.secrets[SECRET] = "old-mailbox-pw"
+    state.mailboxes = [mailbox_at("mail.demo.test:993", "mail.demo.test:465")]
+    ensure_mailbox(urls, {"OPS_DEMO_MAILBOX_PASSWORD": MAIL_PASSWORD})
+    out = capsys.readouterr().out
+    rotated = state.writes.index(f"POST /v1/secrets/{SECRET}/rotate")
+    assert [w for w in state.writes[rotated:] if w.startswith("PATCH")] == [MAILBOX_PATCH], state.writes
+    assert said(out, "FIXED") and said(out, "FAIL") == [], out
+
+
+@pytest.mark.parametrize(
+    ("read_ago_s", "watched", "changed"),
+    [(600, True, True), (20, True, False), (None, False, False)],
+    ids=["not-read-for-10-minutes", "read-just-now", "watched-by-no-workflow"],
+)
+def test_a_working_mailbox_is_changed_only_when_its_live_workflow_stopped_getting_mail(
+    install: tuple[Install, dict[str, str]],
+    capsys: pytest.CaptureFixture[str],
+    read_ago_s: int | None,
+    watched: bool,
+    changed: bool,
+) -> None:
+    state, urls = install
+    state.secrets[SECRET] = MAIL_PASSWORD
+    read_at = None
+    if read_ago_s is not None:
+        read_at = (datetime.now(UTC) - timedelta(seconds=read_ago_s)).isoformat().replace("+00:00", "Z")
+    view = {"lastReadAt": read_at, "workflows": [{"id": "w", "name": "Intake", "version": 1}] if watched else []}
+    state.mailboxes = [mailbox_at("mail.demo.test:993", "mail.demo.test:465") | view]
+    ensure_mailbox(urls, {})
+    out = capsys.readouterr().out
+    assert [w for w in state.writes if w.startswith("PATCH")] == ([MAILBOX_PATCH] if changed else []), out
+    assert bool([line for line in said(out, "FIXED") if MAILBOX in line]) is changed, out
 
 
 # ── The command ──────────────────────────────────────────────────────────────────────────────────────────────────
