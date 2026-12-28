@@ -19,7 +19,7 @@ from ops_identity import Auth
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
-from ops_kb.store.knowledge import kb_outbox
+from ops_kb.store.knowledge import KnowledgeStore, kb_outbox
 from ops_service_kit.settings import Settings
 from ops_store import background, isolation
 
@@ -216,6 +216,12 @@ async def test_a_passed_review_date_tells_the_owner_once_however_often_the_pass_
 ) -> None:
     every = replace(background.BY_KEY["knowledge_schedule"], every_s=0.05)
     monkeypatch.setitem(background.BY_KEY, "knowledge_schedule", every)
+
+    async def own(_: KnowledgeStore) -> list[str]:
+        return [tenant]
+
+    # A pass visits every account, and the tests before this one leave theirs: a pass over them all outlasts the wait.
+    monkeypatch.setattr(KnowledgeStore, "tenants", own)
     files = KnowledgeFiles(tmp_path)
     auth = Auth.for_dev(Settings(), audience="kb", name="james", email=JAMES, tenant_id=tenant)
     app = create_kb_app(
