@@ -2,7 +2,8 @@
 """Retry on a failed chat reply, by failure mode: a retry that pays again for the model call the first attempt was
 answered, or sends its writes under new keys; a reload that shows the question twice or keeps the failed reply; a
 retry let through where it must be refused; a second retry keyed on the first retry instead of the first attempt; a
-person who cannot send in the conversation retrying in it; and a worker finishing a dead retry under a new key.
+person who cannot send in the conversation retrying in it; a retry silent about the files it did not read whole; and a
+worker finishing a dead retry under a new key.
 
 The first attempt is answered a tool call, then refused as busy on the call that follows the tool's result, so the
 reply fails part-way with one model call already answered."""
@@ -24,6 +25,7 @@ from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agent_kernel.types import TurnRequest
+from ops_agents.activities import attachments
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
@@ -34,6 +36,7 @@ from ops_engine.store.tables import engine_work
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_service_kit.settings import Settings
 from tests.api.test_action_roles import VIEWER, introspect
+from tests.api.test_chat_attachments import FEES, Rig
 from tests.api.test_turns_through_models_service import (
     KEY,
     FakeModelsService,
@@ -260,6 +263,26 @@ async def test_a_reload_shows_the_question_once_and_the_retrys_reply_where_the_f
     assert reply["content"].startswith("Answered on"), reply
     # The failed reply is superseded: it stays in the log and is not shown, and the retry's reply is a new message.
     assert failed["id"] not in [m["id"] for m in shown] and reply["runId"] != failed["runId"], shown
+
+
+async def test_a_retried_reply_says_which_files_it_did_not_read_whole(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, rt, models = stack
+    monkeypatch.setattr(attachments, "TURN_TEXT_CHARS", 60)
+    rig = Rig(rt)
+    made = await client.post("/v1/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]})
+    thread = str(made.json()["data"]["id"])
+    team = await rig.team(thread)
+    files = [await rig.put(team, "fees.pdf", FEES), await rig.put(team, "scan.pdf", None)]
+    models.busy = 1
+    message = {"content": QUESTION, "attachments": files}
+    await client.post(f"/v1/chat/threads/{thread}/messages", json=message, headers=STREAM)
+    failed = (await _messages(client, thread))[-1]
+    assert failed["errorCode"] == "rate_limited", failed
+    assert (await _retry(client, thread, failed["id"])).status_code == 200
+    said = (await _messages(client, thread))[-1]["content"]
+    assert "Only part of fees.pdf was read" in said and "scan.pdf could not be read: " in said, said
 
 
 async def _open_turn(rt: Runtime, run_id: str, *, lapsed: bool = False) -> None:

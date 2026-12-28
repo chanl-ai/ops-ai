@@ -1,7 +1,8 @@
 """Long files in a chat, by failure mode: the list of the chat's files naming one the person may not read, or counting
 it; the list offered to an agent that reads no files; a reply that read a long file to its end still saying only part
-of it was read; a reply ending at 120 seconds whatever the setting says, or ending at the limit without saying so.
-files-service and documents-service are their clients' fakes."""
+of it was read, or how far it read counted in its answers' masked text; a reply ending at 120 seconds whatever the
+setting says, or ending at the limit without saying so. files-service and documents-service are their clients'
+fakes."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
+from ops_agent_kernel import pii
 from ops_agent_kernel.testing import ToolCall as Call
 from ops_agent_kernel.types import AttachedFile, TurnRequest, TurnResult
 from ops_agents.api import chat_files
@@ -116,11 +118,11 @@ def _read(output: dict[str, Any], tool: str = "read_file") -> ToolCall:
 @pytest.mark.parametrize(
     ("answers", "said"),
     [
-        ([{"start": 24, "text": "x" * 20}, {"start": 44, "text": "x" * 16}], False),
-        ([{"text": "x" * 20}, {"start": 20, "text": "x" * 40}], False),
-        ([{"start": 24, "text": "x" * 20}], True),
-        ([{"start": 44, "text": "x" * 16}], True),
-        ([{"fileId": "fil_2", "start": 24, "text": "x" * 36}], True),
+        ([{"start": 24, "end": 44}, {"start": 44, "end": 60}], False),
+        ([{"start": 0, "end": 20}, {"start": 20, "end": 60}], False),
+        ([{"start": 24, "end": 44}], True),
+        ([{"start": 44, "end": 60}], True),
+        ([{"fileId": "fil_2", "start": 24, "end": 60}], True),
         ([], True),
     ],
     ids=["read on to the end", "from the top", "stopped before the end", "a gap", "another file", "nothing read"],
@@ -131,6 +133,30 @@ def test_a_reply_says_only_part_was_read_until_it_read_the_file_to_its_end(
     cut = [AttachedFile("fil_1", "paper.pdf", shown=24, length=60)]
     notes = not_read_whole(cut, [_read({"fileId": "fil_1", **a}) for a in answers])
     assert bool(notes) is said and all("Only part of paper.pdf was read" in n for n in notes), notes
+
+
+PAPER = "The minutes name k.addo@harborpine.example and a@b.co as members, and end here."
+LONG_NAME, SHORT_NAME = PAPER.index("k.addo"), PAPER.index("a@b.co")
+
+
+@pytest.mark.parametrize(
+    ("shown", "parts", "said"),
+    [
+        (LONG_NAME, [(LONG_NAME, len(PAPER))], False),
+        (SHORT_NAME, [(SHORT_NAME, SHORT_NAME + 6), (SHORT_NAME + 7, len(PAPER))], True),
+    ],
+    ids=["read to its end, its masked text shorter", "a gap that a longer masked text would cover"],
+)
+def test_how_far_a_reply_read_is_counted_in_the_papers_own_characters_when_its_answers_are_masked(
+    shown: int, parts: list[tuple[int, int]], said: bool
+) -> None:
+    cut = [AttachedFile("fil_1", "paper.pdf", shown=shown, length=len(PAPER))]
+    answers = [
+        pii.masked({"fileId": "fil_1", "text": PAPER[b:e], "start": b, "end": e, "left": len(PAPER) - e})
+        for b, e in parts
+    ]
+    assert all("@" not in a["text"] for a in answers), answers
+    assert bool(not_read_whole(cut, [_read(a) for a in answers])) is said, answers
 
 
 @asynccontextmanager

@@ -45,6 +45,8 @@ class FakeDocuments:
     reading or read runs in the background for `polls` polls."""
 
     texts: dict[str, str] = field(default_factory=dict[str, str])
+    # A file's pages after its text that could not be read, by number, each with the reason.
+    unread: dict[str, dict[int, str]] = field(default_factory=dict[str, dict[int, str]])
     polls: int = 0
     refuse: tuple[int, str, str] | None = None
     asked: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
@@ -57,6 +59,8 @@ class FakeDocuments:
     def _reading(self, file_id: str, status: str = "done") -> dict[str, Any]:
         text = self.texts.get(file_id, "")
         pages = [{"number": 1, "source": "text" if text else "none", "text": text}]
+        for number, reason in self.unread.get(file_id, {}).items():
+            pages.append({"number": number, "source": "none", "text": "", "unreadReason": reason})
         return {"fileId": file_id, "status": status, **({"pages": pages} if status == "done" else {})}
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -563,8 +567,9 @@ async def _paper() -> tuple[FileTools, FakeDocuments, str]:
 async def test_a_fact_on_the_last_page_is_found_by_reading_on_from_where_each_answer_stopped() -> None:
     tools, documents, fid = await _paper()
     first = await _call(tools, "read_file", file=fid)
-    assert first.ok and first.output["text"] == PAPER[:TEXT_LIMIT] and "left" not in first.output, first.output
-    text, end, left = first.output["text"], TEXT_LIMIT, -1
+    assert first.ok and first.output["text"] == PAPER[:TEXT_LIMIT], first.output
+    text, end, left = first.output["text"], first.output.get("end"), first.output.get("left")
+    assert (end, left) == (TEXT_LIMIT, len(PAPER) - TEXT_LIMIT), "the first answer says where to go on"
     while left:
         read = await _call(tools, "read_file", file=fid, start=end)
         assert read.ok and read.output.get("start") == end, {**read.output, "text": "…"}
@@ -572,6 +577,14 @@ async def test_a_fact_on_the_last_page_is_found_by_reading_on_from_where_each_an
         assert left == len(PAPER) - end
     assert text == PAPER and ANSWER in text
     assert documents.reads == 1, "every part comes from the one reading already made"
+
+
+async def test_pages_that_could_not_be_read_are_named_in_every_answer_of_their_file() -> None:
+    tools, documents, fid = await _paper()
+    documents.unread[fid] = {4: "no text found, even by OCR", 7: "reading the page took over 60 seconds"}
+    first = await _call(tools, "read_file", file=fid)
+    last = await _call(tools, "read_file", file=fid, start=first.output["end"])
+    assert [r.output.get("unread") for r in (first, last)] == ["Pages 4 and 7 could not be read."] * 2, last.output
 
 
 @pytest.mark.parametrize("start", [-1, len(PAPER), len(PAPER) + TEXT_LIMIT, True, "20000"])

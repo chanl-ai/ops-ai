@@ -168,7 +168,8 @@ FILE_TOOLS: list[ToolDeclaration] = [
         "timeout_ms": FILE_TOOL_TIMEOUT_MS,
         "description": "Read a file the team uploaded: its name, type and text. Name it by its id or its name. One "
         "read answers with at most 20,000 characters. For more, read again with start: the answer says where it "
-        "stopped (end) and how many characters are left, so go on with start at that end until left is 0.",
+        "stopped (end) and how many characters are left, so go on with start at that end until left is 0. Tell the "
+        "person when it names pages that could not be read (unread).",
         "access": "read",
         "requires_approval": False,
         "input_schema": {

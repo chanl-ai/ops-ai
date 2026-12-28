@@ -17,7 +17,15 @@ from ops_service_kit.http import Json, JsonValue, PageJSON
 from ops_service_kit.narrow import a_list, an_object
 from ops_service_kit.settings import Settings
 
-__all__ = ["READING", "READING_PENDING", "DocumentNotFound", "DocumentsClient", "DocumentsRefused", "reading_text"]
+__all__ = [
+    "READING",
+    "READING_PENDING",
+    "DocumentNotFound",
+    "DocumentsClient",
+    "DocumentsRefused",
+    "pages_not_read",
+    "reading_text",
+]
 
 
 class _TypesPage(TypedDict):
@@ -37,12 +45,20 @@ READING_PENDING = ("queued", "reading")
 def reading_text(reading: Mapping[str, JsonValue]) -> str:
     """A finished reading's text, page after page. A reading with no pages has none; pages of another shape fail the
     read, as iterating them did."""
-    pages = (
-        [an_object(p, "a reading's page") for p in a_list(reading["pages"], "a reading's pages")]
-        if reading.get("pages")
-        else []
-    )
-    return "\n\n".join(str(p.get("text") or "") for p in pages if p.get("text"))
+    return "\n\n".join(str(p.get("text") or "") for p in _pages(reading) if p.get("text"))
+
+
+def pages_not_read(reading: Mapping[str, JsonValue]) -> str | None:
+    """The sentence naming the pages `reading_text` leaves out because they could not be read; None without any."""
+    numbers = [str(p.get("number")) for p in _pages(reading) if p.get("unreadReason") and not p.get("text")]
+    if len(numbers) < 2:
+        return f"Page {numbers[0]} could not be read." if numbers else None
+    return f"Pages {', '.join(numbers[:-1])} and {numbers[-1]} could not be read."
+
+
+def _pages(reading: Mapping[str, JsonValue]) -> list[Json]:
+    held = reading.get("pages")
+    return [an_object(p, "a reading's page") for p in a_list(held, "a reading's pages")] if held else []
 
 
 class DocumentsRefused(Exception):

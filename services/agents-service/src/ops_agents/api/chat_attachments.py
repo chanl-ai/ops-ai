@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
+from typing import cast
 
 from ops_agent_kernel.types import AttachedFile
 from ops_agents.activities import attachments
@@ -22,7 +23,7 @@ from ops_documents_client import READING_PENDING, DocumentsClient, DocumentsRefu
 from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused, may_read, readable_by
 from ops_identity import Principal, ServiceUnreachable
 from ops_service_kit.errors import Forbidden, NotFound, ServiceUnavailable
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonList
 from ops_service_kit.narrow import field as json_field
 from ops_service_kit.narrow import json_object
 
@@ -41,17 +42,33 @@ STILL_READING = "it is still being read; ask again in a moment"
 
 @dataclass
 class TurnFiles:
-    """The thread's attachments as one turn reads them: what the agent is told about each file, the passages it may
-    cite, and the sentences the reply ends with for the person."""
+    """The thread's attachments as one turn reads them: what the agent is told about each file and the passages it
+    may cite."""
 
     files: list[AttachedFile] = field(default_factory=list[AttachedFile])
     passages: list[Json] = field(default_factory=list[Json])
-    notes: list[str] = field(default_factory=list[str])
 
-    @property
-    def cut(self) -> list[AttachedFile]:
-        """The files too long for the turn, each with how much of it the turn was given."""
-        return [f for f in self.files if f.length is not None]
+
+def told_at_the_end(turn: Json, calls: Sequence[ToolCall]) -> list[str]:
+    """The sentences a reply ends with for the person: which of this message's files could not be read, and which file
+    of the chat was not read whole. `turn` is the reply's stored input, so a retry of it says the same."""
+    new = {json_field(a, "fileId", str, "") for a in _files(turn, "attachments")}
+    files = [
+        AttachedFile(
+            json_field(f, "fileId", str, ""),
+            json_field(f, "name", str, ""),
+            unread=json_field(f, "unread", str),
+            shown=json_field(f, "shown", int),
+            length=json_field(f, "length", int),
+        )
+        for f in _files(turn, "attached_files")
+    ]
+    unread = [f"{f.name} could not be read: {f.unread}." for f in files if f.unread and f.file_id in new]
+    return [*unread, *not_read_whole([f for f in files if f.length is not None], calls)]
+
+
+def _files(turn: Json, key: str) -> list[Json]:
+    return [json_object(f) for f in cast(JsonList, turn.get(key) or [])]
 
 
 def not_read_whole(cut: Sequence[AttachedFile], calls: Sequence[ToolCall]) -> list[str]:
@@ -62,8 +79,8 @@ def not_read_whole(cut: Sequence[AttachedFile], calls: Sequence[ToolCall]) -> li
         parts = [(0, f.shown or 0)]
         for call in calls:
             if call.name == READ_FILE and isinstance(call.output, dict) and call.output.get("fileId") == f.file_id:
-                begin = json_field(call.output, "start", int, 0)
-                parts.append((begin, begin + len(str(call.output.get("text") or ""))))
+                # The answer's own places: its text is recorded masked, so its length is not the file's.
+                parts.append((json_field(call.output, "start", int, 0), json_field(call.output, "end", int, 0)))
         read = 0
         for begin, end in sorted(parts):
             read = max(read, end) if begin <= read else read
@@ -104,8 +121,6 @@ class ChatAttachmentReader:
             read = await self._reading(tenant, team, found, wait_s=self.wait_s)
             if isinstance(read, str):
                 out.files.append(AttachedFile(file_id, found.name, unread=read))
-                if file_id in new:
-                    out.notes.append(f"{found.name} could not be read: {read}.")
                 continue
             found_passages, was_cut = attachments.passages(found.name, file_id, attachments.pages_of(read), budget)
             shown = sum(len(p.text) for p in found_passages)

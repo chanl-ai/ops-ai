@@ -26,7 +26,6 @@ from ops_access import can
 from ops_access.check import DEFAULT as ACCESS
 from ops_agent_kernel import structured
 from ops_agent_kernel.ask import NAME as ASK_TOOL
-from ops_agent_kernel.types import AttachedFile
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.overrides import CallerClass, limits_for, parse
 from ops_agents.activities.overrides import resolve as resolve_settings
@@ -90,7 +89,7 @@ from .. import chat_frames, chat_turns, hitl_facade
 from ..agent_calls import agent_team
 from ..agent_registry import definition_of, live_agent, pinned_definition, refuse_new_turns, registry
 from ..auth import Principal, caller_of, principal, require_asker, require_chat_change, require_chat_use
-from ..chat_attachments import ChatAttachmentReader, not_read_whole
+from ..chat_attachments import ChatAttachmentReader, told_at_the_end
 from ..chat_budget import ensure_budget, run_answer, start_answer
 from ..chat_frames import as_read
 from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry
@@ -848,10 +847,6 @@ class _Prepared:
     user_message: ChatMessage | None = None
     # The messages the reply takes the place of, recorded as superseded once its run has started.
     replaced: list[str] = field(default_factory=list[str])
-    # What could not be read of the attached files, told at the reply's end.
-    notes: list[str] = field(default_factory=list[str])
-    # The attached files too long for the turn: the reply's end names those it did not read to their end itself.
-    cut: list[AttachedFile] = field(default_factory=list[AttachedFile])
     kind: str = "input"
     # A retry's `retries` and `turn`, recorded on its run beside the input.
     journal: Json | None = None
@@ -971,14 +966,11 @@ async def _prepare_message(
     # through documents-service and cited like knowledge.
     asked = list(body.attachments or [])
     earlier = [a for m in transcript if m.role == "user" for a in m.attachments or []]
-    notes: list[str] = []
-    cut: list[AttachedFile] = []
     if asked or earlier:
         reader = cast(ChatAttachmentReader | None, rt.chat_attachments)
         if reader is None:
             raise Unavailable("Attached files are read through Files, which this installation does not run.")
         read = await reader.read(current_tenant(), str(row.team_id), asked=asked, earlier=earlier, person=caller_of(me))
-        notes, cut = read.notes, read.cut
         graph_input["attached_files"] = [
             {
                 "fileId": f.file_id,
@@ -999,8 +991,6 @@ async def _prepare_message(
         learns=not body.regenerate and agent.memory_enabled and not test,
         user_message=user_message,
         replaced=replaced,
-        notes=notes,
-        cut=cut,
     )
 
 
@@ -1202,7 +1192,7 @@ async def _reply(
         # Approve on it and the write waits for that click: an approval is always a decision someone made.
         for out in cards:
             yield out
-        if notes := [*prepared.notes, *not_read_whole(prepared.cut, assistant.tool_calls or [])]:
+        if notes := told_at_the_end(graph_input, assistant.tool_calls or []):
             # What could not be read, told in the reply, and kept in the log so a reload says the same.
             note = "".join(f"\n\n_{n}_" for n in notes)
             await EventLog(graph_store(rt).engine).append(

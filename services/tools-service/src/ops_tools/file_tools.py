@@ -1,7 +1,7 @@
-"""The built-in Files and Document types tools (install flag `file_tools`): `read_file` gives an agent the full
-text of a file its team uploaded, from the file's reading in documents-service (OCR on auto, so a scan is read; no
-model is asked), and `read_document` reads one of the team's document types' fields from a file, an extraction like any
-other. Both are documents-service's own reads,
+"""The built-in Files and Document types tools (install flag `file_tools`): `read_file` gives an agent the text of a
+file its team uploaded, a part at a time when it is long, from the file's reading in documents-service (OCR on auto, so
+a scan is read; no model is asked), and `read_document` reads one of the team's document types' fields from a file, an
+extraction like any other. Both are documents-service's own reads,
 called as the calling run's tenant and team, so another team's file or type is never found. A knowledge base's file
 is read only when whoever is behind the call may read knowledge (`may_read`): the person it acts for, or the
 person or key that calls. A service call with nobody behind it, such as a schedule, reads as the team. They run
@@ -23,6 +23,7 @@ from ops_documents_client import (
     DocumentNotFound,
     DocumentsClient,
     DocumentsRefused,
+    pages_not_read,
     reading_text,
 )
 from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused, may_read
@@ -174,7 +175,7 @@ class FileTools:
 
     async def _text(self, tenant: str, team: str, file: FileInfo, start: JsonValue) -> ToolOutcome:
         """The file's text: its first TEXT_LIMIT characters, or as many from `start`, a character's place counted from
-        0, with where the answer ends and how many characters are left after it."""
+        0, with where the answer ends, how many characters are left after it, and the pages that could not be read."""
         answer = await self.documents.reading(
             tenant, team, file.id, ocr=self.ocr, wait_s=self.wait_s, poll_s=POLL_S, sleep=self.sleep
         )
@@ -185,18 +186,17 @@ class FileTools:
         if not text:
             reason = _reason(answer, "it has no text to read, even by OCR")
             return ToolOutcome(False, {**head, "error": f"{file.name} could not be read: {reason}"})
-        if start is not None:
-            # A bool is an int in Python, and no place in a text.
-            if not isinstance(start, int) or isinstance(start, bool) or not 0 <= start < len(text):
-                last = len(text) - 1
-                return ToolOutcome(False, {**head, "error": f"start is a whole number from 0 to {last} in this file."})
-            end = min(start + TEXT_LIMIT, len(text))
-            return ToolOutcome(
-                True, {**head, "text": text[start:end], "start": start, "end": end, "left": len(text) - end}
-            )
-        out: Json = {**head, "text": text[:TEXT_LIMIT]}
-        if len(text) > TEXT_LIMIT:
+        begin = 0 if start is None else start
+        # A bool is an int in Python, and no place in a text.
+        if not isinstance(begin, int) or isinstance(begin, bool) or not 0 <= begin < len(text):
+            last = len(text) - 1
+            return ToolOutcome(False, {**head, "error": f"start is a whole number from 0 to {last} in this file."})
+        end = min(begin + TEXT_LIMIT, len(text))
+        out: Json = {**head, "text": text[begin:end], "start": begin, "end": end, "left": len(text) - end}
+        if start is None and end < len(text):
             out["note"] = f"Cut at {TEXT_LIMIT} of {len(text)} characters."
+        if unread := pages_not_read(answer):
+            out["unread"] = unread
         return ToolOutcome(True, out)
 
     async def _type(self, tenant: str, team: str, ref: str) -> Json | None:
