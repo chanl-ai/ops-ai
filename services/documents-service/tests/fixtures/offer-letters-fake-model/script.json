@@ -1,0 +1,52 @@
+{
+ "rules": [
+  {
+   "when": "^Fields:.*The borrower is the company the loan is for.*Alder Street Bakery LLC",
+   "tool": "final_result",
+   "arguments": {
+    "borrower": {
+     "value": "Alder Street Bakery LLC",
+     "quote": "Alder Street Bakery LLC",
+     "page": 1
+    },
+    "amount": {
+     "value": "$480,000.00",
+     "quote": "Loan amount: $480,000.00",
+     "page": 1
+    }
+   }
+  },
+  {
+   "when": "^Fields:.*Alder Street Bakery LLC",
+   "tool": "final_result",
+   "arguments": {
+    "borrower": {
+     "value": "Marisol Quintero",
+     "quote": "Marisol Quintero",
+     "page": 1
+    },
+    "amount": {
+     "value": "$480,000.00",
+     "quote": "Loan amount: $480,000.00",
+     "page": 1
+    }
+   }
+  },
+  {
+   "when": "^Fields:.*Northline Cycles LLC",
+   "tool": "final_result",
+   "arguments": {
+    "borrower": {
+     "value": "Northline Cycles LLC",
+     "quote": "Northline Cycles LLC",
+     "page": 1
+    },
+    "amount": {
+     "value": "$75,000.00",
+     "quote": "Loan amount: $75,000.00",
+     "page": 1
+    }
+   }
+  }
+ ]
+}

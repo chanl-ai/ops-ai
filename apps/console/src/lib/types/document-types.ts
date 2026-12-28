@@ -61,6 +61,12 @@ export type DocumentTypePrompt = Reply<'document_types_get_prompt'>;
 export type ReadingCost = Reply<'documents_reading_cost'>;
 export type ReadingTier = ReadingCost['teamDefault'];
 
+/** Files read with a version before it is saved, each value beside the one the file holds. */
+export type DocumentTypeTry = Reply<'document_types_get_try'>;
+export type TriedFile = DocumentTypeTry['files'][number];
+export type DocumentTypeTryEstimate = Reply<'document_types_try_estimate'>;
+export type DocumentTypeReadFiles = Reply<'document_types_read_files'>;
+
 /** What testing a version spends, before it runs. */
 export type DocumentTypeTestEstimate = Reply<'document_types_test_estimate'>;
 export interface FieldComparison {

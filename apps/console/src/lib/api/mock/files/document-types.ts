@@ -5,6 +5,7 @@ import type {
   DocumentTypeSample,
   DocumentTypeTestResult,
   DocumentTypeTestRun,
+  DocumentTypeTry,
   DocumentTypeVersion,
   DocumentTypeVersionInput,
   ExpectedRecord,
@@ -269,6 +270,7 @@ export function createDocumentTypesMock(
     },
   ];
   const tests = new Map<string, StoredTest>();
+  const tries = new Map<string, { typeId: string; at: number; input: DocumentTypeVersionInput; files: { id: string; name: string }[] }>();
 
   const view = (t: StoredType): DocumentType => ({
     ...t,
@@ -335,6 +337,49 @@ export function createDocumentTypesMock(
       samples: rows,
       fields: per,
       accuracy: total ? Math.round((hits / total) * 10_000) / 10_000 : null,
+    };
+  };
+
+  /** A try by the clock: one file is read each QUEUED_MS. A sample's file holds its expected values; any other is a first read. */
+  const tried = (tryId: string): DocumentTypeTry => {
+    const x = tries.get(tryId) ?? notFound("Try");
+    const t = find(x.typeId);
+    const files = x.files.map((f, i): DocumentTypeTry["files"][number] => {
+      const base = { fileId: f.id, name: f.name, error: null };
+      if (Date.now() < x.at + QUEUED_MS * (i + 1)) return { ...base, status: "queued", extractionId: null, changedValues: null, records: [] };
+      const sample = t.samples.find((s) => s.fileId === f.id);
+      const held = sample ? [sample.expected].flat() : [{} as ExpectedRecord];
+      const records = held.map((stored, ri) => ({
+        fields: Object.fromEntries(
+          x.input.fields.map((field) => {
+            const before = stored[field.key] ?? null;
+            const value = read(field, before, i, ri);
+            return [field.key, { value, stored: before, changed: sample ? !matches(field, before, value) : null }];
+          }),
+        ),
+      }));
+      const changed = records.flatMap((r) => Object.values(r.fields)).filter((c) => c.changed).length;
+      return { ...base, status: "done", extractionId: sample ? `ext_${sample.id}` : null, changedValues: sample ? changed : null, records };
+    });
+    const done = files.filter((f) => f.status === "done");
+    return {
+      id: tryId,
+      typeId: x.typeId,
+      status: done.length === files.length ? "done" : "running",
+      files,
+      counts: {
+        files: files.length,
+        read: done.length,
+        notRead: 0,
+        firstReads: done.filter((f) => f.changedValues === null).length,
+        changedFiles: done.filter((f) => f.changedValues).length,
+        changedValues: done.reduce((n, f) => n + (f.changedValues ?? 0), 0),
+      },
+      hiddenFiles: 0,
+      valuesHidden: false,
+      askedBy: me,
+      askedAt: new Date(x.at).toISOString(),
+      finishedAt: done.length === files.length ? new Date(x.at + QUEUED_MS * files.length).toISOString() : null,
     };
   };
 
@@ -577,6 +622,32 @@ export function createDocumentTypesMock(
         });
         return run;
       }),
+
+    tryEstimate: (typeId, files) =>
+      respond(() => {
+        find(typeId);
+        return { calls: files, maxCalls: files * 2, alias: ALIAS, basis: "default" as const, estimatedCost: (PRICE_PER_CALL * files).toFixed(4), maxCost: (PRICE_PER_CALL * files * 2).toFixed(4) };
+      }),
+
+    readFiles: (typeId, limit) =>
+      respond(() => ({
+        files: find(typeId)
+          .samples.slice(0, limit)
+          .map((s) => ({ fileId: s.fileId, name: s.name, extractionId: `ext_${s.id}`, readAt: s.addedAt })),
+      })),
+
+    startTry: (typeId, { version, fileIds }) =>
+      respond(() => {
+        find(typeId);
+        checkFields(version);
+        if ([...tries.keys()].some((k) => tries.get(k)!.typeId === typeId && tried(k).status === "running"))
+          throw new ApiError("A try of this document type is still running. Wait until it ends.", 409);
+        const tryId = id("try");
+        tries.set(tryId, { typeId, at: Date.now(), input: version, files: fileIds.map((f) => ({ id: f, name: deps.sampleFile(f) })) });
+        return tried(tryId);
+      }),
+
+    getTry: (_typeId, tryId) => respond(() => tried(tryId)),
 
     test: (typeId, testId) =>
       respond(() => {

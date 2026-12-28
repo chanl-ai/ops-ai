@@ -2,9 +2,10 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import type { OptionSource } from "@/hooks/options-queries";
+import { fileOptions, type OptionSource } from "@/hooks/options-queries";
 import { usePagedQuery } from "@/hooks/paged-query";
 import { api } from "@/lib/api";
+import { relativeTime } from "@/lib/format";
 import type { ListParams } from "@/lib/types/query";
 import type {
   DocumentTypeInput,
@@ -27,6 +28,12 @@ export const dtk = {
   /** Tests started in this session, by version: the service lists no past runs, so the page remembers its own. */
   sessionTests: (id: string) =>
     ["document-types", "session-tests", id] as const,
+  tryEstimate: (id: string, files: number) =>
+    ["document-types", "try-estimate", id, files] as const,
+  aTry: (id: string, tryId: string) =>
+    ["document-types", "try", id, tryId] as const,
+  /** The try last started in this session: the service lists no past tries, so the page remembers its own. */
+  sessionTry: (id: string) => ["document-types", "session-try", id] as const,
 };
 
 /** One page of the team's types; the server searches, orders and counts. */
@@ -171,3 +178,73 @@ export const useTestRun = (id: string, testId: string | undefined) =>
       q.state.data && !settled(q.state.data) ? 2000 : false,
     staleTime: (q) => (settled(q.state.data) ? Infinity : 0),
   });
+
+/** The try last started in this session: what was tried, so its result keeps its own field names after the page changes. */
+export interface SessionTry {
+  id: string;
+  input: DocumentTypeVersionInput;
+  fileIds: string[];
+}
+
+export function useSessionTry(id: string) {
+  const qc = useQueryClient();
+  return useTeamQuery({
+    queryKey: dtk.sessionTry(id),
+    // Nothing to fetch, as in useSessionTests.
+    queryFn: () => qc.getQueryData<SessionTry | null>(teamKey(dtk.sessionTry(id))) ?? null,
+    initialData: null as SessionTry | null,
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+}
+
+/** Drops the remembered try: once its version is saved there is nothing left to compare. */
+export function useForgetTry() {
+  const qc = useQueryClient();
+  return (id: string) => qc.setQueryData(teamKey(dtk.sessionTry(id)), null);
+}
+
+export const useTryEstimate = (id: string, files: number) =>
+  useTeamQuery({
+    queryKey: dtk.tryEstimate(id, files),
+    queryFn: () => api.files.documentTypes.tryEstimate(id, files),
+    retry: false,
+  });
+
+export function useStartTry() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input, fileIds }: { id: string; input: DocumentTypeVersionInput; fileIds: string[] }) =>
+      api.files.documentTypes.startTry(id, { version: input, fileIds }),
+    onSuccess: (started, { id, input, fileIds }) => {
+      qc.setQueryData(teamKey(dtk.aTry(id, started.id)), started);
+      qc.setQueryData<SessionTry>(teamKey(dtk.sessionTry(id)), { id: started.id, input, fileIds });
+    },
+  });
+}
+
+/** Polls every 2 seconds while the files are being read. */
+export const useTry = (id: string, tryId: string) =>
+  useTeamQuery({
+    queryKey: dtk.aTry(id, tryId),
+    queryFn: () => api.files.documentTypes.getTry(id, tryId),
+    refetchInterval: (q) => (q.state.data?.status === "running" ? 2000 : false),
+    staleTime: (q) => (q.state.data?.status === "done" ? Infinity : 0),
+  });
+
+/** Files for a try: before anything is typed, the ones the type read last come first, then the team's others. */
+export function tryFileOptions(typeId: string): OptionSource {
+  let asked: ReturnType<typeof api.files.documentTypes.readFiles> | undefined;
+  const lastRead = () => (asked ??= api.files.documentTypes.readFiles(typeId, 20).catch((e) => ((asked = undefined), Promise.reject(e))));
+  return {
+    key: `try-file-options:${typeId}`,
+    fetch: async (p) => {
+      if (p.ids?.length) return fileOptions.fetch(p);
+      const [page, { files }] = await Promise.all([fileOptions.fetch(p), lastRead()]);
+      const read = files.map((f) => ({ id: f.fileId, label: f.name, hint: `Read by this type ${relativeTime(f.readAt)}` }));
+      const byId = new Map(read.map((o) => [o.id, o]));
+      if (p.search) return { ...page, data: page.data.map((o) => ({ ...o, hint: byId.get(o.id)?.hint ?? o.hint })) };
+      return { ...page, data: [...(p.cursor ? [] : read), ...page.data.filter((o) => !byId.has(o.id))] };
+    },
+  };
+}

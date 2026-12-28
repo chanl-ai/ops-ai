@@ -59,10 +59,10 @@ export function useReadConfirmations(reviewId: string | undefined): ReadChecks {
 
 const shown = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 
-const isMoney = (field: ReadField | undefined) => field?.type === 'money';
+const isMoney = (field: Pick<ReadField, 'type'> | undefined) => field?.type === 'money';
 
 /** A field's value as the reviewer reads and types it: money to two decimals, a rate with its percent sign, everything else as it is. */
-function asText(field: ReadField | undefined, v: unknown): string {
+export function asText(field: Pick<ReadField, 'type'> | undefined, v: unknown): string {
   if (isMoney(field) && typeof v === 'number') return v.toFixed(2);
   if (field?.type === 'rate' && typeof v === 'number') return `${v}%`;
   return shown(v);

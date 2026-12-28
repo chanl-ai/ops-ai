@@ -28,10 +28,13 @@ import type {
   DocumentTypeInput,
   DocumentTypeList,
   DocumentTypePrompt,
+  DocumentTypeReadFiles,
   DocumentTypeSample,
   DocumentTypeSampleInput,
   DocumentTypeTestEstimate,
   DocumentTypeTestRun,
+  DocumentTypeTry,
+  DocumentTypeTryEstimate,
   DocumentTypeVersion,
   DocumentTypeVersionInput,
   ReadingCost,
@@ -112,6 +115,13 @@ export interface FilesApi {
     /** Queues a test over the samples; 400 when the type has none. */
     startTest(id: string, version: number): Promise<DocumentTypeTestRun>;
     test(id: string, testId: string): Promise<DocumentTypeTestRun>;
+    /** What a try of 1 to 5 files spends. 400 when the caller's team hides personal data, since a try could show them no value. */
+    tryEstimate(id: string, files: number): Promise<DocumentTypeTryEstimate>;
+    /** The files the type read last that the caller may open, newest first. */
+    readFiles(id: string, limit: number): Promise<DocumentTypeReadFiles>;
+    /** Reads the files with a version that is not saved. 409 while a try of the type runs. */
+    startTry(id: string, input: { version: DocumentTypeVersionInput; fileIds: string[] }): Promise<DocumentTypeTry>;
+    getTry(id: string, tryId: string): Promise<DocumentTypeTry>;
   };
   /** documents-service `/v1/documents/extractions`: reading a file with a document type. */
   extractions: {

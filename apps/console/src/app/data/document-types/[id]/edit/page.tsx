@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { FileText, Plus } from 'lucide-react';
+import { FileText, FlaskConical, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { FieldDialog, placed } from '@/components/document-types/field-dialog';
 import { FieldsTable } from '@/components/document-types/fields-table';
 import { changesOf, DATE_ORDER_LABEL, type DateOrder, draftError, draftOf, INSTRUCTIONS_MAX, inputOf, TIER_LABEL, TIER_NAME, type TypeDraft } from '@/components/document-types/type-draft';
+import { TrySheet } from '@/components/document-types/try-sheet';
 import { TypeNotShown } from '@/components/document-types/type-not-shown';
 import { PageLayout } from '@/components/page-layout';
 import { FormField } from '@/components/shared/form-field';
@@ -23,7 +24,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { useAddDocumentTypeVersion, useDocumentType, useReadingCost } from '@/hooks/document-type-queries';
+import { useAddDocumentTypeVersion, useDocumentType, useForgetTry, useReadingCost } from '@/hooks/document-type-queries';
 import { count, plural } from '@/lib/format';
 import type { DocumentType, DocumentTypeVersion, ReadingTier } from '@/lib/types/document-types';
 
@@ -57,12 +58,15 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
   const router = useRouter();
   const save = useAddDocumentTypeVersion();
   const cost = useReadingCost();
+  const forgetTry = useForgetTry();
+  const [trying, setTrying] = React.useState(false);
   const [draft, setDraft] = React.useState<TypeDraft>(() => draftOf(from));
   // The field open in the dialog: its place, null for a new one.
   const [field, setField] = React.useState<{ index: number | null } | null>(null);
   const changes = changesOf(draft, from);
   const errors = draftError(draft);
   const dirty = changes.size > 0;
+  const invalid = !!errors.reviewBelow || !!errors.instructions;
   const next = type.latestVersion + 1;
   const set = (p: Partial<TypeDraft>) => {
     setDraft((d) => ({ ...d, ...p }));
@@ -74,6 +78,7 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
   const submit = async () => {
     try {
       const saved = await save.mutateAsync({ id: type.id, input: inputOf(draft) });
+      forgetTry(type.id);
       toast.success(`Saved ${type.name} v${saved.version}`, { description: 'Reads that name no version use it now.' });
       router.push(back);
     } catch {
@@ -87,7 +92,7 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
       <PageSaveActions
         dirty={dirty}
         saving={save.isPending}
-        invalid={!!errors.reviewBelow || !!errors.instructions}
+        invalid={invalid}
         onSave={submit}
         onDiscard={() => {
           setDraft(draftOf(from));
@@ -96,9 +101,14 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
         label={`Save v${next}`}
         testId="save-version"
         extra={
-          <span className="text-sm text-muted-foreground tabular-nums max-sm:hidden" role="status" data-testid="unsaved-changes">
-            {dirty ? `${plural(changes.size, 'change')} not saved` : 'No changes yet'}
-          </span>
+          <>
+            <span className="text-sm text-muted-foreground tabular-nums max-sm:hidden" role="status" data-testid="unsaved-changes">
+              {dirty ? `${plural(changes.size, 'change')} not saved` : 'No changes yet'}
+            </span>
+            <Button type="button" variant="outline" size="sm" disabled={!dirty || invalid} onClick={() => setTrying(true)} data-testid="try-type">
+              <FlaskConical className="size-4" /> Try
+            </Button>
+          </>
         }
       />
       <div className="flex flex-col gap-6 pb-4" data-testid="type-editor">
@@ -180,6 +190,7 @@ function EditForm({ type, from, back }: { type: DocumentType; from: DocumentType
           </div>
         </section>
       </div>
+      <TrySheet typeId={type.id} input={inputOf(draft)} open={trying} onOpenChange={setTrying} />
       {field && (
         <FieldDialog
           fields={draft.fields}
