@@ -40,10 +40,10 @@ def flow(review: dict[str, Any]) -> WorkflowDefinition:
 
 
 async def paused(
-    engine: AsyncEngine, first: WorkflowDefinition, *, tenant: str | None = None
+    engine: AsyncEngine, first: WorkflowDefinition, *, tenant: str | None = None, agents: Any = None
 ) -> tuple[str, str, Any, Any]:
     """A run of `first` paused at its review, in a tenant of its own, or in `tenant` when the test set it up first (a
-    task type published there)."""
+    task type published there). `agents` runs its agent steps."""
     tenant, tx = tenant or f"t-{uuid4().hex[:8]}", EngineTransactions(engine)
     with tenant_scope(tenant):
         version, _ = await DefinitionStore(tx).publish(
@@ -54,7 +54,7 @@ async def paused(
         given = {"name": "Marcus Bell", "amount": "3,250.00"}
         await write_run(tx, run | {"run_key": run_id, "mode": "live", "input": given, "created_by": "a@x"})
     w = worker(engine, CountingTools(), InMemorySaver())
-    w.host.ports.task_types = StoredTaskTypes(engine)
+    w.host.ports.task_types, w.host.ports.agents = StoredTaskTypes(engine), agents
     await drain(w)
     rt: Any = SimpleNamespace(
         db=engine, policies=None, settings=SimpleNamespace(lease_ttl_seconds=6.0, review_sla_hours=24.0)
