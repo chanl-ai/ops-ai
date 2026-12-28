@@ -116,6 +116,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict already_resumed 0 state
 * conflict already_sent 0 state
 * conflict app_in_use 0 state
+* conflict approval_changed 0 state
 * conflict archived_too_recently 0 state
 * conflict break_glass_last 0 state
 * conflict break_glass_none 0 state
