@@ -6,7 +6,7 @@ import { PURPOSE_LABEL } from '@/components/files/file-meta';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { FilePicker } from '@/components/shared/file-picker';
 import { FormField } from '@/components/shared/form-field';
-import { FileUpload } from '@/components/shared/file-upload';
+import { type FileRoom, FileUpload } from '@/components/shared/file-upload';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -35,6 +35,7 @@ export function AddDocumentsDialog({
   startWith,
   uploadTitle = 'Upload new files',
   limit,
+  onCloseAutoFocus,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -52,8 +53,10 @@ export function AddDocumentsDialog({
   /** Opens the file or folder chooser at once. */
   startWith?: 'files' | 'folder';
   uploadTitle?: string;
-  /** Where only so many files fit: `what` takes `max`, and `held` are the ids it has already. */
-  limit?: { max: number; held: string[]; what: string };
+  /** Where only so many files fit: `what` takes `max` (see FileRoom while it is not known), and `held` are the ids it has already. */
+  limit?: Pick<FileRoom, 'max' | 'retry' | 'reading' | 'what'> & { held: string[] };
+  /** Where the focus goes once the dialog closes, for a caller that opened it without a trigger. */
+  onCloseAutoFocus?: (e: Event) => void;
 }) {
   const limits = useUploadLimits();
   const purposes = (limits.data?.perPurpose ?? []).map((l) => l.purpose);
@@ -74,14 +77,23 @@ export function AddDocumentsDialog({
   const uploaded = uploads.flatMap((u) => (u.phase === 'ready' && u.fileId ? [u.fileId] : []));
   const busy = uploads.some((u) => u.phase === 'hashing' || u.phase === 'uploading' || u.phase === 'scanning');
   const ids = [...new Set([...uploaded, ...picked])];
-  const over = limit ? new Set([...limit.held, ...ids]).size - limit.max : 0;
-  // A listed upload that failed keeps its place, so trying it again never passes the limit.
-  const room = limit && { max: limit.max, what: limit.what, room: Math.max(0, limit.max - new Set([...limit.held, ...picked]).size - uploads.length) };
+  // Each folder file added here, by the id it was stored under, so the same folder chosen later adds none twice.
+  const added = React.useRef(new Map<string, string>());
+  const over = limit?.max !== undefined ? new Set([...limit.held, ...ids]).size - limit.max : 0;
+  const room = limit && {
+    max: limit.max,
+    retry: limit.retry,
+    reading: limit.reading,
+    what: limit.what,
+    room: limit.max === undefined ? 0 : Math.max(0, limit.max - new Set([...limit.held, ...picked]).size),
+    origins: new Set([...added.current].filter(([, id]) => limit.held.includes(id)).map(([origin]) => origin)),
+  };
 
   const submit = async () => {
     setError(undefined);
     try {
       await onSubmit(ids);
+      for (const u of uploads) if (u.origin && u.fileId) added.current.set(u.origin, u.fileId);
     } catch (e) {
       setError((e as Error).message);
     }
@@ -91,6 +103,7 @@ export function AddDocumentsDialog({
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
+      onCloseAutoFocus={onCloseAutoFocus}
       size="md"
       title={title}
       description={description}
@@ -98,7 +111,7 @@ export function AddDocumentsDialog({
         <div className="flex w-full items-center justify-end gap-2">
           {(error || over > 0) && (
             <p className="mr-auto text-xs text-destructive-text" role="alert">
-              {error ?? `${limit!.what.replace(/^./, (c) => c.toUpperCase())} takes ${plural(limit!.max, noun)}${limit!.held.length ? `, and ${limit!.held.length} ${limit!.held.length === 1 ? 'is' : 'are'} attached` : ''}. Remove ${over} to continue.`}
+              {error ?? `${limit!.what.replace(/^./, (c) => c.toUpperCase())} takes ${plural(limit!.max!, noun)}${limit!.held.length ? `, and ${limit!.held.length} ${limit!.held.length === 1 ? 'is' : 'are'} attached` : ''}. Remove ${over} to continue.`}
             </p>
           )}
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={isPending}>

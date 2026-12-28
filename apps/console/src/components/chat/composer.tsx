@@ -413,7 +413,8 @@ export function Composer({
         folder
         uploadTitle="Drop files or a folder here, or choose files"
         noun="file"
-        limit={limits.data && { max: limits.data.filesPerMessage, held: files.map((f) => f.fileId), what: 'a message' }}
+        limit={{ max: limits.data?.filesPerMessage, retry: limits.failureCount > 1 || limits.errorUpdateCount ? () => void limits.refetch() : undefined, reading: limits.isFetching, held: files.map((f) => f.fileId), what: 'a message' }}
+        onCloseAutoFocus={(e) => (e.preventDefault(), focusText())}
         isPending={adding}
         onSubmit={attach}
       />

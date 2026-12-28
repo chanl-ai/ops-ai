@@ -155,7 +155,8 @@ export function useFileUpload({ purpose, team, retentionClass, multiple, upload 
         qc.invalidateQueries({ queryKey: ['files'] });
       } catch (e) {
         const status = (e as { status?: number }).status ?? 0;
-        patch(key, { phase: 'error', error: (e as Error).message, retryable: ![400, 413, 415].includes(status) });
+        // A browser words a lost connection as a TypeError.
+        patch(key, { phase: 'error', error: e instanceof TypeError ? 'The connection was lost' : (e as Error).message, retryable: ![400, 413, 415].includes(status) });
       }
     },
     [patch, purpose, team, retentionClass, qc],
