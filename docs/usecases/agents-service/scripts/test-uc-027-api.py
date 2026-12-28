@@ -6,8 +6,9 @@ import asyncio
 import os
 import time
 
-# Tokens expire one second after a decision, so a resume that waits on a busy thread meets an expired token.
-os.environ["OPS_REVIEW_TOKEN_TTL_SECONDS"] = "1"
+# Tokens expire seconds after a decision, so a resume that waits on a busy thread meets an expired token. A token's
+# start is cut to the whole second, so it lives up to one second less than set: at 1 a renewed one could be dead at once.
+os.environ["OPS_REVIEW_TOKEN_TTL_SECONDS"] = "3"
 
 from sqlalchemy.ext.asyncio import create_async_engine
 from usecase_harness import EMAILS, agents, approver, check, data, finish, new_thread, pg_url, run, tools
@@ -40,7 +41,7 @@ with tools(approval_rules=True) as gateway, agents(gateway_url=str(gateway.base_
         busy.status_code == 409,
         busy.text[:200],
     )
-    time.sleep(1.5)  # past the token's one-second TTL
+    time.sleep(3.5)  # past the token's life
     hold(tid, release=True)
     retried = api.post(f"/reviews/{tid}/decision", json={"decision": "approved"}, headers=approver())
     check("3 the retried decide is accepted (200)", retried.status_code == 200, retried.text[:200])
