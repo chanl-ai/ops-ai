@@ -22,7 +22,15 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from ops_access import can
-from ops_email import GraphSender, ImapMailSource, MailNotConfiguredError, MailSender, ResendSender, SmtpSender
+from ops_email import (
+    GraphSender,
+    ImapMailSource,
+    MailNotConfiguredError,
+    MailNotSentError,
+    MailSender,
+    ResendSender,
+    SmtpSender,
+)
 from ops_email.outbound import implicit_tls
 from ops_identity import CurrentService, ServiceCallError, ServiceClient
 from ops_service_kit.errors import Forbidden, Unprocessable
@@ -228,6 +236,9 @@ class MailboxSenders:
             raise MailboxSendRefused(str(e)) from e
         except SecretMissing as e:
             raise MailboxSendRefused(f"The mailbox's secret {secret} cannot be used: {e}") from e
+        except OSError as e:
+            # The host name did not resolve.
+            raise MailNotSentError(str(e)) from e
         http = self.graph(tenant)
         return GraphSender(http, self.tokens.token(http, tenant, ms_tenant, client_id, values[secret]), address)
 
