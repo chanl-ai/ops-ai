@@ -1,9 +1,10 @@
 """Revision 0034 copies each workspace's certificates, group rules and grants out of the provider's config and the audit
 log. By failure mode: two workspaces that gave a provider the same id lose rows or share them; a grant names a provider
-its workspace does not have; the step run again after it finished, after it was undone, or after it stopped part of the
-way (where the tables made before a stop stay) ends elsewhere than one whole run. Runs the real chain: down to 0033,
-rows as that revision held them, up to 0034, then the rows removed and back to head. Synchronous: Alembic's environment
-runs its own event loop."""
+its workspace does not have; the step run again after it finished, after it was undone, or over a database that already
+holds part of its tables or rows ends elsewhere than one whole run. The test builds that part itself: PostgreSQL runs
+the upgrade in one transaction, so a stop there leaves nothing behind. Runs the real chain: down to 0033, rows as that
+revision held them, up to 0034, then the rows removed and back to head. Synchronous: Alembic's environment runs its
+own event loop."""
 
 from __future__ import annotations
 
@@ -134,8 +135,8 @@ def _drop(c: sa.Connection, *parts: str) -> None:
 
 
 def _stop(c: sa.Connection, t: str, seeds: list[tuple[str, dict[str, Any]]], stopped: str) -> None:
-    """The database as a stop leaves it: the certificates' table alone, or every table with one workspace copied and
-    one rule of this one, whose providers' maps are still in place."""
+    """A database that holds part of the step: the certificates' table alone, or every table with one workspace copied
+    and one rule of this one, whose providers' maps are still in place."""
     if stopped == "tables":
         _drop(c, *MADE[:3], "test_result")
         c.execute(sa.text("DELETE FROM signin_certificates"))
