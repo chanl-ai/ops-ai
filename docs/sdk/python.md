@@ -101,7 +101,7 @@ on its own, and `ops.with_team("team_lending")` returns a client for the same cr
 | `threads` | `list`, `get` (the thread's state), `create`, `inbox(thread_id)` |
 | `teams` | `list` |
 | `runs` | `list`, `get`, `start`, `wait`, `stream`, `cancel`, `retry` (a stuck run, from its last step), `redrive` (a failed or stuck run, from its failed step; it raises `TypeError` today, so call `ops.raw.agents.runs_redrive_engine(run_id, {"version": "pinned"})` or `"live"` instead), `bulk(action, **filter)` (redrive or cancel every run a filter matches) |
-| `tasks` | `list`, `get`, `decide`, `approve(task, decision=, password=)` (a held chat write is the chat's thread id; it asks the approver to confirm first) |
+| `tasks` | `list`, `get`, `decide`, `approve(task, decision=, password=, approval_id=)` (a held chat write is the chat's thread id; it asks the approver to confirm first; `approval_id`, the task's `approvalId`, names the approval, 409 when it was already decided) |
 | `chat` | `agents()`, `start(agent)`, `say(thread, text)` (streams the reply), `get`, `threads`, `remove`: the chat screen's calls |
 | `models` | `aliases()`, `providers()`, `keys()` and the other model-setup calls an account admin uses (the TypeScript SDK has none) |
 | `knowledge.search(body)` | Search knowledge bases |
