@@ -44,6 +44,9 @@ services:
       FAKE_BANK_WEBHOOK_SECRET: ${FAKE_BANK_WEBHOOK_SECRET:?}
     volumes:
       - ${OPS_DEMO_BANK_DIR:?}:/bank:ro
+    # The walk reads each hold at the bank itself, from this machine.
+    ports:
+      - "127.0.0.1:${OPS_FAKE_BANK_PORT:-18745}:443"
     # The tools image's own check asks tools-service's port; the stand-in answers its OpenAPI document instead.
     healthcheck:
       test: ["CMD", "python", "-c", "import ssl, urllib.request; urllib.request.urlopen('https://127.0.0.1/openapi.json', context=ssl._create_unverified_context(), timeout=3)"]

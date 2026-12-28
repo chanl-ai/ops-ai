@@ -223,7 +223,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `deploy/compose.md` | Ops AI on Docker Compose against the bank's PostgreSQL: the images, what runs, the facts that shape it, running from a clean clone, connecting a model, secrets as files, upgrade, back up and logs |
 | `deploy/devhost.md` | One container per developer on a shared machine: the repo's devcontainer, side databases and mail, Coder on Ubuntu, what is kept apart and what is not |
 | `deploy/fly-staging.md` | Staging on one Fly machine: what runs, the facts that shape the image, the commands that create the app, first-run steps, deploy and roll back, and a local run |
-| `deploy/demo-mailbox.md` | A demo mailbox on Fly: the Stalwart mail server, its DNS records, secrets, sending a test, rotating the password and the cost |
+| `deploy/demo-mailbox.md` | The mail server the court order demo uses on Fly: its two mailboxes, DNS records, the settings the demo needs, secrets, changing a password and the cost |
 | `deploy/docs-site.md` | The docs site (`apps/docs`) on Vercel: project settings, the static build under `/docs`, and serving it at a path of another host |
 | `deploy/release.md` | Releasing: a version pull request into develop, a candidate tag `vX.Y.Z-rc.N` on a develop commit deployed to staging, the pull request from `rc/X.Y.Z` into main, tagged, no merge-back; hotfixes; what each push or tag starts; the checks after; the branch protection to set |
 | `deploy/converter.md` | The converter worker that draws Word files and decks as PDF pages: what it is, why it has no network access, turning it on in Compose and in the dev stack, the limits and the licence |
@@ -306,7 +306,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `console/strategy.md` | Console strategy: thin UI over a generated SDK, per-page audit with verdicts, the agentic core slice, chat on the thread calls, what to stop |
 | `console/tools-design.md` | Design of the tool module screens |
 | `console/embedding-the-chat.md` | How a bank embeds the chat: widget deployment, the bank's session endpoint, the script tag, events, errors, security properties and a local test (built and planned parts marked) |
-| `console/mailbox-demo.md` | Runbook: `make up`, `make sample-team` then `make demo-walk`, and the console pages to show the emailed levy notice on |
+| `console/mailbox-demo.md` | The court order demo: showing it step by step, `make court-order-demo` that sets it up and checks it, by upload and by email, locally and on staging |
 | `console/demo-script.md` | The demo, scenario by scenario: where to go, what to type and what the viewer sees, each proven by `make demo-walk` |
 | `usecases/use-case-areas.md` | Use cases tab landing (draft): how to read a use case page, how to run one, the areas |
 | `usecases/knowledge/written-and-pushed-knowledge.md` | uc-676 as a page (draft): written pages and pushed items become cited knowledge |
@@ -762,6 +762,7 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/kb-service/staff-ask-a-knowledge-base-about.md` | uc-984: Staff ask a knowledge base about real documents and get the fact, the page and a plain reason |
 | `usecases/platform-service/a-signed-in-role-reads-its.md` | uc-958: A signed-in role reads its own profile |
 | `usecases/agents-service/a-test-chat-streams-typed-events.md` | uc-959: A test chat streams typed events and a turn can be stopped |
+| `usecases/agents-service/a-chat-reply-survives-rare-connection-faults.md` | uc-1330: A chat reply survives rare connection faults |
 | `usecases/tools-service/a-developer-uploads-a-python-function.md` | uc-960: A developer uploads a Python function as a code tool from the SDK |
 | `usecases/agents-service/a-chat-answer-from-a-code.md` | uc-961: A chat answer from a code tool draws and reloads |
 | `usecases/agents-service/a-builder-describes-an-agent-and.md` | uc-962: A builder describes an agent and gets a draft |

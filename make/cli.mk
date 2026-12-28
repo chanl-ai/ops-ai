@@ -27,7 +27,7 @@ need = $(if $($(1)),,$(error make $@: give $(1)=, e.g. $(2)))
 
 install-cli: ## make install-cli [WHEELS=dist/wheelhouse] [FROM_INDEX=1]: only the opsai command, in its own tool environment; honours the mirror settings; WHEELS installs offline; FROM_INDEX=1 installs ops-ai by name from the configured index
 	@WHEELS='$(WHEELS)' FROM_INDEX='$(FROM_INDEX)' $(ROOT)/scripts/install_cli.sh
-wheelhouse: ## make wheelhouse [PLATFORMS='…'] [PYTHONS='3.11 3.12'] [OUT=dir]: every wheel the opsai command needs, into dist/wheelhouse (needs internet)
+wheelhouse: ## make wheelhouse [PLATFORMS='…'] [PYTHONS='3.12 3.13'] [OUT=dir]: every wheel the opsai command needs, into dist/wheelhouse (needs internet)
 	@PLATFORMS='$(PLATFORMS)' PYTHONS='$(PYTHONS)' $(ROOT)/scripts/wheelhouse.sh $(if $(OUT),'$(OUT)')
 
 nexus-proof: ## make nexus-proof [NEXUS_IMAGE=sonatype/nexus3]: accepts Sonatype's Community Edition EULA; install-cli through a real Sonatype Nexus (proxy, group, hosted), then the wheelhouse via twine; removes its containers

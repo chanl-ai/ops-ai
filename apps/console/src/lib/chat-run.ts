@@ -173,7 +173,7 @@ export function repeats(call: { output?: unknown }): string | null {
 
 /** A step of a steps card as it is drawn. */
 export interface RunStep {
-  state: 'pending' | 'active' | 'done' | 'failed' | 'unknown';
+  state: 'pending' | 'active' | 'waiting' | 'done' | 'failed' | 'unknown';
   runIds?: string[];
 }
 

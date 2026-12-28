@@ -35,7 +35,7 @@ CHECKS = \
   downgrades owner-fills migration-heads migration-parents token-lifetime cross-service standards service-standards service-standards-self-test list-routes gateway-routes \
   release-doctor ci-trivial-self-test ci-ok-self-test ci-steps ci-steps-self-test ci-local-self-test new-migration-self-test builder-watch-self-test usecase-outputs usecase-lint usecase-lint-self-test usecase-drafts-commits usecase-deployed \
   staging-hold-tests staging-order-tests staging-batch-tests quarantine quarantine-self-test ci-usecases-self-test usecase-stories merge-dropped-checks pr-flow-self-test pr-flow-tests lane-self-test md-images md-images-self-test usecase-runner risk-lab \
-  network-retries gateway-route ci-cache-settings docs-impact
+  network-retries gateway-route ci-cache-settings docs-impact guide-page
 
 # Access decided outside can(), the exceptions each lane may still hold, and the trailer a new line needs.
 CHECK_ACCESS_PATHS = ^(services|packages)/[^/]+/src/.*\.py$$|^apps/(console|embed)/src/|^access-exceptions-allowlist\.txt$$|^docs/architecture/roles-and-permissions\.md$$|^scripts/(check_access_exceptions\.py|access-baselines/)
@@ -279,6 +279,11 @@ check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 # title this change retired or renamed that a reader page still names. Compared with the change's own base ($BASE_SHA in CI).
 check-run.docs-impact = $(PY) scripts/check_docs_impact.py
 check-paths.docs-impact = ^packages/ops_access/src/ops_access/policies\.py$$|^scripts/check_docs_impact\.py$$
+# The client guide page and the install guide are what docs/guide/ builds; `node scripts/docs/build_guide.mjs` writes them.
+# Pre-commit compares them only when a built page or its builder is staged, since the page of a guide change is built and
+# committed after the text; a tree without node packages leaves it to CI, which compares on every change.
+check-run.guide-page = $(if $(STAGED),[ -d node_modules/marked ] || { echo "guide-page: no node packages in this tree; CI compares the page"; exit 0; }; )node scripts/docs/build_guide.mjs --check && node scripts/docs/build_guide.mjs --self-test
+check-paths.guide-page = ^docs/deploy/(client-install-guide\.html|install-guide\.md)$$|^scripts/docs/build_guide\.mjs$$
 check-run.network-retries = $(PY) scripts/check_network_retries.py
 check-paths.network-retries = ^\.github/.*\.ya?ml$$|^scripts/(check_network_retries\.py|retry-network\.sh)$$
 
@@ -342,7 +347,7 @@ checks-list: ## Print each check on the list with the command it runs
 ci-full-run: ## Start develop's full run when one is owed and nothing has merged to start it (the newest commit has none, the last is over 3 hours old or red); safe to repeat
 	@python3 $(ROOT)/scripts/ci_clock.py start
 
-gha-verify: ## The full `make verify` on GitHub for BRANCH (verify-full.yml): start it, watch it, print the first error line of each failed job; exit 1 when red
+gha-verify: ## The full `make verify` and the SQL Server tests on GitHub for BRANCH (verify-full.yml): start it, watch it, print the first error line of each failed job; exit 1 when red
 	@test -n "$(BRANCH)" || { echo "usage: make gha-verify BRANCH=<branch>"; exit 2; }
 	@python3 $(ROOT)/scripts/pr_flow.py verify --branch "$(BRANCH)"
 

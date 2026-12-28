@@ -16,10 +16,10 @@ expected:
 - expected/summary.json
 evaluation: fixtures/cases.json
 surfaces:
-  ui: planned
-  cli: planned
+  ui: built
+  cli: built
   python: built
-  typescript: planned
+  typescript: built
 setupSeconds: 40
 teaches:
 - Dataset cases run through POST /v1/agents/{id}/eval-runs
@@ -27,4 +27,3 @@ teaches:
 - The Example calls ops.agents.eval; it does not loop POST /test
 gaps:
 - workflow.eval
-- eval-cases console

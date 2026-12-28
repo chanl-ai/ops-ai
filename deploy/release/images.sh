@@ -4,11 +4,15 @@
 # release package (package.sh), the release workflow (.github/workflows/release-images.yml) and install.sh --build.
 #   sh deploy/release/images.sh <ref> <version> [--platforms linux/amd64,linux/arm64] [--push] [--latest]
 # Images are <IMAGE_PREFIX>/<target>:<version> (IMAGE_PREFIX default ghcr.io/chanl-ai/ops-ai); --latest adds :latest.
+#   sh deploy/release/images.sh --list      prints the names of the images a release holds, and builds nothing
 # Without --push they are loaded into this machine's Docker (one platform, unless its image store holds several).
 set -eu
 # Files keep their checked-in modes in the image: a caller's umask 077 (install.sh) would leave them unreadable to the
 # images' non-root user.
 umask 022
+# db-scripts holds the DBA's PostgreSQL scripts for the commit (deploy/fly/Dockerfile); install.sh --db-mode dba copies them out.
+TARGETS=${TARGETS:-platform agents tools models kb files documents converter runner opa proxy console db-scripts}
+if [ "${1:-}" = --list ]; then echo "$TARGETS"; exit 0; fi
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 REF=${1:?usage: images.sh <ref> <version> [--platforms p[,p]] [--push] [--latest]}
 VERSION=${2:?usage: images.sh <ref> <version>}
@@ -26,8 +30,6 @@ while [ $# -gt 0 ]; do
   shift
 done
 PREFIX=${IMAGE_PREFIX:-ghcr.io/chanl-ai/ops-ai}
-# db-scripts holds the DBA's PostgreSQL scripts for the commit (deploy/fly/Dockerfile); install.sh --db-mode dba copies them out.
-TARGETS=${TARGETS:-platform agents tools models kb files documents converter runner opa proxy console db-scripts}
 SOURCE=https://github.com/chanl-ai/ops-ai
 SHA=$(git -C "$ROOT" rev-parse --verify "$REF^{commit}")
 WORK=$(mktemp -d)

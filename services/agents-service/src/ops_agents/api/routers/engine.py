@@ -23,7 +23,7 @@ from ops_agent_kernel.pii import masked
 from ops_contracts.errors import Detail, RunError, run_error
 from ops_documents_client import DocumentNotFound, DocumentsClient
 from ops_engine import default_registry
-from ops_engine.compiler import shown
+from ops_engine.compiler import LINK, shown
 from ops_engine.definition import InvalidDefinitionError, WorkflowDefinition, advise, changed_since, parse, validate
 from ops_engine.diff import diff as definition_diff
 from ops_engine.document_types import pinned, unpinned
@@ -74,7 +74,9 @@ from ...store.tenancy import current_team, current_tenant
 from ...store.trigger_events import TriggerEvents
 from .. import ai_steps_gate, engine_lifecycle, run_starts, run_story, step_sample, step_shapes, task_view
 from ..account_names import account_uses_in
+from ..acting_for import person_of
 from ..actors import ActorView, NamedActors, actor_reads, named_actors, started_by_of
+from ..actors import parse as parse_actor
 from ..agent_registry import ReviewView
 from ..agent_registry import registry as agent_registry
 from ..auth import (
@@ -92,7 +94,8 @@ from ..auth import (
 )
 from ..deps import Runtime, runtime
 from ..email_trigger import run_again
-from ..engine_runs import live_version, start_run
+from ..engine_resume import answers_by_link
+from ..engine_runs import first_run, live_version, start_run
 from ..envelope import ok
 from ..file_names import named, names_asked_once
 from ..publish_policy import decide, team_document
@@ -1644,6 +1647,28 @@ def can_cancel(me: Principal, run: RunState) -> bool:
     return True
 
 
+def reads_link(me: Principal, first: StoredRun) -> bool:
+    """Whether the caller may read the link that answers a waiting run, given `first`, the run whose trigger began its
+    work: the person who started it, or the API key that did. Where no person did (a key, a schedule, a mailbox), also
+    a person who may edit the workflow in its team: a key may be unable to open the run, or be gone (access register
+    E65)."""
+    if me.is_key and parse_actor(first.created_by).kind == "key":
+        return started_by(me) == first.created_by
+    who = caller_of(me)
+    if who.kind != "person":
+        return False
+    if starter := person_of(first.created_by):
+        return me.email.strip().lower() == starter.lower()
+    return ACCESS.may(who, "workflows", "edit", team=first.team_id or None, what="this run's workflow")
+
+
+async def shown_link(rt: Runtime, me: Principal, run: StoredRun) -> JsonValue:
+    """The link that answers `run`'s current wait, for a caller who may read it; None for any other caller or wait."""
+    if not await answers_by_link(definitions(rt), run) or not reads_link(me, await first_run(runs(rt), run)):
+        return None
+    return cast(Json, (run.waiting or {}).get("payload") or {}).get(LINK)
+
+
 class ModelUsedView(TypedDict):
     alias: str
     model: str
@@ -1968,6 +1993,7 @@ async def get_engine_run(
             children = await started_runs(store, steps)
             known = await actor_reads(rt, [*reads.raws(raw, steps), started_by_of(raw)])
             chat = await graph_store(rt).thread_row(run.chat_id) if in_chat and run.chat_id else None
+            link = await shown_link(rt, me, run)
         who = await named_actors(rt, known)
         masking = (in_chat and ai_steps_gate.agent_masks(rt, chat)) or await ai_steps_gate.people_see_masked(
             rt, run.team_id or None
@@ -1996,6 +2022,7 @@ async def get_engine_run(
         "story": told,
     }
     if not masking:
+        _put_link(body["waiting"], link)
         return ok(body)
     # Masking is on. The story sits outside the keys for_people masks, so it is masked here; the addresses the
     # run's email came from and arrived at are where it came from, not a customer's data, and stay shown.
@@ -2004,7 +2031,15 @@ async def get_engine_run(
     shown = run_story.keep_channel(shown, body, reads.addresses)
     # The lines are sentences, so the addresses are kept inside them rather than by value.
     shown["story"]["lines"] = run_story.masked_lines(told["lines"], reads.addresses)
+    _put_link(shown["waiting"], link)
     return ok(shown)
+
+
+def _put_link(waiting: object, link: JsonValue) -> None:
+    """Puts the link that answers a waiting run on its detail's `waiting`, after masking: the link is what the step is
+    answered with, not a value the run worked on, so no masking rule is applied to it."""
+    if link:
+        cast(Json, cast(Json, waiting)["payload"])[LINK] = link
 
 
 # Where a run read carries what its steps worked on: the run's and each step's and attempt's input and output, an

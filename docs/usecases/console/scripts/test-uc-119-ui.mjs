@@ -157,6 +157,14 @@ await withUiStack(
         if (!shown) throw new Error(`no approval card; the chat reads: ${(await chat.locator('body').innerText()).slice(-600)}; console: ${consoleErrors.join(' | ').slice(0, 600)}; calls: ${widgetCalls.join(', ')}`);
         const buttons = await chat.getByRole('button', { name: /^(Approve|Reject)/ }).count();
         const attach = await chat.getByTestId('chat-attach').count();
+        // A visitor may not read the task, so the step does not name the team that decides.
+        const steps = await chat.locator('[data-testid="widget"][data-shape="steps"] li').evaluateAll((rows) => rows.map((li) => `${li.querySelector('svg[aria-label]')?.getAttribute('aria-label') ?? ''} | ${li.textContent.trim()}`));
+        for (const [width, height] of [[1440, 1000], [390, 844]]) {
+          await page.setViewportSize({ width, height });
+          await page.screenshot({ path: join(evidenceDir('119'), `waiting-step-${width}.png`) });
+        }
+        await page.setViewportSize({ width: 1280, height: 720 });
+        check('2b the plan step waits for a reviewer, drawn waiting as the console draws it', steps.some((s) => /^Waiting \| .*: waiting for a reviewer to approve$/.test(s)) && !steps.some((s) => s.startsWith('Failed')), steps);
         check('2 a drafted hold shows the approval card waiting, with no buttons', threadPosts.length === 1 && buttons === 0 && attach === 0, { threadPosts: threadPosts.length, buttons, attach });
       });
 
@@ -196,6 +204,77 @@ await withUiStack(
           return { shadow: root?.shadowRoot ?? null, doc: !!doc, text: document.body.innerText, events: JSON.stringify(window.events) };
         });
         check('5 the host page cannot read the transcript', read.shadow === null && !read.doc && !read.text.includes('W-1') && !read.events.includes('W-1'), { doc: read.doc, events: read.events.slice(0, 200) });
+      });
+
+      // 8. The website chat has no route to cancel a run, so its Stop closes the stream and the composer is back.
+      await step('8 Stop in the website chat', async () => {
+        const current = page.frames().find((x) => x.url().startsWith(`${embedUrl}/embed/${dep}`));
+        await current.getByRole('textbox', { name: 'Message' }).fill('What can you help me with? (hold 20 seconds)');
+        await current.getByRole('button', { name: 'Send', exact: true }).click();
+        const stop = current.getByRole('button', { name: 'Stop', exact: true });
+        await stop.waitFor({ timeout: 30_000 });
+        // The run is named by the reply's first frame.
+        await page.waitForTimeout(3_000);
+        await stop.click();
+        const sendBack = await current.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 8_000 }).then(() => true, () => false);
+        const stops = await stop.count();
+        // The run was not cancelled and still holds the chat, so a message sent now is refused, and must not be lost.
+        const NEXT = 'And how do I reach you?';
+        await current.getByRole('textbox', { name: 'Message' }).fill(NEXT);
+        await current.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
+        const retry = await current.getByRole('button', { name: 'Retry', exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        const kept = await current.getByText(NEXT, { exact: true }).count();
+        check('8 Stop in the website chat closes the reply and offers Send again, and a message refused while the run goes on keeps its text and Retry', sendBack && stops === 0 && retry && kept === 1, { sendBack, stops, retry, kept });
+      });
+
+      // 9. The message arrives though its connection drops. The browser answers the first read from before it was stored,
+      // so Retry is offered; by then the reply is being written. The website chat cannot follow a run, only read again.
+      await step('9 Retry on a message that arrived', async () => {
+        const current = page.frames().find((x) => x.url().startsWith(`${embedUrl}/embed/${dep}`));
+        await current.getByRole('button', { name: 'Chat menu' }).click();
+        await current.getByTestId('embed-new-conversation').click();
+        await current.getByTestId('embed-welcome').waitFor({ timeout: 30_000 });
+        const SENDS = /\/v1\/widget\/[^/]+\/threads\/[^/]+\/messages$/;
+        const READS = /\/v1\/widget\/[^/]+\/threads\/[^/]+$/;
+        const ARRIVED = 'What can you help me with? (hold 20 seconds)';
+        let [posts, early, stored] = [0, true, []];
+        const reads = [];
+        await page.route(SENDS, async (route) => {
+          posts += 1;
+          if (posts > 1) return route.continue();
+          route.fetch().catch(() => undefined);
+          await page.waitForTimeout(3_000);
+          return route.abort('connectionreset');
+        });
+        // Read as the page reads: a request the script made itself would not come from a page, and is refused.
+        let made;
+        const seeAnswer = async (r) => {
+          const [method, path] = [r.request().method(), new URL(r.url()).pathname];
+          if (method === 'POST' && /\/threads$/.test(path)) made = await r.json().catch(() => undefined);
+          if (method !== 'GET' || !READS.test(path)) return;
+          stored = (await r.json().catch(() => ({}))).data?.messages ?? [];
+          reads.push([r.status(), stored.length]);
+        };
+        page.on('response', seeAnswer);
+        await page.route(READS, (route) => (route.request().method() === 'GET' && early && made ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(made) }) : route.continue()));
+        await current.getByRole('textbox', { name: 'Message' }).fill(ARRIVED);
+        await current.getByRole('button', { name: 'Send', exact: true }).click();
+        const retry = current.getByRole('button', { name: 'Retry', exact: true });
+        const offered = await retry.waitFor({ timeout: 20_000 }).then(() => true, () => false);
+        early = false;
+        await retry.click({ timeout: 5_000 }).catch(() => undefined);
+        const text = () => stored.findLast((m) => m.role === 'assistant' && !m.running)?.content ?? '';
+        for (let i = 0; i < 120 && !text(); i++) await page.waitForTimeout(500);
+        const answered = !!text() && (await current.getByText(text(), { exact: true }).first().waitFor({ timeout: 10_000 }).then(() => true, () => false));
+        const questions = await current.getByText(ARRIVED, { exact: true }).count();
+        const answers = text() ? await current.getByText(text(), { exact: true }).count() : 0;
+        const kept = [stored.filter((m) => m.role === 'user').length, stored.filter((m) => m.role === 'assistant').length];
+        const waiting = await current.getByRole('button', { name: 'Stop', exact: true }).count();
+        const says = await current.getByTestId('send-failed').innerText().catch(() => '');
+        await page.unroute(SENDS);
+        await page.unroute(READS);
+        page.off('response', seeAnswer);
+        check('9 Retry on a message that did arrive sends nothing: the website chat shows the question once and its one reply once that is written, without a reload', offered && posts === 1 && answered && questions === 1 && answers === 1 && kept.join() === '1,1' && waiting === 0, { offered, posts, answered, questions, answers, stored: kept, waiting, reads, says });
       });
 
       // 10. A reply written over eight seconds: its first words reach the page long before its last ones, through the embed

@@ -24,6 +24,7 @@ from ops_contracts.chat import (
     CitationsEvent,
     DoneEvent,
     ErrorEvent,
+    PartEvent,
     StartEvent,
     WidgetEvent,
 )
@@ -34,7 +35,7 @@ from ops_service_kit.ids import now_iso
 
 from ..store.events import EventLog, EventOut
 from ..store.graphs import StoredThread
-from . import hitl_facade
+from . import hitl_facade, plan_waits
 from .auth import Principal, caller_of
 from .chat_threads import (
     AssistantBuilder,
@@ -42,6 +43,7 @@ from .chat_threads import (
     approvals_of,
     assistant_id,
     decisions_of,
+    left_running,
     may_open_document,
     messages_of,
     seen_by,
@@ -77,8 +79,8 @@ async def log_frame(rt: Runtime, row: StoredThread, run_id: str, frame: ChatStre
 
 async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[MessageDraft]) -> list[MessageDraft]:
     """A conversation's messages as `me` reads them: who may decide each open approval, its values as its task shows
-    them to the reader, and Ops cards drawn from their records now. The thread read and a streamed reply's last
-    frame both answer through it, so the two never differ."""
+    them to the reader, whom a waiting plan step waits for, and Ops cards drawn from their records now. The thread
+    read and a streamed reply's last frame both answer through it, so the two never differ."""
     for m in messages:
         if any(isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second") for w in m.widgets or []):
             may = await hitl_facade.can_decide(rt, me, row.id)
@@ -89,6 +91,9 @@ async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[
                 for w in m.widgets or []
             ]
     messages = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
+    messages = [
+        await plan_waits.message_as_seen_by(rt, me, row, m, later=messages[i + 1 :]) for i, m in enumerate(messages)
+    ]
     await fill_cards(rt, me, messages)
     return messages
 
@@ -107,12 +112,18 @@ async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamE
         if card.state in ("pending", "awaiting_second"):
             card = card.model_copy(update={"can_decide": await hitl_facade.can_decide(rt, me, row.id)})
         return frame.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)})
+    if isinstance(frame, PartEvent):
+        return frame.model_copy(update={"part": await plan_waits.part_as_seen_by(rt, me, row, frame.part)})
     if isinstance(frame, DoneEvent):
         read = next((m for m in await read_messages(rt, me, row) if m.id == frame.message.id), None)
-        message = read or seen_by(me, hitl_facade.message_as_seen_by(me, frame.message, row.team_id))
+        message = read or await plan_waits.message_as_seen_by(
+            rt, me, row, seen_by(me, hitl_facade.message_as_seen_by(me, frame.message, row.team_id))
+        )
         return frame.model_copy(update={"message": message})
     if isinstance(frame, ErrorEvent):
-        partial = seen_by(me, hitl_facade.message_as_seen_by(me, frame.partial, row.team_id))
+        partial = await plan_waits.message_as_seen_by(
+            rt, me, row, seen_by(me, hitl_facade.message_as_seen_by(me, frame.partial, row.team_id))
+        )
         if partial.citations:
             partial = partial.model_copy(update={"citations": stamped_for(partial.citations, may_open_document(me))})
         return frame.model_copy(update={"partial": partial})
@@ -159,7 +170,7 @@ async def follow(
     rt: Runtime, me: Principal, row: StoredThread, run_id: str, after: int, *, live: bool = True
 ) -> AsyncGenerator[dict[str, str]]:
     """The run's frames with a seq above `after`, as envelopes. Ends at the reply's done or error frame; a run that
-    ended without one (its process died) ends after a short wait for its last frames."""
+    ended without one (its process died) ends after a short wait for its last frames, stored as running still or not."""
     store, cursor, quiet = graph_store(rt), after, 0
     while True:
         batch = await EventLog(store.engine).run_events(row.id, run_id, cursor)
@@ -175,7 +186,8 @@ async def follow(
         run = await store.run(run_id)
         if run is None:
             return
-        quiet = 0 if batch or run.status == "running" else quiet + 1
+        written = bool(batch) or (run.status == "running" and not await left_running(rt, row.id, run_id))
+        quiet = 0 if written else quiet + 1
         if quiet > _GRACE_POLLS:
             return
         await asyncio.sleep(POLL_SECONDS)

@@ -852,6 +852,11 @@ class Executor:
             mock := await self.mocks.for_call(caller.tenant_id, str(module["id"]), op["name"], args, environment)
         ):
             return await self._mocked(module, op, mock)
+        # Below the test answers: only a call that would leave for the system needs the account.
+        addressed = resolved.executor in ("http", "mcp") and plugin_id_of(module) is None
+        auth = self.http.auth if addressed and not module.get("endpoint") else None
+        if auth is not None and (why := await auth.other_teams_account(module)):
+            return _failure("CONNECTION_NOT_SET", why, side=OURS)
         if resolved.executor == "mcp":
             return await self.mcp.run(
                 module, op, args, actor=actor, environment=signs_in, trial=trial, secret_values=secret_values

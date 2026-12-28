@@ -28,9 +28,11 @@ from ops_agent_kernel.types import TurnRequest
 from ops_agents.api import chat_turns
 from ops_agents.api.deps import Runtime
 from ops_agents.api.engine_host import RunEvents, RunReviews, ThreadLeases
+from ops_agents.api.fencing import DeadRuns
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.events import EventLog
-from ops_agents.store.leases import Leases
+from ops_agents.store.graphs import GraphStore
+from ops_agents.store.leases import Leases, thread_leases
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine import default_registry
 from ops_engine.ports import EnginePorts
@@ -39,6 +41,8 @@ from ops_engine.store.tables import engine_work
 from ops_engine.worker import TURN, Worker, WorkerHost
 from ops_service_kit.errors import TooManyRequests
 from ops_service_kit.http import Json
+from ops_service_kit.ids import now_iso
+from ops_service_kit.narrow import json_object
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 from tests import conftest
@@ -445,3 +449,34 @@ async def test_a_workers_claims_share_its_places_between_teams(engine: AsyncEngi
     taken = [(await w.queue.claim()) for _ in range(w.host.concurrency)]
     # team_a's older rows would take every place if the queue knew nothing of them.
     assert "team_b" in [ids[t.run_id] for t in taken if t is not None]
+
+
+async def test_a_run_whose_lease_is_taken_over_is_recorded_as_crashed_once(engine: AsyncEngine) -> None:
+    """Whoever takes a dead run's thread records the crash from its lease; the sweeper's later record adds the nodes
+    that were running to the same event, never a second one."""
+    tenant, mark = f"t-{uuid4().hex[:8]}", uuid4().hex[:10]
+    thread, dead, heir = f"thr_{mark}", f"run_dead_{mark}", f"run_heir_{mark}"
+    store = GraphStore(engine)
+    with tenant_scope(tenant):
+        await store.create_thread(thread, "complex_workflow", {}, "team_a", now_iso())
+        generation = await Leases(engine, owner="proc-dead", ttl=600.0).acquire(thread, dead)
+        assert await store.start_run(dead, thread, "input", now_iso(), generation=generation)
+        # The process died: its lease lapsed and was never let go.
+        async with engine.begin() as c:
+            await c.execute(thread_leases.update().where(thread_leases.c.thread_id == thread).values(expires_at=1.0))
+        taker = Leases(engine, owner="proc-heir", ttl=600.0, on_dead_run=DeadRuns(store))
+        taken = await taker.acquire(thread, heir)
+        assert taken == generation + 1
+        row = await store.run(dead)
+        assert row is not None and row.status == "crashed", row
+        last = row.events[-1]
+        assert last["event"] == "crashed", row.events
+        told = json_object(last["data"])
+        assert (told["owner"], told["generation"]) == ("proc-dead", generation), last
+        await store.mark_crashed(dead, now_iso(), running=["node_a"], by_generation=taken)
+        row = await store.run(dead)
+        assert row is not None and row.status == "crashed", row
+        assert [e["event"] for e in row.events].count("crashed") == 1, row.events
+        again = json_object(row.events[-1]["data"])
+        assert again["running"] == ["node_a"], row.events[-1]
+        assert (again["owner"], again["generation"]) == ("proc-dead", generation), row.events[-1]

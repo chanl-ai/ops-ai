@@ -28,7 +28,8 @@ cleanup() {
 trap cleanup EXIT
 
 if [ "${BUILD:-1}" = 1 ]; then
-  for target in console platform agents tools models kb files documents runner opa proxy; do
+  # Every release image but the two this proof does not start: the converter and the DBA's scripts.
+  for target in $(sh "$ROOT/deploy/release/images.sh" --list | sed 's/ converter//; s/ db-scripts//'); do
     echo "proof: building ops-ai/$target"
     docker build -q -f "$ROOT/deploy/fly/Dockerfile" --target "$target" -t "ops-ai/$target:dev" "$ROOT" >/dev/null
   done

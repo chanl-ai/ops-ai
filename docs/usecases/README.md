@@ -371,7 +371,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-709 | tools-service | Changing who signs in to each person makes calls act as the person, and schedules keep the shared login | api | current |
 | uc-710 | console | A new row shows right after it is added, whatever page or search the list is on | ui | passing |
 | uc-720 | models-service | A refused model call in chat says what went wrong with the provider and what to do, worded for an admin or a member | ui | passing |
-| uc-721 | tools-service | A connected app writes at once: every tool on and writes run without asking until a team admin turns asking on, per team or per app; a turned-off tool says how to turn it on | api, sdk | passing |
+| uc-721 | tools-service | A connected app writes at once: every tool on and writes run without asking until a team admin turns asking on, per team or per app; a turned-off tool says how to turn it on | api, sdk, ui | passing |
 | uc-730 | console | A team admin decides whether agents ask before changing an app with one switch on Approvals, who answers once it is on, and a test-account checkbox under Advanced | ui | current |
 | uc-731 | agents-service | A team that makes a second guardrail of the same name is refused with name_taken, and the first keeps the plain slug | api | draft | safe |
 | uc-733 | platform-service | A person connects an assistant to a team's MCP address with their company sign-in; a console token, another address and a person who left the team are refused | api, ui | failing |
@@ -433,7 +433,8 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
 | uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | current |
 | uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |
-| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, ui | draft |
+| uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, sdk, ui | current |
+| uc-1330 | agents-service | A chat reply survives rare connection faults | ui | current |
 | uc-960 | tools-service | A developer uploads a Python function as a code tool from the SDK | sdk, ui | draft |
 | uc-961 | agents-service | A chat answer from a code tool draws and reloads | api | draft |
 | uc-962 | agents-service | A builder describes an agent and gets a draft | api, sdk, cli | current |

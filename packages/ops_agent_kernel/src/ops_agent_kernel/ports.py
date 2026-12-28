@@ -35,6 +35,8 @@ class ToolOutcome:
     # False for an answer that holds for this reply only: the conversation does not keep it, so the same read asked
     # again is sent again.
     keep: bool = True
+    # The call did not run and a card in the chat asks the person who asked to act first (sign in, choose an account).
+    asks_person: bool = False
     # Whose login of the app the call ran as (the gateway's `signedIn`: the team's or the person's), for the chat card.
     signed_in: SignedIn | None = None
     # With `needs_review`: the pause belongs to another turn this call ran (a helper agent's, on its own thread), so the

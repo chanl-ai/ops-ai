@@ -46,6 +46,7 @@ async def _waiting_on(s: Stack, case_id: str, tag: str, due_in_hours: float) -> 
         await CaseStore(rt.db).add_event(case_id, "run", ref=run, detail={}, by="james@harborpine.example")
     opened = (datetime.now(UTC) - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
     payload = {
+        "kind": "review",
         "node": "review",
         "iteration": 1,
         "step_id": f"{run}:review:1",

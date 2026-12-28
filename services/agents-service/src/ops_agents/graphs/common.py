@@ -302,6 +302,10 @@ class AgentRunner(Protocol):
         """The agents of `wanted` this turn may hand the conversation to: the checks an ask makes, with no chain."""
         ...
 
+    async def stays_with(self, agent: str) -> bool:
+        """Whether the conversation goes on with `agent`, which an earlier message was handed to."""
+        ...
+
 
 @dataclass(frozen=True)
 class AgentTools:

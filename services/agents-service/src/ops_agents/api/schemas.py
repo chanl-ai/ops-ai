@@ -1559,6 +1559,9 @@ class ThreadReview(Out):
     kind: Literal["approval", "connect_account", "question"]
     # The app and the person a connect_account task asks; None on every other review.
     connect: ConnectWait | None = None
+    # Who finishes a waiting step Reviews does not decide (an outside system, a time, an account), in words; None on
+    # one a person decides here, and once decided.
+    finished_by: str | None = None
     risk: Literal["critical", "high", "medium", "low"]
     # None for a step no model scored (a v2 workflow's review step).
     confidence: float | None

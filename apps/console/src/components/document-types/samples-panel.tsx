@@ -472,7 +472,7 @@ function AddSampleDialog({
         <FormFieldGroup
           label="File"
           error={errors.file}
-          hint="A file in your team that has been scanned clean."
+          hint="A file in your team. One that is still being scanned or did not pass cannot be picked."
         >
           <EntityPicker
             source={fileOptions}

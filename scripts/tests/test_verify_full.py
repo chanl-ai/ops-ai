@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 CI = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
 JOBS = yaml.safe_load((ROOT / ".github/workflows/verify-full.yml").read_text())["jobs"]
+SQL_SERVER = yaml.safe_load((ROOT / ".github/actions/store-mssql/action.yml").read_text())["runs"]["steps"]
 
 
 def step(job: dict, name: str) -> dict:
@@ -38,12 +40,145 @@ def make_list(path: str, name: str) -> list[str]:
     return re.search(rf"^{name}\s*:?=?\s*(.*?)(?:##.*)?$", text, re.MULTILINE).group(1).split()
 
 
+def outputs(path: Path) -> dict[str, str]:
+    return dict(line.split("=", 1) for line in path.read_text().splitlines())
+
+
 @pytest.fixture(scope="module")
-def planned(tmp_path_factory: pytest.TempPathFactory) -> list[dict]:
+def plan_step(tmp_path_factory: pytest.TempPathFactory) -> tuple[dict[str, str], dict[str, str]]:
+    """What the plan script prints for the full run, and what the plan step hands to the jobs."""
     out = tmp_path_factory.mktemp("plan")
     done = run_step(step(JOBS["plan"], "Plan the jobs")["run"], {"RUNNER_TEMP": str(out), "GITHUB_OUTPUT": f"{out}/o"})
     assert done.returncode == 0, done.stdout + done.stderr
-    return json.loads((out / "o").read_text().removeprefix("jobs="))
+    return outputs(out / "plan.txt"), outputs(out / "o")
+
+
+@pytest.fixture(scope="module")
+def planned(plan_step: tuple[dict[str, str], dict[str, str]]) -> list[dict]:
+    return json.loads(plan_step[1]["jobs"])
+
+
+def test_every_job_list_the_plan_prints_is_run_by_a_job(plan_step: tuple[dict[str, str], dict[str, str]]) -> None:
+    printed, handed_on = plan_step
+    matrices = []
+    for job in JOBS.values():
+        named = re.search(r"needs\.plan\.outputs\.(\w+)", str(job.get("strategy", {}).get("matrix", "")))
+        matrices += json.loads(handed_on[named.group(1)]) if named else []
+    lists = {name: json.loads(value) for name, value in printed.items() if name.endswith("_jobs")}
+    assert "mssql_jobs" in lists
+    for name, entries in lists.items():
+        assert entries, name
+        assert [e for e in entries if e not in matrices] == [], name
+
+
+@pytest.mark.parametrize("empty", ["service_jobs", "repo_jobs", "mssql_jobs"])
+def test_the_plan_step_is_red_when_a_list_is_empty(tmp_path: Path, empty: str) -> None:
+    lists = dict.fromkeys(("service_jobs", "repo_jobs", "mssql_jobs"), '[{"part": "x"}]') | {empty: "[]"}
+    fake = tmp_path / "scripts" / "ci-plan.sh"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\necho full=true\n" + "".join(f"echo '{k}={v}'\n" for k, v in lists.items()))
+    fake.chmod(0o755)
+    env = {**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(tmp_path / "o")}
+    run = step(JOBS["plan"], "Plan the jobs")["run"]
+    done = subprocess.run(["bash", "-e", "-c", run], cwd=tmp_path, env=env, capture_output=True, check=False)
+    assert done.returncode != 0, done.stdout
+
+
+def test_the_full_run_runs_sql_server_as_ci_does() -> None:
+    theirs, ours = CI["jobs"]["store-mssql"], JOBS["store-mssql"]
+    for key in ("name", "runs-on", "timeout-minutes", "services"):
+        assert ours[key] == theirs[key], key
+    assert ours["steps"] == theirs["steps"]
+    assert ours["steps"][-1]["uses"] == "./.github/actions/store-mssql"
+    # The action prints the last log lines when GitHub cancels the job, so the step that calls it must go on then.
+    assert ours["steps"][-1]["if"] == "success() || cancelled()"
+    assert ours["strategy"]["fail-fast"] is False and ours["strategy"]["max-parallel"] >= 1
+
+
+def sql_server_step(
+    tmp_path: Path, unit: str, lines: list[str], kit: list[str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """The action's own step for `unit` with pytest printing `lines`; `kit` is what ops_service_kit's suite prints."""
+    (tmp_path / "pytest.txt").write_text("\n".join([*lines, "2 passed"]) + "\n")
+    (tmp_path / "kit.txt").write_text("\n".join([*(lines if kit is None else kit), "2 passed"]) + "\n")
+    uv = tmp_path / "bin" / "uv"
+    uv.parent.mkdir()
+    pick = f'case "$PWD" in */ops_service_kit) cat "{tmp_path}/kit.txt" ;; *) cat "{tmp_path}/pytest.txt" ;; esac'
+    uv.write_text(f'#!/bin/sh\ncase "$*" in *pytest*) {pick} ;; esac\n')
+    uv.chmod(0o755)
+    name = "The both-database suites" if unit == "packages" else "The service's store tests on both databases"
+    run = next(s for s in SQL_SERVER if s.get("name") == name)["run"]
+    env = {
+        **os.environ,
+        "PATH": f"{uv.parent}:{os.environ['PATH']}",
+        "SERVICE": unit,
+        "SHARD": "",
+        "OPS_TEST_DATABASE_URL": "postgresql://unused",
+        "RUNNER_TEMP": str(tmp_path),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
+    }
+    shell = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", run]
+    return subprocess.run(shell, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+
+
+ON_POSTGRESQL = "tests/test_x.py::test_y[postgresql] PASSED [ 50%]"
+# A URL as a test's parameter passes with no server: it is not a case that ran on SQL Server.
+URL_ONLY = "tests/test_x.py::test_refused[mssql+aioodbc://u@h/db] PASSED [100%]"
+
+
+@pytest.mark.parametrize("unit", ["packages", "kb-service"])
+@pytest.mark.parametrize(
+    ("other", "on_sql_server"),
+    [
+        ("tests/test_x.py::test_y[mssql] PASSED [100%]", True),
+        ("tests/test_x.py::test_y[mssql-no-role] PASSED [100%]", True),
+        ("tests/test_x.py::test_y[claim-mssql] PASSED [100%]", True),
+        (URL_ONLY, False),
+        (None, False),
+    ],
+)
+def test_a_unit_that_passed_no_sql_server_case_is_red(
+    tmp_path: Path, unit: str, other: str | None, on_sql_server: bool
+) -> None:
+    done = sql_server_step(tmp_path, unit, [ON_POSTGRESQL, *([other] if other else [])])
+    assert (done.returncode == 0) is on_sql_server, done.stdout + done.stderr
+    count = 3 if unit == "packages" else 1
+    found = count if on_sql_server else 0
+    assert f"{unit}: PostgreSQL passed {count}, SQL Server passed {found}" in done.stdout, done.stdout
+
+
+@pytest.mark.parametrize(("missing_from_the_others", "green"), [(False, True), (True, False)])
+def test_each_package_with_sql_server_tests_must_pass_one(
+    tmp_path: Path, missing_from_the_others: bool, green: bool
+) -> None:
+    """ops_service_kit has none, so it alone may count 0; a listed package that counts 0 is not covered by the rest."""
+    ran = "tests/test_x.py::test_y[mssql] PASSED [100%]"
+    lines, kit = ([ON_POSTGRESQL], [ran]) if missing_from_the_others else ([ran], [ON_POSTGRESQL])
+    done = sql_server_step(tmp_path, "packages", lines, kit=kit)
+    assert (done.returncode == 0) is green, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("unit", ["packages", "kb-service"])
+def test_a_unit_that_skipped_a_sql_server_case_is_red(tmp_path: Path, unit: str) -> None:
+    ran = "tests/test_x.py::test_y[mssql] PASSED [ 60%]"
+    skipped = "SKIPPED [1] tests/test_x.py:3: needs OPS_MSSQL_SERVER"
+    done = sql_server_step(tmp_path, unit, [ON_POSTGRESQL, ran, skipped])
+    assert done.returncode != 0, done.stdout + done.stderr
+
+
+def test_every_package_of_the_run_is_listed_but_the_one_excepted() -> None:
+    """A package dropped from the list may pass no SQL Server case unseen; one has none, and is named with why."""
+    data = json.loads((ROOT / "scripts/mssql-store-tests.json").read_text())
+    run = next(s for s in SQL_SERVER if s.get("name") == "The both-database suites")["run"]
+    looped = set(re.findall(r"for p in (.+?); do", run)[0].split())
+    assert list(data["no_sql_server_tests"]) == ["ops_service_kit"] and data["no_sql_server_tests"]["ops_service_kit"]
+    assert set(data["packages"]) == looped - set(data["no_sql_server_tests"])
+
+
+def test_a_job_cancelled_during_setup_starts_no_sql_server_and_a_failed_setup_none() -> None:
+    """The calling step runs when the job is cancelled, and `success()` alone is still true inside the action."""
+    for step in SQL_SERVER[:3]:
+        assert "success() && !cancelled()" in str(step.get("if")), step.get("name")
 
 
 def test_every_suite_of_make_verify_is_a_job_of_the_full_run(planned: list[dict]) -> None:
@@ -95,6 +230,23 @@ def runs(condition: str, entry: dict) -> bool:
     python = python.replace("__ne__", "!=").replace("&&", " and ").replace("||", " or ")
     python = python.replace("matrix.service", "service").replace("matrix.part", "part").strip()
     return bool(eval(python, {"__builtins__": {}}, {"service": entry.get("service", ""), "part": entry["part"]}))
+
+
+def test_every_sql_server_unit_runs_its_one_suite() -> None:
+    """A unit whose conditions match no suite step passes having counted nothing."""
+    command = [sys.executable, str(ROOT / "scripts/mssql_store_tests.py"), "units"]
+    units = json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
+    suites = {"packages": "The both-database suites", "service": "The service's store tests on both databases"}
+    found = [s for s in SQL_SERVER if s.get("name") in suites.values()]
+    assert len(found) == 2 and len(units) > 1
+    for unit in (u["unit"] for u in units):
+        ran = []
+        for each in found:
+            condition = each["if"].replace("success()", "True").replace("cancelled()", "False")
+            condition = condition.replace("inputs.unit", "unit").replace("!=", " __ne__ ").replace("!", " not ")
+            if eval(condition.replace("__ne__", "!=").replace("&&", " and "), {"__builtins__": {}}, {"unit": unit}):
+                ran.append(each["name"])
+        assert ran == [suites["packages" if unit == "packages" else "service"]], unit
 
 
 def test_every_job_of_the_full_run_runs_exactly_one_part(planned: list[dict]) -> None:

@@ -17,7 +17,7 @@ WORKERS=(worker)
 # it (the committed demo rules, so no turn reaches a real provider) and the fake bank the levy cases look customers up
 # in. Ahead of the services: tools-service trusts the fake bank's certificate, which the bank writes on its first start.
 FAKES=(fakeai models fakebank fakeapps)
-# `make up` starts all of it, so after a reboot it is enough for `make demo-mailbox` and `make seed-walk`.
+# `make up` starts all of it, so after a reboot it is enough for `make court-order-demo`.
 # OPS_INFRA=external: the fake bank is the compose sidecar aliased as api.bank.test, not a process in this container,
 # and the fake apps (SharePoint and Confluence for knowledge sources) run only where a box set them up as a service.
 # OPS_FAKEAPPS=off starts no fake app anywhere and maps none of their names, so Microsoft's own are reached as usual.
@@ -359,6 +359,8 @@ started_auth() { cat "$(authfile "$1")" 2>/dev/null || echo dev; }
 # The first process that listens on any of the ports given; with ALL=1 every one of them, a line each.
 listener() {
   local out ports="$*"
+  # The worker has no port, and `ss` reads an empty one as every listener of the machine.
+  [[ -n "${ports// /}" ]] || return 1
   if command -v lsof >/dev/null; then
     out=$(lsof -nP -iTCP:"${ports// /,}" -sTCP:LISTEN -t 2>/dev/null) || [[ -n "$out" ]] || return
   else

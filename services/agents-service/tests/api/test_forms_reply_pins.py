@@ -6,14 +6,20 @@ key; a body field a caller sends being refused or a stray one passing. Regenerat
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import event
 
+from ops_files_client import FilesClient
+from ops_files_client.testing import FakeFilesService
+from ops_identity import ServiceClient, dev_service_signer
+from ops_identity.client import ServiceUnreachable
 from tests.api.test_forms import OUTSIDER, VALUES, live, shared
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.engine.test_lifecycle_rights import BUILDER, VIEWER
@@ -98,8 +104,9 @@ async def test_each_builder_form_route_holds_one_transaction(stack: Stack) -> No
 
 
 async def test_a_form_upload_holds_no_connection_while_files_stores_it(stack: Stack) -> None:  # noqa: F811
-    """A connection held across files-service's answer: a slow scan holds the pool, and a tenant's uploads stall
-    every other request."""
+    """A connection held across files-service's answer, to an upload or to whether files are scanned: a slow answer
+    holds the pool, and a tenant's uploads stall every other request. A form that does not open when files-service is
+    down."""
     c, rt = stack
     await live(c)
     form = await shared(c)
@@ -112,8 +119,79 @@ async def test_a_form_upload_holds_no_connection_while_files_stores_it(stack: St
         held.append(len(out))
         return SimpleNamespace(file=SimpleNamespace(id="file_1", name="statement.pdf"))
 
-    rt.start_files = SimpleNamespace(write=write)
+    async def scanning(*_: object) -> bool:
+        held.append(len(out))
+        return True
+
+    async def unreachable(*_: object) -> bool:
+        raise ServiceUnreachable("files did not answer")
+
+    page = f"/v1/forms/public/{form['slug']}"
+    rt.start_files = SimpleNamespace(scanning=unreachable)
+    dark = await c.get(page, params={"t": form["token"]})
+    assert dark.status_code == 200 and "filesScanned" not in dark.json()["data"]["form"], dark.text
+    rt.start_files = SimpleNamespace(write=write, scanning=scanning)
+    seen = await c.get(page, params={"t": form["token"]})
+    assert (seen.json()["data"]["form"].get("filesScanned"), held) == (True, [0])
+    held.clear()
     r = await c.post(
         f"/v1/forms/public/{form['slug']}/files", params={"t": form["token"], "name": "statement.pdf"}, content=b"%PDF"
     )
     assert (r.status_code, r.json()["data"], held) == (201, {"fileId": "file_1", "name": "statement.pdf"}, [0])
+
+
+def files_at(http: httpx.AsyncClient) -> FilesClient:
+    """files-service with the long limits an upload needs: three tries of 30 seconds."""
+    return FilesClient(
+        ServiceClient(http, dev_service_signer(), "agents", "files", ["files:view"], timeout=30, retries=2)
+    )
+
+
+async def test_a_form_opens_in_under_3_seconds_while_files_service_is_silent(stack: Stack) -> None:  # noqa: F811
+    """A visitor who waits out an upload's limits: the form's page gives up first and says it cannot be opened."""
+    c, rt = stack
+    await live(c)
+    form = await shared(c)
+    asked: list[int] = []
+
+    async def silent(_: httpx.Request) -> httpx.Response:
+        asked.append(1)
+        await asyncio.sleep(30)
+        return httpx.Response(200)
+
+    rt.start_files = files_at(httpx.AsyncClient(transport=httpx.MockTransport(silent), base_url="http://files"))
+    async with asyncio.timeout(3):
+        r = await c.get(f"/v1/forms/public/{form['slug']}", params={"t": form["token"]})
+    assert (r.status_code, "filesScanned" in r.json()["data"]["form"], asked) == (200, False, [1]), r.text
+
+
+PLAIN = httpx.Response(502, json={"error": "Bad gateway"})
+BROKEN = httpx.Response(200, headers={"Content-Encoding": "gzip"}, stream=httpx.ByteStream(b"not gzip"))
+
+
+@pytest.mark.parametrize(
+    ("files", "said"),
+    [
+        pytest.param(FakeFilesService(scanning=True).client(service="agents"), True, id="scanned"),
+        pytest.param(FakeFilesService(scanning=False).client(service="agents"), None, id="not scanned"),
+        pytest.param(FakeFilesService().client(service="agents", scopes=[]), None, id="refused"),
+        pytest.param(files_at(httpx.AsyncClient(transport=httpx.MockTransport(lambda _: PLAIN), base_url="http://f")),
+                     None, id="error in plain text"),
+        pytest.param(files_at(httpx.AsyncClient(transport=httpx.MockTransport(lambda _: BROKEN), base_url="http://f")),
+                     None, id="broken compressed body"),
+    ],
+)  # fmt: skip
+async def test_a_form_says_files_are_scanned_only_when_files_service_says_so(
+    stack: Stack,  # noqa: F811
+    files: FilesClient,
+    said: bool | None,
+) -> None:
+    """A form that does not open over an answer it cannot read or a refusal; one that tells whoever holds the link
+    that its files are not scanned."""
+    c, rt = stack
+    await live(c)
+    form = await shared(c)
+    rt.start_files = files
+    r = await c.get(f"/v1/forms/public/{form['slug']}", params={"t": form["token"]})
+    assert (r.status_code, r.json().get("data", {}).get("form", {}).get("filesScanned")) == (200, said), r.text
+    assert said or "filesScanned" not in r.json()["data"]["form"], r.text

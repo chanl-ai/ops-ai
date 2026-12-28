@@ -10,6 +10,8 @@ import { join } from 'node:path';
 
 import { AGENTS_PORT, FILES_PORT, PLATFORM_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
+import { scanMode } from '../../lib/scan_mode.mjs';
+
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const files = `http://127.0.0.1:${FILES_PORT}`;
 const PASSWORD = 'northfield-demo';
@@ -56,6 +58,7 @@ await withUiStack(
     await stack.startWorker({ OPS_FILES_URL: files });
     mkdirSync(SHOTS, { recursive: true });
     const james = as(await tokenFor(JAMES));
+    const { uploaded } = await scanMode(james);
     const maya = as(await tokenFor(MAYA));
     const agentId = (await json(await fetch(`${agents}/v1/agents?pageSize=1`, { headers: james })))?.data?.[0]?.id;
     if (!agentId) throw new Error('setup: no agent in Operations');
@@ -173,7 +176,7 @@ await withUiStack(
         await composer.locator('#run-subject').fill('Notice of levy SYN-TL-2026-0101');
         await composer.locator('#run-body').fill('Please find the notice of levy attached.');
         await composer.locator('input[type="file"]').first().setInputFiles(NOTICE);
-        await composer.getByText(/Uploaded · scan clean|Already stored in your team · reused/).first().waitFor({ timeout: 60_000 });
+        await composer.getByText(new RegExp(`${uploaded}|Already stored in your team · reused`)).first().waitFor({ timeout: 60_000 });
         await composer.getByTestId('definition-start-run-submit').click();
         noticeCase = await until(async () => {
           for (const r of await runsOf('uc500_read_one')) {

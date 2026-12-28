@@ -84,6 +84,19 @@ mapfile -t staged < <(GIT_INDEX_FILE="$index" git -C "$root" diff --cached --nam
 mapfile -t present < <(GIT_INDEX_FILE="$index" git -C "$root" diff --cached --name-only --diff-filter=ACMR || true)
 # A here-string, not a pipe: under pipefail, grep -q leaving early can fail a long printf with SIGPIPE.
 touches() { [ "${#staged[@]}" -gt 0 ] && grep -qE "$1" <<<"$(printf '%s\n' "${staged[@]}")"; }
+# The client guide page is built from docs/guide/ and committed after the text, and CI compares the two (guide-page). The
+# author reads it here, since most trees have no node packages to compare with.
+if ! touches '^docs/deploy/client-install-guide\.html$'; then
+  # Its pages are the index, the sections the index numbers, and the page linked in the paragraph after an include marker.
+  guide_pages="docs/guide/README.md
+$(sed -nE 's|^[0-9]+\. \[[^]]+\]\(([a-z0-9-]+\.md)\).*|docs/guide/\1|p' docs/guide/README.md)
+$(awk 'FNR == 1 || /^$/ { on = 0 } on { print } /<!-- guide: include / { on = 1 }' docs/guide/*.md | sed -nE 's|.*\]\(\.\./([a-z0-9/-]+\.md)[)#].*|docs/\1|p')"
+  for f in "${staged[@]}"; do
+    grep -qxF -- "$f" <<<"$guide_pages" || continue
+    echo "verify-staged: $f is part of the client guide page; build it with node scripts/docs/build_guide.mjs and commit it too, or CI's guide-page check fails"
+    break
+  done
+fi
 # The console's typecheck, standards and tests (apps/console/CLAUDE.md), and the embed app's typecheck, which draws the
 # console's chat components.
 # Static checks run on every commit (ruff, pyright on the staged Python, incremental console typecheck, the console

@@ -14,8 +14,9 @@
 #              to the dropped database, so they are set aside and the seed makes the teams again.
 #   6 leave    what the next deploy needs, whether step 5 ended red or not: new model keys for the services
 #              (stg_model_keys.sh, then its check), the account's model provider key saved again (the drop took it, and
-#              the smoke check's chat turn needs it), then the smoke check on its own, then the STAGING_ROLES_ENV secret
-#              replaced with the new staging-roles.env. The exit status is the first failure.
+#              the smoke check's chat turn needs it), then the smoke check on its own, then the court order demo set up
+#              again (staging/mailbox_demo.py setup), then the STAGING_ROLES_ENV secret replaced with the new
+#              staging-roles.env. The exit status is the first failure.
 # Runbook: docs/deploy/fly-staging.md, "Reset the database".
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -85,6 +86,13 @@ echo "stg-db-reset: saving the model provider key OPENAI_API_KEY on $STG_APP"
 fly ssh console -a "$STG_APP" -C "sh -c 'OPS_INSTALL_ADMIN_EMAIL=\$OPS_BOOTSTRAP_ADMIN_EMAIL OPS_INSTALL_ADMIN_PASSWORD=\$OPS_BOOTSTRAP_ADMIN_PASSWORD OPS_INSTALL_SECRET_NAME=OPENAI_API_KEY OPS_INSTALL_SECRET_VALUE=\$OPENAI_API_KEY /app/.venv/bin/python /app/deploy/install/install_api.py secret'" || first_failure $?
 # A red deploy or a failed key save leaves nothing for the smoke check to prove.
 [ "$status" != 0 ] || sh "$root/deploy/fly/stg_smoke.sh" || first_failure $?
+# The drop took the court order demo's team, workflows, mailbox and bank tools. The setup prints a line per step and is the
+# one make court-order-demo starts with, so a second run only repairs what is still missing.
+echo "stg-db-reset: setting up the court order demo"
+uv run --quiet --project "$root" python "$root/deploy/fly/staging/mailbox_demo.py" setup --env staging || {
+  first_failure $?
+  echo "stg-db-reset: the court order demo is not set up (its FAIL line is above); run: make court-order-demo ENV=staging SETUP_ONLY=1" >&2
+}
 # A deploy that stopped before the role seed leaves the file without team ids; the secret would then lose them too.
 if [ -f "$roles" ] && ! grep -q '^STG_ROLES_TEAM' "$roles"; then
   echo "stg-db-reset: $roles holds no STG_ROLES_TEAM lines (the role seed did not run), so the STAGING_ROLES_ENV secret was left as it was; after a green make stg-deploy, run: gh secret set STAGING_ROLES_ENV --env staging < $roles" >&2

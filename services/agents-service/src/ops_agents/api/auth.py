@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 
 from fastapi import Depends
 
-from ops_access import Scope, can, policy
+from ops_access import Scope, can, policy, require_person
 from ops_access import reader_of as shared_reader_of
 from ops_access.check import DEFAULT as ACCESS
 from ops_identity import CurrentCaller, CurrentPrincipal, CurrentService
@@ -284,8 +284,10 @@ def require_not_own(me: Principal, requested_by: Iterable[str | None], *, team: 
 def require_asker(me: Principal, asked_by: str, *, what: str) -> None:
     """A person's own answer before their app changes something (an app that asks before changes): only the person
     who asked in the chat gives it, so an admin or a reviewer cannot answer it for them."""
+    message = f"Only the person who asked can answer {what}."
+    require_person(caller_of(me), message, code="not_the_asker")
     if not me.email or me.email != asked_by:
-        raise Forbidden(f"Only the person who asked can answer {what}.", code="not_the_asker")
+        raise Forbidden(message, code="not_the_asker")
 
 
 # Route wording to catalogue action: a definition is created, published or deleted; every other change (a save, a
@@ -326,6 +328,15 @@ def require_agent_turn(me: Principal, *, team_id: str | None, agent_team_id: str
         return
     require_chat_use(me, team_id=agent_team_id)
     can(caller_of(me), "chat", "view", team=team_id or None, owner=owner, what=what)
+
+
+def require_agent_reach(me: Principal, *, agent_team_id: str | None, what: str) -> None:
+    """The agent that answers a run, checked in its own team on every message, whichever team its thread is in: a key,
+    or a person who runs workflows there, by workflows.run; anyone else by chat.run, as chat checks a message."""
+    if me.is_key or ACCESS.may(caller_of(me), "workflows", "run", team=agent_team_id or None, what=what):
+        require_runs_start(me, team_id=agent_team_id, what=what)
+        return
+    require_chat_use(me, team_id=agent_team_id)
 
 
 def require_team_account_use(me: Principal, *, team_id: str, what: str) -> None:

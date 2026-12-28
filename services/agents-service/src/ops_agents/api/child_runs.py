@@ -571,7 +571,7 @@ class ChildRuns:
         """One sentence for each granted, published workflow the turn's person may not run, for the model to say why
         it is not theirs to start. None for a turn with no person, which acts as its agent, and none on an embedded
         page, whose visitor is not told what the agent could do for somebody else. No sentence holds an id."""
-        if TURN_PERSON.get() is None or await self._on_a_page():
+        if TURN_PERSON.get() is None or await self.on_a_page():
             return []
         rows = {str(r["id"]): r for r in await published_workflows(self.rt)}
         v2 = {str(r["workflow_id"]): r for r in await engine_workflows(self.rt)}
@@ -590,11 +590,14 @@ class ChildRuns:
             )
         return said
 
-    async def _on_a_page(self) -> bool:
-        """Whether the running turn answers a chat on an embedded page, itself or as a helper asked in one."""
-        thread_id = _parent_thread_id()
+    async def on_a_page(self, thread_id: str | None = None) -> bool:
+        """Whether a turn of `thread_id`, the running turn's when not given, answers a chat on an embedded page,
+        itself or as a helper asked in one."""
+        thread_id = thread_id or _parent_thread_id()
+        if thread_id is None:
+            return False
         store = graph_store(self.rt)
-        thread = await store.thread_row(thread_id) if thread_id is not None else None
+        thread = await store.thread_row(thread_id)
         chat = await self._chat_of(thread)
         if thread is not None and chat is not None and chat != thread.id:
             thread = await store.thread_row(chat)

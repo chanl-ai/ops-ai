@@ -212,7 +212,7 @@ async def _waiting_run(s: Stack, case: str, title: str) -> str:
         await c.post(f"/v1/cases/{case}/events", json={"kind": "run", "ref": run}, headers=BUILDER)
     ).status_code == 201
     waiting = {"node": "review", "iteration": 1, "interruptId": "i1",
-               "payload": {"node": "review", "iteration": 1, "title": title}}  # fmt: skip
+               "payload": {"kind": "review", "node": "review", "iteration": 1, "title": title}}  # fmt: skip
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
     return run

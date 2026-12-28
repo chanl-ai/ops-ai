@@ -20,6 +20,7 @@ from typing import Any, Literal, cast
 from pydantic import ConfigDict, TypeAdapter
 
 from ops_access import can
+from ops_agent_kernel import plan as planner
 from ops_agent_kernel.ask import NAME as ASK_TOOL
 from ops_agent_kernel.plan import NAME as PLAN_TOOL
 from ops_agent_kernel.search import NAME as SEARCH_TOOL
@@ -73,10 +74,11 @@ from ops_contracts.errors import run_error
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, SkillRunState, hands_to_agent
 from ops_metering import Totals
 from ops_service_kit.errors import Forbidden
-from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import now_iso
 from ops_service_kit.narrow import json_list, json_object
 
+from ..activities.gateway import asks_person
 from ..store.chat_list import ChatListQuery, unsummarised_rows
 from ..store.chat_search import index_thread, indexed_ids, matching_threads
 from ..store.events import EventLog, EventOut
@@ -92,6 +94,7 @@ from .memory import fill_remembered
 from .review_text import call_label, input_rows, tool_titles
 from .run_person import person_of_thread
 from .runs import graph_store
+from .turn_stop import stop_of
 
 CHAT_GRAPH = "agent_wrapper"
 NEW_TITLE = "New chat"
@@ -161,6 +164,23 @@ PLAN_STATUS: dict[str, Literal["pending", "doing", "done", "skipped"]] = {
     "done": "done",
     "skipped": "skipped",
 }
+
+
+def _asked_app(m: MessageDraft) -> str | None:
+    """The app a card of this message asks the person for an account of: the last one, None when no call asked."""
+    return next((c.server for c in reversed(m.tool_calls or []) if asks_person(c.output)), None)
+
+
+def _decided(step: Json, state: ApprovalState, decider: Json) -> Json:
+    """A drawn plan step once its approval stands at `state`: with who decides it while it waits, else with how it was
+    decided."""
+    if step.get(planner.ROW_WAITS) != planner.APPROVAL:
+        return step
+    if state == "approved":
+        return planner.waited_row(step, planner.SHOWN["done"], planner.APPROVED)
+    if state == "rejected":
+        return planner.waited_row(step, planner.SHOWN["blocked"], planner.NOT_APPROVED)
+    return {**step, planner.ROW_DECIDER: decider}
 
 
 @dataclass
@@ -309,6 +329,27 @@ class AssistantBuilder:
             else str(p.get("reviewers") or (tpl.reviewers if tpl else "") or "a reviewer"),
         )
 
+    def _plan_waits(self, interrupt: Json, widget: ApprovalWidget) -> list[ChatStreamEvent]:
+        """The plan's waiting step with who decides it (plan_waits words it for each reader), or how it was decided:
+        the reply the decision resumed goes on in a message of its own."""
+        p = json_object(interrupt.get("payload"))
+        definition = self.catalog.tool(str(p.get("tool")))
+        # As hitl_facade.check_thread_decider checks: the asker alone, else a reviewer of the conversation's team. A
+        # role or a helper's own reviewers narrow it, and the row then names nobody.
+        decider: Json = {}
+        if p.get("ask_first"):
+            decider = {"asker": True}
+        elif not p.get("reviewer_role") and not p.get("nested"):
+            card = p.get("reviewers") or (definition.approval.reviewers if definition and definition.approval else "")
+            decider = {"team": str(card or "")}
+        drawn: list[ChatStreamEvent] = []
+        for part in [x for x in self.message.parts or [] if x.id == PLAN_PART]:
+            rows: JsonList = [_decided(json_object(s), widget.state, decider) for s in json_list(part.data)]
+            redrawn = part.model_copy(update={"data": cast(JsonValue, rows)})
+            self.message.parts = [redrawn if x.id == part.id else x for x in self.message.parts or []]
+            drawn.append(PartEvent(part=redrawn))
+        return drawn
+
     def apply(self, type_: str | None, data: Any, at: str | None = None) -> list[ChatStreamEvent]:
         m = self.message
         if at:
@@ -359,7 +400,10 @@ class AssistantBuilder:
                         # The plan is one part a turn, above the answer, that each plan call redraws.
                         planned = call.name == PLAN_TOOL
                         pid = PLAN_PART if planned else f"wp_{call.id}"
-                        part = WidgetPart.model_validate({**json_object(json_object(view)["part"]), "id": pid})
+                        shape = json_object(json_object(view)["part"])
+                        part = WidgetPart.model_validate(
+                            {**(planner.drawn_now(shape, _asked_app(m)) if planned else shape), "id": pid}
+                        )
                         self.presented.add(part.id)
                         kept = [p for p in m.parts or [] if p.id != part.id]
                         if planned:
@@ -521,7 +565,7 @@ class AssistantBuilder:
             case "waiting_review":
                 widget = self._approval(json_object(data))
                 m.widgets = [*(m.widgets or []), widget]
-                out = [WidgetEvent(widget=widget)]
+                out = [WidgetEvent(widget=widget), *self._plan_waits(json_object(data), widget)]
                 if widget.state in ("approved", "rejected"):
                     # Decided: the held call ran (or was refused) in the reply the decision resumed.
                     ran: Literal["success", "failed"] = "success" if widget.state == "approved" else "failed"
@@ -586,21 +630,58 @@ async def messages_of(
     out: dict[str, list[MessageDraft]] = {}
     if not thread_ids:
         return out
-    rows = await EventLog(store.engine).for_threads(thread_ids)
-    by_thread: dict[str, list[EventOut]] = {t: [] for t in thread_ids}
-    for r in rows:
-        by_thread[r.thread_id].append(r)
+    # The runs before the events: a reply logs its ending frame before its run closes, so a run read as ended here
+    # has its ending in the events read after it. The other order can drop a reply that ends between the two reads.
+    # An edit or a new ask between the two reads leaves events that name a run the runs read does not hold (`byRun`):
+    # both are read once more, since the old messages are replaced by a reply only the newer runs know.
+    for again in (True, False):
+        runs = {tid: [r for r in await store.runs(tid) if r.kind in REPLY_KINDS] for tid in thread_ids}
+        rows = await EventLog(store.engine).for_threads(thread_ids)
+        by_thread: dict[str, list[EventOut]] = {t: [] for t in thread_ids}
+        for r in rows:
+            by_thread[r.thread_id].append(r)
+        if not (again and _names_unknown_run(runs, by_thread)):
+            break
     for tid in thread_ids:
-        out[tid] = await _thread_messages(rt, tid, by_thread[tid], audit=audit, me=me)
+        out[tid] = await _thread_messages(rt, tid, runs[tid], by_thread[tid], audit=audit, me=me)
     # A reply's memory event holds ids only; what was remembered is read from the memories as they are now.
     await fill_remembered(rt, [m for messages in out.values() for m in messages], reader)
     return out
 
 
+def _names_unknown_run(runs: dict[str, list[RunRow]], events: dict[str, list[EventOut]]) -> bool:
+    """Whether a thread's events say its messages were replaced by a run that is not among the runs read."""
+    for tid, known in runs.items():
+        ids = {r.id for r in known}
+        for e in events[tid]:
+            if e.type == "superseded" and (by := json_object(e.data).get("byRun")) and by not in ids:
+                return True
+    return False
+
+
+async def left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
+    """Whether a run stored as running is one nobody writes any more: its process died, and its lease on the
+    conversation lapsed or went to a later run. The next message is taken then, as `Leases.acquire` takes it. A run
+    still being written holds a live lease until it has ended, so a run without one is read once more: one that ended
+    since the first read was running at that read."""
+    if rt.leases is None:
+        return False
+    held = await rt.leases.held(thread_id)
+    if held is not None and held.run_id == run_id and not held.lapsed:
+        return False
+    now = await graph_store(rt).run(run_id)
+    return now is not None and now.status == "running"
+
+
 async def _thread_messages(
-    rt: Runtime, thread_id: str, events: list[EventOut], *, audit: bool = False, me: Principal | None = None
+    rt: Runtime,
+    thread_id: str,
+    runs: list[RunRow],
+    events: list[EventOut],
+    *,
+    audit: bool = False,
+    me: Principal | None = None,
 ) -> list[MessageDraft]:
-    runs = [r for r in await graph_store(rt).runs(thread_id) if r.kind in REPLY_KINDS]
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
     titles = await tool_titles(rt) if runs else {}
@@ -657,12 +738,25 @@ async def _thread_messages(
         )
         for e in per_run.get(run.id, []):
             builder.apply(e.type, e.data, e.at)
+        if builder.ended and run.status == "running":
+            # Its ending was logged after the runs were read: the row as it is now, so the reply's seconds are those
+            # the next read shows.
+            closed = await graph_store(rt).run(run.id)
+            runs = [closed if closed is not None and r.id == run.id else r for r in runs]
         if not builder.ended and run.status != "running":
             reply.stopped = True  # the client left mid-reply, or the process died before the run ended
+        elif not builder.ended and not await left_running(rt, thread_id, run.id):
+            # Still being written. A reader follows the run's frames; a run continued after its process died writes
+            # none under this id, so a stream that closes with no ending frame means read the thread again.
+            reply.running = True
+            if stop_of(await graph_store(rt).meta(thread_id), run.id) is not None:
+                reply.stopping = True
+        elif not builder.ended:
+            reply.stopped = True  # its process died; a run that recovers it writes a reply of its own
         # A reply a person stopped is kept though it said nothing, so the thread shows where it stopped.
         stopped_by_person = bool(reply.stopped and builder.ended)
         shown = reply.content or reply.tool_calls or reply.widgets or reply.error or reply.budget or stopped_by_person
-        if shown or run.status == "running":
+        if shown or (run.status == "running" and not reply.stopped):
             messages.append(reply)
         for e in finished_children.get(run.id, []):
             d = json_object(e.data)
@@ -1018,7 +1112,9 @@ async def with_summaries(rt: Runtime, rows: list[StoredThread]) -> None:
     if not missing:
         return
     msgs = await messages_of(rt, [r.id for r in missing])
-    for r in missing:
+    # One order for every list: two lists of one person write the same rows, each in one transaction, and would
+    # otherwise each wait for a row the other holds.
+    for r in sorted(missing, key=lambda r: r.id):
         rid = r.id
         s = summary(msgs[rid])
         r.meta = {**json_object(r.meta), **s}

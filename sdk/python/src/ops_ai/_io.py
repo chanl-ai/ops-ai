@@ -1,4 +1,4 @@
-"""Load a definition or payload from a dict, a file path, or YAML/JSON text. YAML needs PyYAML; JSON always works."""
+"""Load a definition or payload from a dict, a file path, or YAML/JSON text. PyYAML is loaded when YAML is read."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class Text(str):
 
 
 class YamlMissing(ValueError):
-    """YAML was to be read and PyYAML, which the client does not need otherwise, is not installed."""
+    """YAML was to be read and PyYAML is missing, as after an install without dependencies."""
 
 
 def _yaml_load(text: str) -> Any:

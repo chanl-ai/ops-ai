@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict, cast
 
 from ops_access import can
 from ops_contracts.field_values import required_empty
+from ops_engine.definition import ACCOUNT_CONNECTED, Finisher, finished_by
 from ops_engine.store import RUN_PREFIX, DefinitionRow, DefinitionStore, RunStore
 from ops_policy import input_hash
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, ValidationFailed
@@ -43,7 +44,7 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .engine_resume import REQUEST_REVOKED, enqueue_resume, resumed, withdraw_resume
+from .engine_resume import REQUEST_REVOKED, enqueue_resume, finishers, resumed, withdraw_resume
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
 from .option_inputs import held_calls
@@ -360,6 +361,7 @@ class EngineReview(TypedDict):
     agentSlug: JsonValue
     kind: str
     connect: ConnectView | None
+    finishedBy: str | None
     risk: str
     confidence: float | None
     actionTool: str
@@ -405,11 +407,12 @@ class EngineReview(TypedDict):
 
 
 class Titles(TypedDict):
-    """The run's workflow by its display name and each step by its own (titles_of); a list adds `live`, the version
-    now serving the workflow (None for none), for a review older than typed steps (legacy_tasks)."""
+    """The run's workflow by its display name, each step by its own and the type of each (titles_of); a list adds
+    `live`, the version now serving the workflow (None for none), for a review older than typed steps (legacy_tasks)."""
 
     workflow: str
     steps: dict[str, str]
+    types: dict[str, str]
     live: NotRequired[DefinitionRow | None]
 
 
@@ -422,7 +425,7 @@ DEFAULT_DECISIONS = {"approved": "approve", "rejected": "reject", "approve": "ap
 
 # The event a run waiting for a person's own account of an app waits on (ops_engine compiler.connect_wait; reported by
 # tools-service connections/account_events.py when they connect).
-CONNECTED = "app_account.connected"
+CONNECTED = ACCOUNT_CONNECTED
 CONNECT_KIND = "connect_account"
 
 
@@ -904,6 +907,7 @@ def _titles(run: Json, row: DefinitionRow | None) -> Titles:
     return {
         "workflow": (row.name if row else "") or str(run["workflow_id"]),
         "steps": {str(n.get("id")): str(n.get("name") or n.get("id")) for n in nodes},
+        "types": {str(n.get("id")): str(n.get("type")) for n in nodes},
     }
 
 
@@ -1034,6 +1038,8 @@ async def view(
     else:
         deadline = review_deadline(payload, await sla_hours(rt), datetime.now(UTC))
     connect = await _connect_view(rt, run, payload)
+    step_type = titles["types"].get(str(payload.get("node")))
+    elsewhere = _elsewhere(finished_by(json_object(payload), step_type)) if decided is None else None
     if connect is not None:
         # A run waiting for a person to connect has no deadline: the time limit never fails a human wait.
         deadline = deadline.copy()
@@ -1079,6 +1085,7 @@ async def view(
         "agentSlug": run["workflow_id"],
         "kind": kind_of(payload),
         "connect": connect,
+        "finishedBy": elsewhere,
         "risk": _risk(policies),
         # No model scores a v2 review step: no confidence, not a confidence of zero.
         "confidence": None,
@@ -1180,6 +1187,15 @@ async def view(
 async def _decisions(rt: Runtime, run_id: str) -> list[Json]:
     """The run's resume rows' payloads (ResumeRow), oldest first."""
     return [w["payload"] for w in await _runs(rt).work(run_id) if w["kind"] == "resume"]
+
+
+async def _decision_of(rt: Runtime, run: Json, review_id: str) -> Json | None:
+    """The latest decision of the step a review id names, or of the run when the id is the run's own; None when that
+    step has none, as one that timed out: another step's decision is no answer to it."""
+    for d in reversed(await _decisions(rt, str(run["id"]))):
+        if review_id in (run["id"], step_id(run, PAYLOAD(RESUME_ROW(d).get("payload") or {}))):
+            return d
+    return None
 
 
 def _payload(run: Json, decided: Json | ResumeRow | None) -> ReviewPayload:
@@ -1378,13 +1394,8 @@ async def get(rt: Runtime, review_id: str) -> EngineReview:
         and review_id in (run["id"], step_id(run, PAYLOAD(waiting.get("payload") or {})))
     ):
         return await view(rt, run)
-    decided = [
-        d
-        for d in await _decisions(rt, cast(str, run["id"]))
-        if review_id in (run["id"], step_id(run, PAYLOAD(RESUME_ROW(d).get("payload") or {})))
-    ]
-    if decided:
-        return await view(rt, run, decided[-1])
+    if decided := await _decision_of(rt, run, review_id):
+        return await view(rt, run, decided)
     raise NotFound("Review")
 
 
@@ -1418,7 +1429,45 @@ async def check_decider(rt: Runtime, approver: Principal, review_id: str) -> Non
     waiting = WAITING(run.get("waiting") or {})
     if not waiting:
         raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
-    await _check_decider(rt, approver, run, held_calls(json_object(PAYLOAD(waiting.get("payload") or {}))))
+    paused = PAYLOAD(waiting.get("payload") or {})
+    by = await _finishers(rt, run, paused)
+    if Finisher.ACCOUNT not in by:  # a sign-in task is assigned as a decision is, though nobody decides it
+        _require_decidable(by)
+    await _check_decider(rt, approver, run, held_calls(json_object(paused)))
+
+
+# Why Reviews refuses a decision on a step it does not decide, by who finishes it.
+FINISHED_ELSEWHERE = {
+    Finisher.ACCOUNT: (
+        "This run waits for an account: it goes on once its person connects theirs, or runs with the team login."
+    ),
+    Finisher.LINK: (
+        "This step waits for an outside system, which answers it through its link. Whoever started the run reads the "
+        "link in the run's details, with the API or `opsai runs show <run-id> --json`; when no person started it, "
+        "whoever may edit the workflow does."
+    ),
+    Finisher.SERVICE: "This step waits for work that is still going: it goes on by itself when that work ends.",
+    Finisher.TIME: "This step waits for its time to pass: it goes on by itself then.",
+    Finisher.RUNS: "This step waits for the runs it started: it goes on by itself when they end.",
+}
+
+
+async def _finishers(rt: Runtime, run: Json, paused: ReviewPayload) -> frozenset[Finisher]:
+    """Who may finish this paused step of `run` (ops_engine finished_by)."""
+    store = DefinitionStore(EngineTransactions(rt.db))
+    version = cast(int | None, run.get("version"))
+    return await finishers(store, str(run["workflow_id"]), version, str(paused.get("node")), json_object(paused))
+
+
+def _elsewhere(by: frozenset[Finisher]) -> str | None:
+    """Who finishes a step Reviews does not decide, as a sentence; None for one it decides."""
+    return None if Finisher.DECISION in by else FINISHED_ELSEWHERE[min(by)]
+
+
+def _require_decidable(by: frozenset[Finisher]) -> None:
+    """Refuses a decision on a step that waits for anything but one, naming who finishes it."""
+    if (why := _elsewhere(by)) is not None:
+        raise Conflict(why, code="connect_wait" if Finisher.ACCOUNT in by else "not_decided_in_reviews")
 
 
 class Nothing:
@@ -1498,6 +1547,15 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
     return edited, rest or None
 
 
+QUESTION_ANSWERED = "This question already has its answer, and the run went on with it."
+
+
+def _same_words(by: frozenset[Finisher], was: Decision, reason: str | None) -> bool:
+    """Whether a repeated decision gives the same answer: a question's answer is its reason, so other words are
+    another answer. A review's reason explains its decision and does not change it."""
+    return Finisher.LINK not in by or was.get("reason") == reason
+
+
 def _refuse_revoked(run: Json) -> None:
     if run.get("status") == "cancelled" and run.get("outcome") == REQUEST_REVOKED:
         raise Conflict(
@@ -1534,25 +1592,26 @@ async def decide(
     if waiting and review_id not in (run_id, step_id(run, PAYLOAD(waiting.get("payload") or {}))):
         waiting = {}  # an earlier review step of this run: answered from its decision below
     if not waiting:
-        earlier = await _decisions(rt, run_id)
-        if earlier:
+        if earlier := await _decision_of(rt, run, review_id):
             # A repeat is answered only to someone who may decide the step it was recorded on, before it says what was
             # decided.
-            decided = PAYLOAD(RESUME_ROW(earlier[-1]).get("payload") or {})
+            decided = PAYLOAD(RESUME_ROW(earlier).get("payload") or {})
             await _check_decider(rt, approver, run, held_calls(json_object(decided)), decided)
-            was = DECISION(RESUME_ROW(earlier[-1]).get("resume") or {})
-            if decision in (was.get("decision"), was.get("option")):
-                return await view(rt, run, earlier[-1])
+            by = await _finishers(rt, run, decided)
+            if _elsewhere(by) is not None:
+                raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
+            was = DECISION(RESUME_ROW(earlier).get("resume") or {})
+            if decision in (was.get("decision"), was.get("option")) and _same_words(by, was, reason):
+                return await view(rt, run, earlier)
+            if Finisher.LINK in by:
+                raise Conflict(QUESTION_ANSWERED, code="already_decided")
             raise Conflict(
                 f"This review was already decided: {was.get('option') or was.get('decision')}.", code="already_decided"
             )
         raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
     paused = PAYLOAD(waiting.get("payload") or {})
-    if connect_wait(paused) is not None:
-        raise Conflict(
-            "This run waits for an account: it goes on once its person connects theirs, or runs with the team login.",
-            code="connect_wait",
-        )
+    by = await _finishers(rt, run, paused)
+    _require_decidable(by)
     edited, inputs = correction(paused, inputs)
     options = _options(paused)
     call: Json | None = None
@@ -1617,6 +1676,8 @@ async def decide(
         was = DECISION(RESUME_ROW(row["payload"]).get("resume") or {})
         if was.get("decision") != resume.get("decision") or was.get("option") != resume.get("option"):
             raise Conflict("This review was already decided.", code="already_decided")
+        if not _same_words(by, was, reason):
+            raise Conflict(QUESTION_ANSWERED, code="already_decided")
         return await view(rt, run, row["payload"])
     await EventLog(rt.db).append(
         thread_id=run_id,
@@ -1818,7 +1879,7 @@ async def run_as_team_account(rt: Runtime, me: Principal, review_id: str) -> Eng
     run = await _visible(rt, run_of(review_id))
     waiting = WAITING(run.get("waiting") or {})
     paused = PAYLOAD(waiting.get("payload") or {})
-    wait = connect_wait(paused)
+    wait = connect_wait(paused) if Finisher.ACCOUNT in await _finishers(rt, run, paused) else None
     if not waiting or wait is None or review_id not in (str(run["id"]), step_id(run, paused)):
         raise Conflict("This run is not waiting for an account.", code="run_not_waiting")
     app = wait["app"] or "This app"

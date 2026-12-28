@@ -9,6 +9,7 @@ are generated from each service's openapi.json (service host and deployment, ope
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterable, AsyncIterator
 from datetime import datetime
 from typing import Any, Literal, cast
@@ -18,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 
 from ops_access import can
-from ops_identity import Principal, ServiceCallError, ServiceClient, segment
+from ops_identity import Principal, ServiceCallError, ServiceClient, ServiceUnreachable, segment
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.settings import Settings
 
@@ -36,6 +37,9 @@ __all__ = [
     "WatchInfo",
     "readable_by",
 ]
+
+# How long `scanning` waits in all: a page is held until it answers.
+SCANNING_WAIT_S = 1.5
 
 ReferenceType = Literal["source", "case", "chat", "eval_set", "test_set", "evidence", "export", "tool_module"]
 Purpose = Literal[
@@ -263,6 +267,20 @@ class FilesClient:
             raise _refused(e) from e
         rows = cast(JsonList, page.get("data") if isinstance(page, dict) else page)
         return [FileInfo.model_validate(r) for r in rows or []]
+
+    async def scanning(self, tenant: str, team: str) -> bool:
+        """Whether files-service has uploads scanned, as its upload limits say. `SCANNING_WAIT_S` is the whole wait,
+        whatever the endpoint's own limits are, a second try after a refused connection included. ServiceUnreachable
+        past that, or for an answer that cannot be read."""
+        try:
+            async with asyncio.timeout(SCANNING_WAIT_S):
+                limits: JsonValue = await self._files.request("GET", "/v1/files/limits", tenant=tenant, team=team)
+        except ServiceCallError as e:
+            raise _refused(e) from e
+        # An error in plain text, not the envelope's object, is an AttributeError in ServiceClient.
+        except (TimeoutError, httpx.DecodingError, AttributeError) as e:
+            raise ServiceUnreachable(f"files gave no answer about scanning: {e!r}") from e
+        return bool(isinstance(limits, dict) and limits.get("scanning"))
 
     async def stream(self, tenant: str, team: str, file_id: str) -> AsyncIterator[bytes]:
         """A clean file's bytes as they arrive; raises `FileNotReady` before the first byte when it is not clean."""

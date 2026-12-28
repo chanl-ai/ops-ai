@@ -71,6 +71,12 @@ Each decision is tied to exactly what the reviewer saw, and it counts only once.
   a task through the API and read the decision back.
 - An **Ask** step shows in Human Tasks as a **Question**. Its deadline is the step's own time limit, 24 hours
   when that is left empty, not the workspace's review hours.
+- A step that waits for another system, a set time or runs it started is not decided here. Its task says who finishes
+  it: a **Wait for** step goes on when the other system answers through the link in the run's details, which the API and
+  `opsai runs show <run-id> --json` give to whoever started the run, or to whoever may edit the workflow when no
+  person started it.
+- The same answer sent twice counts once, so send it again, with the task's own id, if the reply got lost. A different
+  second answer is refused.
 
 - **Reads never wait.** An agent that only reads data is never paused. Until a team turns approvals on, writes run at
   once as well.

@@ -70,7 +70,7 @@ from .engine_host import (
 )
 from .engine_resume import resume_link
 from .engine_runs import WorkflowStarts
-from .fencing import ToolsFence
+from .fencing import DeadRuns, ToolsFence
 from .files_trigger import KEY as FILES_KEY
 from .files_trigger import collect_forever as collect_files_forever
 from .mailbox_gateway import mailbox_client, mailbox_source
@@ -138,6 +138,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             ttl=settings.lease_ttl_seconds,
             # A takeover raises tools-service's fence first, as the v1 sweeper's does (E2c).
             on_takeover=ToolsFence(gateway, GraphStore(db)) if gateway else None,
+            on_dead_run=DeadRuns(GraphStore(db)),
         )
         minter = ApprovalMinter(db, gateway) if gateway is not None else None
         if agents is not None:

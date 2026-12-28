@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "A chat reply outlasts a reload or a lost connection", "description": "Chat replies go on after a reload or lost connection, and Retry never sends twice. Website and agent test chats do not rejoin after reloads.", "tag": "improved"}

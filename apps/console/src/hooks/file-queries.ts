@@ -7,7 +7,7 @@ import { usePagedQuery } from '@/hooks/paged-query';
 import { api, filesOnService } from '@/lib/api';
 import { sdk } from '@/lib/api/ops-sdk';
 import type { OpsAI } from '@chanl-ai/ops-ai';
-import type { EvidenceExportInput, FileFilters, FilePurpose, FileView, ScanStatus, StorageCredentialInput, StorageSettingsInput, StorageTarget } from '@/lib/types/files';
+import type { EvidenceExportInput, FileFilters, FilePurpose, FileScan, FileView, StorageCredentialInput, StorageSettingsInput, StorageTarget } from '@/lib/types/files';
 import type { ListParams } from '@/lib/types/query';
 import { teamKey, useTeamQuery } from './team-query';
 
@@ -77,7 +77,8 @@ export interface UploadItem {
   /** 0..1 while uploading. */
   progress: number;
   fileId?: string;
-  scan?: ScanStatus;
+  /** The file's scan as Files answers it; unset for a file stored somewhere else. */
+  scan?: FileScan;
   /** Set when the content was already stored in the team; the existing file is reused. */
   deduplicated?: boolean;
   error?: string;
@@ -138,13 +139,13 @@ export function useFileUpload({ purpose, team, retentionClass, multiple, upload 
         await api.files.transfer(ticket, file, (f) => patch(key, { progress: f }));
         const done = await api.files.completeUpload(ticket.fileId, { digest });
         let f = done.file;
-        patch(key, { phase: f.scan.status === 'pending' ? 'scanning' : 'ready', progress: 1, fileId: f.id, deduplicated: done.deduplicated, scan: f.scan.status });
+        patch(key, { phase: f.scan.status === 'pending' ? 'scanning' : 'ready', progress: 1, fileId: f.id, deduplicated: done.deduplicated, scan: f.scan });
         while (f.scan.status === 'pending' && alive.current) {
           await sleep(600);
           f = await api.files.get(f.id);
         }
         const ok = f.scan.status === 'clean';
-        patch(key, { phase: ok ? 'ready' : 'blocked', scan: f.scan.status, error: ok ? undefined : f.scan.status === 'infected' ? `Quarantined: ${f.scan.detail ?? 'malware found'}` : (f.scan.detail ?? 'The scan could not read the file') });
+        patch(key, { phase: ok ? 'ready' : 'blocked', scan: f.scan, error: ok ? undefined : f.scan.status === 'infected' ? `Quarantined: ${f.scan.detail ?? 'malware found'}` : (f.scan.detail ?? 'The scan could not read the file') });
         qc.invalidateQueries({ queryKey: ['files'] });
       } catch (e) {
         const status = (e as { status?: number }).status ?? 0;

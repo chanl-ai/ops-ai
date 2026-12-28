@@ -128,18 +128,20 @@ try {
         check('2 James reads his run at 1440 and 390: it is waiting', asJames.every((p) => /waiting/i.test(p.status) && p.sideways <= 0), asJames);
 
         const asMaya = await atBothWidths(maya, `${consoleUrl}/reviews?review=${encodeURIComponent(task ?? '')}`, async () => {
-          await formOf(maya);
+          const form = await formOf(maya);
           const text = (await maya.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
-          return { names: SHOWN.test(text) && text.includes(ACCOUNT), approve: await maya.getByTestId('review-approve').isEnabled().catch(() => false) || (await maya.getByTestId('option-decision-form').count()) > 0, text: text.slice(0, 300) };
+          return { names: SHOWN.test(text) && text.includes(ACCOUNT), approve: form === 'options' || (form === 'buttons' && (await maya.getByTestId('review-approve').isEnabled().catch(() => false))), text: text.slice(0, 300) };
         });
         check('3 Maya sees the held write waiting for her in Human Tasks at 1440 and 390, with Approve ready', Boolean(task) && asMaya.every((p) => p.names && p.approve && p.sideways <= 0), asMaya);
 
         const own = await atBothWidths(james, `${consoleUrl}/reviews?review=${encodeURIComponent(task ?? '')}`, async () => {
-          await formOf(james);
-          const text = (await james.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
-          return { names: SHOWN.test(text) && text.includes(ACCOUNT), approve: await james.getByTestId('review-approve').isEnabled().catch(() => false) || (await james.getByTestId('option-decision-form').count()) > 0 };
+          // James gets no form to wait for: the task's decision area, with the account and the tool, says it has loaded.
+          const read = james.locator('main').filter({ hasText: ACCOUNT }).filter({ hasText: SHOWN }).filter({ has: james.getByTestId('decision-footer') });
+          const loaded = await read.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+          const offered = (await james.getByTestId('review-approve').count()) + (await james.getByTestId('option-decision-form').count());
+          return { loaded, approve: offered > 0 };
         });
-        check('4 James, who started the run, has no Approve of his own at 1440 or 390', Boolean(task) && own.every((p) => p.names && !p.approve), own);
+        check('4 James, who started the run, has no Approve of his own at 1440 or 390', Boolean(task) && own.every((p) => p.loaded && !p.approve), own);
 
         await maya.setViewportSize({ width: 1440, height: 1000 });
         await maya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(task ?? '')}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

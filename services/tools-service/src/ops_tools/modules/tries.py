@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 from typing import cast
 
+from ops_access import require_person
 from ops_policy import input_hash
 from ops_service_kit.errors import Conflict, NotFound, ValidationFailed
 from ops_service_kit.http import Json, JsonValue
@@ -74,6 +75,8 @@ async def _run_for(
 
 
 async def try_tool(service: ModuleService, who: Caller, body: ToolTryIn) -> Json:
+    if who.principal is not None:
+        require_person(who.principal, "An API key runs tools over MCP; trying one is a person's page.")
     _can(who, "tools", "run", what="tools")
     found = await service.store.operation_named(who.tenant_id, body.tool, who.team.id)
     if found is None:

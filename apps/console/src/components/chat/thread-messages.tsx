@@ -21,6 +21,7 @@ import type { RetrievalTrace } from '@/lib/types/knowledge-retrieval';
 
 export function phaseLabel(t: LiveTurn, kbNames: string[]) {
   if (t.assistant.content) return undefined;
+  if (t.lost) return 'The connection is lost. Waiting for it to come back…';
   if (t.stopping) return 'Stopping…';
   if (t.phase === 'retrieving') return `Searching ${kbNames.length ? kbNames.join(', ') : 'knowledge'}…`;
   if (t.phase === 'calling_tool') return 'Calling tools…';
@@ -29,16 +30,18 @@ export function phaseLabel(t: LiveTurn, kbNames: string[]) {
   return 'Thinking…';
 }
 
-/** Beside Stop while a reply runs: "Replying", and on a plan which step it is on. */
+/** Beside Stop while a reply runs: "Replying" ("Still working" on a reply the page joined), and on a plan which step it is on. */
 export function runningLine(t: LiveTurn | undefined) {
   if (!t?.streaming) return undefined;
+  if (t.lost) return 'Connection lost';
   if (t.stopping) return 'Stopping…';
   const steps = t.assistant.turn?.plan?.steps;
-  if (!steps?.length) return 'Replying';
+  const doing = t.rejoined ? 'Still working' : 'Replying';
+  if (!steps?.length) return doing;
   // The step in progress, else the first not yet done (a step ticks before the next one starts).
   const open = steps.findIndex((s) => s.status === 'doing') >= 0 ? steps.findIndex((s) => s.status === 'doing') : steps.findIndex((s) => s.status !== 'done' && s.status !== 'skipped');
   const at = open >= 0 ? open + 1 : steps.length;
-  return `Replying · step ${at} of ${steps.length}`;
+  return `${doing} · step ${at} of ${steps.length}`;
 }
 
 const HOW: Record<string, string> = { picked: 'picked by you', carried: 'carried from the reply before', loaded: 'loaded for this question', started: 'started for this question', always: 'always on' };

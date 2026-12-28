@@ -506,7 +506,7 @@ jobs:
           esac
 
   store-mssql:
-    # The store, kit and identity suites on SQL Server beside PostgreSQL: the tests that run on both databases skip
+    # The store and identity suites on SQL Server beside PostgreSQL: the tests that run on both databases skip
     # SQL Server unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (packages/ops_store/CLAUDE.md), so a run that
     # skips any of them fails here. The image is the pinned one deploy/fly/mssql/Dockerfile builds on.
     # Never on a pull request or in the merge queue (the plan prints mssql=false there, a store change included) unless
@@ -540,72 +540,11 @@ jobs:
         with:
           infra: "true"
           mssql_driver: "true"
-      - name: SQL Server
-        run: |
-          # A password made for this run, masked before it is used; it never reaches a file or the log.
-          pw=$(python3 -c 'import secrets,string;p=[secrets.choice(s) for s in (string.ascii_uppercase,string.ascii_lowercase,string.digits) for _ in range(8)];secrets.SystemRandom().shuffle(p);print("".join(p))')
-          echo "::add-mask::$pw"
-          echo "MSSQL_SA_PASSWORD=$pw" >> "$GITHUB_ENV"
-          echo "OPS_MSSQL_SERVER=127.0.0.1,1433" >> "$GITHUB_ENV"
-          # Pulled first, retried like the driver below: `docker run` pulls once and a registry outage fails the job.
-          image=mcr.microsoft.com/mssql/server:2025-latest@sha256:21cba63f9e5f93ae72d211e50bceca8f047a6233da18ed5ecb497152f97eca7b
-          scripts/retry-network.sh -l "docker pull mssql" -- docker pull "$image"
-          docker run -d --name ops-mssql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$pw" \
-            -p 127.0.0.1:1433:1433 "$image"
-          scripts/install-sql-server-driver.sh
-          odbcinst -q -d | grep -q "ODBC Driver 18 for SQL Server" || { odbcinst -q -d; echo "::error::ODBC Driver 18 is not registered"; exit 1; }
-          for _ in $(seq 60); do docker logs ops-mssql 2>&1 | grep -q "ready for client" && break; sleep 2; done
-          docker logs ops-mssql 2>&1 | grep -q "ready for client" || { docker logs ops-mssql | tail -20; exit 1; }
-      - name: The both-database suites
-        if: matrix.unit == 'packages'
-        shell: bash
-        run: |
-          uv run python scripts/test_db.py "$OPS_TEST_DATABASE_URL"
-          for p in ops_store ops_service_kit ops_identity; do
-            (cd "packages/$p" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -q -rs -p no:cacheprovider) | tee -a "$RUNNER_TEMP/mssql-suites.log"
-          done
-          # A pass that skipped SQL Server tested one database only.
-          if grep -E "SKIPPED.*(OPS_MSSQL_SERVER|SQL Server)" "$RUNNER_TEMP/mssql-suites.log"; then
-            echo "::error title=SQL Server not tested::A both-database test skipped SQL Server (above)."; exit 1
-          fi
-      - name: The service's store tests on both databases
-        if: matrix.unit != 'packages'
-        shell: bash
-        env:
-          SERVICE: ${{ matrix.unit }}
-          SHARD: ${{ matrix.shard }}
-        run: |
-          # The service's database_url runs on PostgreSQL and on a scratch SQL Server database holding its golden DDL
-          # (ops_store.testing.sql_server_schema). The files that exercise stores, isolation and migrations only
-          # (scripts/mssql-store-tests.json); the provider, storage and route tests stay in the service job.
-          uv run python scripts/test_db.py "$OPS_TEST_DATABASE_URL"
-          printf '| service | PostgreSQL passed | SQL Server passed | result |\n|---|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
-          log="$RUNNER_TEMP/mssql-$SERVICE.log"
-          read -ra picked <<<"$(python3 scripts/mssql_store_tests.py files "$SERVICE" $SHARD)"
-          failed=0
-          (cd "services/$SERVICE" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -vv -rs -p no:cacheprovider "${picked[@]}") > "$log" 2>&1 || failed=1
-          grep -E " (FAILED|ERROR)|^(FAILED|ERROR|SKIPPED)|^E  " "$log" | head -60 || true
-          # A run its hang watch ended (ops_store.hang_watch): the test each worker was in and what the database waited for.
-          grep -E "^(hang|database|machine): |^pid [0-9]+ \|" "$log" | head -320 || true
-          pg=$(grep " PASSED" "$log" | grep -c "postgresql" || true)
-          ms=$(grep " PASSED" "$log" | grep -c "mssql" || true)
-          result=$(tail -1 "$log")
-          echo "$SERVICE: PostgreSQL passed $pg, SQL Server passed $ms; $result"
-          echo "| $SERVICE | $pg | $ms | $result |" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$ms" -eq 0 ] || grep -qE "SKIPPED.*(OPS_MSSQL_SERVER|SQL Server)" "$log"; then
-            echo "::error title=SQL Server not tested::$SERVICE passed no SQL Server case, or skipped one."; failed=1
-          fi
-          exit $failed
-      - name: Where the tests were when the job was cancelled
-        # The step above keeps pytest's output in a file, which a cancelled job never prints. The last line names the
-        # test that was running, and its percentage tells a slow run from a stuck one.
-        if: cancelled() && matrix.unit != 'packages'
-        shell: bash
-        env:
-          SERVICE: ${{ matrix.unit }}
-        run: |
-          log="$RUNNER_TEMP/mssql-$SERVICE.log"
-          if [ -f "$log" ]; then tail -n 60 "$log"; else echo "the tests had not started"; fi
+      - uses: ./.github/actions/store-mssql
+        if: success() || cancelled()
+        with:
+          unit: ${{ matrix.unit }}
+          shard: ${{ matrix.shard }}
 
   release-proof:
     # An rc or hotfix branch: its version file matches its name, the upgrade from the offline floor and from the

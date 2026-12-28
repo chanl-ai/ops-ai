@@ -32,6 +32,9 @@ DBA_PROJECT=ops-install-dba
 PG=ops-install-dba-pg
 FAKE=ops-install-dba-fakeai
 REG=ops-install-proof-registry
+IMAGES=$(sh "$ROOT/deploy/release/images.sh" --list)
+# What the built-in install starts: the converter's profile is off, and db-scripts only holds files for a DBA.
+STARTED=$(printf '%s\n' $IMAGES | grep -vxE 'converter|db-scripts')
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/ops-install-proof.XXXXXX")
 CLONE=$WORK/ops-ai
 CLONE_DBA=$WORK/ops-ai-dba
@@ -102,13 +105,13 @@ if [ "$BUILD" = 1 ]; then
   # on the default builder refuses.
   IMAGE_PREFIX=$PREFIX sh "$CLONE/deploy/release/images.sh" "$SHA" "$VERSION" >"$LOG/images.txt" 2>&1 ||
     { cat "$LOG/images.txt"; fail "building the images"; }
-  for t in platform agents tools models kb files documents converter runner opa proxy console db-scripts; do
+  for t in $IMAGES; do
     docker push -q "$PREFIX/$t:$VERSION" >>"$LOG/images.txt" 2>&1 || { cat "$LOG/images.txt"; fail "pushing $PREFIX/$t:$VERSION"; }
   done
   say "built and pushed $(grep -c '^images:' "$LOG/images.txt") images in $(($(date +%s) - T0))s"
 fi
 say "2. no local copy of $PREFIX/*:$VERSION$([ "${SIGNED_IN:-0}" = 1 ] && [ "$BUILD" != 1 ] && echo ', pulled with this machine'"'"'s registry login (SIGNED_IN=1)' || echo ' and no registry login')"
-for t in platform agents tools models kb files documents converter runner opa proxy console db-scripts; do
+for t in $IMAGES; do
   docker image rm "$PREFIX/$t:$VERSION" >/dev/null 2>&1 || true
 done
 [ -z "$(docker images -q --filter "reference=$PREFIX/*:$VERSION")" ] || fail "an image for $VERSION is still here"
@@ -191,19 +194,20 @@ say "8. ./install.sh status"
 
 say "8b. an upgrade whose check fails rolls back: version $VERSION-broken, every image the same but a console that exits"
 BROKEN=$VERSION-broken
-for t in platform agents tools models kb files documents runner opa proxy; do
+for t in $STARTED; do
+  [ "$t" != console ] || continue
   docker tag "$PREFIX/$t:$VERSION" "$PREFIX/$t:$BROKEN"
 done
 printf 'FROM %s/console:%s\nCMD ["sh", "-c", "echo broken console; exit 3"]\n' "$PREFIX" "$VERSION" >"$WORK/Dockerfile.broken"
 docker build -q -t "$PREFIX/console:$BROKEN" -f "$WORK/Dockerfile.broken" "$WORK" >/dev/null
 # shellcheck disable=SC2046
-docker save -o "$WORK/broken-images.tar" $(for t in platform agents tools models kb files documents runner opa proxy console; do echo "$PREFIX/$t:$BROKEN"; done)
+docker save -o "$WORK/broken-images.tar" $(for t in $STARTED; do echo "$PREFIX/$t:$BROKEN"; done)
 set +e
 (cd "$CLONE" && ./install.sh upgrade --offline "$WORK/broken-images.tar") >"$LOG/rollback.txt" 2>&1
 code=$?
 set -e
 grep -v '^ \(Container\|Volume\|Network\|Image\)\b' "$LOG/rollback.txt"
-for t in platform agents tools models kb files documents runner opa proxy console; do docker image rm "$PREFIX/$t:$BROKEN" >/dev/null; done
+for t in $STARTED; do docker image rm "$PREFIX/$t:$BROKEN" >/dev/null; done
 rm -f "$WORK/broken-images.tar"
 [ "$code" = 1 ] || fail "the broken upgrade exited $code, want 1"
 grep -q "rolled back to $VERSION" "$LOG/rollback.txt" || fail "the broken upgrade did not roll back"

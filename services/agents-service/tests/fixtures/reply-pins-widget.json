@@ -442,10 +442,12 @@
           "remembered": null,
           "role": "user",
           "runId": null,
+          "running": null,
           "settings": null,
           "skillRun": null,
           "skills": null,
           "stopped": null,
+          "stopping": null,
           "toolCalls": null,
           "trace": null,
           "turn": null,
@@ -553,6 +555,7 @@
           "remembered": null,
           "role": "assistant",
           "runId": "<run>",
+          "running": null,
           "settings": {
             "addedInstructions": [],
             "budgetUsd": null,
@@ -572,6 +575,7 @@
           "skillRun": null,
           "skills": null,
           "stopped": null,
+          "stopping": null,
           "toolCalls": null,
           "trace": null,
           "turn": {

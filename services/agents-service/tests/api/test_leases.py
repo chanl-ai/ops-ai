@@ -1,5 +1,6 @@
 """E2 failure modes: two processes running one thread at once, a dead owner's lease blocking the thread forever, a
-long node losing its lease while still running, and a thread whose process died mid-node never finishing.
+long node losing its lease while still running, one failed renewal leaving a run neither renewed nor ended, and a
+thread whose process died mid-node never finishing.
 
 Two app instances on one database and one checkpointer stand in for two processes; each has its own lease owner."""
 
@@ -150,6 +151,39 @@ async def test_heartbeat_keeps_a_long_node_leased(procs: tuple[Proc, Proc], monk
     release.set()
     first = await run
     assert sse_events(first.text)[-1]["data"]["status"] == "interrupted"
+
+
+async def test_a_run_keeps_its_lease_and_ends_after_one_failed_renewal(
+    procs: tuple[Proc, Proc], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, _ = procs
+    tid = await new_thread(a)
+    leases, store = a.rt.leases, a.rt.graph_store
+    assert leases is not None and store is not None
+    release = hold_extracts(monkeypatch, a)
+    renew, beats, renewed_again = leases.heartbeat, 0, asyncio.Event()
+
+    async def fails_the_second_time(thread_id: str, run_id: str) -> bool:
+        nonlocal beats
+        beats += 1
+        if beats == 2:
+            raise ConnectionError("the database went away")
+        held = await renew(thread_id, run_id)
+        if beats > 2:
+            renewed_again.set()
+        return held
+
+    monkeypatch.setattr(leases, "heartbeat", fails_the_second_time)
+    run = asyncio.create_task(start(a, tid, 0))
+    # The next beat is due in 0.2 s. Without one the run is let go on all the same, to see how it ends.
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(renewed_again.wait(), 5)
+    release.set()
+    (answered,) = await asyncio.wait_for(asyncio.gather(run, return_exceptions=True), 20)
+    (stored,) = await store.runs(tid)
+    assert stored.status == "interrupted", f"the run is stored as {stored.status}; its stream ended with {answered!r}"
+    assert await leases.held(tid) is None, "the run ended and still holds the thread's lease"
+    assert beats > 2, "the lease was not renewed again after the renewal that failed"
 
 
 async def test_sweeper_continues_a_thread_whose_process_died_mid_node(procs: tuple[Proc, Proc]) -> None:

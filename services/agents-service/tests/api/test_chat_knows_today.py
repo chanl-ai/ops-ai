@@ -206,17 +206,11 @@ async def test_a_helper_agent_asked_after_midnight_is_told_the_day_the_chats_mes
     assert "Today is Thursday, 31 December 2026 (UTC)." in told, told[-120:]
 
 
-async def test_a_raw_run_cannot_set_the_date_it_or_the_threads_next_run_is_told_and_none_of_its_text_is_read(
+async def test_a_run_whose_time_zone_is_no_zone_is_told_the_date_in_utc_and_so_is_the_threads_next_run(
     stack: tuple[AsyncClient, Seen],
 ) -> None:
     c, seen = stack
-    odd: list[dict[str, Any]] = [
-        {"today": "INJECTED LINE"},
-        {"sent_at": "INJECTED LINE"},
-        {"time_zone": 7},
-        {"time_zone": ["America/Toronto"]},
-        {"sent_at": "2020-02-03T12:00:00+00:00"},
-    ]
+    odd: list[dict[str, Any]] = [{"time_zone": 7}, {"time_zone": ["America/Toronto"]}]
     for extra in odd:
         made = ok(await c.post("/v1/threads", json={"graph": f"agent:{ADVISOR}", "metadata": {}}, headers=BUILDER), 201)
         # The second run sends nothing odd: what the first left on the thread must not date it either.

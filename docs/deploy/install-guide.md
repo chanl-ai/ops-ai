@@ -9,11 +9,9 @@ Status: current. How to install, run and maintain Ops AI on your own machines. T
 <!-- The steps below are included from docs/deploy/install.md, the install script's guide, when the page and
 INSTALL.md are built; edit them there. -->
 
-If you are installing Ops AI for a team, have six things ready before you run the first command: a machine, a DNS name, a database, a model, a first admin
-and your sign-in details. This page lists what to have in hand, then points to the way that fits your setup. On
-one machine, the install script does every step and checks the result. On a cluster, or when you run each step
-yourself, the same images start from Compose or Kubernetes files. Version 1.2.0 is the current release, and its images
-are published at `ghcr.io/chanl-ai/ops-ai`.
+If you are installing Ops AI for a team, have six things ready before you run the first command: a machine, a DNS name, a database, a model, a first admin and your sign-in details. This page lists what to have in hand and then points you to the install that fits your setup.
+
+On one machine, the install script does every step and checks the result. On a cluster, or if you prefer to run each step yourself, the same images start from Compose or Kubernetes files. Version 1.2.0 is the current release, and its images are published at `ghcr.io/chanl-ai/ops-ai`.
 
 > [!NOTE]
 > To try Ops AI on a laptop rather than install it for a team, use the [Quickstart](https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/quickstart.md). It runs from a
@@ -24,9 +22,9 @@ are published at `ghcr.io/chanl-ai/ops-ai`.
 | Item | What you need | Details |
 |---|---|---|
 | A host | One Linux machine with Docker Engine 24 or newer, Docker Compose 2.22 or newer, `curl` and `tar`, 4 GB of memory for the containers and 15 GB of free disk | [Sizing](https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/deployment-options.md#sizing) |
-| A DNS name and TLS | A name such as `ops.example.com` on your load balancer or reverse proxy, forwarding to the port the script asks for | [The network](https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/deployment-options.md#the-network) |
+| A DNS name and TLS | A name such as `ops.example.com` on your load balancer or reverse proxy, forwarding to the port the script asks for. Its address goes in `OPS_FORMS_TRUSTED_PROXIES` | [The network](https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/deployment-options.md#the-network) |
 | PostgreSQL | For a trial, the script's built-in database. For real use, your own PostgreSQL 15 or newer with the `vector` extension: either a login that may change the schema, or DBA mode, where your DBA applies the scripts the install writes | [Data and database](https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/data-and-database.md) |
-| A model endpoint | Any OpenAI-compatible endpoint and its key. The built-in test model will do for a first look | [Models](https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/models.md) |
+| A model endpoint | Any OpenAI-compatible endpoint and its key. The built-in test model is enough for a first look | [Models](https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/models.md) |
 | The first admin | A name and email address for the person who signs in first and invites everyone else | |
 | Sign-in and outbound hosts | Your identity provider's OIDC or SAML details, and the hosts Ops AI will call, for the Security admin to set after the install | [Security and governance](https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/security-and-governance.md) |
 
@@ -177,7 +175,7 @@ OPS_FLAGS=mcp_gateway,tool_search
 | `area_tabs` | The console shows one area at a time, picked from the top bar |
 | `agents_v2` | A workflow's agent step runs its agent's own loop, so a plan the agent's builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0 |
 | `risk_area` | The console shows the Risk area (portfolio, project hub, assessment draft) and platform-service answers its `/v1/risk` routes; off, both answer not found. Its data is a fictional sample until a stored source replaces it (`OPS_RISK_SOURCE`) |
-| `sample_settings` | The console's settings pages that still show sample data: Usage and cost, Notifications, Webhooks, Gate policies and My security. Off, they are hidden and their addresses answer not found |
+| `sample_settings` | The console pages that still show sample data: the settings pages Usage and cost, Notifications, Webhooks, Gate policies and My security, and the Model inventory under Evals. Off, they are hidden and their addresses answer not found |
 
 If `OPS_FLAGS` contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
 knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.
@@ -214,18 +212,17 @@ When the machine reaches only your own registry, mirror the images there and poi
 | Setting | What it moves | Default |
 |---|---|---|
 | `OPS_IMAGE_REGISTRY`, in the shell that runs the script | Where the Ops AI images are pulled from | `ghcr.io/chanl-ai/ops-ai` |
-| `OPS_BASE_IMAGE_PREFIX`, in `ops-ai.env` | A registry prefix ending in `/` for third-party images such as the trial PostgreSQL | Docker Hub |
+| `OPS_BASE_IMAGE_PREFIX`, in the shell for the first run, then in `ops-ai.env` | A registry prefix ending in `/` for third-party images such as the trial PostgreSQL | Docker Hub |
 
 A machine with no registry at all uses `--offline` with a release package's image file.
 
 ### Limits
 
-- Even with `--offline`, the script still pulls a few images from Docker Hub. It pulls `pgvector/pgvector:pg17` when you
-  choose the built-in database. Backup and restore pull `alpine`, and against your own database they also pull
-  `postgres:17-alpine`. None of these pulls follow `OPS_IMAGE_REGISTRY` or `OPS_BASE_IMAGE_PREFIX`, so on a machine that
-  cannot reach Docker Hub you cannot back up through the script.
-- `--build` builds every image except the one that runs code tools. Start such an install with images from a registry or
-  a release package until that is fixed.
+- Even with `--offline`, the script still needs a few images from Docker Hub. It pulls `pgvector/pgvector:pg17` when you
+  choose the built-in database, unless this machine has it already. To take it from your own registry, set
+  `OPS_BASE_IMAGE_PREFIX` in the shell for the first run and in `ops-ai.env` after it. Backup and restore pull `alpine`,
+  and against your own database they also pull `postgres:17-alpine`. Those two follow neither setting, so on a machine
+  that cannot reach Docker Hub you cannot back up through the script.
 - The script upgrades one install at a time and does not manage a standby. A second machine with the same install is a
   standby you restore a backup onto ([Back up and restore](https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/backup-and-restore.md)).
 
@@ -239,15 +236,14 @@ A machine with no registry at all uses `--offline` with a release package's imag
 
 ### The command line on its own
 
-To script Ops AI from a machine that does not run it, install only the `opsai` command, including behind a company
-package mirror or with no network: [Install the command line](https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/install-cli.md).
+To script Ops AI from a machine that does not run it, install only the `opsai` command. This works behind a company package mirror and with no network. See [Install the command line](https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/install-cli.md).
 
 ## Day-to-day running
 
-If you run an Ops AI install, this page is your checklist for day-to-day running: whether it is healthy, how to move it
-to a new release without losing work, how to recover it after a mistake, and how to change a key without locking
-everyone out. Health checks, upgrades and backups each have their own page, with the
-install script's commands first and the Compose and Kubernetes commands for installs made by hand after them.
+If you run an Ops AI install, this page covers the routine work: checking that it is healthy, moving it to a new
+release without losing work, recovering it after a mistake and changing a key without locking everyone out. Health
+checks, upgrades and backups each have their own page. Each one gives the install script's commands first, then the
+Compose and Kubernetes commands for installs made by hand.
 
 ### Check the install
 
@@ -288,8 +284,8 @@ When a container is unhealthy, this table says where to look first:
 | Every service | `./install.sh logs` | `$C logs --since 1h` | `kubectl -n ops-ai logs deploy/<service> --since 1h` |
 | The schema job | `./install.sh logs migrate` | `$C logs migrate` | `kubectl -n ops-ai logs job/migrate` |
 
-Each line is one JSON object with the time, level, event and service, plus the request, tenant and team ids. Secret
-values are masked before the line is written.
+Each line is one JSON object. It holds the time, level, event and service, plus the request, tenant and team ids, and
+secret values are masked before the line is written.
 
 ### What to watch
 
@@ -302,8 +298,10 @@ when someone reports that work is slow.
 | Crashed and recovered runs | Each crash runs a step and its model calls again | Rare, and each followed by a recovery |
 | Tool calls left running | The gateway stopped in the middle of a write, so the effect on your system is unknown | None. Each one needs a person to check the system it called |
 | Overdue human tasks | People are not keeping up with the queue | Within the deadlines your workflows set |
-| Model spend against budgets | A spent key stops new work | Below each key's cap |
-| Database size and write load | Saved run state grows with open work | Steady, with vacuum on a schedule |
+| Model spend against budgets | A key that has reached its cap stops new work | Below each key's cap |
+| Database size and write load | Saved run state grows with open work | Steady, with vacuum running on a schedule |
+| Sign-in refusals (429 `signin_locked`) | Several people refused at once from one network means the address limit counts a shared address, or your load balancer is missing from `OPS_FORMS_TRUSTED_PROXIES` ([Sign-in behind a load balancer](https://github.com/chanl-ai/ops-ai/blob/main/docs/security/identity-and-sign-in.md#sign-in-behind-a-load-balancer)) | A few, each for one email |
+| Refused renewals (audit `auth.refresh_refused`, 429 `refresh_locked`) | A renewal sent a secret that matches nothing its live session holds: a guess under a session id, or a browser tab left holding an old token. They fail alone and never end the session; at most five are audited per session in 15 minutes, then the session answers 429 | Rare; a run of them under one session names a person aiming at it |
 | Clock | Leases and timers use the database's clock | Hosts within a few seconds of it |
 
 ### Add capacity
@@ -334,8 +332,8 @@ The script works in this order.
 5. **Install script → Services**: Checks the result
    - If the check fails, the script restores the backup on the old version and exits with an error.
 
-If the install is already on that version, it checks and changes nothing. `--version V` upgrades to a version other than the checkout's. Afterwards, run `./install.sh status` and confirm that it
-shows the new version.
+If the install is already on that version, the script checks it and changes nothing. Use `--version V` to upgrade to a
+version other than the checkout's. Afterwards, run `./install.sh status` and confirm that it shows the new version.
 
 In `dba` mode the script writes the upgrade scripts to `./dba/upgrade-<from>-to-<to>/` and waits for your DBA to apply
 them. It also needs `--admin-url-file <file>` to take the backup.
@@ -353,23 +351,47 @@ them. It also needs `--admin-url-file <file>` to take the backup.
 | Compose | Set `OPS_IMAGE_TAG` to the new version, then run `docker compose -p ops-ai -f deploy/compose/app.yaml --env-file ops-ai.env up -d`. In DBA mode, add `-f deploy/compose/dba.yaml`. Without a DBA, the schema job applies the upgrade before the services start |
 | Kubernetes | Set the new tag in the overlay, then run `kubectl -n ops-ai delete job migrate` and `kubectl apply -k <overlay>`, because a finished Job cannot be changed |
 
+#### New keys in a release
+
+A release can need a key that your settings file does not have yet. The services refuse to start until it is set, and
+the error names it. Generate a fresh set with `generate_keys.py` ([Compose](https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/compose.md)), copy only the missing line
+into the settings file, and keep every key you already have. Changing an existing key undoes what it signed.
+
+| Key | Needed from | Used by |
+|---|---|---|
+| `OPS_SESSION_TOKEN_KEY` | The release that signs widget chats, step-ups and resume links on the agents service | The agents service and its worker |
+
+On Fly staging, `apps.py secrets` and `apps.py one-secrets` add any missing key to the kept keys file themselves and
+leave the existing keys as they are.
+
+#### Upgrading to the agents v2 release
+
+- **Model-call and budget history is deleted.** The upgrade drops `model_call_records`, `thread_budgets` and their
+  side tables `model_call_records_unattributed` and `thread_budgets_unattributed` (agents migration
+  `20261126_2300_drop_model_ledger`). Their rows are not copied. The model gateway (models-service) records model calls
+  and budgets from this release on. Export those tables before you upgrade if you need the history; a downgrade makes
+  them again, empty.
+- **Agents v2 is the new default.** The agent page, the chat builder, agent specs and the test chat are on for every
+  install, with no switch. The `agents_v2` flag in `OPS_FLAGS` covers one thing only: a workflow's agent step runs its
+  agent's own loop, so a plan review pauses the step. Without the flag, workflow agent steps run as before.
+
 ### What to expect during an upgrade
 
 - Every service checks the database's schema version when it starts and refuses a version it does not match, naming the
-  upgrade that is missing. This keeps you from running two releases side by side by mistake.
+  upgrade that is missing. This stops you from running two releases side by side by mistake.
 - Each step of `upgrade.sql` checks the version it starts from. If the database is somewhere else, it stops before it
   changes anything, so running the same SQL script twice is refused.
 - Some steps move rows that the running release still writes, so stop the services before the database step and start
   only the new release after it. The step that rewrites stored skill step tools is the exception. It works through skill
   and agent versions one batch at a time, so you can leave the services running while it runs. If the earlier release
-  saves a version after that step's last pass, the version is refused when someone publishes or attaches it, until its
-  builder marks the step's tool.
+  saves a version after that step's last pass, Ops AI refuses to publish or attach that
+  version until the person who built it marks the step's tool.
 
 ### Roll back
 
 Migrations do not roll back on their own. You can restore the backup taken before the upgrade, or your DBA can run the
-release's `downgrade.sql` where every step has one. Then start the previous images. The script does this for you when
-its check fails. Restoring the backup drops anything people did after the upgrade began.
+release's `downgrade.sql` where every step has one. Then start the previous images. If the script's own check fails after an
+upgrade, the script does all of this for you. Restoring the backup drops anything that people did after the upgrade began.
 
 ### Back up and restore with the script
 
@@ -379,7 +401,7 @@ its check fails. Restoring the backup drops anything people did after the upgrad
 ```
 
 A backup is one archive in `./backups/`, readable only by its owner. It holds a dump of the database, the files and
-knowledge volumes, and `ops-ai.env`. `--out DIR` writes it to another folder. A restore replays the archive in this order.
+knowledge volumes, and `ops-ai.env`. Use `--out DIR` to write it to another folder. A restore replays the archive in this order.
 
 <!-- site: sequence caption="What ./install.sh restore does with a backup archive" -->
 1. **Install script → Services**: Stops them
@@ -392,7 +414,7 @@ In `dba` mode both commands need `--admin-url-file <file>`, because the services
 under its tenant policies.
 
 > [!IMPORTANT]
-> A backup holds `ops-ai.env` and its keys, in clear text inside the archive. Keep it as safe as the database.
+> A backup holds `ops-ai.env` and its keys in clear text inside the archive, so keep it as safe as the database.
 > `OPS_SECRETS_KEY` unlocks every stored credential, and without it a restored install cannot call your systems.
 
 ### Back up and restore by hand
@@ -410,7 +432,8 @@ docker run --rm -v ops-ai_kb-data:/data -v "$PWD/backup:/out" alpine tar czf /ou
 
 Keep a copy of the settings file, or at least `OPS_SECRETS_KEY`, with each backup.
 
-To restore into a new database, stop the services and then run:
+To restore into a new database, stop the services and then run the commands below. The two `rm -rf` commands empty each
+volume before restoring into it, so run them only against volumes that you mean to replace.
 
 ```bash
 psql -v ON_ERROR_STOP=1 "host=<host> port=5432 user=<admin> dbname=postgres sslmode=require" \
@@ -421,8 +444,8 @@ docker run --rm -v ops-ai_files-data:/data -v "$PWD/backup:/in" alpine sh -c "rm
 docker run --rm -v ops-ai_kb-data:/data -v "$PWD/backup:/in" alpine sh -c "rm -rf /data/* && tar xzf /in/kb-data.tgz -C /data"
 ```
 
-Point each service's database setting in `ops-ai.env` at `ops_restored`, keep the same keys in the settings file, and start everything
-again. The two `rm -rf` commands above empty each volume before they restore it, so run them only against the volumes you mean to replace. Then run `./install.sh status` to run the install check.
+To finish, point each service's database setting in `ops-ai.env` at `ops_restored`, keep the same keys in the settings
+file and start everything again. Then run `./install.sh status`, which runs the install check.
 
 ### What to back up where
 
@@ -450,9 +473,10 @@ unreadable.
 
 ### Remove an install
 
-Take a backup first if you may want the data. `./install.sh uninstall` asks for confirmation and removes the containers. It then asks a second time before it deletes
-the data, and it keeps `ops-ai.env` in either case. If you installed by hand, `docker compose ... down` keeps the
-volumes and `down -v` deletes them. On Kubernetes, `kubectl delete -k <overlay>` removes the volume claims with it.
+Take a backup first if you may want the data. `./install.sh uninstall` asks for confirmation and removes the
+containers. It then asks a second time before it deletes the data, and it keeps `ops-ai.env` in either case. If you
+installed by hand, `docker compose ... down` keeps the volumes and `down -v` deletes them. On Kubernetes,
+`kubectl delete -k <overlay>` removes the volume claims too.
 
 ### Limits
 

@@ -82,7 +82,7 @@ export function HostedFormPage({ slug, token }: { slug: string; token: string })
         {opened.kind === 'ready' && (
           <>
             <HostedForm form={opened.form} onSubmit={submit} fileControl={fileControl} />
-            {opened.form.form.takesFiles && <p className="text-center text-xs text-muted-foreground">Files are scanned before anyone opens them.</p>}
+            {opened.form.form.filesScanned && <p className="text-center text-xs text-muted-foreground">Files are scanned before anyone opens them.</p>}
           </>
         )}
       </div>

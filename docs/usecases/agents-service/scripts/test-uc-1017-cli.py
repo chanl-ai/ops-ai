@@ -52,7 +52,17 @@ with ask_stack("uc1017-cli"):
     )
 
     code, answered = ops_cli("approver", "tasks", "decide", task_id, "approved", "--reason", ANSWER)
-    check("7 `opsai tasks decide` answers the question", code == 0 and said(answered).get("status") == "approved", answered)
+    code_again, again = ops_cli("approver", "tasks", "decide", task_id, "approved", "--reason", ANSWER)
+    code_other, other = ops_cli("approver", "tasks", "decide", task_id, "approved", "--reason", "Another account")
+    check(
+        "7 `opsai tasks decide` answers the question once: the same answer again reads as the first, other words do not",
+        code == 0
+        and said(answered).get("status") == "approved"
+        and code_again == 0
+        and said(again).get("decisionReason") == ANSWER
+        and code_other != 0,
+        {"answered": answered, "again": again, "other": other},
+    )
 
     def ended() -> dict[str, Any] | None:
         _code, detail = ops_cli("builder", "runs", "show", run)
