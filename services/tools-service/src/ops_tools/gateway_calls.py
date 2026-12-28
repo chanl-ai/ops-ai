@@ -655,12 +655,16 @@ class GatewayCalls:
         ):
             # A test run that asks the person: their yes on the console's card is the whole approval.
             self_approved = True
+        needed = (policy["approvers"] if policy else 0) or 1
+        # One person's yes is one approval, so a write that needs more waits; and what an assistant sends is not its
+        # owner's yes, whatever the owner may approve.
+        if needed > 1 or channel == MCP:
+            self_approved = False
         if self_approved:
             row["approvers"] = [caller.email]
         approval_required = access not in WRITES or (needs and not self_approved)
 
         def decided(*, needs_review: bool = False, reason: str = "") -> Decided:
-            needed = (policy["approvers"] if policy else 0) or 1
             return Decided(digest, needed, needs_review, reason, asker_confirms=needs and confirmed_by_asker)
 
         if access in WRITES and req.approval_token is None and self.send_check is not None:

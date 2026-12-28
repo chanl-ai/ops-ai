@@ -178,6 +178,24 @@ CREATE INDEX ix_app_cards_kind ON app_cards (tenant_id, team_id, kind);
 GO
 CREATE INDEX ix_app_cards_name ON app_cards (tenant_id, team_id, name);
 GO
+CREATE TABLE plugin_bindings (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	plugin_id VARCHAR(120) NOT NULL, 
+	enabled BIT NOT NULL, 
+	connection_id VARCHAR(64) NULL, 
+	settings NVARCHAR(max) NOT NULL, 
+	updated_by VARCHAR(320) NOT NULL, 
+	updated_at VARCHAR(32) NOT NULL, 
+	version VARCHAR(40) NULL, 
+	digest VARCHAR(64) NULL, 
+	declarations NVARCHAR(max) NULL, 
+	tools_on NVARCHAR(max) NULL, 
+	config_settings NVARCHAR(max) NULL, 
+	setting_modes NVARCHAR(max) NULL, 
+	CONSTRAINT plugin_bindings_pkey PRIMARY KEY (tenant_id, team_id, plugin_id)
+);
+GO
 CREATE TABLE connections (
 	tenant_id VARCHAR(64) NOT NULL, 
 	id VARCHAR(64) NOT NULL, 
@@ -390,24 +408,6 @@ CREATE TABLE mcp_links (
 	updated_at VARCHAR(32) NOT NULL, 
 	CONSTRAINT mcp_links_pkey PRIMARY KEY (id), 
 	CONSTRAINT uq_mcp_links_team_slug UNIQUE (tenant_id, team_id, slug)
-);
-GO
-CREATE TABLE plugin_bindings (
-	tenant_id VARCHAR(64) NOT NULL, 
-	team_id VARCHAR(64) NOT NULL, 
-	plugin_id VARCHAR(120) NOT NULL, 
-	enabled BIT NOT NULL, 
-	connection_id VARCHAR(64) NULL, 
-	settings NVARCHAR(max) NOT NULL, 
-	updated_by VARCHAR(320) NOT NULL, 
-	updated_at VARCHAR(32) NOT NULL, 
-	version VARCHAR(40) NULL, 
-	digest VARCHAR(64) NULL, 
-	declarations NVARCHAR(max) NULL, 
-	tools_on NVARCHAR(max) NULL, 
-	config_settings NVARCHAR(max) NULL, 
-	setting_modes NVARCHAR(max) NULL, 
-	CONSTRAINT plugin_bindings_pkey PRIMARY KEY (tenant_id, team_id, plugin_id)
 );
 GO
 CREATE TABLE send_policies (
@@ -658,6 +658,12 @@ CREATE SECURITY POLICY ops_security.app_cards_isolation
     ADD BLOCK PREDICATE ops_security.tools_team_write(tenant_id, team_id) ON dbo.app_cards AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.plugin_bindings_isolation
+    ADD FILTER PREDICATE ops_security.tools_team_read(tenant_id, team_id) ON dbo.plugin_bindings,
+    ADD BLOCK PREDICATE ops_security.tools_team_write(tenant_id, team_id) ON dbo.plugin_bindings AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.tools_team_write(tenant_id, team_id) ON dbo.plugin_bindings AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.connections_isolation
     ADD FILTER PREDICATE ops_security.tools_team_read(tenant_id, team_id) ON dbo.connections,
     ADD BLOCK PREDICATE ops_security.tools_team_write(tenant_id, team_id) ON dbo.connections AFTER INSERT,
@@ -728,12 +734,6 @@ CREATE SECURITY POLICY ops_security.mcp_links_isolation
     ADD FILTER PREDICATE ops_security.tools_team_read(tenant_id, team_id) ON dbo.mcp_links,
     ADD BLOCK PREDICATE ops_security.tools_team_write(tenant_id, team_id) ON dbo.mcp_links AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.tools_team_write(tenant_id, team_id) ON dbo.mcp_links AFTER UPDATE
-    WITH (STATE = ON, SCHEMABINDING = ON);
-GO
-CREATE SECURITY POLICY ops_security.plugin_bindings_isolation
-    ADD FILTER PREDICATE ops_security.tools_team_read(tenant_id, team_id) ON dbo.plugin_bindings,
-    ADD BLOCK PREDICATE ops_security.tools_team_write(tenant_id, team_id) ON dbo.plugin_bindings AFTER INSERT,
-    ADD BLOCK PREDICATE ops_security.tools_team_write(tenant_id, team_id) ON dbo.plugin_bindings AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.send_policies_isolation

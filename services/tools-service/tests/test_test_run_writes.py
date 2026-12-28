@@ -4,12 +4,12 @@ write stops following the team's approval policy."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_tools.store.modules import ModuleStore
+from ops_tools.store.modules import Module, ModuleStore
 
 from .test_calls import MODULE, Gateway, gateway  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
@@ -91,3 +91,17 @@ async def test_a_live_runs_write_follows_the_teams_approval_policy(g: Gateway, e
     out = await _real(g, "live")
     assert out["decision"] == "allow", out
     assert len([r for r in g.received if r["path"] == "/v1/holds"]) == 1, g.received
+
+
+async def test_an_admins_own_yes_is_not_enough_for_a_write_that_needs_two_approvers(
+    g: Gateway, engine: AsyncEngine
+) -> None:
+    await _on_accounts(g, engine, test_account=False)
+    store = ModuleStore(engine)
+    m = await store.get(g.tenant, MODULE)
+    assert m is not None
+    ops = [{**o, "approvers": 2} if o["name"] == g.tool("place_hold") else o for o in m["operations"]]
+    await store.put(cast(Module, {**m, "operations": ops}), expected_revision=m["revision"])
+    out = await _real(g, "live")
+    assert out["decision"] != "allow", f"one person approved a write that needs two: {out}"
+    assert not [r for r in g.received if r["path"] == "/v1/holds"], "the write reached the bank on one person's yes"

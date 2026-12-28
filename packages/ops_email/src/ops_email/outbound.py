@@ -18,6 +18,7 @@ import smtplib
 import socket
 import ssl
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from email.message import EmailMessage
 from pathlib import Path
@@ -45,6 +46,11 @@ class OutboundMessage:
     subject: str
     body: str
     attachments: tuple[OutboundAttachment, ...] = ()
+
+
+class MailNotSentError(OSError):
+    """The message never left: no connection, TLS or sign-in failed before it was handed over. The cause is the
+    failure itself."""
 
 
 class MailSender(Protocol):
@@ -88,8 +94,13 @@ class _TlsFromTheFirstByte(smtplib.SMTP):
         self.verified_host = host
 
     def _get_socket(self, host: str, port: int, timeout: float) -> ssl.SSLSocket:
+        context = ssl.create_default_context()
         plain = socket.create_connection((host, port), timeout)
-        return ssl.create_default_context().wrap_socket(plain, server_hostname=self.verified_host)
+        try:
+            return context.wrap_socket(plain, server_hostname=self.verified_host)
+        except BaseException:
+            plain.close()
+            raise
 
 
 @dataclass
@@ -111,15 +122,27 @@ class SmtpSender:
     address_source: Callable[[], Awaitable[str]] | None = None
 
     def _send(self, m: EmailMessage, password: str | None, address: str | None) -> None:
-        with self._client() as s:
-            s.connect(address or self.host, self.port)
-            # starttls verifies the certificate against `_host`, which connect set to the address dialled.
-            s._host = self.host  # pyright: ignore[reportAttributeAccessIssue]
-            if self.starttls and not self.implicit_tls:
-                s.starttls(context=ssl.create_default_context())
-            if self.username:
-                s.login(self.username, password or "")
+        s = self._client()
+        try:
+            try:
+                code, greeting = s.connect(address or self.host, self.port)
+                if code != 220:
+                    raise smtplib.SMTPConnectError(code, greeting)
+                # starttls verifies the certificate against `_host`, which connect set to the address dialled.
+                s._host = self.host  # pyright: ignore[reportAttributeAccessIssue]
+                if self.starttls and not self.implicit_tls:
+                    s.starttls(context=ssl.create_default_context())
+                if self.username:
+                    s.login(self.username, password or "")
+                s.ehlo_or_helo_if_needed()
+            except OSError as e:
+                raise MailNotSentError(str(e)) from e
             s.send_message(m)
+            # The message is taken: a sign-off that goes wrong says nothing about it, and never replaces a failure.
+            with suppress(OSError):
+                s.quit()
+        finally:
+            s.close()
 
     def _client(self) -> smtplib.SMTP:
         if self.implicit_tls:
@@ -154,7 +177,11 @@ class ResendSender:
         headers = {"Authorization": f"Bearer {self.api_key}", "Idempotency-Key": message.key[:256]}
         r = await self.http.post("/emails", json=body, headers=headers)
         r.raise_for_status()
-        return str(r.json()["id"])
+        try:
+            return str(r.json()["id"])
+        except (ValueError, KeyError, TypeError) as e:
+            # An HTTP error, so send_failure reads it: the service answered 200, so the message may have left.
+            raise httpx.DecodingError("The mail service's answer could not be read.", request=r.request) from e
 
 
 @dataclass

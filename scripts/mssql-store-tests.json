@@ -117,7 +117,8 @@
       "tests/test_gateway_fences.py",
       "tests/test_seed_agent_approvals.py",
       "tests/test_statement_budget.py",
-      "tests/test_access_events.py"
+      "tests/test_access_events.py",
+      "tests/test_account_links_both_databases.py"
     ]
   }
 }

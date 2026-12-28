@@ -1,10 +1,11 @@
 """Mail out, by failure mode: a provider picked in code instead of settings, a send that reports success with no
 provider, a missing secret found at the first send instead of at start-up, each provider not sending what it was
 given, and a server that speaks TLS from the first byte (port 465) that is never reached, or trusted under another
-name."""
+name, or whose failed connection is not told as a message that never left."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import socketserver
@@ -12,7 +13,7 @@ import ssl
 import threading
 import uuid
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -29,11 +30,13 @@ from ops_email import (
     GraphSender,
     GraphToken,
     MailNotConfiguredError,
+    MailNotSentError,
     OutboundAttachment,
     OutboundMessage,
     ResendSender,
     SmtpSender,
     UnconfiguredSender,
+    send_failure,
 )
 from ops_email.outbound import mime_message
 from ops_service_kit.settings import Settings
@@ -253,7 +256,7 @@ async def loopback() -> str:
     return "127.0.0.1"
 
 
-def implicit_tls_sender(server: TlsMailServer) -> SmtpSender:
+def implicit_tls_sender(server: socketserver.TCPServer) -> SmtpSender:
     """A sender for `mx.demo.test` that dials the server's address, as an egress check hands it one."""
     return SmtpSender(
         MX,
@@ -285,6 +288,43 @@ async def test_a_tls_server_with_another_hosts_certificate_gets_no_password_and_
 ) -> None:
     ca, chain = issue(tmp_path, "other.demo.test")
     monkeypatch.setenv("SSL_CERT_FILE", str(ca))
-    with tls_mail_server(chain) as server, pytest.raises(ssl.SSLCertVerificationError, match=r"mx\.demo\.test"):
+    with tls_mail_server(chain) as server, pytest.raises(MailNotSentError, match=r"mx\.demo\.test"):
         await implicit_tls_sender(server).send(MSG)
     assert server.heard == [] and server.mail == []
+
+
+class PlainMailServer(socketserver.ThreadingTCPServer):
+    """A server that greets in the clear, as port 587 does. `closed` is set once its caller has hung up."""
+
+    daemon_threads = True
+
+    def __init__(self) -> None:
+        super().__init__(("127.0.0.1", 0), PlainMailSession)
+        self.closed = threading.Event()
+
+
+class PlainMailSession(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        server = self.server
+        assert isinstance(server, PlainMailServer)
+        self.request.settimeout(10)
+        self.request.sendall(b"220 mail.test ready\r\n")
+        with suppress(ConnectionError):
+            while self.request.recv(4096):
+                pass
+        server.closed.set()
+
+
+@pytest.mark.parametrize(("listening", "code"), [(True, "TLS_FAILED"), (False, "CONNECT_FAILED")])
+async def test_a_tls_connection_that_fails_is_a_message_that_never_left(listening: bool, code: str) -> None:
+    with PlainMailServer() as server:
+        if listening:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+        else:
+            server.socket.close()
+        with pytest.raises(MailNotSentError) as failed:
+            await implicit_tls_sender(server).send(MSG)
+        if listening:
+            assert await asyncio.to_thread(server.closed.wait, 10), "the connection was left open"
+            server.shutdown()
+    assert send_failure(failed.value)["code"] == code
