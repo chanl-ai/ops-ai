@@ -236,6 +236,7 @@ async def test_the_two_lanes_have_their_own_floors(stack: Stack) -> None:
     assert sections(found)[:1] == ["Early repayment"] and found["passages"][0]["lanes"].keys() == {"meaning"}, found
 
 
+@pytest.mark.postgresql_only("pgvector's index stops early; SQL Server reads every vector in scope")
 async def test_a_small_base_beside_a_large_one_still_gets_its_nearest_piece(
     stack: Stack, engine: AsyncEngine, tenant: str, database_url: str
 ) -> None:
@@ -456,7 +457,7 @@ async def test_two_runs_storing_the_same_units_vectors_at_once_both_succeed(
     await stack.base()
     unit_rows = sa.select(kb_units.c.id, kb_units.c.chunk_id, kb_units.c.item_id).where(kb_units.c.tenant_id == tenant)
     with isolation.tenant_wide("test: units", tenant_id=tenant):
-        async with engine.connect() as conn:
+        async with isolation.isolated_tx(engine) as conn:
             rows = [tuple(r) for r in await conn.execute(unit_rows)]
     assert rows
     batch: list[UnitVector] = [{"unit_id": u, "chunk_id": c, "item_id": i, "vector": [0.1] * 64} for u, c, i in rows]

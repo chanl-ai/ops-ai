@@ -101,7 +101,6 @@ async def test_an_outdated_document_leaves_search_and_the_test_sheet_until_the_m
         assert await searched(james, kb_id, "outgoing wire costs") == ["Wire fees"]
 
 
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_a_verified_document_passes_its_equal_and_never_one_scoring_over_15_percent_higher(
     engine: AsyncEngine, tenant: str
 ) -> None:

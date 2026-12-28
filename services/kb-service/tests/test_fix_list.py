@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
-import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import dev_service_signer
@@ -59,7 +58,6 @@ async def test_the_same_question_asked_five_ways_is_one_row_counted_five_with_no
     assert "james" not in str(row).lower(), row
 
 
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_a_question_the_search_could_not_finish_is_not_listed(engine: AsyncEngine, tenant: str) -> None:
     embedder = ConceptEmbedder()
     async with kb_client(engine, tenant, embedder=embedder) as james:

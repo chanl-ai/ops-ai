@@ -195,7 +195,7 @@ def _merge(
     keys: Sequence[str],
     changed: Sequence[str],
     returning: Sequence[str],
-) -> sa.TextClause:
+) -> sa.Executable:
     prep = mssql.dialect().identifier_preparer
     q = prep.quote
     cols = list(values)
@@ -214,9 +214,9 @@ def _merge(
         parts.append("OUTPUT " + ", ".join(f"inserted.{q(c)}" for c in returning))
     params = [sa.bindparam(f"v_{i}", values[c], type_=table.c[c].type) for i, c in enumerate(cols)]
     text = sa.text(" ".join(parts) + ";").bindparams(*params)
-    if returning:
-        return text.columns(*[table.c[c] for c in returning])  # pyright: ignore[reportReturnType]
-    return text
+    # `columns`, even with none: SQLAlchemy gives the driver no parameter types for a bare text, and the driver then
+    # sends a long string as NTEXT, which a database with a UTF-8 collation refuses.
+    return text.columns(*[table.c[c] for c in returning])  # pyright: ignore[reportReturnType]
 
 
 # The database's clock ---------------------------------------------------------------------------------------------
@@ -907,9 +907,15 @@ def json_first_match_text(
 # Vectors ----------------------------------------------------------------------------------------------------------
 
 
+# The width of every vector column on SQL Server, where a column holds one width. A narrower vector is filled up with
+# zeros, which leaves the cosine distance as it was; a wider one is refused at start-up (ops_service_kit.settings).
+MSSQL_VECTOR_WIDTH = 1536
+
+
 class Vector(sa.types.UserDefinedType[list[float]]):
-    """A vector column of any width: pgvector's `vector` on PostgreSQL. Its width lives beside it, so the one column
-    holds whichever embedding model the environment uses; an index is per width (vector_index_ddl)."""
+    """A vector column of any width: pgvector's `vector` on PostgreSQL, `VECTOR(1536)` on SQL Server. Its width lives
+    beside it, so the one column holds whichever embedding model the environment uses; an index is per width
+    (vector_index_ddl)."""
 
     cache_ok = True
 
@@ -917,29 +923,43 @@ class Vector(sa.types.UserDefinedType[list[float]]):
         return "vector"
 
     def bind_processor(self, dialect: sa.Dialect) -> Any:
-        """A list of floats is sent as vector_text; text already in that form passes as it is."""
+        """A list of floats is sent as text, in the column's width."""
 
         def process(value: Any) -> Any:
-            return value if value is None or isinstance(value, str) else vector_text(value)
+            return value if value is None else vector_text(value, dialect.name)
 
         return process
 
+    def get_dbapi_type(self, dbapi: Any) -> Any:
+        """VARCHAR(MAX) for SQL Server's driver, which otherwise sends a long text as NTEXT: no vector is made of it."""
+        return (dbapi.SQL_VARCHAR, 0, 0) if hasattr(dbapi, "SQL_VARCHAR") else None
 
-def vector_text(values: Sequence[float]) -> str:
-    """A vector as the text both databases parse: [0.1,0.2,...]."""
-    return "[" + ",".join(repr(float(v)) for v in values) + "]"
+
+@compiles(Vector, "mssql")
+def _vector_mssql(_t: Vector, _c: Any, **_kw: Any) -> str:
+    return f"VECTOR({MSSQL_VECTOR_WIDTH})"
+
+
+def vector_text(values: Sequence[float], dialect: str) -> str:
+    """A vector as the text both databases parse, [0.1,0.2,...], as wide as the database's column needs it."""
+    numbers = [repr(float(v)) for v in values]
+    if dialect == "mssql":
+        if len(numbers) > MSSQL_VECTOR_WIDTH:
+            raise ValueError(f"a vector of {len(numbers)} numbers; SQL Server's column holds {MSSQL_VECTOR_WIDTH}")
+        numbers += ["0"] * (MSSQL_VECTOR_WIDTH - len(numbers))
+    return "[" + ",".join(numbers) + "]"
 
 
 class vector_distance(FunctionElement[float]):  # noqa: N801
-    """The cosine distance between a vector column and a question's vector (`vector_text`), both `width` wide: 0 for
+    """The cosine distance between a vector column and a question's vector, both `width` wide: 0 for
     the same direction, 2 for the opposite. The width is in the statement's text, not bound: PostgreSQL's vector index
     holds one width, and a plan made for any value of a parameter cannot use it."""
 
     type = sa.Float()
     inherit_cache = True
 
-    def __init__(self, column: sa.ColumnElement[Any], query: str, width: int) -> None:
-        super().__init__(column, sa.literal(query, sa.String()), sa.literal_column(str(int(width))))
+    def __init__(self, column: sa.ColumnElement[Any], query: Sequence[float], width: int) -> None:
+        super().__init__(column, sa.literal(query, Vector()), sa.literal_column(str(int(width))))
 
 
 @compiles(vector_distance)
@@ -955,8 +975,8 @@ def _distance_pg(e: vector_distance, c: SQLCompiler, **kw: Any) -> str:
 
 @compiles(vector_distance, "mssql")
 def _distance_mssql(e: vector_distance, c: SQLCompiler, **kw: Any) -> str:
-    col, query, width = (c.process(x, **kw) for x in e.clauses.clauses)
-    return f"VECTOR_DISTANCE('cosine', CAST({col} AS VECTOR({width})), CAST({query} AS VECTOR({width})))"
+    col, query, _ = (c.process(x, **kw) for x in e.clauses.clauses)
+    return f"VECTOR_DISTANCE('cosine', {col}, CAST({query} AS VECTOR({MSSQL_VECTOR_WIDTH})))"
 
 
 def vector_search_setup(dialect: str) -> list[str]:
@@ -988,6 +1008,7 @@ def vector_index_ddl(dialect: str, table: str, column: str, width: int) -> str |
 __all__ = [
     "ISOLATION",
     "ISOLATION_STATEMENT",
+    "MSSQL_VECTOR_WIDTH",
     "Vector",
     "claim",
     "db_after",

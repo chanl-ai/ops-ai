@@ -43,7 +43,7 @@ from ops_store.listing import LISTED, ListPage, list_page
 from ops_store.outbox import Event, KbChanged, Poster, Relay, outbox_table, relay
 from ops_store.outbox import add as add_event
 from ops_store.rows import one, rows
-from ops_store.schema import TEAM_OWNED, TENANT_SCOPED, dialect_indexes, postgres_only, team_owned
+from ops_store.schema import TEAM_OWNED, TENANT_SCOPED, dialect_indexes, team_owned
 from ops_store.search import contains
 from ops_store.store import Store
 from ops_store.team_scope import any_team, team_visible
@@ -522,7 +522,7 @@ kb_unit_words = sa.Table(
 )
 
 
-# Each index unit's embedding, with the model and width it was made with (kb_0021, only where pgvector is installed).
+# Each index unit's embedding, with the model and width it was made with.
 kb_unit_vectors = sa.Table(
     "kb_unit_vectors",
     metadata,
@@ -540,7 +540,7 @@ kb_unit_vectors = sa.Table(
     ),
     sa.Index("ix_kb_unit_vectors_chunk", "tenant_id", "chunk_id"),
     # The HNSW index for the environment's width is made by kb_0021 through ops_store.dialect.
-    info={**TENANT_SCOPED, **TEAM_OWNED, **postgres_only(), **dialect_indexes("ix_kb_unit_vectors_hnsw_")},
+    info={**TENANT_SCOPED, **TEAM_OWNED, **dialect_indexes("ix_kb_unit_vectors_hnsw_")},
 )
 
 # A unit whose embedding was asked for and is not stored yet: until `until`, no other pass asks for it.
@@ -555,7 +555,7 @@ kb_unit_claims = sa.Table(
     sa.ForeignKeyConstraint(
         ["tenant_id", "unit_id"], ["kb_units.tenant_id", "kb_units.id"], ondelete="CASCADE", name="fk_kb_claim_unit"
     ),
-    info={**TENANT_SCOPED, **TEAM_OWNED, **postgres_only()},
+    info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
 

@@ -1,4 +1,5 @@
-"""The built-in vector store behind the VectorStore port (retrieval.py): pgvector in the service's own PostgreSQL.
+"""The built-in vector store behind the VectorStore port (retrieval.py): vectors in the service's own database,
+pgvector on PostgreSQL and the vector type on SQL Server.
 Units without a vector of the environment's model and width are listed for embedding; a search compares the question's
 vector with each unit's by cosine distance (ops_store.dialect) and returns each piece once by its nearest unit."""
 
@@ -17,7 +18,6 @@ from ops_store.dialect import (
     upsert,
     vector_distance,
     vector_search_setup,
-    vector_text,
 )
 from ops_store.store import Store
 from ops_store.team_scope import team_visible
@@ -33,6 +33,11 @@ OVERFETCH = 4
 COPY_OVERFETCH = 4
 # Pieces `any_embedded` looks up before it reads the vectors.
 FIRST_PIECES = 50
+# Whether the vector table is there, NULL when it is not; a database without a line here has no vectors.
+_HAS_TABLE = {
+    "postgresql": "SELECT to_regclass('kb_unit_vectors')",
+    "mssql": "SELECT OBJECT_ID('kb_unit_vectors')",
+}
 
 
 def _search(
@@ -48,10 +53,11 @@ def _search(
 ) -> sa.Select[*tuple[Any, ...]]:
     v, u = kb_unit_vectors.alias("v"), UNITS
     units = v.join(u, sa.and_(u.c.tenant_id == v.c.tenant_id, u.c.id == v.c.unit_id, one_team(u, v)))
-    distance = vector_distance(v.c.embedding, vector_text(query), width)
+    # Ordered by its name: written out twice, SQL Server works the distance out twice for each unit.
+    distance = vector_distance(v.c.embedding, query, width).label("distance")
     h = (
         passages(tenant, kb_ids, how, units)
-        .add_columns(distance.label("distance"))
+        .add_columns(distance)
         # The width as a literal, like the distance's: it is the vector index's own condition.
         .where(
             v.c.tenant_id == tenant,
@@ -175,14 +181,15 @@ class PgVectorStore(Store):
         self._ready: bool | None = None
 
     async def ready(self) -> bool:
-        """Whether this database has the vector table (pgvector installed when the chain ran). Asked inside a tenant's
-        request or pass, on its transaction."""
+        """Whether this database has the vector table (on PostgreSQL, pgvector installed when the chain ran). Asked
+        inside a tenant's request or pass, on its transaction."""
         if self._ready is None:
-            if self.engine.dialect.name != "postgresql":
+            asked = _HAS_TABLE.get(self.engine.dialect.name)
+            if asked is None:
                 self._ready = False
             else:
                 async with self.tx() as c:
-                    found = await c.scalar(sa.text("SELECT to_regclass('kb_unit_vectors')"))
+                    found = await c.scalar(sa.text(asked))
                 self._ready = found is not None
         return self._ready
 
@@ -287,7 +294,7 @@ class PgVectorStore(Store):
                     "item_id": r["item_id"],
                     "model": model,
                     "width": width,
-                    "embedding": vector_text(r["vector"]),
+                    "embedding": r["vector"],
                     "embedded_at": now,
                 }
                 await conn.execute(upsert(conn, v, row, keys=("tenant_id", "unit_id")))

@@ -105,7 +105,6 @@ async def only_item(client: httpx.AsyncClient, source_id: str) -> dict[str, Any]
 
 
 @pytest.mark.parametrize("reading", ["still being read", "documents-service out of reach"])
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_a_new_version_waiting_for_its_reading_leaves_the_indexed_one_answering_both_lanes(
     stack: Stack, reading: str
 ) -> None:
@@ -128,7 +127,6 @@ async def test_a_new_version_waiting_for_its_reading_leaves_the_indexed_one_answ
     assert (await answering(stack, kb["id"]), item.get("answeringVersion")) == (before, "v1")
 
 
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_a_new_version_that_cannot_be_read_leaves_the_indexed_one_answering_both_lanes(stack: Stack) -> None:
     """A new version the reader cannot open fails the document's reading, and keyword and meaning search go on
     answering from the indexed version, whose file the citation opens. The document view shows that version's file and
@@ -151,7 +149,6 @@ async def test_a_new_version_that_cannot_be_read_leaves_the_indexed_one_answerin
     assert (await answering(stack, kb["id"]), await viewed(), item.get("answeringVersion")) == (before, view, "v1")
 
 
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_a_new_version_with_no_text_leaves_the_indexed_one_answering_both_lanes(stack: Stack) -> None:
     """A new version that is read and holds no text (a scan in a source that reads no page pictures) fails with that
     reason, and the indexed version's text stays in keyword and meaning search under its own file."""
@@ -615,7 +612,6 @@ async def test_a_change_approved_while_a_sync_reads_the_same_text_saved_again_is
 
 
 @pytest.mark.parametrize("then", ["its newest file is unread", "its newest file is held for review"])
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_a_document_with_no_version_recorded_and_an_unread_newest_file_never_cites_that_file(
     stack: Stack, engine: AsyncEngine, tenant: str, then: str
 ) -> None:
@@ -901,7 +897,6 @@ async def test_a_document_whose_answering_version_names_no_file_never_cites_a_fi
     assert seen == want, f"the held file is {held_file}; each answer's rate and the file it cites: {seen}"
 
 
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_a_retired_document_names_no_version_that_still_answers(stack: Stack) -> None:
     """A retired document is out of every search and answer. While its newest version waits for its reading it names
     no version that still answers; restored, it names that version again."""
@@ -946,7 +941,6 @@ def once(item_id: str, file_id: str) -> dict[str, list[tuple[str, str | None]]]:
     return {lane: [(item_id, file_id)] for lane in ("keyword", "meaning")}
 
 
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_of_two_copies_one_retired_and_one_being_read_the_one_being_read_answers_once(stack: Stack) -> None:
     """The newer copy is retired and the older one waits for its new version's reading: each lane finds the text once,
     from the document being read, at its last indexed version."""
@@ -959,7 +953,6 @@ async def test_of_two_copies_one_retired_and_one_being_read_the_one_being_read_a
     assert await every_answer(stack, kb_id) == once(older[1], older[2])
 
 
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_a_copy_whose_new_version_failed_does_not_win_over_a_copy_indexed_after_its_answering_version(
     stack: Stack,
 ) -> None:
@@ -973,7 +966,6 @@ async def test_a_copy_whose_new_version_failed_does_not_win_over_a_copy_indexed_
     assert await every_answer(stack, kb_id) == once(newer[1], newer[2])
 
 
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_an_outdated_copy_neither_hides_the_other_nor_is_the_other_said_to_be_left_out(stack: Stack) -> None:
     """A base leaves outdated documents out, so the newer copy marked outdated answers nothing: the older one is found,
     and its page does not say search leaves it out for that copy."""
@@ -984,7 +976,6 @@ async def test_an_outdated_copy_neither_hides_the_other_nor_is_the_other_said_to
     assert ("duplicateOf" in shown, shown.get("warning")) == (False, None), shown
 
 
-@pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_a_copy_left_out_of_search_does_not_say_its_last_version_answers(stack: Stack) -> None:
     """Of two copies the older is left out, so while its new version waits for a reading nothing of it answers and its
     page does not say an earlier version does."""

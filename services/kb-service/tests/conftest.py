@@ -48,6 +48,8 @@ ROOT = Path(__file__).parents[1]
 BOTH_DATABASES = frozenset(
     {
         "test_word_search.py",
+        "test_meaning_search.py",
+        "test_embed_claims.py",
         "test_kb_isolation.py",
         "test_kb_changed.py",
         "test_team_isolation.py",

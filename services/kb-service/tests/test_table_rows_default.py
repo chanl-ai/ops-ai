@@ -798,7 +798,6 @@ async def test_the_pieces_a_rebuild_writes_are_those_a_new_source_writes(
     assert upgraded == new, (upgraded, new)
 
 
-@pytest.mark.postgresql_only("asks the keyword and meaning lanes, which SQL Server does not have")
 async def test_a_question_asked_while_a_moved_source_waits_for_its_vectors_is_answered_by_the_row(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

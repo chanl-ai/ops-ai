@@ -53,6 +53,9 @@ _PLATFORM_SEED = _REPO_ROOT / "services" / "platform-service" / "seed" / "people
 PLUGIN_ENTRY_POINTS = "ops_ai.plugins"
 # The widest vector an index takes on both supported databases (Azure SQL's vector type; pgvector's HNSW takes 2,000).
 MAX_EMBEDDING_WIDTH = 1998
+# The width of the vector column on SQL Server; equals ops_store.dialect.MSSQL_VECTOR_WIDTH (ops_store's test holds the
+# two together).
+MSSQL_EMBEDDING_WIDTH = 1536
 
 
 @cache
@@ -979,6 +982,15 @@ class Settings(ScopedSettings):
                 "embedding model for a narrower vector (OpenAI's text-embedding-3 models take a width)."
             )
         return v
+
+    @model_validator(mode="after")
+    def _width_fits_the_column(self) -> Settings:
+        if self.database_url.startswith("mssql") and self.embedding_width > MSSQL_EMBEDDING_WIDTH:
+            raise ValueError(
+                f"OPS_EMBEDDING_WIDTH is {self.embedding_width}; on SQL Server a vector has at most "
+                f"{MSSQL_EMBEDDING_WIDTH} dimensions. Ask the embedding model for a narrower vector."
+            )
+        return self
 
     @field_validator("bind_host")
     @classmethod

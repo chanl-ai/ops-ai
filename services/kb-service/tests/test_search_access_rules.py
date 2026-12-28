@@ -229,10 +229,9 @@ async def test_a_search_returns_only_what_every_rule_lets_through(engine: AsyncE
         await c.execute(sa.delete(kb_sources).where(kb_sources.c.tenant_id.in_([w.tenant, theirs.tenant])))
 
 
-@pytest.mark.postgresql_only("the vector table, which SQL Server does not have")
 async def test_the_meaning_search_and_its_counts_keep_to_the_same_rules(engine: AsyncEngine) -> None:
     ids = uuid4().hex[:8]
-    async with rules_alone(engine, *TABLES) as c:
+    async with rules_alone(engine, *TABLES, kb_unit_vectors) as c:
         w = World(c, f"t1_{ids}", ids, "", vectors=True)
         await w.fill()
         # A vector filed under another team than its unit's, and a base that holds nothing else.
@@ -251,7 +250,8 @@ async def test_the_meaning_search_and_its_counts_keep_to_the_same_rules(engine: 
 
         how = Search(scopes={w.kb: Scope()})
         # Read in full: the index returns the nearest of every tenant's vectors, and these are all as near.
-        await c.execute(sa.text("SET LOCAL enable_indexscan = off"))
+        if engine.dialect.name == "postgresql":
+            await c.execute(sa.text("SET LOCAL enable_indexscan = off"))
         for team in (OPS, None):
             for once in (False, True):
                 with acting_as(team):
