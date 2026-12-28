@@ -298,3 +298,31 @@ async def test_allow_for_this_chat_is_kept_on_a_repeated_approval(chat: AsyncCli
     _, again, _ = await _ask(chat, JAMES, thread)
     assert again is None, again
     assert (await _calls(chat, JAMES, thread)).count("success") == 2
+
+
+async def test_the_approval_route_counts_a_helpers_step_on_the_helper(
+    stack: Stack,  # noqa: F811
+) -> None:
+    c, rt = stack
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    thread = str((await start(c, VIEWER))["id"])
+    await say(c, thread, ask("ag_fraud", HOLD), VIEWER)
+    _, graph = await resolve(rt, thread)
+    asking = pending(await graph.aget_state(config(thread)))[0]
+    helper = str(cast(dict[str, Any], asking["payload"])["nested"]["threadId"])
+    name = await _named(c, REVIEWER, thread)
+    up = await c.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=REVIEWER)
+    body = {"approvalId": name, "stepUpToken": up.json()["data"]["token"]}
+    counted: list[str] = []
+    approve = ReviewStore.approve
+
+    async def recording(self: Any, thread_id: str, *args: Any, **kwargs: Any) -> list[str] | None:
+        counted.append(thread_id)
+        return await approve(self, thread_id, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(ReviewStore, "approve", recording)
+        sent = await c.post(f"/v1/threads/{thread}/approvals", json=body, headers=REVIEWER)
+    assert sent.status_code == 200, sent.text
+    assert counted == [helper], counted
+    assert len(sent.json()["data"]["approvers"]) == 1, sent.text

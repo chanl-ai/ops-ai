@@ -1306,7 +1306,7 @@ async def drawn_step(rt: Runtime, interrupt: Json) -> Json:
     """The paused step as a card or a task draws it. A turn that waits on a helper agent stored the helper's step as it
     first paused; the helper may have stopped again, so its step of now is read: `nested.interruptId` names it, and the
     sentence that quotes it says what it asks."""
-    helper = _nested_thread(interrupt)
+    helper = nested_thread(interrupt)
     if helper is None:
         return interrupt
     try:
@@ -1335,7 +1335,7 @@ def asking(interrupt: Json, step: Json) -> Json:
 
 def step_name(step: Json) -> str:
     """What a decision names a drawn step by (`approvalId`): its own id, or the helper's step it stands for."""
-    if _nested_thread(step) is None:
+    if nested_thread(step) is None:
         return str(step.get("id"))
     return str(cast(Json, cast(Json, step["payload"])["nested"]).get("interruptId"))
 
@@ -1347,7 +1347,7 @@ def _changed() -> Conflict:
 async def check_latest(rt: Runtime, thread_id: str, approval_id: str, waiting: list[Json]) -> None:
     """Refuses an `approval_id` that is not the thread's latest approval: the step it waits on, else the one decided."""
     if waiting:
-        latest = {step_name(await drawn_step(rt, waiting[0]))}
+        latest = {str(waiting[0]["id"])}
     else:
         d = (await _decisions(rt, [thread_id])).get(thread_id)
         latest = {d.decision_id, cast(str, d.review.get(HELPER_APPROVAL))} if d else set[str]()
@@ -1462,7 +1462,7 @@ async def decide(
     row = found.model_dump()
     _, graph = await resolve(rt, thread_id)
     waiting = pending(await graph.aget_state(config(thread_id)))
-    if waiting and (helper := _nested_thread(waiting[0])) is not None:
+    if waiting and (helper := nested_thread(waiting[0])) is not None:
         # The turn waits on a helper agent's call: the decision is the helper's, under the helper's checks, and this
         # turn goes on once the helper has answered (_carry_up).
         return await decide(
@@ -1711,7 +1711,7 @@ async def _resume(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
         await _carry_up(rt, thread_id, recorded)
 
 
-def _nested_thread(interrupt: Json) -> str | None:
+def nested_thread(interrupt: Json) -> str | None:
     """The helper thread a paused turn waits on (the kernel's Interrupt.nested); None for a turn's own call."""
     nested = cast(Json, interrupt.get("payload") or {}).get("nested")
     return str(cast(Json, nested).get("threadId") or "") or None if isinstance(nested, dict) else None
@@ -1728,7 +1728,7 @@ async def _carry_up(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
     parent_id = str(parent_id)
     _, graph = await resolve(rt, parent_id)
     waiting = pending(await graph.aget_state(config(parent_id)))
-    if not waiting or _nested_thread(waiting[0]) != thread_id:
+    if not waiting or nested_thread(waiting[0]) != thread_id:
         return
     if pending(await (await resolve(rt, thread_id))[1].aget_state(config(thread_id))):
         return  # the helper paused again: the asking turn waits on that pause now
