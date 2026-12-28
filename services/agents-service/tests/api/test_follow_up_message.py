@@ -122,9 +122,12 @@ class Kb:
     passages: list[Json] = field(default_factory=list[Json])
     answers: Json = field(default_factory=dict[str, Any])
 
+    # The team's bases as kb-service lists them now, beside People policies.
+    others: list[Json] = field(default_factory=list[Json])
+
     def handle(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/knowledge-bases/refs":
-            data: Any = [{"id": "kb_people", "name": "People policies"}]
+            data: Any = [{"id": "kb_people", "name": "People policies"}, *self.others]
         else:
             data = {"passages": self.passages, "answers": self.answers}
         return httpx.Response(200, json={"success": True, "data": data})
@@ -442,6 +445,30 @@ async def test_a_person_who_may_not_read_knowledge_is_shown_no_base_a_search_ran
     await c.post(f"/v1/chat/threads/{thread}/messages", json={"content": "What was it?"}, headers=lena)
     [request] = model.requests
     assert str(WIRES["text"]) in json.dumps(returned(request, every=True)), request
+
+
+async def test_an_earlier_passage_is_sent_only_while_the_agent_reads_its_base(desk: Desk) -> None:
+    desk.change(FRAUD, all_team_knowledge=True)
+    desk.kb.others = [{"id": "kb_wires", "name": "Wire desk"}]
+    found = {**WIRES, "knowledgeBase": "Wire desk"}
+    desk.rt.catalog.datasets["policies"] = cast(Any, [{"topic": "wire limits", "passages": [found]}])
+    thread = await desk.chat(FRAUD, "kb_people")
+    await desk.say(thread, "What is the wire limit?", [SEARCH], "It is $10,000 [1].")
+    second = await desk.say(thread, "And per day?", "As I said, $10,000 a day [1].")
+    assert [c["documentId"] for c in second["citations"]] == ["itm_wire"], second["citations"]
+    [request] = desk.model.requests
+    assert str(WIRES["text"]) in json.dumps(request), "the agent reads the base, so it is sent what it found there"
+    # The base is deleted, or moved to a team the agent does not read: kb-service lists it for this team no more.
+    desk.kb.others = []
+    await desk.say(thread, "Is that per person?", "I said $10,000 a day.")
+    [request] = desk.model.requests
+    assert str(WIRES["text"]) not in json.dumps(request), "sent a passage of a base the team has no more"
+    # The base is back, and the agent is left with the conversation's own base.
+    desk.kb.others = [{"id": "kb_wires", "name": "Wire desk"}]
+    desk.change(FRAUD, all_team_knowledge=False)
+    await desk.say(thread, "And per account?", "I said $10,000 a day.")
+    [request] = desk.model.requests
+    assert str(WIRES["text"]) not in json.dumps(request), "sent a passage of a base the agent reads no more"
 
 
 async def test_a_result_is_not_sent_once_the_agent_lost_the_tool(desk: Desk) -> None:
