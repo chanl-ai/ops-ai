@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { PolicyEditor, PolicyValue } from '@/lib/types/workspace-policies';
 
-import { useCan, useMyPermissions } from './me-queries';
+import { useCan, useGrants, useMyPermissions } from './me-queries';
 import { useTeam } from './use-team';
 import { useTeamQuery } from './team-query';
 
@@ -16,18 +16,25 @@ export function useWorkspacePolicies() {
   const mayRead = useCan('access', 'view') === true;
   return useTeamQuery({ queryKey: KEY, queryFn: () => api.workspacePolicies.list(), enabled: mayRead });
 }
-/** Whether the person may change policies in the team they act in, as the server's own permissions say. */
+/**
+ * The cells the person holds where the console acts, each with the roles that give it, as the service decides a policy's
+ * change. A team's own rule never names a Security team cell, so one list answers for both kinds of policy.
+ */
 export function usePolicyEditor(): { data?: PolicyEditor; isPending: boolean } {
   // The resolved team: the stored choice may name a team the person is not in, and the requests then act in their first one.
   const { team } = useTeam();
   const teamId = team?.id ?? '';
   // Under platform sign-in the cells come from the one GET /v1/me answer; the mock serves its own.
   const perms = useMyPermissions();
+  const grants = useGrants();
   const sample = useTeamQuery({ queryKey: [...KEY, 'editor', teamId], queryFn: () => api.workspacePolicies.editor!(teamId), enabled: !!teamId && !api.teams.me });
   if (!api.teams.me) return sample;
   const cells: PolicyEditor['cells'] = {};
-  for (const p of perms.data?.teams.find((t) => t.teamId === teamId)?.permissions ?? []) cells[`${p.area}.${p.action}`] = [...new Set(p.roles.map((r) => r.name))];
-  return { data: perms.data ? { cells } : undefined, isPending: perms.isPending };
+  for (const p of grants ?? []) {
+    const cell = `${p.area}.${p.action}`;
+    cells[cell] = [...new Set([...(cells[cell] ?? []), ...p.roles.map((r) => r.name)])];
+  }
+  return { data: grants && { cells }, isPending: perms.isPending };
 }
 export function useSetWorkspacePolicy() {
   const qc = useQueryClient();

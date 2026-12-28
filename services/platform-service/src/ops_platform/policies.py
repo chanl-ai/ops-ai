@@ -65,7 +65,7 @@ class Policies:
 
     async def set(self, actor: Actor, key: str, value: Any) -> PolicyView:
         # The cell the policy names: settings.manage in the security team for most, approvals.manage in the acting team
-        # for a team's approval rule (`held_in`), chat.manage for memory retention.
+        # for a team's approval rule (`held_in`).
         # An old key lands in appChanges / appChangesByApp (the store moves it), so the cell checked is that key's:
         # otherwise a holder of the old key's cell could change what its cell never covered.
         landing = {"toolWritesNeedApproval": "appChanges"}.get(key, "appChangesByApp") if key in OLD_KEYS else key
