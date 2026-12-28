@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 import sqlalchemy as sa
+from pydantic import Field, JsonValue
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_engine.journal import attempt_of, first_try
@@ -86,7 +87,8 @@ class DecisionOut(Out):
     reason: str | None
     decided_by: str
     decided_at: str
-    review: Json
+    # Empty where a decision was recorded with no view of its step.
+    review: Json = Field(default_factory=dict[str, JsonValue])
     attempts: int
     run_id: str | None
     resumed_at: str | None

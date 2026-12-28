@@ -6,7 +6,7 @@ import { Square } from 'lucide-react';
 
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
 import { Message, MessageAction, MessageActions, MessageContent, MessageResponse } from '@/components/ai-elements/message';
-import { PromptInput, PromptInputFooter, PromptInputHeader, PromptInputSubmit, PromptInputTextarea, PromptInputTools } from '@/components/ai-elements/prompt-input';
+import { PromptInput, PromptInputButton, PromptInputFooter, PromptInputHeader, PromptInputSubmit, PromptInputTextarea, PromptInputTools } from '@/components/ai-elements/prompt-input';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
 import { cn } from '@/lib/utils';
@@ -109,8 +109,9 @@ export function ChatToolCall({ name, state, input, output, error, detail, badge,
 }
 
 /**
- * The message box on AI Elements' PromptInput: Enter sends, Shift+Enter breaks a line. Attachments go through the
- * Files API in `tools`, never through the block's own file handling.
+ * The message box on AI Elements' PromptInput: Enter sends, Shift+Enter breaks a line. While a reply runs Enter does
+ * nothing and only the Stop button stops it. Attachments go through the Files API in `tools`, never through the block's
+ * own file handling.
  */
 export function ChatPrompt({
   value,
@@ -152,10 +153,7 @@ export function ChatPrompt({
   return (
     <PromptInput
       onSubmit={() => {
-        if (streaming) {
-          if (!stopping) onStop();
-        }
-        else if (canSubmit) onSubmit();
+        if (!streaming && canSubmit) onSubmit();
       }}
     >
       {header && <PromptInputHeader className="px-3 pt-3">{header}</PromptInputHeader>}
@@ -170,9 +168,9 @@ export function ChatPrompt({
           )}
           {status}
           {streaming ? (
-            <PromptInputSubmit status="streaming" size="sm" aria-label={stopping ? 'Stopping…' : 'Stop'} disabled={stopping} className="gap-1.5 px-2.5">
+            <PromptInputButton variant="default" size="sm" onClick={onStop} aria-label={stopping ? 'Stopping…' : 'Stop'} disabled={stopping} className="gap-1.5 px-2.5">
               <Square className="size-3.5" aria-hidden /> {stopping ? 'Stopping…' : 'Stop'}
-            </PromptInputSubmit>
+            </PromptInputButton>
           ) : (
             <PromptInputSubmit disabled={!canSubmit} aria-label="Send" />
           )}

@@ -63,11 +63,11 @@ class BreakGlass:
         return any(p.user_id == user.id for p in await self.people(user.tenant_id))
 
     async def list(self, actor: Actor) -> list[BreakGlassRow]:
-        await self.members.require_admin(actor, "settings", "view")
+        await self.members.require_admin(actor, "settings", "view", doing="see the break-glass accounts")
         return await self.people(actor.tenant_id)
 
     async def add(self, actor: Actor, user_id: str) -> list[BreakGlassRow]:
-        await self.members.require_admin(actor, "settings", "manage")
+        await self.members.require_admin(actor, "settings", "manage", doing="change the break-glass accounts")
         if user_id not in await self._security_admins(actor.tenant_id):
             raise Unprocessable(
                 "Only a Security admin can be a break-glass account.", code="break_glass_not_security_admin"
@@ -81,7 +81,7 @@ class BreakGlass:
         return await self.people(actor.tenant_id)
 
     async def remove(self, actor: Actor, user_id: str) -> list[BreakGlassRow]:
-        await self.members.require_admin(actor, "settings", "manage")
+        await self.members.require_admin(actor, "settings", "manage", doing="change the break-glass accounts")
         now = await self.people(actor.tenant_id)
         if [p.user_id for p in now] == [user_id] and await self.required(actor.tenant_id):
             raise Conflict(

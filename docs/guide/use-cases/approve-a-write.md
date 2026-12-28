@@ -38,7 +38,7 @@ builds one.
 5. **See the card.** With Ask the person, the chat shows **Allow** and **Deny**, along with the tool's name and each
    field it will change. With Ask a reviewer, the change becomes a task in the reviewer's **Human Tasks** queue.
 6. **Decide.** Choosing Allow, or a reviewer's Approve, runs the change exactly once. Deny runs nothing. If you choose
-   **Allow for this chat**, the agent stops asking about that app for the rest of the chat.
+   **Allow for this chat**, the change runs, and the next change in the chat asks again.
 
 ## Expected result
 
