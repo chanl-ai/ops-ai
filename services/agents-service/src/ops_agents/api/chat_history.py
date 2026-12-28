@@ -160,7 +160,9 @@ def history_entry(m: ChatMessage, bases: Sequence[str] = ()) -> Json:
     if calls := [call for c in m.tool_calls or [] if (call := _replayed(c)) is not None]:
         entry["calls"] = [*calls]
     if m.citations:
-        entry["sources"] = [c.model_dump(mode="json", by_alias=True, include=SOURCE) for c in m.citations]
+        entry["sources"] = [
+            c.model_dump(mode="json", by_alias=True, include=SOURCE, exclude_none=True) for c in m.citations
+        ]
         # A source does not say what found it, so a reply that also searched by a call names no bases: that search may
         # have run on others, and its own call carries what it found. The key is one a person who may not read
         # knowledge is never shown (chat_threads.KB_KEYS).

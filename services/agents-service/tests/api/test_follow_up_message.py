@@ -4,12 +4,12 @@ returned is sent among the instructions, where text from outside reads as the op
 search has no source to cite, so a base that withholds uncited answers replaces it, also when it only says what was
 looked up; passages found beside a question, with no search call, are gone from the next message, so the model
 takes back its own answer, also for a person who is not told which bases a chat searches; an old source number
-names another passage of this turn, or earlier passages take every number this turn's
-search needs; a search stored without its bases is sent after the agent lost them; an approved change is sent twice,
-once as still waiting; a result stays in the conversation after the agent lost the tool; a call that never ran, or one
-answered by an earlier copy, is sent as a call with no result; every result of a long chat is sent whole; a masked
-value is sent to a system as if it were real; an agent the conversation comes back to, or one a mention moves it to,
-reads what another looked up; a
+names another passage of this turn, or earlier passages take every number this turn's search needs; an
+attached file is sent a second time as a passage of a base; a search stored without its bases is sent after the agent
+lost them; an approved change is sent twice, once as still waiting; a result stays in the conversation after the agent
+lost the tool; a call that never ran, or one answered by an earlier copy, is sent as a call with no result; every
+result of a long chat is sent whole; a masked value is sent to a system as if it were real; an agent the conversation
+comes back to, or one a mention moves it to, reads what another looked up; a
 reply that goes on after a review is written under other instructions than the one that paused, or an instruction
 that cannot be filled any more drops the approved change."""
 
@@ -19,6 +19,7 @@ import json
 import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx
@@ -285,17 +286,25 @@ async def test_a_follow_up_fact_with_no_source_is_still_withheld(desk: Desk) -> 
     assert second["content"] == MESSAGE, second["content"]
 
 
-async def test_a_search_after_a_long_one_is_still_numbered_so_it_can_be_cited(desk: Desk) -> None:
+@pytest.mark.parametrize("found", ["by a call", "beside the question"])
+async def test_a_search_after_a_long_one_is_still_numbered_so_it_can_be_cited(desk: Desk, found: str) -> None:
     desk.kb.answers = {"kb_people": WITHHOLDS}
-    tiny = [{"text": f"p{n}"} for n in range(100)]
-    desk.rt.catalog.datasets["policies"] = cast(Any, [{"topic": "every rule", "passages": tiny}])
+    tiny = [{"text": f"p{n}", "itemId": f"i{n}"} for n in range(99)]
     thread = await desk.chat(FRAUD, "kb_people")
-    await desk.say(thread, "List every rule", [ToolCall("search_knowledge", {"query": "every rule"})], "Here [1].")
+    if found == "by a call":
+        desk.rt.catalog.datasets["policies"] = cast(Any, [{"topic": "every rule", "passages": tiny}])
+        await desk.say(thread, "List every rule", [ToolCall("search_knowledge", {"query": "every rule"})], "Here [1].")
+    else:
+        rest: Json = {"title": "", "section": "", "version": "", "kbId": "kb_people"}
+        desk.kb.passages = [{**rest, **p} for p in tiny]
+        listed = await desk.say(thread, "List every rule", "Here " + "".join(f"[{n}]" for n in range(1, 100)) + ".")
+        assert len(listed["citations"]) == 99, listed["citations"]
+        desk.kb.passages = []
     desk.rt.catalog.datasets["policies"] = cast(Any, [{"topic": "wire limits", "passages": [WIRES]}])
 
     def from_the_new_search(request: Request) -> str:
-        [found] = [p for r in returned(request) for p in cast(list[Json], cast(Json, r)["passages"])]
-        return f"It is $10,000 [{found['n']}]."
+        [wires] = [p for r in returned(request) for p in cast(list[Json], cast(Json, r)["passages"])]
+        return f"It is $10,000 [{wires['n']}]."
 
     second = await desk.say(thread, "What is the wire limit?", [SEARCH], from_the_new_search)
     assert [c["documentId"] for c in second["citations"]] == ["itm_wire"], second
@@ -323,6 +332,26 @@ async def test_a_follow_up_is_sent_the_passages_found_beside_the_earlier_questio
     await desk.say(thread, "And which limit was it?", "It was $10,000 [1].")
     [request] = desk.model.requests
     assert f"[1] Wire Transfer Policy — 3 Limits (version v2): {WIRES['text']}" in question(request, "What is the wire")
+
+
+async def test_an_attached_file_is_sent_once_and_not_as_a_passage_of_a_base(desk: Desk) -> None:
+    text = "The lease ends on 30 June."
+
+    async def read(*_: object, **__: object) -> SimpleNamespace:
+        page: Json = {"documentId": "file_lease", "title": "lease.pdf", "section": "Page 1", "text": text, "page": 1}
+        file = SimpleNamespace(file_id="file_lease", name="lease.pdf", unread=None)
+        return SimpleNamespace(files=[file], passages=[page], notes=[])
+
+    desk.rt.chat_attachments = cast(Any, SimpleNamespace(read=read))
+    thread = await desk.chat(FRAUD, "kb_people")
+    desk.model.then("It ends on 30 June [1].")
+    body = {"content": "When does it end?", "attachments": [{"fileId": "file_lease", "name": "lease.pdf", "size": 9}]}
+    sent = await desk.client.post(f"/chat/threads/{thread}/messages", json=body)
+    assert sent.status_code == 200, sent.text
+    second = await desk.say(thread, "Are you sure?", "Yes, 30 June [1].")
+    [request] = desk.model.requests
+    assert json.dumps(request).count(text) == 1, request
+    assert [c["fileId"] for c in second["citations"]] == ["file_lease"], second["citations"]
 
 
 async def test_a_passage_is_not_sent_once_the_agent_lost_the_base_it_came_from(desk: Desk) -> None:
@@ -469,8 +498,8 @@ async def test_a_masked_value_from_an_earlier_call_is_never_sent_to_a_system(des
 
 
 async def test_an_agent_the_conversation_comes_back_to_is_not_sent_the_other_agents_results(desk: Desk) -> None:
-    desk.kb.passages = [WIRES]
-    desk.change(BRANCH, loop=SpecLoop(kind="swarm"), handoffs=[DISPUTE], default_kb_ids=["kb_people"])
+    desk.kb.passages = [{**WIRES, "kbId": "kb_people"}]
+    desk.change(BRANCH, loop=SpecLoop(kind="swarm"), handoffs=[DISPUTE], default_kb_ids=["kb_people"], limits=None)
     desk.change(DISPUTE, loop=SpecLoop(kind="swarm"), handoffs=[BRANCH])
     thread = await desk.chat(BRANCH)
 
@@ -479,6 +508,8 @@ async def test_an_agent_the_conversation_comes_back_to_is_not_sent_the_other_age
 
     await desk.say(thread, "What is the wire limit?", "It is on file [1].")
     desk.kb.passages = []
+    await desk.say(thread, "Anything else?", "No.")
+    assert str(WIRES["text"]) in json.dumps(desk.model.requests), "the passage is there before the handover"
     await desk.say(thread, "I dispute a charge", hand(DISPUTE), "Over to disputes.", [PRIYA], "I see one item.")
     await desk.say(thread, "Back to the branch", hand(BRANCH), "Over to the branch.", "Branch here.")
     last = await desk.say(thread, "What are your hours?", "Nine to five.")
