@@ -3,7 +3,10 @@
 // shows the team switch, off, and asks who answers only once it is on; the old approval rows and "Requester may decide"
 // are no longer on Policies. A reviewer role, once saved, survives a reload. Advanced holds the "Test accounts never ask"
 // checkbox, which is on until a team saves it off, and points to the Roles page for who may approve their own requests.
+// A tool's own page sets its answer for whoever may change approvals, and offers only what the service would accept.
 import { PLATFORM_PORT, TOOLS_PORT, approveToolReview, check, chromium, finish, consoleSignIn, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { refund } from '../../lib/step_sheet.mjs';
+import { agents, saveAndPublish } from '../../lib/workflow_ui.mjs';
 
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
@@ -183,6 +186,132 @@ await withUiStack(async (consoleUrl, stack) => {
         const out = r.ok ? (await r.json()).data : { status: r.status, body: (await r.text()).slice(0, 300) };
         check(`8 ${who}: the live-account test run waits for their yes, nothing sent`, out?.decision === 'deny' && out?.denyReason === 'approval_token_missing', out);
       }
+    });
+
+    // Steps 9 to 14 use the tool of step 7, before step 5 gives the team a reviewer role: an answer must ask for one.
+    const LENA = 'l.brandt@harborpine.example';
+    const PRIYA = 'p.shah@harborpine.example';
+    const JAMES = 'j.richardson@harborpine.example';
+    const byApp = async () => (await json(await fetch(`${platform}/v1/policies`, { headers: await as(PRIYA, 'team_ops') }))).find((p) => p.key === 'appChangesByApp')?.value?.team_ops ?? {};
+    const toolPage = async (who) => {
+      await who.goto(`${consoleUrl}/tools/${held.id}/operations/${held.body.operation}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await who.getByTestId('module-test-panel').waitFor();
+    };
+    const answerControl = async (who) => {
+      await toolPage(who);
+      await who.getByTestId('workbench-policy').click();
+      const control = who.getByTestId('op-tool-answer').getByRole('combobox').first();
+      await control.waitFor();
+      return control;
+    };
+    const savedPolicy = (who) => who.waitForResponse((r) => r.request().method() === 'PUT' && r.url().includes('/v1/policies/'));
+    let lena = null;
+    let priya = null;
+    let james = null;
+
+    await step('9 Someone who may change approvals, and not the tool, sets the tool’s answer', async () => {
+      // One other answer is saved first: setting the tool's must leave it in place.
+      const kept = await fetch(`${platform}/v1/policies/appChangesByApp`, { method: 'PUT', headers: await as(PRIYA, 'team_ops'), body: JSON.stringify({ value: { 'tool:another_tool': { answer: 'person' } } }) });
+      if (kept.status !== 200) throw new Error(`setup: the first answer was not saved: ${kept.status} ${(await kept.text()).slice(0, 200)}`);
+      // Signed in after the save above: a policy change refuses every token issued before it.
+      const W = await as('w.kamau@harborpine.example', 'team_ops');
+      const permissions = [['access', 'view'], ['approvals', 'manage']].map(([area, action]) => ({ area, action, scope: 'all' }));
+      const role = await json(await fetch(`${platform}/v1/roles`, { method: 'POST', headers: W, body: JSON.stringify({ name: `Approvals keeper ${TAG}`, description: 'Sets who is asked', permissions }) }));
+      const gave = await fetch(`${platform}/v1/roles/${role.id}/holders`, { method: 'POST', headers: W, body: JSON.stringify({ kind: 'person', id: 'usr_chat' }) });
+      if (gave.status !== 201) throw new Error(`setup: the approvals role was not given: ${gave.status} ${(await gave.text()).slice(0, 200)}`);
+      lena = await consoleSignIn(browser, consoleUrl, LENA, 'northfield-demo', errors);
+      const control = await answerControl(lena);
+      check('9 the tool’s own settings stay locked for her', await lena.locator('#op-access').isDisabled());
+      check('9 the answer is hers to set', await control.isEnabled());
+      const put = savedPolicy(lena);
+      await control.click();
+      await lena.getByRole('option', { name: 'Ask the person' }).click();
+      const status = (await put).status();
+      const now = await byApp();
+      check('9 it is saved for this tool, and the other answer is kept', status === 200 && now[`tool:${held.body.operation}`]?.answer === 'person' && now['tool:another_tool']?.answer === 'person', { status, now });
+    });
+
+    await step('10 A reviewer’s answer for a tool asks for the role before it is saved', async () => {
+      priya = await consoleSignIn(browser, consoleUrl, PRIYA, 'northfield-demo', errors);
+      const control = await answerControl(priya);
+      const sent = [];
+      priya.on('request', (r) => r.method() === 'PUT' && r.url().includes('/v1/policies/') && sent.push(r.postDataJSON()));
+      await control.click();
+      await priya.getByRole('option', { name: 'Ask a reviewer' }).click();
+      const role = priya.getByTestId('op-tool-answer-role');
+      await role.waitFor({ timeout: 15_000 }).catch(() => {});
+      check('10 the role is asked for, and nothing is saved without it', (await role.count()) === 1 && sent.length === 0, { asked: await role.count(), sent });
+      await role.click({ timeout: 10_000 });
+      const put = savedPolicy(priya);
+      await priya.getByRole('option').first().click();
+      const status = (await put).status();
+      const entry = (await byApp())[`tool:${held.body.operation}`];
+      check('10 the answer is saved with its role', status === 200 && entry?.answer === 'reviewer' && !!entry?.reviewerRole, { status, entry });
+    });
+
+    await step('11 By app asks for the reviewer’s role too', async () => {
+      await priya.goto(`${consoleUrl}/settings/approvals`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await priya.getByTestId('approvals-advanced').click();
+      await priya.getByTestId('approvals-app-picker').getByRole('button', { name: 'Add app' }).click();
+      await priya.getByRole('option').first().click();
+      await priya.keyboard.press('Escape');
+      const row = priya.locator('[data-testid^="approvals-app-"]:not([data-testid="approvals-app-picker"])').first();
+      await row.getByRole('combobox', { name: /^Answer for/ }).click();
+      await priya.getByRole('option', { name: 'Ask a reviewer' }).click();
+      const role = row.getByRole('combobox', { name: /^Reviewer role for/ });
+      await role.waitFor({ timeout: 15_000 }).catch(() => {});
+      check('11 the row asks which role reviews', (await role.count()) === 1);
+      const sent = [];
+      priya.on('request', (r) => r.method() === 'PUT' && r.url().includes('/v1/policies/') && sent.push(r.postDataJSON()));
+      await priya.getByTestId('setting-approvals-apps').getByRole('button', { name: 'Save' }).click();
+      await row.getByText('Choose the role that reviews.').waitFor({ timeout: 10_000 });
+      check('11 Save without a role says so and sends nothing', sent.length === 0, sent);
+    });
+
+    await step('12 A test run of a tool a reviewer answers says so, with no Allow that would be refused', async () => {
+      const saved = await fetch(`${platform}/v1/policies/appChangesByApp`, { method: 'PUT', headers: await as(PRIYA, 'team_ops'), body: JSON.stringify({ value: { [`tool:${held.body.operation}`]: { answer: 'reviewer', reviewerRole: 'reviewer' } } }) });
+      if (saved.status !== 200) throw new Error(`setup: the reviewer answer was not saved: ${saved.status} ${(await saved.text()).slice(0, 200)}`);
+      james = await consoleSignIn(browser, consoleUrl, JAMES, 'northfield-demo', errors);
+      await toolPage(james);
+      const panel = james.getByTestId('module-test-panel');
+      await panel.getByRole('radio', { name: 'Real' }).or(panel.getByRole('button', { name: 'Real' })).first().click();
+      await panel.locator('#t-account_id').fill('CHQ-2219');
+      const answered = james.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/tool-modules/${held.id}/test`), { timeout: 60_000 });
+      await panel.getByRole('button', { name: 'Run' }).click();
+      const run = (await (await answered).json()).data;
+      const said = panel.getByText('A reviewer answers this tool');
+      await said.or(panel.getByTestId('ask-first-card')).first().waitFor();
+      check('12 the run is held and the panel names the reviewer, with no Allow', run?.denyReason === 'approval_token_missing' && (await said.count()) === 1 && (await panel.getByTestId('ask-first-allow').count()) === 0, { reason: run?.denyReason, said: await said.count() });
+    });
+
+    await step('13 Request approval offers published workflows only: the service refuses one that never was', async () => {
+      const J = await as(JAMES, 'team_ops');
+      const live = await saveAndPublish(J, { ...refund(`uc730_live_${TAG}`), name: `Published refunds ${TAG}` });
+      const draft = await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: J, body: JSON.stringify({ definition: { ...refund(`uc730_draft_${TAG}`), name: `Unpublished refunds ${TAG}` } }) });
+      if (!live.live || draft.status !== 201) throw new Error(`setup: the two workflows were not made: ${live.answer}, ${draft.status}`);
+      await james.goto(`${consoleUrl}/data/tools/${held.id}?tab=access`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await james.getByRole('button', { name: 'Request approval' }).first().click();
+      await james.getByRole('button', { name: 'Choose a workflow' }).click();
+      await james.getByPlaceholder('Search workflows').fill(`refunds ${TAG}`);
+      await james.getByRole('option', { name: new RegExp(`Published refunds ${TAG}`) }).waitFor();
+      const listed = () => james.getByRole('option').allInnerTexts();
+      // The rows of the empty search stay until the typed one answers.
+      for (let i = 0; i < 20 && !(await listed()).every((o) => o.includes(TAG)); i++) await james.waitForTimeout(500);
+      const offered = await listed();
+      check('13 Request approval offers the published workflow and not the unpublished one', offered.length === 1 && !offered.some((o) => /Unpublished/.test(o)), offered);
+    });
+
+    await step('14 Someone who may only read tools is offered no request and no Logs', async () => {
+      await lena.goto(`${consoleUrl}/data/tools/${held.id}?tab=access`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await lena.getByText('No workflow is approved').waitFor();
+      const requests = await lena.getByRole('button', { name: 'Request approval' }).count();
+      await lena.goto(`${consoleUrl}/data/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await lena.getByTestId('tools-tab-custom').waitFor();
+      const logs = await lena.getByTestId('tools-tab-logs').count();
+      await priya.goto(`${consoleUrl}/data/tools`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const adminLogs = await priya.getByTestId('tools-tab-logs').waitFor().then(() => 1, () => 0);
+      check('14 no Request approval and no Logs tab for her; an admin has Logs', requests === 0 && logs === 0 && adminLogs === 1, { requests, logs, adminLogs });
+      await fetch(`${platform}/v1/policies/appChangesByApp`, { method: 'PUT', headers: await as(PRIYA, 'team_ops'), body: JSON.stringify({ value: {} }) });
     });
 
     await step('5 A saved reviewer role survives a reload', async () => {
