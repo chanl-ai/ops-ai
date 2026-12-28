@@ -47,28 +47,68 @@ export function useSetWorkspacePolicy() {
 export const TOOL_KEY = 'tool:';
 export const BY_REVIEWER = 'reviewer';
 export type ToolAnswer = { answer: 'none' | 'person' | typeof BY_REVIEWER; reviewerRole?: string | null };
+/** An answer with the level that gives it: the app's own entry, the team's setting, or the Security team's minimum. */
+export type AppAnswer = ToolAnswer & { source: 'app' | 'team' | 'floor' };
+
+/** Every answer, loosest first. */
+const ANSWERS: ToolAnswer['answer'][] = ['none', 'person', BY_REVIEWER];
+// One object for every absent value, so a memo or an effect that depends on it does not run on each render.
+const NOTHING: Record<string, unknown> = {};
+const objectOf = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : NOTHING);
+const roleOf = (level: Record<string, unknown>) => (typeof level.reviewerRole === 'string' ? level.reviewerRole : null);
+/** What one level answers, or null when it says nothing; a level that turned asking off answers "none". */
+const answerOf = (level: Record<string, unknown>) => (level.ask === false ? 'none' : (ANSWERS.find((a) => a === level.answer) ?? null));
+
+/**
+ * What a write waits for in the team the console acts in, read as platform-service's `effective_answer` reads it for a
+ * chat: the app's own answer, else the team's, else nobody is asked; never looser than the Security team's minimum.
+ */
+export function useAppAnswers() {
+  const { team } = useTeam();
+  const teamId = team?.id ?? '';
+  const policies = useWorkspacePolicies();
+  const valueOf = (key: string) => objectOf(policies.data?.find((p) => p.key === key)?.value);
+  // `*` is the workspace's own part (a new workspace's makersAsk); the team's saved part wins over it.
+  const changes: Record<string, unknown> = { ...objectOf(valueOf('appChanges')['*']), ...objectOf(valueOf('appChanges')[teamId]) };
+  const byApp = objectOf(valueOf('appChangesByApp')[teamId]) as Record<string, ToolAnswer>;
+  const least = ANSWERS.find((a) => a === valueOf('approvalsFloor').appChanges) ?? 'none';
+  const raised = (answer: ToolAnswer['answer'], reviewerRole: string | null, source: AppAnswer['source']): AppAnswer =>
+    ANSWERS.indexOf(answer) < ANSWERS.indexOf(least) ? { answer: least, reviewerRole, source: 'floor' } : { answer, reviewerRole, source };
+  const ofTeam = raised(answerOf(changes) ?? 'none', roleOf(changes), 'team');
+  return {
+    /** The team's saved `appChanges`. */
+    changes,
+    /** The team's saved entries, by app id or `tool:<name>`. */
+    byApp,
+    /** The least answer the Security team allows. */
+    least,
+    ofTeam,
+    ofApp: (appId: string): AppAnswer => {
+      const own = objectOf(byApp[appId]);
+      const answer = answerOf(own);
+      return answer ? raised(answer, roleOf(own) ?? roleOf(changes), 'app') : ofTeam;
+    },
+  };
+}
+
+/** An answer as `appChangesByApp` keeps it: the role goes with a reviewer only. */
+export const entryOf = ({ answer, reviewerRole }: ToolAnswer): ToolAnswer => (answer === BY_REVIEWER ? { answer, reviewerRole } : { answer });
+
 /**
  * The team's own answer for one tool, kept in the policy store so it works for a plugin's tools too (their module row
  * has no editor). `entry` is null while the tool follows its app; `save(null)` goes back to that.
  */
 export function useToolAnswer(tool: string) {
   const { team } = useTeam();
-  const teamId = team?.id ?? '';
-  const policies = useWorkspacePolicies();
+  const { byApp, changes } = useAppAnswers();
   const set = useSetWorkspacePolicy();
-  const read = (key: string) => {
-    const value = policies.data?.find((p) => p.key === key)?.value;
-    const mine = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[teamId] : undefined;
-    return mine && typeof mine === 'object' ? (mine as Record<string, unknown>) : {};
-  };
-  const all = read('appChangesByApp') as Record<string, ToolAnswer>;
   return {
-    entry: all[`${TOOL_KEY}${tool}`] ?? null,
-    teamRole: (read('appChanges').reviewerRole as string | null | undefined) ?? null,
+    entry: byApp[`${TOOL_KEY}${tool}`] ?? null,
+    teamRole: roleOf(changes),
     pending: set.isPending,
     save: (next: ToolAnswer | null) => {
-      const { [`${TOOL_KEY}${tool}`]: _old, ...rest } = all;
-      return set.mutateAsync({ key: 'appChangesByApp', teamId, value: next ? { ...rest, [`${TOOL_KEY}${tool}`]: next } : rest });
+      const { [`${TOOL_KEY}${tool}`]: _old, ...rest } = byApp;
+      return set.mutateAsync({ key: 'appChangesByApp', teamId: team?.id ?? '', value: next ? { ...rest, [`${TOOL_KEY}${tool}`]: next } : rest });
     },
   };
 }

@@ -22,13 +22,11 @@ import { Switch } from '@/components/ui/switch';
 import { appOptions, useOptionLabels } from '@/hooks/options-queries';
 import { RoleSelect } from '@/components/access/role-select';
 import { rolesWhere, useCan } from '@/hooks/me-queries';
-import { TOOL_KEY, usePolicyEditor, useSetWorkspacePolicy, useWorkspacePolicies } from '@/hooks/policy-queries';
+import { BY_REVIEWER, entryOf, TOOL_KEY, type ToolAnswer, useAppAnswers, usePolicyEditor, useSetWorkspacePolicy, useWorkspacePolicies } from '@/hooks/policy-queries';
 import { usePoliciesAreSample } from '@/hooks/use-preview';
 import { useTeam } from '@/hooks/use-team';
 import { ApiError } from '@/lib/api/contract';
 
-// The answer that asks someone other than the asker (an answer, not a role name).
-const BY_REVIEWER = 'reviewer';
 const SWITCH = 'Ask before an agent changes anything in an app';
 const TEST_ACCOUNTS = 'Test accounts never ask';
 const TEST_RUNS = 'Test runs on live accounts ask first';
@@ -41,20 +39,12 @@ const teamSchema = z
   .refine((v) => !v.ask || v.answer !== BY_REVIEWER || !!v.reviewerRole, { message: 'Choose the role that reviews.', path: ['reviewerRole'] });
 type TeamForm = z.infer<typeof teamSchema>;
 
-type Entry = { answer: 'none' | 'person' | 'reviewer'; reviewerRole?: string | null };
 const ANSWERS: { value: string; label: string }[] = [
   { value: 'team', label: 'Use the team setting' },
   { value: 'none', label: 'Don’t ask' },
   { value: 'person', label: 'Ask the person' },
   { value: 'reviewer', label: 'Ask a reviewer' },
 ];
-
-const ofTeam = (value: unknown, teamId: string) => {
-  // `*` is the workspace's own part (a new workspace's makersAsk); the team's saved part wins over it.
-  const map = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-  const part = (k: string) => (map[k] && typeof map[k] === 'object' ? (map[k] as Record<string, unknown>) : {});
-  return { ...part('*'), ...part(teamId) };
-};
 
 /** The team's approval rules are saved under approvals.manage in the acting team. */
 const APPROVALS_MANAGE = { area: 'approvals', action: 'manage' };
@@ -67,10 +57,7 @@ export default function ApprovalsPage() {
   const { team } = useTeam();
   const teamId = team?.id ?? '';
   const set = useSetWorkspacePolicy();
-  const changes = policies.data?.find((p) => p.key === 'appChanges');
-  const byApp = policies.data?.find((p) => p.key === 'appChangesByApp');
-  const saved = ofTeam(changes?.value, teamId);
-  const savedAll = React.useMemo(() => ofTeam(byApp?.value, teamId) as Record<string, Entry>, [byApp?.value, teamId]);
+  const { changes: saved, byApp: savedAll, ofTeam } = useAppAnswers();
   // A key starting `tool:` is one tool's answer, set on that tool's own page; it is kept as it is when apps are saved.
   const savedByApp = React.useMemo(() => Object.fromEntries(Object.entries(savedAll).filter(([k]) => !k.startsWith(TOOL_KEY))), [savedAll]);
   const savedTools = React.useMemo(() => Object.fromEntries(Object.entries(savedAll).filter(([k]) => k.startsWith(TOOL_KEY))), [savedAll]);
@@ -93,7 +80,7 @@ export default function ApprovalsPage() {
   });
   const ask = form.watch('ask');
   const answer = form.watch('answer');
-  const [overrides, setOverrides] = React.useState<Record<string, Entry>>(savedByApp);
+  const [overrides, setOverrides] = React.useState<Record<string, ToolAnswer>>(savedByApp);
   React.useEffect(() => {
     setOverrides(savedByApp);
   }, [savedByApp]);
@@ -307,7 +294,7 @@ export default function ApprovalsPage() {
                   <EntityPicker
                     source={appOptions}
                     value={appIds}
-                    onChange={(ids) => setOverrides(Object.fromEntries(ids.map((id) => [id, overrides[id] ?? { answer: 'none' }])))}
+                    onChange={(ids) => setOverrides(Object.fromEntries(ids.map((id) => [id, overrides[id] ?? entryOf(ofTeam)])))}
                     addLabel="Add app"
                     searchPlaceholder="Search apps"
                     emptyText="No app matches. Apps your team connected are listed on Connected apps."
@@ -324,7 +311,7 @@ export default function ApprovalsPage() {
                           if (!v) return;
                           const next = { ...overrides };
                           if (v === 'team') delete next[id];
-                          else next[id] = { answer: v as Entry['answer'], reviewerRole: v === BY_REVIEWER ? (overrides[id]?.reviewerRole ?? (saved.reviewerRole as string | null)) : undefined };
+                          else next[id] = { answer: v as ToolAnswer['answer'], reviewerRole: v === BY_REVIEWER ? (overrides[id]?.reviewerRole ?? (saved.reviewerRole as string | null)) : undefined };
                           setOverrides(next);
                         }}
                       >
