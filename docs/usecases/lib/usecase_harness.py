@@ -1182,12 +1182,21 @@ def post_saml_form(api: httpx.Client, page: str) -> httpx.Response:
     )
 
 
+def first(found: Any, missing: str) -> Any:
+    """The first of `found`. With none, a plain error naming what was missing: a bare next() inside a stack's context
+    manager ends as "generator raised StopIteration", which names nothing."""
+    for one in found:
+        return one
+    raise RuntimeError(f"setup: {missing}")
+
+
 def approve_tool_review(gw: httpx.Client, module_id: str, headers: dict[str, str]) -> dict[str, Any]:
     """Approves the module's open review in agents-service's Reviews as `headers` (a Security approver), as Human Tasks
     would; Reviews applies it in tools-service. The module is read as `gw` (its own team): the approver acts in
     Security, which does not read another team's modules. Returns the module's detail afterwards."""
     module = data(gw.get(f"/v1/tool-modules/{module_id}"))
-    waiting = next(v for v in module["versions"] if v["status"] == "in_review")
+    states = [v["status"] for v in module["versions"]]
+    waiting = first((v for v in module["versions"] if v["status"] == "in_review"), f"tool module {module_id} has no version in review, only {states}")
     with httpx.Client(base_url=f"http://127.0.0.1:{AGENTS_PORT}", timeout=30) as reviews:
         decided = reviews.post(
             f"/v1/publish-requests/{waiting['reviewId']}/decision", json={"decision": "approved"}, headers=headers
@@ -1400,7 +1409,7 @@ def publish_bank_module(gw: httpx.Client, host: str) -> str:
             },
         )
     )
-    hold = next(o for o in made["operations"] if o["name"] == "place_hold")
+    hold = first((o for o in made["operations"] if o["name"] == "place_hold"), f"the bank module holds no place_hold, only {[o['name'] for o in made['operations']]}")
     policy = {"approvers": 1, "stepUp": True, "approvalMode": "reviewer"}
     data(gw.patch(f"/v1/tool-modules/{made['id']}/operations/{hold['id']}", json=policy))
     # The levy demo's webhook runs at once, as reimport_bank_module.py sets it.
