@@ -113,4 +113,5 @@ async def test_a_step_that_waits_on_its_run_is_not_drawn_failed_at_the_approval_
     # row or on the plan's title. Only that nothing failed, and that the person still reads what the reply waits for.
     assert shown(part)[0][1] != "failed", f"step 1 is drawn failed on a run that goes on: {shown(part)}"
     drawn = [str(hint_title(part)), *(title for title, _ in shown(part))]
-    assert any(planner.FOR_APPROVAL in words for words in drawn), f"the plan does not say what it waits for: {drawn}"
+    waits = planner.WAITS[planner.APPROVAL]
+    assert any(waits in words for words in drawn), f"the plan does not say what it waits for: {drawn}"

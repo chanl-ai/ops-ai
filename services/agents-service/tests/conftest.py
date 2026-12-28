@@ -69,6 +69,8 @@ STACK_ENV = ("OPS_EGRESS_RESOLVE", "OPS_MODELS_URL", "OPS_MODELS_KEY")
 _WIRE = re.compile(r"\bW-\d+\b")
 _START_WORKFLOW = re.compile(r"Start workflow (\w+):(.*)", re.S)
 _CALL = re.compile(r"\bcall (\w+) (\{.*\})", re.S)
+# Several calls in one step: `make these calls [{"tool": ..., "arguments": {...}}, ...]`.
+_CALLS = re.compile(r"\bmake these calls (\[.*\])", re.S)
 _GUESS = re.compile(r"\bguess (\w+) (\{.*\})", re.S)
 # Memory extraction: "My <key> is <value>" is a fact, "I prefer <value>" a preference, "maybe my <key> is
 # <value>" a guess below the confidence floor. The scripted model answers the extractor's schema with them.
@@ -232,6 +234,8 @@ def scripted(messages: list[Json], tools: list[Json]) -> Answer:
     # operation by name without a provider.
     if (call := _CALL.search(text)) and call.group(1) in offered:
         return Reply(tool_calls=[ToolCall(call.group(1), json.loads(call.group(2)))])
+    if calls := _CALLS.search(text):
+        return Reply(tool_calls=[ToolCall(c["tool"], c["arguments"]) for c in json.loads(calls.group(1))])
     # "guess <tool> <json>" calls it though the turn did not offer it, as a real model sometimes does.
     if guess := _GUESS.search(text):
         return Reply(tool_calls=[ToolCall(guess.group(1), json.loads(guess.group(2)))])

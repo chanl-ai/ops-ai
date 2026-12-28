@@ -20,6 +20,7 @@ from typing import Any, Literal, cast
 from pydantic import ConfigDict, TypeAdapter
 
 from ops_access import can
+from ops_agent_kernel import plan as planner
 from ops_agent_kernel.ask import NAME as ASK_TOOL
 from ops_agent_kernel.plan import NAME as PLAN_TOOL
 from ops_agent_kernel.search import NAME as SEARCH_TOOL
@@ -73,10 +74,11 @@ from ops_contracts.errors import run_error
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, SkillRunState, hands_to_agent
 from ops_metering import Totals
 from ops_service_kit.errors import Forbidden
-from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import now_iso
 from ops_service_kit.narrow import json_list, json_object
 
+from ..activities.gateway import asks_person
 from ..store.chat_list import ChatListQuery, unsummarised_rows
 from ..store.chat_search import index_thread, indexed_ids, matching_threads
 from ..store.events import EventLog, EventOut
@@ -162,6 +164,23 @@ PLAN_STATUS: dict[str, Literal["pending", "doing", "done", "skipped"]] = {
     "done": "done",
     "skipped": "skipped",
 }
+
+
+def _asked_app(m: MessageDraft) -> str | None:
+    """The app a card of this message asks the person for an account of: the last one, None when no call asked."""
+    return next((c.server for c in reversed(m.tool_calls or []) if asks_person(c.output)), None)
+
+
+def _decided(step: Json, state: ApprovalState, decider: Json) -> Json:
+    """A drawn plan step once its approval stands at `state`: with who decides it while it waits, else with how it was
+    decided."""
+    if step.get(planner.ROW_WAITS) != planner.APPROVAL:
+        return step
+    if state == "approved":
+        return planner.waited_row(step, planner.SHOWN["done"], planner.APPROVED)
+    if state == "rejected":
+        return planner.waited_row(step, planner.SHOWN["blocked"], planner.NOT_APPROVED)
+    return {**step, planner.ROW_DECIDER: decider}
 
 
 @dataclass
@@ -310,6 +329,27 @@ class AssistantBuilder:
             else str(p.get("reviewers") or (tpl.reviewers if tpl else "") or "a reviewer"),
         )
 
+    def _plan_waits(self, interrupt: Json, widget: ApprovalWidget) -> list[ChatStreamEvent]:
+        """The plan's waiting step with who decides it (plan_waits words it for each reader), or how it was decided:
+        the reply the decision resumed goes on in a message of its own."""
+        p = json_object(interrupt.get("payload"))
+        definition = self.catalog.tool(str(p.get("tool")))
+        # As hitl_facade.check_thread_decider checks: the asker alone, else a reviewer of the conversation's team. A
+        # role or a helper's own reviewers narrow it, and the row then names nobody.
+        decider: Json = {}
+        if p.get("ask_first"):
+            decider = {"asker": True}
+        elif not p.get("reviewer_role") and not p.get("nested"):
+            card = p.get("reviewers") or (definition.approval.reviewers if definition and definition.approval else "")
+            decider = {"team": str(card or "")}
+        drawn: list[ChatStreamEvent] = []
+        for part in [x for x in self.message.parts or [] if x.id == PLAN_PART]:
+            rows: JsonList = [_decided(json_object(s), widget.state, decider) for s in json_list(part.data)]
+            redrawn = part.model_copy(update={"data": cast(JsonValue, rows)})
+            self.message.parts = [redrawn if x.id == part.id else x for x in self.message.parts or []]
+            drawn.append(PartEvent(part=redrawn))
+        return drawn
+
     def apply(self, type_: str | None, data: Any, at: str | None = None) -> list[ChatStreamEvent]:
         m = self.message
         if at:
@@ -360,7 +400,10 @@ class AssistantBuilder:
                         # The plan is one part a turn, above the answer, that each plan call redraws.
                         planned = call.name == PLAN_TOOL
                         pid = PLAN_PART if planned else f"wp_{call.id}"
-                        part = WidgetPart.model_validate({**json_object(json_object(view)["part"]), "id": pid})
+                        shape = json_object(json_object(view)["part"])
+                        part = WidgetPart.model_validate(
+                            {**(planner.drawn_now(shape, _asked_app(m)) if planned else shape), "id": pid}
+                        )
                         self.presented.add(part.id)
                         kept = [p for p in m.parts or [] if p.id != part.id]
                         if planned:
@@ -522,7 +565,7 @@ class AssistantBuilder:
             case "waiting_review":
                 widget = self._approval(json_object(data))
                 m.widgets = [*(m.widgets or []), widget]
-                out = [WidgetEvent(widget=widget)]
+                out = [WidgetEvent(widget=widget), *self._plan_waits(json_object(data), widget)]
                 if widget.state in ("approved", "rejected"):
                     # Decided: the held call ran (or was refused) in the reply the decision resumed.
                     ran: Literal["success", "failed"] = "success" if widget.state == "approved" else "failed"
