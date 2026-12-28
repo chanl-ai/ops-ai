@@ -51,18 +51,6 @@ export interface IngestSettings {
   approval: IngestApproval;
 }
 
-/** A seeded document the split preview can run on. */
-export interface SampleDocument {
-  id: string;
-  title: string;
-  sourceName: string;
-  format: 'policy' | 'table' | 'article' | 'email' | 'faq';
-  version?: string;
-  effectiveDate?: string;
-  /** Column names when the sample is a table. */
-  columns?: string[];
-}
-
 export interface PreviewChunk {
   index: number;
   kind: 'chunk' | 'row' | 'parent';
@@ -88,23 +76,6 @@ export interface SplitCounts {
   modelCalls: number;
   /** Characters of HTML and boilerplate `clean` removed. */
   removedChars: number;
-}
-
-export interface SplitPreview {
-  sampleId: string;
-  title: string;
-  strategies: IngestStrategy[];
-  chunks: PreviewChunk[];
-  counts: SplitCounts;
-  /** Why a step was skipped or what it changed, in product language. */
-  notes: string[];
-}
-
-export interface SplitPreviewInput {
-  sampleId: string;
-  ingest: IngestSettings;
-  parsing: { ocr: boolean; tables: boolean; vision: boolean };
-  metadataMapping?: { key: string; from: string }[];
 }
 
 export type VersionStatus = 'current' | 'superseded' | 'scheduled';

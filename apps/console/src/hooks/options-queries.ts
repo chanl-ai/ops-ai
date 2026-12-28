@@ -31,6 +31,15 @@ export const kbDocumentOptions = (kbId: string): OptionSource => ({
     return { data: res.data.map((d) => ({ id: d.id, label: d.title, hint: d.sourceName })), nextCursor: res.pagination.hasNext ? String(page + 1) : null };
   },
 });
+/** A source's documents that are in search, by title; a page number is the cursor. */
+export const sourceDocumentOptions = (sourceId: string): OptionSource => ({
+  key: `source-document-options:${sourceId}`,
+  fetch: async ({ search, cursor, limit = 25 }) => {
+    const page = Number(cursor ?? 1);
+    const res = await api.knowledge.sources.items(sourceId, { page, pageSize: limit, search: search || undefined, filters: { status: ['indexed'] } });
+    return { data: res.data.map((d) => ({ id: d.id, label: d.title })), nextCursor: res.pagination.hasNext ? String(page + 1) : null };
+  },
+});
 export const toolOptions: OptionSource<ToolOptionsPage> = { key: 'tool-options', fetch: (p) => api.agents.toolOptions(p) };
 /** An MCP link's picker: the team's tools and published workflows, no agents. */
 export const linkToolOptions: OptionSource<ToolOptionsPage> = { key: 'link-tool-options', fetch: (p) => api.agents.toolOptions({ ...p, agents: false }) };

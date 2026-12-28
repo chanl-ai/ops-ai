@@ -1,7 +1,7 @@
 'use client';
 
 import * as React from 'react';
-import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { Eye, Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { RebuildNotice } from '@/app/data/sources/_parts/rebuild-notice';
@@ -11,6 +11,7 @@ import { PageSaveActions } from '@/components/shared/page-save-actions';
 import { MetadataMappingEditor } from '@/components/sources/metadata-mapping-editor';
 import { PRESET_LABEL } from '@/components/sources/ingest-meta';
 import { SchedulePicker } from '@/components/sources/schedule-picker';
+import { SettingsPreviewSheet } from '@/components/sources/settings-preview-sheet';
 import { changedValues, valueErrors } from '@/components/sources/source-values';
 import { SourceValuesForm } from '@/components/sources/source-values-form';
 import { DangerZone } from '@/components/shared/danger-zone';
@@ -22,6 +23,7 @@ import { SettingsSection } from '@/components/shared/settings-section';
 import { NumberBox } from '@/components/shared/number-box';
 import { TagInput } from '@/components/shared/tag-input';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { heldShare } from '@/components/shared/typed-share';
 import { Input } from '@/components/ui/input';
@@ -32,7 +34,7 @@ import { useModelAliases } from '@/hooks/queries';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
 import { count, dateTime, plural, relativeTime } from '@/lib/format';
 import { SYNC_RULES, setBy, TABLE_ROWS } from '@/lib/knowledge-words';
-import type { CleaningSettings, OcrMode, Rule, Sensitivity, SourceDetail, SourcePatch, SyncRun } from '@/lib/types/knowledge';
+import type { CleaningSettings, OcrMode, Rule, Sensitivity, SettingsTried, SourceDetail, SourcePatch, SyncRun } from '@/lib/types/knowledge';
 import type { IngestSettings, IngestStrategy } from '@/lib/types/knowledge-ingest';
 
 type Draft = Required<Pick<SourcePatch, 'name' | 'collection' | 'sensitivity' | 'tags' | 'parsing' | 'cleaning' | 'ingest' | 'rules' | 'metadataMapping' | 'schedule' | 'aiCeiling'>> & { values: Record<string, unknown> };
@@ -91,13 +93,19 @@ function splitError(i: IngestSettings) {
   return {};
 }
 
-function SwitchRow({ id, label, hint, checked, onChange, children }: { id: string; label: string; hint: string; checked: boolean; onChange: (v: boolean) => void; children?: React.ReactNode }) {
+/** Beside a setting that a preview tries and that is not saved yet. */
+const CHANGED = <Badge variant="secondary">Changed</Badge>;
+
+function SwitchRow({ id, label, hint, checked, changed, onChange, children }: { id: string; label: string; hint: string; checked: boolean; changed?: boolean; onChange: (v: boolean) => void; children?: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-4">
       <div className="min-w-0">
-        <label htmlFor={id} className="text-sm font-medium">
-          {label}
-        </label>
+        <div className="flex flex-wrap items-center gap-2">
+          <label htmlFor={id} className="text-sm font-medium">
+            {label}
+          </label>
+          {changed && CHANGED}
+        </div>
         <p className="text-xs text-muted-foreground">{hint}</p>
         {children}
       </div>
@@ -121,9 +129,11 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   const [edits, setEdits] = React.useState<Partial<Draft>>({});
   const d: Draft = React.useMemo(() => ({ ...saved, ...edits, ingest: { ...(edits.ingest ?? saved.ingest), approval: saved.ingest.approval } }), [saved, edits]);
   const [rebuild, setRebuild] = React.useState<{ run: SyncRun; reads: boolean } | null>(null);
+  const [previewing, setPreviewing] = React.useState(false);
   React.useEffect(() => {
     setEdits({});
     setRebuild(null);
+    setPreviewing(false);
   }, [source.id]);
 
   const cfg = 'plugin' in source.config ? source.config : null;
@@ -197,12 +207,20 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
   // Chunks and the AI steps are stored together, so a change is told apart by the keys and steps each group draws.
   const aiPart = ({ strategies, model, questionsPerSection }: IngestSettings) => [AI_STEPS.map((s) => strategies.includes(s.value)), model, questionsPerSection];
   const splitPart = ({ strategies, size, overlap, childSize }: IngestSettings) => [strategies.filter((s) => !AI_STEPS.some((a) => a.value === s)).sort(), size, overlap, childSize];
+  // What a preview can show: how the text is cleaned and split. Which copy of a duplicate is searched changes neither.
+  const cleaned = (k: 'furniture' | 'mainContent' | 'siteRepeats') => d.cleaning[k] !== saved.cleaning[k];
+  const stepChanged = (step: IngestStrategy) => has(step) !== saved.ingest.strategies.includes(step);
+  const sized = (k: 'size' | 'overlap' | 'childSize') => d.ingest[k] !== saved.ingest[k];
+  const splits = !same(splitPart(d.ingest), splitPart(saved.ingest));
+  const cleans = cleaned('furniture') || cleaned('mainContent') || cleaned('siteRepeats');
+  const { approval: _saved, ...split } = d.ingest;
+  const tried = { ...(cleans && { cleaning: d.cleaning }), ...(splits && { ingest: split }) } as SettingsTried;
   const edited = (...keys: (keyof Draft)[]) => keys.some((k) => changed.includes(k));
   const groups = [
     { id: 'settings-source', title: 'Source', unsaved: edited('name', 'collection', 'sensitivity', 'tags'), invalid: !!nameError },
     { id: 'settings-reading', title: 'Reading', unsaved: edited('parsing') },
     { id: 'settings-cleaning', title: 'Cleaning', unsaved: edited('cleaning') },
-    { id: 'settings-splitting', title: 'Splitting', unsaved: !same(splitPart(d.ingest), splitPart(saved.ingest)), invalid: Object.values(sizeErrors).some(Boolean) },
+    { id: 'settings-splitting', title: 'Splitting', unsaved: splits, invalid: Object.values(sizeErrors).some(Boolean) },
     { id: 'settings-questions', title: 'Questions and FAQs', unsaved: edited('aiCeiling') || !same(aiPart(d.ingest), aiPart(saved.ingest)), invalid: !!spendError },
     { id: 'settings-rules', title: 'Rules and metadata', unsaved: edited('rules', 'metadataMapping', 'values'), invalid: Object.keys(valuesErrors).length > 0 },
     { id: 'settings-schedule', title: 'Schedule', unsaved: edited('schedule') },
@@ -269,9 +287,9 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
 
           <SettingsSection id="settings-cleaning" title="Cleaning" description="What is removed between reading and splitting">
             <div className="flex flex-col gap-4">
-              <SwitchRow id="set-furniture" label="Remove page furniture" hint="Menus, footers, cookie banners and other blocks the reading marked." checked={d.cleaning.furniture} onChange={(v) => setCleaning({ furniture: v })} />
-              <SwitchRow id="set-main" label="Main content only" hint="Keeps the page’s main article when it has one." checked={d.cleaning.mainContent} onChange={(v) => setCleaning({ mainContent: v })} />
-              {web && <SwitchRow id="set-repeats" label="Lines repeated across the site" hint="Drops a line found on more than half of this source’s pages." checked={d.cleaning.siteRepeats} onChange={(v) => setCleaning({ siteRepeats: v })} />}
+              <SwitchRow id="set-furniture" label="Remove page furniture" hint="Menus, footers, cookie banners and other blocks the reading marked." checked={d.cleaning.furniture} changed={cleaned('furniture')} onChange={(v) => setCleaning({ furniture: v })} />
+              <SwitchRow id="set-main" label="Main content only" hint="Keeps the page’s main article when it has one." checked={d.cleaning.mainContent} changed={cleaned('mainContent')} onChange={(v) => setCleaning({ mainContent: v })} />
+              {web && <SwitchRow id="set-repeats" label="Lines repeated across the site" hint="Drops a line found on more than half of this source’s pages." checked={d.cleaning.siteRepeats} changed={cleaned('siteRepeats')} onChange={(v) => setCleaning({ siteRepeats: v })} />}
               <FormField id="set-dupes" label="Duplicates" hint="An item with the same cleaned text as another in a knowledge base this source feeds.">
                 <Select value={d.cleaning.duplicates} onValueChange={(v) => setCleaning({ duplicates: v as CleaningSettings['duplicates'] })}>
                   <SelectTrigger id="set-dupes" className="w-64 bg-background">
@@ -288,7 +306,7 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
 
           <SettingsSection id="settings-splitting" title="Splitting" description={`How items become chunks. Preset: ${PRESET_LABEL[saved.ingest.preset] ?? saved.ingest.preset}.`}>
             <div className="flex flex-col gap-4">
-              <FormField id="set-split" label="Split" hint={SPLITTERS.find((x) => x.value === splitter)?.hint}>
+              <FormField id="set-split" label="Split" action={(stepChanged('structure') || stepChanged('fixed')) && CHANGED} hint={SPLITTERS.find((x) => x.value === splitter)?.hint}>
                 <Select value={splitter} onValueChange={(v) => setSplitter(v as IngestStrategy)}>
                   <SelectTrigger id="set-split" className="w-48 bg-background">
                     <SelectValue placeholder="Choose" />
@@ -303,19 +321,19 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
                 </Select>
               </FormField>
               <div className="grid gap-4 sm:grid-cols-2">
-                <FormField id="set-size" label="Chunk size (tokens)" hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={sizeErrors.size}>
+                <FormField id="set-size" label="Chunk size (tokens)" action={sized('size') && CHANGED} hint={`${MIN_SIZE} to ${count(MAX_SIZE)}.`} error={sizeErrors.size}>
                   <NumberBox id="set-size" className="w-32 bg-background tabular-nums" value={d.ingest.size} held={heldShare} aria-invalid={!!sizeErrors.size} onChange={(size) => setIngest({ size })} />
                 </FormField>
-                <FormField id="set-overlap" label="Overlap (tokens)" hint="Smaller than the chunk size." error={sizeErrors.overlap}>
+                <FormField id="set-overlap" label="Overlap (tokens)" action={sized('overlap') && CHANGED} hint="Smaller than the chunk size." error={sizeErrors.overlap}>
                   <NumberBox id="set-overlap" className="w-32 bg-background tabular-nums" value={d.ingest.overlap} held={heldShare} aria-invalid={!!sizeErrors.overlap} onChange={(overlap) => setIngest({ overlap })} />
                 </FormField>
               </div>
-              <SwitchRow id="set-headers" label="Context headers" hint="Each chunk starts with the document title and heading path." checked={has('context_headers')} onChange={(v) => toggle('context_headers', v)} />
-              <SwitchRow id="set-table-rows" label={TABLE_ROWS.label} hint={TABLE_ROWS.hint} checked={has('table_rows')} onChange={(v) => toggle('table_rows', v)} />
+              <SwitchRow id="set-headers" label="Context headers" hint="Each chunk starts with the document title and heading path." checked={has('context_headers')} changed={stepChanged('context_headers')} onChange={(v) => toggle('context_headers', v)} />
+              <SwitchRow id="set-table-rows" label={TABLE_ROWS.label} hint={TABLE_ROWS.hint} checked={has('table_rows')} changed={stepChanged('table_rows')} onChange={(v) => toggle('table_rows', v)} />
               {splitter !== 'fixed' && (
-                <SwitchRow id="set-parent" label="Parent and child" hint="Small child chunks are searched; a match returns and cites the whole parent chunk." checked={has('parent_child')} onChange={(v) => toggle('parent_child', v)}>
+                <SwitchRow id="set-parent" label="Parent and child" hint="Small child chunks are searched; a match returns and cites the whole parent chunk." checked={has('parent_child')} changed={stepChanged('parent_child')} onChange={(v) => toggle('parent_child', v)}>
                   {has('parent_child') && (
-                    <FormField id="set-child" label="Child size (tokens)" error={sizeErrors.childSize} className="mt-2">
+                    <FormField id="set-child" label="Child size (tokens)" action={sized('childSize') && CHANGED} error={sizeErrors.childSize} className="mt-2">
                       <NumberBox id="set-child" className="w-32 bg-background tabular-nums" value={d.ingest.childSize} held={heldShare} aria-invalid={!!sizeErrors.childSize} onChange={(childSize) => setIngest({ childSize })} />
                     </FormField>
                   )}
@@ -470,7 +488,22 @@ export function SourceSettingsTab({ source, onDelete }: { source: SourceDetail; 
         <DangerZone items={[{ title: 'Delete this source', description: `Removes ${plural(source.itemCount, 'item')}, the sync history and their chunks from every knowledge base that reads it.`, action: 'Delete source', onClick: onDelete, destructive: true }]} />
       </SettingsNavLayout>
 
-      <PageSaveActions dirty={dirty} saving={update.isPending} invalid={invalid} form="source-settings-form" onDiscard={discard} testId="save-source-settings" />
+      <PageSaveActions
+        dirty={dirty}
+        saving={update.isPending}
+        invalid={invalid}
+        form="source-settings-form"
+        onDiscard={discard}
+        extra={
+          (cleans || splits) && (
+            <Button type="button" variant="outline" size="sm" disabled={update.isPending || Object.values(sizeErrors).some(Boolean)} onClick={() => setPreviewing(true)} data-testid="preview-source-settings">
+              <Eye className="size-3.5" /> Preview
+            </Button>
+          )
+        }
+        testId="save-source-settings"
+      />
+      <SettingsPreviewSheet sourceId={source.id} tried={tried} open={previewing} onOpenChange={setPreviewing} />
     </div>
   );
 }

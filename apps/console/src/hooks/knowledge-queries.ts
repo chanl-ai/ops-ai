@@ -16,6 +16,7 @@ import type {
   RunFilters,
   SourceFilters,
   ScopesInput,
+  SettingsTried,
   SourceInput,
   SourcePatch,
   SyncOptions,
@@ -44,7 +45,8 @@ export const kk = {
   aiEstimate: (id: string) => ['knowledge', 'source', id, 'ai-estimate'] as const,
   item: (id: string) => ['knowledge', 'item', id] as const,
   itemCard: (id: string) => ['knowledge', 'item', id, 'card'] as const,
-  itemText: (id: string, page?: number) => ['knowledge', 'item', id, 'text', page ?? 1] as const,
+  itemText: (id: string, page?: number, removed?: boolean) => ['knowledge', 'item', id, 'text', page ?? 1, !!removed] as const,
+  settingsPreview: (id: string, itemId: string, tried: SettingsTried, page: number) => ['knowledge', 'source', id, 'settings-preview', itemId, tried, page] as const,
   lookups: ['knowledge', 'lookups'] as const,
   sourceKinds: ['knowledge', 'source-kinds'] as const,
 };
@@ -115,13 +117,22 @@ export const useItemCard = (id: string) =>
   useTeamQuery({ queryKey: kk.itemCard(id), queryFn: () => sdk((ops) => ops.raw.kb.items_get_card({ path: { item_id: id } })), enabled: !!id });
 /** What was read from an item's file, by section with page places, for the document view; asked again while the file is still being read. */
 /** One page of what was read from the item's file; the page before stays shown while the next loads. */
-export const useItemText = (id: string, page = 1, enabled = true) =>
+export const useItemText = (id: string, page = 1, enabled = true, removed = false) =>
   useTeamQuery({
-    queryKey: kk.itemText(id, page),
-    queryFn: () => sdk((ops) => ops.raw.kb.items_get_text({ path: { item_id: id }, query: { page } })),
+    queryKey: kk.itemText(id, page, removed),
+    queryFn: () => sdk((ops) => ops.raw.kb.items_get_text({ path: { item_id: id }, query: { page, removed: removed || undefined } })),
     placeholderData: keepPreviousData,
     enabled: !!id && enabled,
     refetchInterval: (q) => pollWhile(q.state.data?.status === 'reading'),
+  });
+/** One of the source's documents under the settings `tried`, beside how it is now. Turning its pages keeps the page before on screen. */
+export const useSettingsPreview = (id: string, itemId: string, tried: SettingsTried, page: number) =>
+  useTeamQuery({
+    queryKey: kk.settingsPreview(id, itemId, tried, page),
+    queryFn: () => sdk((ops) => ops.raw.kb.sources_preview_split({ path: { source_id: id }, body: { itemId, page, ...tried } })),
+    placeholderData: (before, asked) => (asked?.queryKey[4] === itemId ? before : undefined),
+    enabled: !!itemId,
+    retry: false,
   });
 export const useSourceKinds = (enabled = true) => useTeamQuery({ queryKey: kk.sourceKinds, queryFn: api.knowledge.sourceKinds, enabled, staleTime: 60_000 });
 /** What a website or app source with `config` would take in, before it exists; asked only while the settings are valid. */

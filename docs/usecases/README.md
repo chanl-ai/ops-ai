@@ -512,7 +512,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1014 | agents-service | Chat gives the conversation the screen, on a laptop and on a phone | ui | draft |
 | uc-agents-8 | agents-service | An agent names its owner, sponsor and data class, and a team can require an owner to publish | api, ui | draft |
 | uc-1401 | kb-service | Set how a search chooses chunks and says nothing answers | api, sdk, cli | current |
-| uc-1402 | kb-service | Try a source's settings on one document before saving | api, sdk | current |
+| uc-1402 | kb-service | Try a source's settings on one document before saving | api, sdk, ui | current |
 | uc-1320 | documents-service | A masking team never reads a real number from a document | api, ui | current |
 | uc-1015 | agents-service | A builder works on an agent's page with its limits and accounts | ui | current |
 | uc-1016 | agents-service | A builder opens every step type and reads only plain words | ui | current |

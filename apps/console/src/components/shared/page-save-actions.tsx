@@ -25,6 +25,7 @@ export function PageSaveActions({
   label = 'Save',
   form,
   save,
+  extra,
   testId,
   status,
 }: {
@@ -37,6 +38,8 @@ export function PageSaveActions({
   /** The id of the form whose submit this is, for a form that saves on submit. */
   form?: string;
   save?: React.ReactNode;
+  /** An action on the unsaved values, such as a preview, drawn between Discard and Save. */
+  extra?: React.ReactNode;
   testId?: string;
   /** Shows the page's SaveState before the buttons; a form that saves on a button press passes one too. */
   status?: SaveStatus;
@@ -50,6 +53,7 @@ export function PageSaveActions({
           <RotateCcw className="size-3.5" /> Discard
         </Button>
       )}
+      {extra}
       {save ?? (
         <LoadingButton type={form ? 'submit' : 'button'} form={form} size="sm" isLoading={saving} disabled={!dirty || invalid} onClick={form ? undefined : onSave} data-testid={testId}>
           {label}

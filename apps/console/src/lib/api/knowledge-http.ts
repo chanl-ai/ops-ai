@@ -54,8 +54,6 @@ export function createKnowledgeHttp(get: Get, send: Send, qs: (p: ListParams) =>
       preview: (config, reader) => send('POST', '/sources/preview', { config, reader }),
       scopes: (input) => send('POST', '/sources/scopes', input),
       previewHeld: (i) => send('POST', '/sources/preview-held', i),
-      samples: (sourceId) => get(`/ingest/samples${sourceId ? `?sourceId=${sourceId}` : ''}`),
-      previewSplit: (i) => send('POST', '/ingest/preview-split', i),
       aiEstimate: (id) => get(`/sources/${id}/ai-estimate`),
       decideAiSteps: (id, decision) => send('POST', `/sources/${id}/ai-approval`, { decision }),
       bulkSync: (ids) => send('POST', '/sources/bulk-sync', { ids }),

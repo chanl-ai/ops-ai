@@ -417,7 +417,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1014 | agents-service | A person reads more of a chat at once, and on a phone finds its controls in the more menu | ui | `agents-service/chat-gives-the-conversation-the-screen.md` |
 | uc-agents-8 | agents-service | An agent names its owner | api, ui | `agents-service/an-agent-names-its-owner.md` |
 | uc-1401 | kb-service | Choose chunks, and say when nothing answers | api, sdk, cli | `kb-service/set-how-a-search-chooses-chunks.md` |
-| uc-1402 | kb-service | Try settings on one document | api, sdk | `kb-service/try-source-settings-on-one-document.md` |
+| uc-1402 | kb-service | Try settings on one document | api, sdk, ui | `kb-service/try-source-settings-on-one-document.md` |
 | uc-1320 | documents-service | A masking team never reads a real number from a document | api, ui | `files-and-documents/a-masking-team-never-reads-a-real-number.md` |
 | uc-1015 | agents-service | A builder works on an agent's page with its limits and accounts | ui | `agents-service/a-builder-works-on-an-agent.md` |
 | uc-1016 | agents-service | A builder opens every step type and reads only plain words | ui | `agents-service/a-builder-opens-every-step-type.md` |

@@ -5,9 +5,33 @@ import { Info, Sparkles } from 'lucide-react';
 
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import type { ViewerBox } from '@/components/shared/document-viewer';
+import { plural } from '@/lib/format';
 import type { ItemText, ItemTextBlock } from '@/lib/types/knowledge';
 import { cn } from '@/lib/utils';
+
+/** Why cleaning removes a part of the text, in words. */
+const RULE_LABEL: Record<NonNullable<ItemTextBlock['rule']>, string> = {
+  furniture: 'Page furniture',
+  outside_main: 'Outside the main content',
+  repeated_line: 'Repeated across the site',
+  boilerplate: 'Boilerplate line',
+};
+
+/** Shows what cleaning removed from the text below it; absent when it removed nothing. */
+export function RemovedTextSwitch({ text, shown, onShown }: { text: ItemText; shown: boolean; onShown: (shown: boolean) => void }) {
+  const id = React.useId();
+  if (!text.removedCount) return null;
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <Switch id={id} checked={shown} onCheckedChange={onShown} data-testid="show-removed-text" />
+      <label htmlFor={id} className="font-medium">
+        Show removed text <span className="font-normal text-muted-foreground tabular-nums">{plural(text.removedCount, 'part')}</span>
+      </label>
+    </div>
+  );
+}
 
 /** A paragraph's opening words, for naming its highlight to a screen reader. */
 function opening(text: string): string {
@@ -57,7 +81,7 @@ function ReadTable({ text }: { text: string }) {
   );
 }
 
-export function DocumentText({ text, selected, lit = [], onSelect, drawn = true }: { text: ItemText; selected: string | null; /** Paragraphs highlighted beside the selected one: the rest of a chunk. */ lit?: string[]; onSelect: (block: ItemTextBlock) => void; drawn?: boolean }) {
+export function DocumentText({ text, selected, lit = [], onSelect, drawn = true }: { text: ItemText; selected: string | null; /** Paragraphs highlighted beside the selected one: the rest of a chunk. */ lit?: string[]; onSelect?: (block: ItemTextBlock) => void; drawn?: boolean }) {
   const holder = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!selected) return;
@@ -87,6 +111,18 @@ export function DocumentText({ text, selected, lit = [], onSelect, drawn = true 
             )}
           </div>
           {s.blocks.map((b) => {
+            if (b.removed)
+              return (
+                <div key={b.id} className="flex flex-wrap items-start gap-x-3 gap-y-1 rounded-md border border-dashed bg-muted/40 px-3 py-2" data-testid="removed-text">
+                  <del className="min-w-0 flex-1 text-sm wrap-break-word whitespace-pre-line text-muted-foreground">{b.text}</del>
+                  {b.rule && (
+                    <Badge variant="outline" className="font-normal">
+                      {RULE_LABEL[b.rule]}
+                      {b.added ? ' · new' : ''}
+                    </Badge>
+                  )}
+                </div>
+              );
             const on = selected === b.id || lit.includes(b.id);
             const inner = (
               <>
@@ -100,7 +136,7 @@ export function DocumentText({ text, selected, lit = [], onSelect, drawn = true 
             );
             const shape = cn('rounded-md px-2 py-1 text-left text-sm whitespace-pre-line', b.kind === 'table' && 'w-full');
             // A paragraph with no place on a page has nothing to highlight, so it is plain text and not a button.
-            if (b.boxes.length === 0)
+            if (b.boxes.length === 0 || !onSelect)
               return (
                 <div key={b.id} data-block={b.id} data-selected={on} className={cn(shape, on && 'bg-primary/10 ring-1 ring-primary/40')}>
                   {inner}

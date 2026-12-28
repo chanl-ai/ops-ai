@@ -24,7 +24,7 @@ import { DocumentTrustActions } from '@/components/knowledge/document-trust';
 import { FileDownloadButton } from '@/components/files/file-actions';
 import { FileViewer } from '@/components/files/file-viewer';
 import { READ_BY } from '@/components/knowledge/document-sheet';
-import { blockById, DocumentText, textBoxes } from '@/components/knowledge/document-text';
+import { blockById, DocumentText, RemovedTextSwitch, textBoxes } from '@/components/knowledge/document-text';
 import { MimeIcon } from '@/components/knowledge/knowledge-meta';
 import { PageStepper } from '@/components/knowledge/page-stepper';
 import { useFile } from '@/hooks/file-queries';
@@ -73,7 +73,8 @@ export default function KnowledgeDocumentPage() {
     [pathname, router],
   );
   // The text is asked for only once the item answers, so a document the person cannot see makes one request, not two.
-  const text = useItemText(itemId, page, !!item.data);
+  const [removed, setRemoved] = React.useState(false);
+  const text = useItemText(itemId, page, !!item.data, removed);
   // The words to find on the page: a claim's quote, held by one paragraph, or a passage, which shares a run of words with it.
   const [wanted, setWanted] = React.useState<{ words: string; passage?: boolean } | null>(null);
   const [selected, setSelected] = React.useState<string | null>(null);
@@ -81,14 +82,14 @@ export default function KnowledgeDocumentPage() {
   const [cited, setCited] = React.useState<{ itemId: string; words: string; page: number; pageEnd: number } | null>(null);
   const chunk = cited?.itemId === itemId && page >= cited.page && page <= cited.pageEnd ? cited : null;
   const lit = React.useMemo(
-    () => (chunk && text.data && !text.isPlaceholderData ? documentCore.passageBlocks(text.data.sections.flatMap((s) => s.blocks), chunk.words) : []),
+    () => (chunk && text.data && !text.isPlaceholderData ? documentCore.passageBlocks(text.data.sections.flatMap((s) => s.blocks.filter((b) => !b.removed)), chunk.words) : []),
     [chunk, text.data, text.isPlaceholderData],
   );
   React.useEffect(() => {
     // Select the paragraph once the page it is on has been read (not the page before it).
     const data = text.data;
     if (!wanted || !data) return;
-    const blocks = data.sections.flatMap((sec) => sec.blocks);
+    const blocks = data.sections.flatMap((sec) => sec.blocks.filter((b) => !b.removed));
     const target = wanted.passage ? documentCore.passageTarget(blocks, wanted.words, text.isPlaceholderData) : documentCore.claimTarget(blocks, wanted.words, text.isPlaceholderData);
     if (target.state === 'wait') return;
     if (target.id) setSelected(target.id);
@@ -216,6 +217,7 @@ export default function KnowledgeDocumentPage() {
                   )}
                 </div>
               )}
+              <RemovedTextSwitch text={t} shown={removed} onShown={setRemoved} />
               <DocumentText text={t} selected={selected} lit={lit} onSelect={choose} drawn={drawn} />
             </div>
           )

@@ -26,7 +26,7 @@ import { bulk, id, list, notFound, respond } from '../runtime';
 import { guardTeam, inTeam } from '../teams';
 import { itemDetail } from './detail';
 import { FILE_SOURCE_PRESET, FILE_SOURCE_STEPS } from './file-source-defaults';
-import { aiApproved, aiSteps, applyMapping, chunkCountFor, DEFAULT_INGEST_MODEL, govern, listSamples, previewSplit, settingsDigest, snakeKey, validateIngest } from './ingest';
+import { aiApproved, aiSteps, applyMapping, chunkCountFor, DEFAULT_INGEST_MODEL, govern, settingsDigest, snakeKey, validateIngest } from './ingest';
 
 /** What a new mock source splits with when the request names no ingest settings, as kb-service's file default. */
 const MOCK_INGEST: IngestSettings = { preset: FILE_SOURCE_PRESET, strategies: [...FILE_SOURCE_STEPS], size: 400, overlap: 40, childSize: 120, questionsPerSection: 3, columns: [], model: DEFAULT_INGEST_MODEL, approval: { status: 'not_needed', approvedSteps: [] } };
@@ -764,8 +764,6 @@ export function createKnowledgeMock(deps: { agentNames: (kbName: string) => stri
             });
           return { items: rows.length, byKb };
         }),
-      samples: (sid) => run(() => listSamples(sources, sid)),
-      previewSplit: (input) => run(() => previewSplit(input)),
       aiEstimate: (sid) =>
         run(() => {
           const s = sourceOr404(sid);

@@ -213,6 +213,11 @@ export type ItemCard = Reply<'items_get_card'>;
 export type ItemFlag = NonNullable<Reply<'items_get'>['openFlags']>[number];
 export type ItemText = Reply<'items_get_text'>;
 export type ItemTextBlock = ItemText['sections'][number]['blocks'][number];
+/** One document split as its source is saved and with the settings tried. */
+export type SettingsPreview = Reply<'sources_preview_split'>;
+export type PreviewedChunk = SettingsPreview['then']['chunks'][number];
+/** The cleaning and split settings a preview tries over the saved ones. */
+export type SettingsTried = Pick<Body<'sources_preview_split'>, 'cleaning' | 'ingest'>;
 
 export type ItemWithDetail = Narrow<Reply<'items_get'>, ItemNarrow & { sourceType: SourceType; detail: ItemDetail; reading?: ItemReading | null; settingsUsed?: ItemSettingsUsed | null }> & ItemViewOnly;
 

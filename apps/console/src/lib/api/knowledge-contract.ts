@@ -40,7 +40,6 @@ import type {
   WrittenItem,
   WrittenItemInput,
 } from '@/lib/types/knowledge';
-import type { SampleDocument, SplitPreview, SplitPreviewInput } from '@/lib/types/knowledge-ingest';
 import type { ListParams, ListResult, OptionsPage, OptionsParams } from '@/lib/types/query';
 
 /** Data Hub knowledge: knowledge bases, the sources that feed them, and the items sources produce. */
@@ -102,10 +101,6 @@ export interface KnowledgeApi {
     scopes(input: ScopesInput): Promise<{ scopes: ScopeOption[]; nextCursor?: string }>;
     /** Required metadata of the chosen knowledge bases, and how many previewed items each would hold for it. */
     previewHeld(input: HeldPreviewInput): Promise<HeldPreview>;
-    /** Seeded documents a split preview can run on; a source's own documents first when `sourceId` is given. */
-    samples(sourceId?: string): Promise<SampleDocument[]>;
-    /** Splits one sample document with the given settings, without saving anything. */
-    previewSplit(input: SplitPreviewInput): Promise<SplitPreview>;
     /** What the source's AI steps would cost, from a split of up to 20 of its items with no model called. */
     aiEstimate(id: string): Promise<AiEstimate>;
     /** The knowledge owner approves the AI steps as now chosen, or takes the approval back. */
