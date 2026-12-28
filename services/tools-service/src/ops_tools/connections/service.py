@@ -41,7 +41,7 @@ from ..auth.assertion import SigningError, key_matches, read_certificate
 from ..auth.discovery import Discovery
 from ..auth.kinds import BY_ID, CERTIFICATE, Kind, kind_of, views
 from ..auth.pkce import challenge, verifier
-from ..auth.tokens import SIGNED_IN_AS, ClientProof, Tokens, account_of, person_named
+from ..auth.tokens import SIGNED_IN_AS, WRONG_SECRET, ClientProof, Tokens, account_of, ends_sign_in, person_named
 from ..egress import EgressDenied, EgressPolicy, for_tenant
 from ..environments import TEST
 from ..executor import transport_failure
@@ -98,8 +98,6 @@ PluginSettings = Callable[[str, str], Awaitable[PluginAccountView]]
 # tenant, account, the system's error code and description -> what the plugin behind the account says of that refusal,
 # or None for an account no plugin serves or a code its plugin does not name.
 SignInErrors = Callable[[str, str, str, str | None], Awaitable[SignInError | None]]
-# The codes a token exchange answers when the client's secret is wrong: RFC 6749's, and GitHub's own.
-WRONG_SECRET = ("invalid_client", "incorrect_client_credentials")
 TOKEN_SETTINGS = (
     "tokenUrl", "clientId", "scopes", "audience", "resource", "authorizeUrl", "clientAuth", "signingCertificate",
     "subject", "scopeIn",
@@ -1188,7 +1186,7 @@ class ConnectionService:
         try:
             answer = await self._code_answer(who, taken, conn, code)
         except AuthFailed as e:
-            if e.provider_error is not None:
+            if e.provider_error is not None and ends_sign_in(e):
                 # The system refused the code (a wrong client secret, a code already spent): said as a refusal on the
                 # redirect is, by the same table.
                 refusal = (e.provider_error, e.provider_description)
@@ -1852,7 +1850,7 @@ class ConnectionService:
                 res = await self._probe(url, prepared, who.tenant_id, mcp=mcp)
         except AuthFailed as e:
             health |= {"status": "failed", "code": e.code, "message": str(e)}
-            refused_sign_in = e.side == "upstream"
+            refused_sign_in = ends_sign_in(e)
         except EgressDenied as e:
             health |= {"status": "failed", "code": "EGRESS_DENIED", "message": str(e)}
         except httpx.HTTPError as e:

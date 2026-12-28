@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from .failures import send_failure
 from .graph import GraphMailSource, GraphSender, GraphToken, message_key, parse_item, references
 from .imap import ImapMailSource, parse_message
 from .inbound import (
@@ -24,6 +25,7 @@ from .inbound import (
 from .outbound import (
     FolderSender,
     MailNotConfiguredError,
+    MailNotSentError,
     MailSender,
     MemorySender,
     OutboundAttachment,
@@ -48,6 +50,7 @@ __all__ = [
     "InboundAttachment",
     "InboundMessage",
     "MailNotConfiguredError",
+    "MailNotSentError",
     "MailSender",
     "MailSource",
     "MailboxNotConfiguredError",
@@ -64,5 +67,6 @@ __all__ = [
     "parse_item",
     "parse_message",
     "references",
+    "send_failure",
     "text_at",
 ]

@@ -10,11 +10,14 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_plugin_sdk.loader import Loaded
 from ops_service_kit.settings import Settings
+from ops_store import isolation
 from ops_tools.modules.seed import load
 from ops_tools.modules.service import ModuleService
 from ops_tools.modules.tool_users import StaticToolUsers
@@ -22,7 +25,7 @@ from ops_tools.plugins.host import PluginHost, module_id_of
 from ops_tools.registry import ToolRegistry
 from ops_tools.store.connections import ConnectionStore
 from ops_tools.store.modules import ModuleStore
-from ops_tools.store.plugin_bindings import PluginBindings
+from ops_tools.store.plugin_bindings import PluginBindings, plugin_bindings
 
 from .conftest import build_app, response_checker, team_credential
 from .plugin_desk import plugin as desk
@@ -271,3 +274,70 @@ async def test_each_account_counts_the_people_signed_in_to_it_and_says_who_signs
     page = (await world.client.get(f"/v1/apps/{APP}", headers=admin(tenant))).json()["data"]
     rows = {a["name"]: (a["signIn"], a["peopleSignedIn"]) for a in page["accounts"] if a["kind"] == "team"}
     assert rows == {"Desk": ("team", 1), "EU org": ("person", 2)}, rows
+
+
+async def test_a_deleted_account_leaves_the_team_with_no_account_to_connect_again(
+    world: World, engine: AsyncEngine, tenant: str
+) -> None:
+    async def linked() -> str | None:
+        page = (await world.client.get(f"/v1/apps/plugin:{ID}", headers=admin(tenant))).json()["data"]
+        assert not [a for a in page["accounts"] if a["kind"] == "team"], page["accounts"]
+        binding = await PluginBindings(engine).get(tenant, TEAM, ID)
+        assert binding is not None
+        return binding.connection_id
+
+    first = await connected(world, tenant)
+    at = f"/v1/apps/plugin:{ID}/accounts/{first}"
+    assert (await world.client.delete(at, headers=admin(tenant))).status_code == 204
+    assert (await world.client.delete(at, headers=admin(tenant))).status_code == 404
+    assert await linked() is None, "the deleted account is still the team's"
+    # An install that already kept the link: it reads as none, and the next turn-on makes an account.
+    with isolation.scope(tenant, TEAM):
+        async with engine.begin() as c:
+            where = (plugin_bindings.c.tenant_id == tenant, plugin_bindings.c.team_id == TEAM)
+            await c.execute(plugin_bindings.update().where(*where).values(connection_id="con_gone"))
+    assert await linked() is None, "a link to an account that is gone reads as a link"
+    listed = await world.client.get("/v1/tool-modules?pageSize=100", headers=admin(tenant))
+    assert listed.status_code == 200, listed.text
+    links = {r["templateId"]: r.get("connectionId") for r in listed.json()["data"]["data"]}
+    assert f"plugin:{ID}" in links and links[f"plugin:{ID}"] is None, links
+    assert await connected(world, tenant) not in (first, "con_gone")
+
+
+async def test_the_links_of_many_teams_are_checked_with_one_query(
+    world: World, engine: AsyncEngine, tenant: str
+) -> None:
+    await connected(world, tenant)
+    bindings = PluginBindings(engine)
+    for team in ("team_one", "team_two", "team_three"):
+        with isolation.scope(tenant, team):
+            async with engine.begin() as c:
+                await c.execute(
+                    plugin_bindings.insert().values(**await _copied(engine, tenant, team, f"con_gone_{team}"))
+                )
+    seen: list[str] = []
+
+    def note(*args: object) -> None:
+        seen.append(str(args[2]))
+
+    event.listen(engine.sync_engine, "before_cursor_execute", note)
+    try:
+        found = await bindings.of_plugin(tenant, ID)
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", note)
+    assert sorted(b.connection_id or "" for b in found if b.team_id != TEAM) == ["", "", ""], found
+    assert len([q for q in seen if q.startswith("SELECT connections.")]) == 1, seen
+
+
+async def _copied(engine: AsyncEngine, tenant: str, team: str, connection_id: str) -> dict[str, Any]:
+    """The first team's binding, as `team`'s with `connection_id`."""
+    with isolation.scope(tenant, TEAM):
+        async with engine.begin() as c:
+            of_first = sa.select(plugin_bindings).where(
+                plugin_bindings.c.tenant_id == tenant,
+                plugin_bindings.c.team_id == TEAM,
+                plugin_bindings.c.plugin_id == ID,
+            )
+            found = await c.execute(of_first)
+            row = dict(found.mappings().one())
+    return row | {"team_id": team, "connection_id": connection_id}

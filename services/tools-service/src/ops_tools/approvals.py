@@ -246,6 +246,9 @@ class ApprovalMint:
             )
         assert isinstance(decided, Allowed)
         confirms = decided.decided is not None and decided.decided.asker_confirms
+        if confirms and (acting is None or acting.email.lower() not in {a.lower() for a in body.approvers}):
+            # "Ask the person" is that person's answer: nobody else's approval stands in for it.
+            raise Forbidden("Only the person who asked can answer this.", code="not_the_asker")
         if acting is not None and not confirms:
             # can()'s own_request refusal: the asker decides their own write only while they hold Approvals · decide
             # in their team, asked of platform-service now.
