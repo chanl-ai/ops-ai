@@ -1,14 +1,19 @@
 """A long PDF of plain text, by failure mode: reading it takes more memory than the documents service is given, so the
 service is stopped in the middle; measuring the whole file counts as the first page's time, so past the page time
-limit every page of the file is left unread."""
+limit every page of the file is left unread; a measure that overruns is run again after each slow page."""
 
 from __future__ import annotations
 
 import io
 import subprocess
 import sys
+import time
 
+import pytest
 from reportlab.pdfgen.canvas import Canvas
+
+from ops_ingest.reading.models import Page
+from ops_ingest.reading.pdf import PdfFile
 
 from .conftest import OPS, Make
 from .test_extractions import Floor, Models
@@ -23,8 +28,12 @@ with open_file(sys.stdin.buffer.read(), filename="long.pdf", mime_type="applicat
                settings=ReadingSettings(ocr="auto")) as reader:
     for n in range(1, reader.facts.page_count + 1):
         assert f"{n}.0 The" in reader.page(n).text
-peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-print(round(peak / (1024 * 1024 if sys.platform == "darwin" else 1024)))
+# Linux counts the parent's peak into a child's ru_maxrss; VmHWM starts afresh with this program.
+if sys.platform == "darwin":
+    print(round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 * 1024)))
+else:
+    status = open("/proc/self/status").read()
+    print(round(int(status.split("VmHWM:")[1].split()[0]) / 1024))
 """
 
 
@@ -61,3 +70,31 @@ async def test_a_file_slow_to_measure_keeps_its_pages(make: Make) -> None:
         body = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
     unread = [p["number"] for p in body["pages"] if p["source"] == "none"]
     assert (body["status"], unread) == ("done", []), body["pages"][0]["unreadReason"]
+
+
+async def test_a_measure_that_overran_is_not_run_again(make: Make, monkeypatch: pytest.MonkeyPatch) -> None:
+    measures: list[None] = []
+    read_page = PdfFile.page
+
+    def slow_measure(self: PdfFile) -> None:
+        measures.append(None)
+        time.sleep(8)
+
+    def slow_second_page(self: PdfFile, number: int) -> Page:
+        if number == 2:
+            time.sleep(2)
+        return read_page(self, number)
+
+    monkeypatch.setattr(PdfFile, "prepare", slow_measure)
+    monkeypatch.setattr(PdfFile, "page", slow_second_page)
+    s = make(Models(), Floor())
+    readings = s.extractor.readings
+    assert readings is not None
+    readings.page_timeout_s = 1  # six pages, the fewest that are queued, give measuring 6 seconds
+    async with s.client as c:
+        fid = await s.stored(text_pdf(6), name="long.pdf", mime="application/pdf")
+        await c.post("/v1/documents/readings", json={"fileId": fid}, headers=OPS)
+        await readings.drain()
+        body = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
+    assert [p["source"] for p in body["pages"]] == ["text", "none", "text", "text", "text", "text"]
+    assert len(measures) == 1

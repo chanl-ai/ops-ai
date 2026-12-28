@@ -418,8 +418,10 @@ class PdfFile:
         return read
 
     def prepare(self) -> None:
-        """What is read over the whole file before its first page, so a caller can time it apart from any page."""
-        self._measure()
+        """What is read over the whole file before its first page, so a caller can time it apart from any page.
+        Nothing when every page is OCR'd, which uses no measure."""
+        if self._settings.ocr != "always":
+            self._measure()
 
     def _render(self, page: Any) -> Image.Image:
         """The page drawn for OCR at `OCR_RESOLUTION`, or lower when that would pass `MAX_RENDER_PIXELS`."""

@@ -51,4 +51,5 @@ form fields (`packages/ops_ingest/tests/fixtures/`).
 
 Step 5: a second ask for a scan answers 200 only when the reading is stored; with the store bypassed it answers 202
 and reads the scan again. Step 2 fails with OCR off (`OPS_KB_OCR` does not apply here; the request's `ocr: "off"` lists
-the page as unread instead).
+the page as unread instead). Step 9 proves that a long PDF is read through the SDK; the use case's services have no
+memory limit, so the memory itself is held by `services/documents-service/tests/test_long_pdf.py`.

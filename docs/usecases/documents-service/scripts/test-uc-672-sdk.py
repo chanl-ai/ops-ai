@@ -1,7 +1,7 @@
 # The use case runner puts docs/usecases/lib (usecase_harness) on the path; pyright alone cannot see it.
 # pyright: basic, reportMissingImports=false
-"""uc-672 every file is read once, sdk layer: docs/usecases/documents-service/files-read-once.md, story S5. A
-developer asks for a scanned file's reading through the Python SDK in sdk/python and reads its OCR'd page. Own
+"""uc-672 every file is read once, sdk layer: docs/usecases/documents-service/files-read-once.md, stories S5 and S6. A
+developer asks for a scanned file's reading through the Python SDK in sdk/python and reads its OCR'd page, then a long PDF of text. Own
 files-service, documents-service and kb-service; Tesseract on this machine; no model is called."""
 
 from __future__ import annotations
