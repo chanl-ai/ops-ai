@@ -29,7 +29,7 @@ from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import FilesServiceIntake, KnowledgeFiles
 from ops_kb.service import KnowledgeService
-from ops_kb.store.knowledge import KnowledgeStore, kb_items
+from ops_kb.store.knowledge import KnowledgeStore, kb_chunks, kb_item_versions, kb_items
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
@@ -512,6 +512,18 @@ async def test_a_document_first_read_on_a_retry_is_version_one_and_answers_while
     )
 
 
+async def _no_version_recorded(engine: AsyncEngine, tenant: str, item_id: str) -> None:
+    """Stores the document as an earlier release stored one first read on a retry; none does now."""
+    with isolation.tenant_wide("test: a document with no version recorded", tenant_id=tenant):
+        async with isolation.isolated_tx(engine) as c:
+            for change in (
+                sa.update(kb_items).where(kb_items.c.id == item_id).values(version=0),
+                sa.update(kb_chunks).where(kb_chunks.c.item_id == item_id).values(version=0),
+                sa.delete(kb_item_versions).where(kb_item_versions.c.item_id == item_id),
+            ):
+                assert (await c.execute(change)).rowcount > 0, "no row matched"
+
+
 @pytest.mark.parametrize("then", ["its next file cannot be read", "its next file waits for review"])
 async def test_a_document_indexed_with_no_version_recorded_keeps_answering_until_its_change_is_live(
     engine: AsyncEngine, tenant: str, then: str
@@ -530,14 +542,7 @@ async def test_a_document_indexed_with_no_version_recorded_keeps_answering_until
         data(await add(client, src["id"], first))
         data(await client.post(f"/v1/sources/{src['id']}/sync"))
         item = await only_item(client, src["id"])
-        # Set in the database: an earlier release stored a document first read on a retry this way, and none does now.
-        async with engine.begin() as c:
-            for sql in (
-                "UPDATE kb_items SET version = 0 WHERE id = :i",
-                "UPDATE kb_chunks SET version = 0 WHERE item_id = :i",
-                "DELETE FROM kb_item_versions WHERE item_id = :i",
-            ):
-                await c.execute(sa.text(sql), {"i": item["id"]})
+        await _no_version_recorded(engine, tenant, item["id"])
         stored_so = await only_item(client, src["id"])
         before = await _rate_answers(client, kb["id"])
         assert (stored_so["status"], stored_so["version"], _rates(before)) == ("indexed", "v0", ["4.89"]), stored_so
@@ -612,7 +617,7 @@ async def test_a_change_approved_while_a_sync_reads_the_same_text_saved_again_is
 @pytest.mark.parametrize("then", ["its newest file is unread", "its newest file is held for review"])
 @pytest.mark.postgresql_only("asks the meaning lane, whose vector table SQL Server does not have")
 async def test_a_document_with_no_version_recorded_and_an_unread_newest_file_never_cites_that_file(
-    stack: Stack, engine: AsyncEngine, then: str
+    stack: Stack, engine: AsyncEngine, tenant: str, then: str
 ) -> None:
     """A document stored with live pieces, no version recorded and a newest file not yet read: its text still answers
     keyword and meaning search, and neither a citation nor the document view names the unread file as its source. In
@@ -626,14 +631,7 @@ async def test_a_document_with_no_version_recorded_and_an_unread_newest_file_nev
     data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
     item = await only_item(stack.client, src["id"])
     assert item["status"] == "processing", item
-    # Set in the database: an earlier release stored a document first read on a retry this way, and none does now.
-    async with engine.begin() as c:
-        for sql in (
-            "UPDATE kb_items SET version = 0 WHERE id = :i",
-            "UPDATE kb_chunks SET version = 0 WHERE item_id = :i",
-            "DELETE FROM kb_item_versions WHERE item_id = :i",
-        ):
-            await c.execute(sa.text(sql), {"i": item["id"]})
+    await _no_version_recorded(engine, tenant, item["id"])
     viewed = None
     if review:
         data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
@@ -889,14 +887,7 @@ async def test_a_document_whose_answering_version_names_no_file_never_cites_a_fi
         held_file = await saved(CHANGED_RATES, waits=1)
         item = await only_item(client, src["id"])
         assert item["status"] == "processing", item
-        # Set in the database: an earlier release stored a document first read on a retry this way, and none does now.
-        async with engine.begin() as c:
-            for sql in (
-                "UPDATE kb_items SET version = 0 WHERE id = :i",
-                "UPDATE kb_chunks SET version = 0 WHERE item_id = :i",
-                "DELETE FROM kb_item_versions WHERE item_id = :i",
-            ):
-                await c.execute(sa.text(sql), {"i": item["id"]})
+        await _no_version_recorded(engine, tenant, item["id"])
         data(await client.post(f"/v1/sources/{src['id']}/sync"))
         assert await _cited(client, kb["id"]) == [("4.89", None)], f"the held file is {held_file}"
         want: list[tuple[str, str | None]] = [("4.89", None)]
