@@ -76,6 +76,8 @@ export function useAppAnswers() {
     ANSWERS.indexOf(answer) < ANSWERS.indexOf(least) ? { answer: least, reviewerRole, source: 'floor' } : { answer, reviewerRole, source };
   const ofTeam = raised(answerOf(changes) ?? 'none', roleOf(changes), 'team');
   return {
+    /** False until the saved answers are read, and for a person who may not read them: a save writes every entry again. */
+    known: policies.data !== undefined,
     /** The team's saved `appChanges`. */
     changes,
     /** The team's saved entries, by app id or `tool:<name>`. */
@@ -100,9 +102,10 @@ export const entryOf = ({ answer, reviewerRole }: ToolAnswer): ToolAnswer => (an
  */
 export function useToolAnswer(tool: string) {
   const { team } = useTeam();
-  const { byApp, changes } = useAppAnswers();
+  const { byApp, changes, known } = useAppAnswers();
   const set = useSetWorkspacePolicy();
   return {
+    known,
     entry: byApp[`${TOOL_KEY}${tool}`] ?? null,
     teamRole: roleOf(changes),
     pending: set.isPending,

@@ -20,8 +20,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { appOptions, useOptionLabels } from '@/hooks/options-queries';
-import { RoleSelect } from '@/components/access/role-select';
-import { rolesWhere, useCan } from '@/hooks/me-queries';
+import { ReviewerRoleSelect } from '@/components/access/reviewer-role-select';
+import { useCan } from '@/hooks/me-queries';
 import { BY_REVIEWER, entryOf, TOOL_KEY, type ToolAnswer, useAppAnswers, usePolicyEditor, useSetWorkspacePolicy, useWorkspacePolicies } from '@/hooks/policy-queries';
 import { usePoliciesAreSample } from '@/hooks/use-preview';
 import { useTeam } from '@/hooks/use-team';
@@ -31,8 +31,6 @@ const SWITCH = 'Ask before an agent changes anything in an app';
 const TEST_ACCOUNTS = 'Test accounts never ask';
 const TEST_RUNS = 'Test runs on live accounts ask first';
 const MAKERS = 'Writes an app or template marks “ask first” wait for approval';
-/** Roles that hold the `reviews.decide` cell; platform-service filters them. */
-const REVIEWER_ROLES = rolesWhere('role-reviewer-options', [], { canDecideReviews: ['true'] });
 
 const teamSchema = z
   .object({ ask: z.boolean(), answer: z.enum(['person', 'reviewer']), reviewerRole: z.string().nullable(), testAccountsNeverAsk: z.boolean(), testRunsAsk: z.boolean(), makersAsk: z.boolean() })
@@ -85,6 +83,12 @@ export default function ApprovalsPage() {
     setOverrides(savedByApp);
   }, [savedByApp]);
   const appIds = Object.keys(overrides);
+  const [appsTried, setAppsTried] = React.useState(false);
+  // An app that names no role of its own is reviewed by the team's.
+  const roleFor = (id: string) => overrides[id]?.reviewerRole ?? (saved.reviewerRole as string | null) ?? null;
+  // An entry nobody touched is saved as it is stored, so an old one with no role does not hold up another app's change.
+  const touched = (id: string) => overrides[id] !== savedByApp[id];
+  const lacksRole = (id: string) => touched(id) && overrides[id]?.answer === BY_REVIEWER && !roleFor(id);
   const labelRows = useOptionLabels(appOptions, appIds).data?.data ?? [];
   const nameOf = (id: string) => labelRows.find((r) => r.id === id)?.label ?? id;
 
@@ -126,8 +130,12 @@ export default function ApprovalsPage() {
     }
   };
   const saveApps = async () => {
+    setAppsTried(true);
+    if (appIds.some(lacksRole)) return;
     try {
-      await set.mutateAsync({ key: 'appChangesByApp', teamId, value: { ...savedTools, ...overrides } });
+      const apps = Object.fromEntries(appIds.map((id) => [id, touched(id) ? entryOf({ ...overrides[id], reviewerRole: roleFor(id) }) : overrides[id]]));
+      await set.mutateAsync({ key: 'appChangesByApp', teamId, value: { ...savedTools, ...apps } });
+      setAppsTried(false);
       toast.success('Saved the app overrides');
     } catch (e) {
       toast.error('Couldn’t save the app overrides', { description: (e as Error).message });
@@ -188,7 +196,7 @@ export default function ApprovalsPage() {
                       name="reviewerRole"
                       render={({ field, fieldState }) => (
                         <div className="flex flex-col gap-1">
-                          <RoleSelect source={REVIEWER_ROLES} value={field.value ?? ''} onChange={field.onChange} disabled={locked} placeholder="Choose a role" ariaLabel="Reviewer role" className="w-64 bg-card" />
+                          <ReviewerRoleSelect value={field.value} onChange={field.onChange} disabled={locked} className="w-64 bg-card" />
                           {fieldState.error && <p className="text-xs text-destructive">{fieldState.error.message}</p>}
                         </div>
                       )}
@@ -311,7 +319,7 @@ export default function ApprovalsPage() {
                           if (!v) return;
                           const next = { ...overrides };
                           if (v === 'team') delete next[id];
-                          else next[id] = { answer: v as ToolAnswer['answer'], reviewerRole: v === BY_REVIEWER ? (overrides[id]?.reviewerRole ?? (saved.reviewerRole as string | null)) : undefined };
+                          else next[id] = entryOf({ answer: v as ToolAnswer['answer'], reviewerRole: roleFor(id) });
                           setOverrides(next);
                         }}
                       >
@@ -326,6 +334,12 @@ export default function ApprovalsPage() {
                           ))}
                         </SelectContent>
                       </Select>
+                      {overrides[id]?.answer === BY_REVIEWER && (
+                        <div className="flex flex-col gap-1">
+                          <ReviewerRoleSelect value={roleFor(id)} onChange={(role) => setOverrides({ ...overrides, [id]: { answer: BY_REVIEWER, reviewerRole: role } })} disabled={locked} ariaLabel={`Reviewer role for ${nameOf(id)}`} className="w-56 bg-card" />
+                          {appsTried && lacksRole(id) && <p className="text-xs text-destructive">Choose the role that reviews.</p>}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

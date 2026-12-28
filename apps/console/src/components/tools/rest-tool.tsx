@@ -15,7 +15,7 @@ import { BodyEditor, hasBody, HeadersEditor, RequestLine } from '@/components/to
 import { InputSchemaEditor, schemaOf } from '@/components/tools/input-schema-editor';
 import { MockAnswers } from '@/components/tools/mock-answers';
 import { unusedInputs } from '@/components/tools/operation-sheet';
-import { AskBeforeRun, ResultBody, RunInputFields, useRunValues, type ResultTab } from '@/components/tools/test-console';
+import { AskBeforeRun, HeldForReviewer, heldFor, ResultBody, RunInputFields, useRunValues, type ResultTab } from '@/components/tools/test-console';
 import { ToolAppLink, urlProblem, type WorkbenchDraft } from '@/components/tools/tool-workbench';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -312,8 +312,10 @@ export function RestTool(p: RestToolProps) {
               Run to see the answer and the request that was sent.
             </p>
           ) : (
-            // A Real run of a write on a live account is held for the person who pressed Run: the card answers it.
-            ranIn === 'sandbox' && p.result.denyReason === 'approval_token_missing' ? (
+            // A Real run of a write on a live account is held: the card answers for the person who pressed Run.
+            ranIn === 'sandbox' && heldFor(p.result, op) === 'reviewer' ? (
+              <HeldForReviewer />
+            ) : ranIn === 'sandbox' && heldFor(p.result, op) === 'person' ? (
               <AskBeforeRun key={p.result.callId} op={op} input={sent.current} running={p.running} onYes={() => go(true)} />
             ) : (
             <ResultBody
