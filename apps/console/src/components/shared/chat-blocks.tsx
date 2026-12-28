@@ -109,6 +109,33 @@ export function ChatToolCall({ name, state, input, output, error, detail, badge,
 }
 
 /**
+ * Stop goes when the reply ends, and the browser then drops the focus it had. This puts the focus in the message box, and
+ * only when Stop was the last thing the person focused or pressed: whoever has moved on since, also to a field outside
+ * the frame this page may live in, stays where they are. After a tap on Stop nothing moves: a phone would open its keyboard.
+ */
+function useFocusAfterStop(streaming: boolean) {
+  const box = React.useRef<HTMLTextAreaElement>(null);
+  const stop = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (!streaming) return;
+    let stopWasLast = false;
+    let byTap = false;
+    const events = ['pointerdown', 'keydown', 'focusin'];
+    const note = (e: Event) => {
+      // A tap, by finger or pen, gives Stop the focus too, so it counts until the next key or mouse press.
+      if (e.type !== 'focusin') byTap = e instanceof PointerEvent && e.pointerType !== 'mouse';
+      stopWasLast = !byTap && e.target instanceof Node && !!stop.current?.contains(e.target);
+    };
+    for (const name of events) document.addEventListener(name, note);
+    return () => {
+      for (const name of events) document.removeEventListener(name, note);
+      if (stopWasLast && document.hasFocus() && document.activeElement === document.body) box.current?.focus({ preventScroll: true });
+    };
+  }, [streaming]);
+  return { box, stop };
+}
+
+/**
  * The message box on AI Elements' PromptInput: Enter sends, Shift+Enter breaks a line. While a reply runs Enter does
  * nothing and only the Stop button stops it. Attachments go through the Files API in `tools`, never through the block's
  * own file handling.
@@ -150,6 +177,7 @@ export function ChatPrompt({
   /** An empty box one line high, for a page where the conversation above it needs the height. It still grows. */
   compact?: boolean;
 }) {
+  const { box, stop } = useFocusAfterStop(streaming);
   return (
     <PromptInput
       onSubmit={() => {
@@ -157,7 +185,7 @@ export function ChatPrompt({
       }}
     >
       {header && <PromptInputHeader className="px-3 pt-3">{header}</PromptInputHeader>}
-      <PromptInputTextarea value={value} onChange={(e) => onChange(e.currentTarget.value)} placeholder={placeholder} autoFocus={autoFocus} aria-label="Message" className={cn('max-h-48', compact ? 'min-h-10 py-2.5' : 'min-h-14')} />
+      <PromptInputTextarea ref={box} value={value} onChange={(e) => onChange(e.currentTarget.value)} placeholder={placeholder} autoFocus={autoFocus} aria-label="Message" className={cn('max-h-48', compact ? 'min-h-10 py-2.5' : 'min-h-14')} />
       <PromptInputFooter>
         <PromptInputTools className="flex-wrap">{tools}</PromptInputTools>
         <span className="ml-auto flex items-center gap-2">
@@ -168,7 +196,7 @@ export function ChatPrompt({
           )}
           {status}
           {streaming ? (
-            <PromptInputButton variant="default" size="sm" onClick={onStop} aria-label={stopping ? 'Stopping…' : 'Stop'} disabled={stopping} className="gap-1.5 px-2.5">
+            <PromptInputButton ref={stop} variant="default" size="sm" onClick={onStop} aria-label={stopping ? 'Stopping…' : 'Stop'} disabled={stopping} className="gap-1.5 px-2.5">
               <Square className="size-3.5" aria-hidden /> {stopping ? 'Stopping…' : 'Stop'}
             </PromptInputButton>
           ) : (

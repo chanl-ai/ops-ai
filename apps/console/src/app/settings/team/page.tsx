@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { LockNote } from '@/components/shared/locked-reason';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCanSetDefaultAgent, useChatAgents, useDefaultAgent } from '@/hooks/chat-queries';
+import { useOnlyRealRecords } from '@/hooks/settings-queries';
 import { useTeam } from '@/hooks/use-team';
 
 const OWNERS = fixedOptions('team-owners', [
@@ -24,17 +25,34 @@ const OWNERS = fixedOptions('team-owners', [
 ]);
 const OWNER_LABEL: Record<string, string> = { ops: 'Operations leads', platform: 'Platform admins' };
 
-/**
- * Team › General. The default agent is stored (agents-service `/v1/default-agent`); the team's name and
- * owner have no service yet, so those cards are sample data and say so.
- */
-export default function GeneralSettingsPage() {
+/** The team's name and owner: no service stores them yet, so the cards are sample data and say so. */
+function SampleTeamCards() {
   const { team } = useTeam();
   const [name, setName] = React.useState('');
   const [owner, setOwner] = React.useState<string | null>('ops');
   React.useEffect(() => {
     if (team) setName(team.name);
   }, [team]);
+  return (
+    <SampleData>
+      <SettingCard id="name" title="Team name" description="Shown in the team switcher and on everything the team owns." help="Please use 32 characters at maximum." onSave={() => undefined}>
+        <Input value={name} maxLength={32} onChange={(e) => setName(e.target.value)} aria-label="Team name" className="w-full bg-card sm:w-1/2" />
+      </SettingCard>
+      <SettingCard id="owner" title="Owner" description="The group that answers for what this team runs." onSave={() => undefined}>
+        <div className="w-full sm:w-1/2">
+          <SearchSelect source={OWNERS} value={owner ? { id: owner, label: OWNER_LABEL[owner] ?? owner } : null} onChange={setOwner} placeholder="Pick a group" searchPlaceholder="Search groups…" ariaLabel="Owner" className="w-full" />
+        </div>
+      </SettingCard>
+    </SampleData>
+  );
+}
+
+/**
+ * Team › General. The default agent is stored (agents-service `/v1/default-agent`); the sample cards above it are drawn
+ * only on a console without real people.
+ */
+export default function GeneralSettingsPage() {
+  const realOnly = useOnlyRealRecords();
   const current = useDefaultAgent();
   const agents = useChatAgents();
   const isAdmin = useCanSetDefaultAgent();
@@ -44,16 +62,7 @@ export default function GeneralSettingsPage() {
 
   return (
     <SettingsPageLayout sample={false} section="General" description="Choices that apply to everyone in this team.">
-      <SampleData>
-        <SettingCard id="name" title="Team name" description="Shown in the team switcher and on everything the team owns." help="Please use 32 characters at maximum." onSave={() => undefined}>
-          <Input value={name} maxLength={32} onChange={(e) => setName(e.target.value)} aria-label="Team name" className="w-full bg-card sm:w-1/2" />
-        </SettingCard>
-        <SettingCard id="owner" title="Owner" description="The group that answers for what this team runs." onSave={() => undefined}>
-          <div className="w-full sm:w-1/2">
-            <SearchSelect source={OWNERS} value={owner ? { id: owner, label: OWNER_LABEL[owner] ?? owner } : null} onChange={setOwner} placeholder="Pick a group" searchPlaceholder="Search groups…" ariaLabel="Owner" className="w-full" />
-          </div>
-        </SettingCard>
-      </SampleData>
+      {!realOnly && <SampleTeamCards />}
       <Section title="Default agent" description="New chats start on this agent. It answers itself or asks the team's other agents, and anyone can switch to a specialist with @.">
         {current.isPending || agents.isPending ? (
           <Skeleton className="h-9 w-72" />
