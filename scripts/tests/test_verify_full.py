@@ -7,7 +7,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -232,21 +231,15 @@ def runs(condition: str, entry: dict) -> bool:
     return bool(eval(python, {"__builtins__": {}}, {"service": entry.get("service", ""), "part": entry["part"]}))
 
 
-def test_every_sql_server_unit_runs_its_one_suite() -> None:
+def test_each_sql_server_unit_runs_its_one_suite() -> None:
     """A unit whose conditions match no suite step passes having counted nothing."""
-    command = [sys.executable, str(ROOT / "scripts/mssql_store_tests.py"), "units"]
-    units = json.loads(subprocess.run(command, capture_output=True, text=True, check=True).stdout)
     suites = {"packages": "The both-database suites", "service": "The service's store tests on both databases"}
-    found = [s for s in SQL_SERVER if s.get("name") in suites.values()]
-    assert len(found) == 2 and len(units) > 1
-    for unit in (u["unit"] for u in units):
-        ran = []
-        for each in found:
-            condition = each["if"].replace("success()", "True").replace("cancelled()", "False")
-            condition = condition.replace("inputs.unit", "unit").replace("!=", " __ne__ ").replace("!", " not ")
-            if eval(condition.replace("__ne__", "!=").replace("&&", " and "), {"__builtins__": {}}, {"unit": unit}):
-                ran.append(each["name"])
-        assert ran == [suites["packages" if unit == "packages" else "service"]], unit
+    # The conditions' exact text: GitHub binds `!` tighter than `==`, so evaluating them here would mislead.
+    found = {s["name"]: s["if"] for s in SQL_SERVER if s.get("name") in suites.values()}
+    assert found == {
+        suites["packages"]: "success() && !cancelled() && inputs.unit == 'packages'",
+        suites["service"]: "success() && !cancelled() && inputs.unit != 'packages'",
+    }
 
 
 def test_every_job_of_the_full_run_runs_exactly_one_part(planned: list[dict]) -> None:
