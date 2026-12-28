@@ -188,6 +188,18 @@ await withUiStack(
         check('5 Access shows the newcomer active as viewer', text.includes('Viewer') && text.includes('Active') && text.includes(NEWCOMER), text.replace(/\s+/g, ' '));
       });
 
+      // 5b. Someone an invite skips is named by address, with the reason in words.
+      await step('5b an invite that skips a member names them and says why', async () => {
+        await priya.getByTestId('access-invite').click();
+        const dialog = priya.getByRole('dialog');
+        await dialog.getByRole('textbox').first().fill(NEWCOMER);
+        await dialog.getByRole('button', { name: /^Invite/ }).click();
+        const toast = priya.locator('[data-sonner-toast]').filter({ hasText: '1 skipped' });
+        await toast.waitFor({ timeout: 30_000 });
+        const said = (await toast.innerText()).replace(/\s+/g, ' ');
+        check('5b an invite that skips a member names them and says why', said.includes(`Already a member: ${NEWCOMER}`), said);
+      });
+
       // 6. The same link again reads as used, and the service refuses a second accept.
       await step('6 a used link cannot be used again', async () => {
         const again = await (await browser.newContext()).newPage();

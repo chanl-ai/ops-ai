@@ -353,13 +353,23 @@ async def test_an_expired_invite_reads_as_expired_and_cannot_be_accepted(platfor
     assert r.status_code == 409 and r.json()["error"]["code"] == "invite_expired"
 
 
-async def test_an_invite_from_a_domain_the_tenant_does_not_allow_is_refused(platform: Platform) -> None:
+async def test_an_address_outside_the_allowed_domains_is_refused_when_invited_and_when_accepting(
+    platform: Platform,
+) -> None:
     admin, h = await as_admin(platform)
+    token = await invite_one(platform, h, "outsider@elsewhere.test")
     async with platform.engine.begin() as c:
         await c.execute(tenants.update().where(tenants.c.id == admin.tenant_id).values(allowed_domains=["bank.test"]))
-    token = await invite_one(platform, h, "outsider@elsewhere.test")
     r = await platform.public.post(f"/v1/invites/{token}/accept", json={"name": "Out Sider"})
     assert r.status_code == 403 and r.json()["error"]["code"] == "domain_not_allowed"
+    body = {"emails": ["new@elsewhere.test", "outsider@elsewhere.test", "in@Bank.test"], "role": "viewer"}
+    r = await platform.public.post("/v1/settings/members/invite", headers=h, json=body | {"renew": True})
+    result = r.json()["data"]
+    assert [(s["email"], s["reason"]) for s in result["skipped"]] == [
+        ("new@elsewhere.test", "domain_not_allowed"),
+        ("outsider@elsewhere.test", "domain_not_allowed"),
+    ]
+    assert [i["email"] for i in result["invites"]] == ["in@bank.test"]
 
 
 async def renew(platform: Platform, h: dict[str, str], email: str, role: str = "viewer") -> httpx.Response:
