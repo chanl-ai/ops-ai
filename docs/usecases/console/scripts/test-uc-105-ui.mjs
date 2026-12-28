@@ -93,7 +93,8 @@ await withUiStack(
       await page.route(creds, (r) => r.abort());
       await page.reload({ waitUntil: 'domcontentloaded' });
       const kept = await page.getByTestId('storage-credentials').getByText('BANK_S3').waitFor({ timeout: 60_000 }).then(() => true, () => false);
-      check('a reload whose credentials request fails keeps the saved list, not "No credentials yet"', kept && (await page.getByText('No credentials yet').count()) === 0, { kept });
+      const said = await page.getByTestId('services-down').waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      check('a reload whose credentials request fails keeps the saved list, says the services cannot be reached, and never "No credentials yet"', kept && said && (await page.getByText('No credentials yet').count()) === 0, { kept, said });
       await page.unroute(creds);
       await page.reload({ waitUntil: 'domcontentloaded' });
       const fresh = await consoleSignIn(browser, consoleUrl, SAM, 'northfield-demo', errors);

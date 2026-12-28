@@ -1,10 +1,10 @@
 """The test ids use-case scripts name, against the source that draws them (`make usecase-lint`, rule `test-id`).
 
 A script that counts a test id nobody draws passes whatever the page shows, so each id a script writes out has to be
-one the console, the website chat or a shared package can draw. Most ids are put together from parts, so an id counts as
-drawn when the source can compose it. Not seen: ids held in a variable or a pattern, `$=` selectors, and the end of
-a completed id. Any quoted string of the source counts, and an id that exists and is never drawn where a script looks
-still passes."""
+one the console, the website chat or a shared package can draw. Most ids are put together from parts, so an id counts
+as drawn when the source can compose it. Not seen: ids passed through a variable or a list, ids matched by a pattern,
+`$=` selectors, and the end of a completed id. Any quoted string of the source counts, and an id that exists and is
+never drawn where a script looks still passes."""
 
 from __future__ import annotations
 
