@@ -248,8 +248,9 @@ class Tries:
         for f in files:
             read = stored.get(f.file_id)
             before = records_of(read.result or {}) if read is not None else None
-            records = compared(keys, f.records, before) if f.records is not None and not masked else []
-            changed = _changed(records) if records and before is not None else None
+            shown = f.records is not None and not masked
+            records = compared(keys, f.records or [], before) if shown else []
+            changed = _changed(records) if shown and before is not None else None
             if changed is not None:
                 changes.append(changed)
             seen.append(

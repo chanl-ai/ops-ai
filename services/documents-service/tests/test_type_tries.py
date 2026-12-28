@@ -7,6 +7,7 @@ failure mode:
 - a value of a deleted file, or of a deleted type, left at rest or written back by a read that ends later;
 - a person shown what was read, or is stored, from a file they may not read, or not told that it is left out;
 - a value read from some pages of a file shown as the file's stored one, because that read is newer;
+- a file whose stored read found no record shown as never read;
 - a person in a team that hides personal data who starts a try, or who is shown a value of one that ran before;
 - a restart that asks the model again for a file already read, or never ends the try;
 - a caller who starts a try without the right to change the type, to read files or to send page images;
@@ -356,6 +357,28 @@ async def test_a_tried_value_stands_beside_the_newest_read_of_the_whole_file_how
         {both: ("INV-0011", "no INV-0011", True), some: ("INV-0021", None, None)},
         {both: whole, some: None},
     ), f"a read of some pages stands as the file's stored one: {numbers(got)}, {beside}"
+
+
+class NoRecords:
+    """Finds no record in any document."""
+
+    async def structured(self, system: str, user: str, schema: dict[str, Any], **kwargs: Any) -> Any:
+        return {"records": []}
+
+
+async def test_a_file_read_before_with_no_record_is_no_first_read(make: Make) -> None:
+    s = make(NoRecords(), Floor(0.5))
+    async with s.client as c:
+        data(await c.post("/v1/document-types", json={**TYPE, "many": True}, headers=OPS), 201)
+        before, fresh = [await s.stored(page(n), name=f"bill-{n}.txt") for n in (1, 2)]
+        await read_as_saved(c, before)
+        tried = data(await start(c, [before, fresh], many=True), 202)["id"]
+        await s.extractor.drain()
+        got = data(await get(c, tried))
+    assert [(f["status"], f["records"], f["changedValues"]) for f in got["files"]] == [
+        ("done", [], 0),
+        ("done", [], None),
+    ], got
 
 
 async def test_the_cost_of_a_try_is_told_before_it_and_starts_none(make: Make, engine: AsyncEngine) -> None:
