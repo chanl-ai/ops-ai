@@ -1,5 +1,6 @@
 {
-  "_note": "The store test files each service runs on PostgreSQL and SQL Server (ci.yml job store-mssql, one matrix entry per service; scripts/ci_local.py). A service with a store folder needs an entry (test_ci_plan.py).",
+  "_note": "The store test files each service runs on PostgreSQL and SQL Server (ci.yml job store-mssql, one matrix entry per service; scripts/ci_local.py). A service with a store folder needs an entry (test_ci_plan.py). `packages` names the shared packages with SQL Server tests, each of which must pass one.",
+  "packages": ["ops_store", "ops_identity"],
   "services": {
     "agents-service": [
       "tests/store/test_registry_policies.py",

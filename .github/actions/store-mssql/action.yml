@@ -36,17 +36,26 @@ runs:
       shell: bash
       run: |
         uv run python scripts/test_db.py "$OPS_TEST_DATABASE_URL"
-        log="$RUNNER_TEMP/mssql-suites.log"
+        # A case that ran on SQL Server has `mssql` as one part of its id; a URL as a parameter passes with no server.
+        on_mssql='\[([^]]*-)?mssql(-[^]]*)?\]'
+        # The packages with SQL Server tests (scripts/mssql-store-tests.json): each of them must pass one.
+        with_tests=" $(jq -r '.packages | join(" ")' scripts/mssql-store-tests.json) "
+        all_pg=0 all_ms=0 untested=""
         for p in ops_store ops_service_kit ops_identity; do
-          (cd "packages/$p" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -v -rs -p no:cacheprovider) | tee -a "$log"
+          log="$RUNNER_TEMP/mssql-$p.log"
+          (cd "packages/$p" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -v -rs -p no:cacheprovider) | tee "$log"
+          # A pass that skipped SQL Server tested one database only.
+          if grep -E "SKIPPED.*(OPS_MSSQL_SERVER|SQL Server)" "$log"; then untested="$untested $p"; fi
+          pg=$(grep " PASSED" "$log" | grep -c "postgresql" || true)
+          ms=$(grep " PASSED" "$log" | grep -cE "$on_mssql" || true)
+          echo "$p: PostgreSQL passed $pg, SQL Server passed $ms"
+          case "$with_tests" in *" $p "*) [ "$ms" -gt 0 ] || untested="$untested $p" ;; esac
+          all_pg=$((all_pg + pg)) all_ms=$((all_ms + ms))
         done
-        pg=$(grep " PASSED" "$log" | grep -c "postgresql" || true)
-        ms=$(grep " PASSED" "$log" | grep -c "mssql" || true)
-        echo "packages: PostgreSQL passed $pg, SQL Server passed $ms"
-        printf '| unit | PostgreSQL passed | SQL Server passed |\n|---|---|---|\n| packages | %s | %s |\n' "$pg" "$ms" >> "$GITHUB_STEP_SUMMARY"
-        # A pass that skipped SQL Server, or ran nothing on it, tested one database only.
-        if grep -E "SKIPPED.*(OPS_MSSQL_SERVER|SQL Server)" "$log" || [ "$ms" -eq 0 ]; then
-          echo "::error title=SQL Server not tested::A both-database test skipped SQL Server (above), or none ran on it."; exit 1
+        echo "packages: PostgreSQL passed $all_pg, SQL Server passed $all_ms"
+        printf '| unit | PostgreSQL passed | SQL Server passed |\n|---|---|---|\n| packages | %s | %s |\n' "$all_pg" "$all_ms" >> "$GITHUB_STEP_SUMMARY"
+        if [ -n "$untested" ]; then
+          echo "::error title=SQL Server not tested::Skipped SQL Server or passed no case on it:$untested"; exit 1
         fi
     - name: The service's store tests on both databases
       if: inputs.unit != 'packages'
@@ -68,7 +77,8 @@ runs:
         # A run its hang watch ended (ops_store.hang_watch): the test each worker was in and what the database waited for.
         grep -E "^(hang|database|machine): |^pid [0-9]+ \|" "$log" | head -320 || true
         pg=$(grep " PASSED" "$log" | grep -c "postgresql" || true)
-        ms=$(grep " PASSED" "$log" | grep -c "mssql" || true)
+        # `mssql` as one part of the case's id, as for the packages.
+        ms=$(grep " PASSED" "$log" | grep -cE '\[([^]]*-)?mssql(-[^]]*)?\]' || true)
         result=$(tail -1 "$log")
         echo "$SERVICE: PostgreSQL passed $pg, SQL Server passed $ms; $result"
         echo "| $SERVICE | $pg | $ms | $result |" >> "$GITHUB_STEP_SUMMARY"

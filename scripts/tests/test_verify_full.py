@@ -94,19 +94,19 @@ def test_the_full_run_runs_sql_server_as_ci_does() -> None:
     assert ours["strategy"]["fail-fast"] is False and ours["strategy"]["max-parallel"] >= 1
 
 
-@pytest.mark.parametrize(("unit", "name"), [("packages", "The both-database suites"), ("kb-service", None)])
-@pytest.mark.parametrize("on_sql_server", [True, False])
-def test_a_unit_that_passed_no_sql_server_case_is_red(
-    tmp_path: Path, unit: str, name: str | None, on_sql_server: bool
-) -> None:
-    passed = ["tests/test_x.py::test_y[postgresql] PASSED [ 50%]"]
-    passed += ["tests/test_x.py::test_y[mssql] PASSED [100%]"] if on_sql_server else []
-    (tmp_path / "pytest.txt").write_text("\n".join([*passed, "2 passed"]) + "\n")
+def sql_server_step(
+    tmp_path: Path, unit: str, lines: list[str], kit: list[str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """The action's own step for `unit` with pytest printing `lines`; `kit` is what ops_service_kit's suite prints."""
+    (tmp_path / "pytest.txt").write_text("\n".join([*lines, "2 passed"]) + "\n")
+    (tmp_path / "kit.txt").write_text("\n".join([*(lines if kit is None else kit), "2 passed"]) + "\n")
     uv = tmp_path / "bin" / "uv"
     uv.parent.mkdir()
-    uv.write_text(f'#!/bin/sh\ncase "$*" in *pytest*) cat "{tmp_path}/pytest.txt" ;; esac\n')
+    pick = f'case "$PWD" in */ops_service_kit) cat "{tmp_path}/kit.txt" ;; *) cat "{tmp_path}/pytest.txt" ;; esac'
+    uv.write_text(f'#!/bin/sh\ncase "$*" in *pytest*) {pick} ;; esac\n')
     uv.chmod(0o755)
-    run = next(s for s in SQL_SERVER if s.get("name") == (name or "The service's store tests on both databases"))["run"]
+    name = "The both-database suites" if unit == "packages" else "The service's store tests on both databases"
+    run = next(s for s in SQL_SERVER if s.get("name") == name)["run"]
     env = {
         **os.environ,
         "PATH": f"{uv.parent}:{os.environ['PATH']}",
@@ -117,11 +117,44 @@ def test_a_unit_that_passed_no_sql_server_case_is_red(
         "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
     }
     shell = ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", run]
-    done = subprocess.run(shell, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+    return subprocess.run(shell, cwd=ROOT, env=env, capture_output=True, text=True, check=False)
+
+
+ON_POSTGRESQL = "tests/test_x.py::test_y[postgresql] PASSED [ 50%]"
+# A URL as a test's parameter passes with no server: it is not a case that ran on SQL Server.
+URL_ONLY = "tests/test_x.py::test_refused[mssql+aioodbc://u@h/db] PASSED [100%]"
+
+
+@pytest.mark.parametrize("unit", ["packages", "kb-service"])
+@pytest.mark.parametrize(
+    ("other", "on_sql_server"),
+    [
+        ("tests/test_x.py::test_y[mssql] PASSED [100%]", True),
+        ("tests/test_x.py::test_y[mssql-no-role] PASSED [100%]", True),
+        ("tests/test_x.py::test_y[claim-mssql] PASSED [100%]", True),
+        (URL_ONLY, False),
+        (None, False),
+    ],
+)
+def test_a_unit_that_passed_no_sql_server_case_is_red(
+    tmp_path: Path, unit: str, other: str | None, on_sql_server: bool
+) -> None:
+    done = sql_server_step(tmp_path, unit, [ON_POSTGRESQL, *([other] if other else [])])
     assert (done.returncode == 0) is on_sql_server, done.stdout + done.stderr
     count = 3 if unit == "packages" else 1
     found = count if on_sql_server else 0
     assert f"{unit}: PostgreSQL passed {count}, SQL Server passed {found}" in done.stdout, done.stdout
+
+
+@pytest.mark.parametrize(("missing_from_the_others", "green"), [(False, True), (True, False)])
+def test_each_package_with_sql_server_tests_must_pass_one(
+    tmp_path: Path, missing_from_the_others: bool, green: bool
+) -> None:
+    """ops_service_kit has none, so it alone may count 0; a listed package that counts 0 is not covered by the rest."""
+    ran = "tests/test_x.py::test_y[mssql] PASSED [100%]"
+    lines, kit = ([ON_POSTGRESQL], [ran]) if missing_from_the_others else ([ran], [ON_POSTGRESQL])
+    done = sql_server_step(tmp_path, "packages", lines, kit=kit)
+    assert (done.returncode == 0) is green, done.stdout + done.stderr
 
 
 def test_every_suite_of_make_verify_is_a_job_of_the_full_run(planned: list[dict]) -> None:

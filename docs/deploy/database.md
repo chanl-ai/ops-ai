@@ -98,7 +98,7 @@ make db-drift DATABASE=<live database URL> SERVER=<throwaway server URL>
 
 ## SQL Server and Azure SQL
 
-Support for SQL Server 2025 and Azure SQL Database is partial. On every change, continuous integration runs the store, service kit and identity suites, and each service's store tests, on SQL Server 2025 beside PostgreSQL. A full install of Ops AI on SQL Server has not been proven, so install on PostgreSQL for now. [Azure SQL](../guide/azure-sql.md) lists what is ready for review and what is still to come.
+Support for SQL Server 2025 and Azure SQL Database is partial. Continuous integration runs the store, service kit and identity suites, and each service's store tests, on SQL Server 2025 beside PostgreSQL: on full runs of the develop branch, nightly and on release tags, not on every pull request. A full install of Ops AI on SQL Server has not been proven, so install on PostgreSQL for now. [Azure SQL](../guide/azure-sql.md) lists what is ready for review and what is still to come.
 
 The SQL Server scripts are `sqlcmd` scripts. Run each one with `-b`, which stops at the first error, and with `-I`, which turns on quoted identifiers. Without `-I`, SQL Server refuses the bundle's filtered indexes. `roles.sql` takes one password variable for `ops_migrator` and one for each of the seven runtime logins.
 
