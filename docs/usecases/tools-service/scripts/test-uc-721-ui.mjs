@@ -80,11 +80,11 @@ await withUiStack(
       });
     };
     /** Signs `email` in at `size`, sends the write in a new chat, and returns the page and thread once the reply ends. */
-    async function ask(email, who, size, content = `call ${WRITE} ${JSON.stringify({ accountId: 'CHQ-2219' })}`, sink = errors) {
+    async function ask(email, who, size, content = `call ${WRITE} ${JSON.stringify({ accountId: 'CHQ-2219' })}`, sink = errors, agentId = agent.id) {
       const page = await consoleSignIn(browser, consoleUrl, email, PASSWORD, sink);
       await page.setViewportSize({ width: size.width, height: size.height });
       watch(page, `${who}@${size.name}`, sink);
-      await page.goto(`${consoleUrl}/chat?agent=${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await page.goto(`${consoleUrl}/chat?agent=${agentId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const box = page.getByRole('textbox', { name: /Message|Ask/ }).first();
       await box.waitFor({ timeout: 60_000 });
       await box.fill(content);
@@ -150,11 +150,11 @@ await withUiStack(
       await sendAnswer(page, LATER);
       const said = await told(page, 'This run no longer waits.');
       await shot(page, `no-longer-waits-${tag}`);
-      check(`10 ${tag}: a refused answer says in plain words that the run no longer waits`, said.shown, { toasts: said.toasts });
+      check(`9 ${tag}: a refused answer says in plain words that the run no longer waits`, said.shown, { toasts: said.toasts });
       await page.unroute(actions);
       await toastsGone(page);
       const answered = await sendAnswer(page, LATER).then(() => until(async () => (await widgetsOf(H, thread)).filter((w) => w.kind === 'form').at(-1)?.state === 'submitted', 30));
-      check(`10 ${tag}: Send answer on the card that is still open answers the question`, !!answered, { toasts: await page.locator('[data-sonner-toast]').allInnerTexts() });
+      check(`9 ${tag}: Send answer on the card that is still open answers the question`, !!answered, { toasts: await page.locator('[data-sonner-toast]').allInnerTexts() });
     }
 
     /** The service says the decision is already on its way (the browser answers for it); the card stays as it is. */
@@ -422,6 +422,36 @@ await withUiStack(
           }
           await page.context().close();
         }
+      }
+      // A helper agent's change, held in the asking agent's chat: approved in Human Tasks, which then lists it.
+      if (!ONLY_OLD) {
+        const asker = (await call('POST', `${agents}/v1/agents`, J, { name: `Desk ${RUN}`, role: 'Asks the closer' })).data;
+        const held = (await call('PUT', `${agents}/v1/agents/${asker.id}/spec`, J, await specBody(agents, J, asker.id, { toolIds: [`agent:${agent.id}`] }))).data;
+        await call('POST', `${agents}/v1/agents/${asker.id}/publish-requests`, J, { version: held.version, note: 'uc-721' });
+        const content = `call agent__${agent.id} ${JSON.stringify({ question: writeCall() })}`;
+        const { page, thread } = await ask(JAMES, 'member', SIZES[0], content, errors, asker.id);
+        await page.getByTestId('approval-waiting-on').last().waitFor({ timeout: 90_000 });
+        const before = (await ran()).length;
+        const reviewer = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
+        watch(reviewer, 'helper-reviewer');
+        const form = await openHeldChatWrite(reviewer, consoleUrl, thread);
+        const sent = reviewer.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 90_000 });
+        await reviewer.getByTestId('review-approve').click();
+        const reauth = reviewer.getByRole('dialog').filter({ hasText: /Confirm it|password/i });
+        if (await reauth.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
+          await reauth.getByLabel(/password/i).first().fill(PASSWORD);
+          await reauth.getByRole('button', { name: /confirm|sign in|continue/i }).last().click();
+        }
+        const answered = (await sent).status();
+        const wrote = await until(async () => (await ran()).length === before + 1, 60);
+        check('10 the reviewer approves a helper\'s change in Human Tasks and it is written once', answered === 200 && !!wrote, { answered, runs: (await ran()).length, before });
+        await reviewer.goto(`${consoleUrl}/reviews/all`, { waitUntil: 'domcontentloaded' });
+        await reviewer.getByRole('tab', { name: /Resolved/ }).click({ timeout: 60_000 });
+        const listed = await reviewer.getByTestId(`review-row-${thread}`).first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        await shot(reviewer, 'helper-approved-human-tasks-1440');
+        check('10 Human Tasks opens after it and lists the chat\'s task as resolved', listed, FLAT(await reviewer.locator('main').innerText()).slice(0, 300));
+        await reviewer.context().close();
+        await page.context().close();
       }
       check('no page errors', errors.length === 0, errors);
       check('no refused requests', failed.length === 0, failed);

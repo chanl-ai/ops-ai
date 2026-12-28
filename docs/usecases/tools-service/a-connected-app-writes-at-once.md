@@ -16,6 +16,7 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 | S4 | The SDK shows the app's tools as the API does | sdk | 7 | 7 |
 | S5 | In chat, a member and an admin each get Allow / Deny before a write; after a member's Allow for this chat the next write asks again | ui | 8 | 8 |
 | S6 | A person pressing a button on an old card or task is told it was already decided, and what waits now is open for their answer | ui | 9 | 9 |
+| S7 | A reviewer approves a helper agent's change in Human Tasks, and Human Tasks lists it afterwards | ui | 10 | 10 |
 
 ## Steps
 
@@ -30,6 +31,7 @@ tool the team turned off says why and how to turn it on. Generic for every app; 
 | 7 | (sdk) James reads the desk's page through the SDK | The same tools, all added, as the API answers |
 | 8 | (ui) James (member) and Priya (admin) ask the agent to close a record, at 1440 and 390 | An Allow / Deny card; Allow runs it; a member's Allow for this chat runs that change and the next one asks again; Deny runs nothing. While it waits, the plan's step is Waiting and ends "waiting for your approval", and the call's own row says "Waiting for your approval"; after Allow the step ends "approved", after Deny "not approved". With a reviewer chosen instead, the step ends "waiting for a reviewer to approve" |
 | 9 | (ui) With the card decided or answered in another window: Send answer, Allow, Allow for this chat and Deny in chat (member and admin), Approve and Reject in Human Tasks, a member at 1440 and an admin at 390 (`UC721_OLD_CARDS=1`: each at both widths); a bulk Reject on Reviews at 1440 | Each says it was already decided or answered, and the newer card is open; a run that no longer waits is said in those words |
+| 10 | (ui) James asks an agent that asks a second agent to close a record; Maya approves it in Human Tasks, then opens All tasks | The record is closed once, and the chat's task is listed as resolved |
 
 ## Layers
 
