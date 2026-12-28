@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 import pytest
-from ops_ai import MissingCredential, OpsAI
+from ops_ai import AsyncOpsAI, MissingCredential, OpsAI
 from ops_ai.cli import main
 
 BASE = "https://ops.test"
@@ -126,3 +126,65 @@ def test_an_anonymous_login_is_refused_for_any_address_that_is_not_local(
         OpsAI.from_login()
     with pytest.raises(MissingCredential, match="only a local dev stack"):
         OpsAI.from_login(base_url="https://ops.example.com")
+
+
+def _changed(address: str) -> None:
+    ops = OpsAI(
+        api_key="k", base_url=BASE, http=httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200)))
+    )
+    ops.config.base_url = address
+    ops.raw.agents.agents_list()
+
+
+LOGINS = {
+    "both": "https://ana:pa55@ops.test",
+    "a user only": "https://ana55@ops.test",
+    "a password only": "https://:pa55@ops.test",
+    "encoded": "https://ana%40bank:pa55%21@ops.test/base",
+    "no scheme": "ana:pa55@ops.test",
+    "a port that is no number": "https://ana:pa55@ops.test:abc",
+    "a slash in the password": "https://ana:pa55/x@ops.test",
+    "no host to read": "https://ana:pa55@[ops.test",
+    "a slash missing": "https:/ana:pa55@ops.test",
+}
+
+
+@pytest.mark.parametrize("address", LOGINS.values(), ids=LOGINS)
+def test_an_address_that_holds_a_login_is_refused_with_where_the_key_goes_and_never_repeated(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], address: str
+) -> None:
+    doors: list[Any] = [
+        lambda: OpsAI(api_key="k", base_url=address),
+        lambda: AsyncOpsAI(api_key="k", base_url=address),
+        lambda: OpsAI(api_key="k", base_url=BASE, services={"agents": address}),
+        lambda: OpsAI.anonymous(address),
+        lambda: OpsAI.sign_in("ana@bank.example", "pw", base_url=address),
+        OpsAI.from_login,
+        lambda: _changed(address),
+    ]
+    monkeypatch.setenv("OPS_CONFIG", str(tmp_path / "config.json"))
+    for name in ("OPS_API_KEY", "OPS_TOKEN", "OPS_BASE_URL", "OPS_PROFILE", "OPS_TEAM"):
+        monkeypatch.delenv(name, raising=False)
+    said: list[str] = []
+    for saved in ({"apiKey": "k"}, {"anonymous": True}, {"accessToken": "t", "refreshToken": "s.r"}):
+        profiles = {"default": {"baseUrl": address, **saved}}
+        (tmp_path / "config.json").write_text(json.dumps({"profiles": profiles}))
+        for door in doors:
+            with pytest.raises(ValueError) as refused:
+                door()
+            assert refused.value.__context__ is None, "the reader's own error, which quotes the address, is kept"
+            said.append(str(refused.value))
+    for command in (["agents", "list"], ["logout"], ["login", "--email", "ana@bank.example"]):
+        assert main(command) == 1
+        said.append(capsys.readouterr().err)
+    for text in said:
+        assert "api_key=" in text and "OPS_API_KEY" in text, text
+        assert not [part for part in ("ana", "pa55", "ops.test") if part in text], text
+    assert "refreshToken" in (tmp_path / "config.json").read_text(), "a sign-in that is still open was removed"
+
+
+@pytest.mark.parametrize(
+    "address", ["https://ops.test", "https://ops.test/a@b", "http://[::1]:8700", "https://ops.test?as=ana@bank.example"]
+)
+def test_an_address_with_no_login_in_it_is_taken(address: str) -> None:
+    assert OpsAI(api_key="k", base_url=address, services={"agents": address}).config.base_url == address

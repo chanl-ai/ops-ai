@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from ._saved_file import file_lock, write_private
 from .errors import MissingCredential, Unauthorized
@@ -95,6 +95,36 @@ def _address(profile: dict[str, Any]) -> tuple[Any, Any]:
 def _session_id(refresh_token: str) -> str | None:
     session, dot, _ = refresh_token.partition(".")
     return session if dot else None
+
+
+class LoginInAddress(ValueError):
+    """An address holds a user name or a password. Its text repeats no part of the address."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The address of Ops AI holds a user name or a password. Take them out where it is set (base_url= or "
+            "services=; for opsai --base-url, OPS_BASE_URL or the saved profile) and pass the key as api_key= "
+            "(OPS_API_KEY for opsai), or sign in."
+        )
+
+
+def _holds_login(address: str) -> bool:
+    try:
+        parts = urlsplit(address)
+        _ = parts.port  # raises when it is no number, as a password cut at a slash is
+        if parts.scheme in ("http", "https") and parts.netloc:
+            return bool(parts.username or parts.password)
+    except ValueError:
+        pass
+    # Not readable as an address: what stands before an @ may be a password.
+    return "@" in address
+
+
+def refuse_login_in(*addresses: str | None) -> None:
+    """Raises `LoginInAddress` when one of them holds a user name or a password, which every request and log would carry
+    beside the key."""
+    if any(address and _holds_login(address) for address in addresses):
+        raise LoginInAddress
 
 
 class CannotSave(ValueError):
@@ -186,6 +216,9 @@ class Config:
     services: dict[str, str] = field(default_factory=dict)
     timeout: float = 30.0
     max_retries: int = 2
+
+    def __post_init__(self) -> None:
+        refuse_login_in(self.base_url, *self.services.values())
 
     @classmethod
     def explicit(
@@ -309,6 +342,8 @@ def login_config(
     services = {**(saved.get("services") or {}), **(services or {})}
     base_url = base_url or saved.get("baseUrl")
     if anonymous:
+        # First, as the refusal of an address that is not local names it.
+        refuse_login_in(base_url, *services.values())
         _require_local(name, [base_url or "", *services.values()])
     session = None
     if token and saved.get("refreshToken"):

@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 import httpx
 
-from ._config import Config, Session
+from ._config import Config, Session, refuse_login_in
 from ._saved_file import async_file_lock, file_lock
 from .errors import ServerError, error_for
 
@@ -44,6 +44,7 @@ class Operation(TypedDict):
 
 
 def _url(config: Config, service: str, op: Operation, path: Mapping[str, Any]) -> str:
+    refuse_login_in(config.base_url, config.services.get(service))  # both can be changed after the client is made
     base = config.services.get(service) or f"{config.base_url.rstrip('/')}{PREFIX[service]}"
     route = op["path"]
     for name in op["pathParams"]:
@@ -55,6 +56,7 @@ def _url(config: Config, service: str, op: Operation, path: Mapping[str, Any]) -
 
 
 def _refresh_url(config: Config) -> str:
+    refuse_login_in(config.base_url, config.services.get("platform"))
     base = config.services.get("platform") or f"{config.base_url.rstrip('/')}{PREFIX['platform']}"
     return f"{base.rstrip('/')}/v1/auth/refresh"
 
