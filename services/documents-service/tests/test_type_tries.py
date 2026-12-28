@@ -12,7 +12,9 @@ failure mode:
 - a caller who starts a try without the right to change the type, to read files or to send page images;
 - a busy model that fails a file, or a file already read that is read again after the wait;
 - one file that cannot be read ending the others;
-- a try kept past its 30 days, however its last worker ended.
+- a try kept past its 30 days, however its last worker ended;
+- a cost that is asked for and starts a try, or that differs from the one the try is started with;
+- a type's read files that name one the person may not read, or one read only in part, or miss the newest.
 
 The model is scripted by the invoice number each page prints, and is held or released by events; the job rows and the
 try read one clock the test moves on."""
@@ -59,6 +61,8 @@ from .test_typed_corrections import agents
 from .test_vision_reader import Allow
 
 TRIES = "/v1/document-types/bill/tries"
+READ_FILES = "/v1/document-types/bill/read-files"
+TRY_COST = "/v1/document-types/bill/try-estimate"
 SSN = "123-45-6789"
 # The draft tells the reader to copy the number alone, which the saved version does not.
 ALONE = "Copy the invoice number alone."
@@ -309,7 +313,15 @@ async def test_a_file_the_caller_may_not_read_is_left_out_with_its_stored_value_
         (unread, None),
     }
     assert ssn == (own, False), "a value the draft reads as stored is not marked changed"
-    assert leaked(part, [kb, read, "INV-0007"]) == [], part.text
+    assert [(f["name"], f["changedValues"]) for f in whole["files"]] == [
+        ("board-minutes-7.txt", 1),
+        ("bill-8.txt", 1),
+        ("bill-9.txt", None),
+    ], "a file with no stored read has nothing to count changes against"
+    totals = {"files": 3, "read": 3, "notRead": 0, "firstReads": 1, "changedFiles": 2, "changedValues": 2}
+    assert whole["counts"] == totals
+    assert data(part)["counts"] == {**totals, "files": 2, "read": 2, "changedFiles": 1, "changedValues": 1}
+    assert leaked(part, [kb, read, "INV-0007", "board-minutes"]) == [], part.text
     assert (data(part)["hiddenFiles"], numbers(data(part))) == (
         1,
         {k: v for k, v in numbers(whole).items() if k != kb},
@@ -346,6 +358,46 @@ async def test_a_tried_value_stands_beside_the_newest_read_of_the_whole_file_how
     ), f"a read of some pages stands as the file's stored one: {numbers(got)}, {beside}"
 
 
+async def test_the_cost_of_a_try_is_told_before_it_and_starts_none(make: Make, engine: AsyncEngine) -> None:
+    s = make(Bills(), Floor(0.5), prices=Prices())
+    async with s.client as c:
+        files = await bills(s, c, 1, 2)
+        told = data(await c.get(TRY_COST, params={"files": 2}, headers=OPS))
+        none_yet = await at_rest(engine, s.tenant)
+        started = data(await start(c, files), 202)["estimate"]
+        too_many = await c.get(TRY_COST, params={"files": 6}, headers=OPS)
+        no_type = await c.get("/v1/document-types/none/try-estimate", params={"files": 1}, headers=OPS)
+    assert told["estimatedCost"] is not None and (told, none_yet) == (started, ([], []))
+    assert (too_many.status_code, no_type.status_code) == (400, 404), (too_many.text, no_type.text)
+
+
+async def test_the_files_a_type_has_read_are_listed_newest_first_without_one_the_person_may_not_read(
+    make: Make,
+) -> None:
+    s = make(Bills(), Floor(0.5))
+    async with s.client as c:
+        first, second, _never = await bills(s, c, 1, 2, 3)
+        kb = await knowledge_file(s, page(7), "board-minutes-7.txt")
+        some = await s.stored(pdf(page(11).decode(), page(12).decode()), name="part.pdf", mime="application/pdf")
+        await read_as_saved(c, some, pages=[2])
+        for fid in (first, second, kb, first):
+            newest = await read_as_saved(c, fid)
+        everything = data(await c.get(READ_FILES, headers=OPS))
+        two = data(await c.get(READ_FILES, params={"limit": 2}, headers=OPS))
+        unticked_knowledge(s)
+        part = await c.get(READ_FILES, headers=OPS)
+    assert [(f["fileId"], f["name"]) for f in everything["files"]] == [
+        (first, "bill-1.txt"),
+        (kb, "board-minutes-7.txt"),
+        (second, "bill-2.txt"),
+    ], "a file read only in part has no whole read to compare a try with"
+    assert everything["files"][0]["extractionId"] == newest
+    times = [datetime.fromisoformat(f["readAt"]) for f in everything["files"]]
+    assert times == sorted(times, reverse=True) and len(set(times)) == 3, times
+    assert [f["fileId"] for f in two["files"]] == [first, kb]
+    assert leaked(part, [kb, "board-minutes"]) == [] and [f["fileId"] for f in data(part)["files"]] == [first, second]
+
+
 async def test_a_person_whose_team_hides_personal_data_starts_no_try_and_is_shown_no_value_of_one(
     make: Make, engine: AsyncEngine
 ) -> None:
@@ -360,11 +412,17 @@ async def test_a_person_whose_team_hides_personal_data_starts_no_try_and_is_show
         before = await get(c, tried)
         s.extractor.masking = Masking(True)
         after, refused = await get(c, tried), await start(c, files)
+        no_cost = await c.get(TRY_COST, params={"files": 1}, headers=OPS)
         await s.extractor.drain()
     assert (leaked(before, held), data(before)["valuesHidden"]) == (held, False), before.text
     assert (leaked(after, held), data(after)["valuesHidden"]) == ([], True), after.text
-    assert [(f["fileId"], f["status"], f["records"]) for f in data(after)["files"]] == [(files[0], "done", [])]
+    assert [(f["fileId"], f["status"], f["records"], f["changedValues"]) for f in data(after)["files"]] == [
+        (files[0], "done", [], None)
+    ]
     assert (refused.status_code, model.asked) == (400, [1]), refused.text
+    assert no_cost.json()["error"]["message"] == refused.json()["error"]["message"], no_cost.text
+    hidden = {"firstReads": None, "changedFiles": None, "changedValues": None}
+    assert data(after)["counts"] == {"files": 1, "read": 1, "notRead": 0, **hidden}
     assert len((await at_rest(engine, s.tenant))[0]) == 1, "a refused start keeps no try"
 
 

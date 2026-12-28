@@ -70,30 +70,32 @@ class Files:
             raise FileNotReadyError(f"{file_id} scan is {info.scan.status}")
         return info
 
-    async def unreadable(self, who: Who, file_ids: Iterable[str]) -> set[str]:
-        """The ids among `file_ids` that `who` may not read, by the same check as `readable`: a list of items made
-        from files (a type's samples, examples, test results) leaves these out and counts them. A refusal, a missing
-        file or one not scanned clean hides the item; any other failure is raised."""
+    async def shown(self, who: Who, file_ids: Iterable[str]) -> dict[str, FileInfo]:
+        """The files among `file_ids` that `who` may read, by the same check as `readable`, in the order given. A
+        refusal, a missing file or one not scanned clean leaves the file out; any other failure is raised."""
 
-        async def refused(file_id: str) -> bool:
+        async def look(file_id: str) -> FileInfo | None:
             try:
-                await self.readable(who, file_id)
+                return await self.readable(who, file_id)
             except (Forbidden, FileMissingError, FileNotReadyError):
-                return True
-            return False
+                return None
 
         ids = list(dict.fromkeys(file_ids))
-        answers = await _each(ids, refused)
-        return {i for i, no in zip(ids, answers, strict=True) if no}
+        answers = await _each(ids, look)
+        return {i: info for i, info in zip(ids, answers, strict=True) if info is not None}
 
-    async def readable_all(self, who: Who, file_ids: Iterable[str]) -> None:
-        """Raises `readable`'s refusal for the first of `file_ids` that `who` may not read; for a request that uses
-        every one of them (a template suggested from several reads), so one refused file refuses it whole."""
+    async def unreadable(self, who: Who, file_ids: Iterable[str]) -> set[str]:
+        """The ids among `file_ids` that `who` may not read (`shown`): a list of items made from files (a type's
+        samples, examples, test results) leaves these out and counts them."""
+        ids = list(file_ids)
+        return set(ids) - (await self.shown(who, ids)).keys()
 
-        async def check(file_id: str) -> None:
-            await self.readable(who, file_id)
-
-        await _each(list(dict.fromkeys(file_ids)), check)
+    async def readable_all(self, who: Who, file_ids: Iterable[str]) -> dict[str, FileInfo]:
+        """Every one of `file_ids`, or `readable`'s refusal for the first that `who` may not read; for a request that
+        uses all of them (a template suggested from several reads), so one refused file refuses it whole."""
+        ids = list(dict.fromkeys(file_ids))
+        infos = await _each(ids, lambda file_id: self.readable(who, file_id))
+        return dict(zip(ids, infos, strict=True))
 
     async def read(self, who: Who, file: FileInfo) -> bytes:
         try:

@@ -277,6 +277,17 @@ class Purged(TypedDict, closed=True):
     samples: int
 
 
+class ReadFile(TypedDict, closed=True):
+    extractionId: str
+    fileId: str
+    name: str
+    readAt: str
+
+
+class ReadFiles(TypedDict, closed=True):
+    files: list[ReadFile]
+
+
 class ReadingCell(TypedDict, closed=True):
     box: NotRequired[list[float] | None]
     col: int
@@ -520,6 +531,15 @@ class TriedRecord(TypedDict, closed=True):
     fields: dict[str, TriedField]
 
 
+class TryCounts(TypedDict, closed=True):
+    changedFiles: int | None
+    changedValues: int | None
+    files: int
+    firstReads: int | None
+    notRead: int
+    read: int
+
+
 class TryError(TypedDict, closed=True):
     code: str
     message: str | None
@@ -638,6 +658,11 @@ class EnvelopePurged(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeReadFiles(TypedDict, closed=True):
+    data: ReadFiles
+    success: Literal[True]
+
+
 class EnvelopeSample(TypedDict, closed=True):
     data: Sample
     success: Literal[True]
@@ -655,6 +680,11 @@ class EnvelopeTestEstimate(TypedDict, closed=True):
 
 class EnvelopeTestRun(TypedDict, closed=True):
     data: TestRun
+    success: Literal[True]
+
+
+class EnvelopeTryEstimate(TypedDict, closed=True):
+    data: TryEstimate
     success: Literal[True]
 
 
@@ -826,9 +856,11 @@ class SplitDifferences(TypedDict, closed=True):
 
 
 class TriedFile(TypedDict, closed=True):
+    changedValues: int | None
     error: TryError | None
     extractionId: str | None
     fileId: str
+    name: str
     records: list[TriedRecord]
     status: Literal["queued", "done", "failed", "unreadable"]
 
@@ -883,6 +915,7 @@ class DocumentTypeIn(TypedDict, closed=True):
 class DocumentTypeTry(TypedDict, closed=True):
     askedAt: str
     askedBy: str
+    counts: TryCounts
     estimate: NotRequired[TryEstimate | None]
     files: list[TriedFile]
     finishedAt: str | None

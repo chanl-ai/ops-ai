@@ -128,6 +128,19 @@ export const documentsOperations = {
     "query": [],
     "stream": false
   },
+  "document_types_read_files": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/document-types/{type_id}/read-files",
+    "pathParams": [
+      "type_id"
+    ],
+    "query": [
+      "limit"
+    ],
+    "stream": false
+  },
   "document_types_remove_example": {
     "body": null,
     "headers": [],
@@ -207,6 +220,19 @@ export const documentsOperations = {
       "version"
     ],
     "query": [],
+    "stream": false
+  },
+  "document_types_try_estimate": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/document-types/{type_id}/try-estimate",
+    "pathParams": [
+      "type_id"
+    ],
+    "query": [
+      "files"
+    ],
     "stream": false
   },
   "documents_add_row": {

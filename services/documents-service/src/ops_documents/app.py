@@ -71,6 +71,7 @@ from ops_documents.models import (
     LayoutIn,
     Purged,
     PurgeIn,
+    ReadFiles,
     ReadingCost,
     ReadingIn,
     RowAddIn,
@@ -86,6 +87,7 @@ from ops_documents.models import (
     TemplateSuggestion,
     TestEstimate,
     TestRun,
+    TryEstimate,
 )
 from ops_documents.readings import Readings, settings_of
 from ops_documents.renditions import DRAWN
@@ -103,7 +105,7 @@ from ops_documents.store.jobs import heartbeats as job_beats
 from ops_documents.store.metadata import reachable
 from ops_documents.templates import templates_router
 from ops_documents.tools_client import PluginTemplates
-from ops_documents.tries import Tries
+from ops_documents.tries import MAX_READ_FILES, MAX_TRY_FILES, Tries
 from ops_extract import page_images, shapes
 from ops_extract.layout import layout_of
 from ops_identity import Auth, CurrentCaller, Principal, install_auth
@@ -958,6 +960,23 @@ def create_documents_app(
         hiddenSamples. A person in a team that masks personal data reads the expected and read values masked."""
         mask = await extractor.sees_masked(who)
         return ok(found(await document_types.get_test(who, type_id, test_id, masked=mask), "Test run"))
+
+    @types.get("/{type_id}/try-estimate", response_model=Envelope[TryEstimate], dependencies=[service_scope("view")])
+    async def try_estimate(  # pyright: ignore[reportUnusedFunction]
+        type_id: str, who: Caller, files: int = Query(ge=1, le=MAX_TRY_FILES)
+    ) -> JSONResponse:
+        """What a try of the type on that many files spends, before it runs: the `estimate` its start answers with.
+        Refused where the start would refuse the caller: 403 without the right to change the type, 400 when the team
+        hides personal data from them."""
+        return ok(found(await tries.estimate(who, type_id, files), "Document type"))
+
+    @types.get("/{type_id}/read-files", response_model=Envelope[ReadFiles], dependencies=[service_scope("view")])
+    async def read_files(  # pyright: ignore[reportUnusedFunction]
+        type_id: str, who: Caller, limit: int = Query(10, ge=1, le=MAX_READ_FILES)
+    ) -> JSONResponse:
+        """The files this type has read, the one read last first, to pick from for a try: each has a stored read to
+        compare with. A file read only in part is left out, and so is one the caller may not read."""
+        return ok(found(await tries.read_files(who, type_id, limit), "Document type"))
 
     @types.post(
         "/{type_id}/tries",

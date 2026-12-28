@@ -386,7 +386,9 @@ MARKS: Mapping[str, Mark] = {
     **_marks("DocumentTypePrompt", _SHOW, "typeId version system user answerSchema examples hiddenExamples"),
     # A person who reads masked values is answered no record of a try at all (`Tries.get`).
     **_marks("DocumentTypeTry", _SHOW, "id typeId status hiddenFiles valuesHidden askedBy askedAt finishedAt estimate"),
-    **_marks("DocumentTypeTry.files[]", _SHOW, "fileId status error extractionId records[].fields{}.changed"),
+    **_marks("DocumentTypeTry.files[]", _SHOW, "fileId name status error extractionId changedValues"),
+    **_marks("DocumentTypeTry.files[]", _SHOW, "records[].fields{}.changed"),
+    **_marks("DocumentTypeTry.counts", _SHOW, "files read notRead firstReads changedFiles changedValues"),
     **_marks("DocumentTypeTry.files[]", _HIDE, "records[].fields{}.value records[].fields{}.stored"),
     **_marks("TemplateSuggestion", _SHOW, "valuesHidden"),
     **_marks("TemplateSuggestion.template", _SHOW, _TEMPLATE_SHOWN),

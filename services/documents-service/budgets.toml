@@ -88,6 +88,16 @@ queries = 5
 ["GET /v1/document-types/{type_id}/tries/{try_id}"]
 queries = 4
 
+# The type and what its reads measured, in one transaction, closed before models-service prices the alias.
+["GET /v1/document-types/{type_id}/try-estimate"]
+query = { files = "5" }
+queries = 2
+
+# The type, the files it read last and the requests of their newest reads, in one transaction, closed before
+# files-service is asked.
+["GET /v1/document-types/{type_id}/read-files"]
+queries = 3
+
 # Listed: the type, its version and its reads in one transaction, closed before each offered group's layout is read,
 # which reads files-service when the layout is not stored; a stored one is a second transaction of its own.
 ["GET /v1/document-types/{type_id}/template-offers"]

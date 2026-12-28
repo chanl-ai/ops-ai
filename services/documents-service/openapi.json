@@ -960,6 +960,9 @@
             "title": "Askedby",
             "type": "string"
           },
+          "counts": {
+            "$ref": "#/components/schemas/TryCounts"
+          },
           "estimate": {
             "anyOf": [
               {
@@ -1019,6 +1022,7 @@
           "typeId",
           "status",
           "files",
+          "counts",
           "hiddenFiles",
           "valuesHidden",
           "askedBy",
@@ -1676,6 +1680,25 @@
         "title": "Envelope[Purged]",
         "type": "object"
       },
+      "Envelope_ReadFiles_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ReadFiles"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[ReadFiles]",
+        "type": "object"
+      },
       "Envelope_ReadingCost_": {
         "additionalProperties": false,
         "properties": {
@@ -1807,6 +1830,25 @@
           "data"
         ],
         "title": "Envelope[TestRun]",
+        "type": "object"
+      },
+      "Envelope_TryEstimate_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TryEstimate"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[TryEstimate]",
         "type": "object"
       },
       "Envelope_Union_Layout__NoneType__": {
@@ -4045,6 +4087,54 @@
         "title": "ReadAgain",
         "type": "object"
       },
+      "ReadFile": {
+        "additionalProperties": false,
+        "properties": {
+          "extractionId": {
+            "title": "Extractionid",
+            "type": "string"
+          },
+          "fileId": {
+            "title": "Fileid",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "readAt": {
+            "format": "date-time",
+            "title": "Readat",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fileId",
+          "name",
+          "extractionId",
+          "readAt"
+        ],
+        "title": "ReadFile",
+        "type": "object"
+      },
+      "ReadFiles": {
+        "additionalProperties": false,
+        "description": "Files the type has read, the one read last first.",
+        "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/ReadFile"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "ReadFiles",
+        "type": "object"
+      },
       "ReadingBlock": {
         "additionalProperties": false,
         "properties": {
@@ -5924,6 +6014,17 @@
       "TriedFile": {
         "additionalProperties": false,
         "properties": {
+          "changedValues": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changedvalues"
+          },
           "error": {
             "anyOf": [
               {
@@ -5949,6 +6050,10 @@
             "title": "Fileid",
             "type": "string"
           },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
           "records": {
             "items": {
               "$ref": "#/components/schemas/TriedRecord"
@@ -5969,9 +6074,11 @@
         },
         "required": [
           "fileId",
+          "name",
           "status",
           "error",
           "extractionId",
+          "changedValues",
           "records"
         ],
         "title": "TriedFile",
@@ -5992,6 +6099,67 @@
           "fields"
         ],
         "title": "TriedRecord",
+        "type": "object"
+      },
+      "TryCounts": {
+        "additionalProperties": false,
+        "description": "The files of a try the caller may read, counted. The last three are null when values are hidden.",
+        "properties": {
+          "changedFiles": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changedfiles"
+          },
+          "changedValues": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changedvalues"
+          },
+          "files": {
+            "title": "Files",
+            "type": "integer"
+          },
+          "firstReads": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Firstreads"
+          },
+          "notRead": {
+            "title": "Notread",
+            "type": "integer"
+          },
+          "read": {
+            "title": "Read",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "files",
+          "read",
+          "notRead",
+          "firstReads",
+          "changedFiles",
+          "changedValues"
+        ],
+        "title": "TryCounts",
         "type": "object"
       },
       "TryError": {
@@ -7536,6 +7704,206 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/document-types/{type_id}/read-files": {
+      "get": {
+        "description": "The files this type has read, the one read last first, to pick from for a try: each has a stored read to\ncompare with. A file read only in part is left out, and so is one the caller may not read.",
+        "operationId": "document_types_read_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "title": "Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 20,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ReadFiles_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not ready or already in another state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Read Files",
+        "tags": [
+          "document-types"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
     "/v1/document-types/{type_id}/samples": {
       "post": {
         "description": "A team file and the values it should read; Files keeps the file while the sample names it. A person in a\nteam that masks personal data reads the values back masked. 400 for an expected value that holds a mask\nplaceholder from such a person, or that is a placeholder alone from any person.",
@@ -8895,6 +9263,205 @@
           }
         },
         "summary": "Get Try",
+        "tags": [
+          "document-types"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/document-types/{type_id}/try-estimate": {
+      "get": {
+        "description": "What a try of the type on that many files spends, before it runs: the `estimate` its start answers with.\nRefused where the start would refuse the caller: 403 without the right to change the type, 400 when the team\nhides personal data from them.",
+        "operationId": "document_types_try_estimate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "type_id",
+            "required": true,
+            "schema": {
+              "title": "Type Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "files",
+            "required": true,
+            "schema": {
+              "maximum": 5,
+              "minimum": 1,
+              "title": "Files",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TryEstimate_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not ready or already in another state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Try Estimate",
         "tags": [
           "document-types"
         ],

@@ -89,6 +89,8 @@ NO_TEXT_ROUTES: dict[str, str] = {
     f"DELETE {TYPE}/samples/{{sample_id}}": "no body",
     f"GET {TYPE}/template-offers": "read ids, a count and a hash of a layout",
     f"GET {TYPE}/versions/{{version}}/test-estimate": "counts, a model alias and prices",
+    f"GET {TYPE}/try-estimate": "counts, a model alias and prices",
+    f"GET {TYPE}/read-files": "ids, and file names, which Files shows every reader of the file",
     "GET /v1/templates": "the templates the installed plugins ship; no file is read",
     f"POST {COPY}": "the copy's ids; no file is read",
     f"GET {COPY}/{{copy}}/update": "the team's saved field definitions beside the template's; no file is read",
@@ -139,6 +141,8 @@ NO_TEXT: dict[str, str] = {
         "Layout.blocks[].cells[].id",
         "DocumentTypeList.data[].id",
         "TemplateOffer.extractionIds[]",
+        "ReadFiles.files[].fileId",
+        "ReadFiles.files[].extractionId",
     ),
     **_marked(
         A_CODE,
@@ -169,6 +173,7 @@ NO_TEXT: dict[str, str] = {
     **_job("the name of a person or a team, from platform-service", "startedBy.name teamName"),
     **_job("the file's name, which Files shows every reader of the file", "subject.name"),
     "FileReading.facts.filename": "the file's name as its uploader gave it, which Files shows every reader of the file",
+    "ReadFiles.files[].name": "the file's name, which Files shows every reader of the file",
     **_marked("a date the file's own properties hold", "FileReading.facts.created", "FileReading.facts.modified"),
     **_marked(
         A_PRICE,
@@ -176,6 +181,9 @@ NO_TEXT: dict[str, str] = {
         "TestEstimate.alias",
         "TestEstimate.estimatedCost",
         "TestEstimate.maxCost",
+        "TryEstimate.alias",
+        "TryEstimate.estimatedCost",
+        "TryEstimate.maxCost",
     ),
     "TemplateOffer.fingerprint": "a hash",
     **_marked(

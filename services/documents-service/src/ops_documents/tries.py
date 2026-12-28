@@ -45,6 +45,7 @@ from ops_documents.store.tries import (
     TryRunningError,
 )
 from ops_extract import rules
+from ops_files_client import FileInfo
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.narrow import an_object, entries, json_object
 from ops_store import isolation
@@ -52,6 +53,9 @@ from ops_store.jobs import DONE, Job
 
 # How many files one try reads.
 MAX_TRY_FILES = 5
+# The most files a type has read that one list names. Twice as many as asked for are looked at, so a few the person
+# may not read leave the list full; each one looked at asks files-service once.
+MAX_READ_FILES = 20
 # A read that ended with no reply of the model holds no value to compare.
 NO_REPLY = "The model gave no answer for this file."
 LOST_WORDS = "Reading this file was stopped too often. Try again."
@@ -125,6 +129,11 @@ def compared(keys: Sequence[str], tried: list[Json], stored: list[Json] | None) 
     return out
 
 
+def _changed(records: list[Json]) -> int:
+    cells = (json_object(v) for r in records for v in json_object(r["fields"]).values())
+    return sum(cell["changed"] is True for cell in cells)
+
+
 @dataclass
 class Tries:
     store: TriesStore
@@ -151,7 +160,7 @@ class Tries:
             return None
         if draft["readingTier"] == ACCURATE:
             await self.extractor.accurate_allowed(who)
-        await self.extractor.files.readable_all(who, file_ids)
+        named = await self.extractor.files.readable_all(who, file_ids)
         estimate = await self.types.spend(who, type_id, len(file_ids))
         if (last := await self.store.running(who.team, type_id)) is not None:
             await self._carried(last)
@@ -179,7 +188,7 @@ class Tries:
         except TryRunningError:
             raise StateError("A try of this document type is still running. Wait until it ends.") from None
         await self.extractor.jobs.pump()
-        return {**self._view(new, files, {}, masked=False), "estimate": estimate}
+        return {**self._view(new, files, named, {}, masked=False), "estimate": estimate}
 
     async def get(self, who: Who, type_id: str, try_id: str, *, masked: bool) -> Json | None:
         """The try as `who` sees it now. A file they may not read (or that was deleted) is left out, with the value of
@@ -197,32 +206,78 @@ class Tries:
             files = await self.store.files(try_id)
             reads = self.extractor.store
             stored = await reads.newest_reads(who.team, type_id, [f.file_id for f in files])
-        hidden = await self.extractor.files.unreadable(who, (f.file_id for f in files))
-        shown = [f for f in files if f.file_id not in hidden]
-        return self._view(tried, shown, {} if masked else stored, masked=masked)
+        named = await self.extractor.files.shown(who, (f.file_id for f in files))
+        return self._view(tried, files, named, {} if masked else stored, masked=masked)
+
+    async def estimate(self, who: Who, type_id: str, files: int) -> Json | None:
+        """What a try of `files` files spends, before it runs. Refused as `start` refuses the person, so they are told
+        before they choose files. None for a type the team does not have."""
+        self.types.may_change(who)
+        if await self.extractor.sees_masked(who):
+            raise InvalidRequestError(OWN_FIELDS_HIDDEN)
+        return await self.types.spend(who, type_id, files)
+
+    async def read_files(self, who: Who, type_id: str, limit: int) -> Json | None:
+        """The files the type read last that `who` may read, newest first, each with its newest whole read: the ones a
+        try has something to compare with. None for a type the team does not have. A file left out is not counted."""
+        async with isolation.request_transaction():
+            if await self.types.name(who, type_id) is None:
+                return None
+            reads = await self.extractor.store.files_read(who.team, type_id, limit * 2)
+        named = await self.extractor.files.shown(who, reads)
+        files: list[JsonValue] = [
+            {"fileId": f, "name": info.name, "extractionId": reads[f][0], "readAt": reads[f][1].isoformat()}
+            for f, info in list(named.items())[:limit]
+        ]
+        return {"files": files}
 
     @staticmethod
-    def _view(tried: TryRow, files: list[TryFileRow], stored: dict[str, ExtractionRow], *, masked: bool) -> Json:
+    def _view(
+        tried: TryRow,
+        asked: list[TryFileRow],
+        named: dict[str, FileInfo],
+        stored: dict[str, ExtractionRow],
+        *,
+        masked: bool,
+    ) -> Json:
+        """The try with the files in `named`, the ones the caller may read; the others are counted."""
+        files = [f for f in asked if f.file_id in named]
         keys = [str(f["key"]) for f in cast(ResolvedVersion, tried.draft)["fields"]]
         seen: list[JsonValue] = []
+        changes: list[int] = []
         for f in files:
             read = stored.get(f.file_id)
             before = records_of(read.result or {}) if read is not None else None
             records = compared(keys, f.records, before) if f.records is not None and not masked else []
+            changed = _changed(records) if records and before is not None else None
+            if changed is not None:
+                changes.append(changed)
             seen.append(
                 {
                     "fileId": f.file_id,
+                    "name": named[f.file_id].name,
                     "status": f.status,
                     "error": {"code": f.error_code, "message": f.error} if f.error_code else None,
                     "extractionId": read.id if read is not None else None,
+                    "changedValues": changed,
                     "records": [*records],
                 }
             )
+        read = [f for f in files if f.status == "done"]
+        counts: Json = {
+            "files": len(files),
+            "read": len(read),
+            "notRead": sum(f.status not in ("done", WAITING) for f in files),
+            "firstReads": None if masked else sum(f.file_id not in stored for f in read),
+            "changedFiles": None if masked else sum(n > 0 for n in changes),
+            "changedValues": None if masked else sum(changes),
+        }
         return {
             "id": tried.id,
             "typeId": tried.type_id,
             "status": tried.status,
             "files": seen,
+            "counts": counts,
             "hiddenFiles": tried.files - len(files),
             "valuesHidden": masked,
             "askedBy": tried.asked_by,
@@ -294,4 +349,4 @@ class Tries:
         return f.model_copy(update={"status": status, "error_code": why.get("code"), "error": why.get("message")})
 
 
-__all__ = ["KEPT", "MAX_TRY_FILES", "OneRead", "Tries", "compared", "records_of"]
+__all__ = ["KEPT", "MAX_READ_FILES", "MAX_TRY_FILES", "OneRead", "Tries", "compared", "records_of"]

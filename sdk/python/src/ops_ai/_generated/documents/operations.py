@@ -109,6 +109,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "document_types_read_files": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/document-types/{type_id}/read-files",
+        "pathParams": ["type_id"],
+        "query": ["limit"],
+        "stream": False,
+    },
     "document_types_remove_example": {
         "body": None,
         "headers": [],
@@ -170,6 +179,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/document-types/{type_id}/versions/{version}/test-estimate",
         "pathParams": ["type_id", "version"],
         "query": [],
+        "stream": False,
+    },
+    "document_types_try_estimate": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/document-types/{type_id}/try-estimate",
+        "pathParams": ["type_id"],
+        "query": ["files"],
         "stream": False,
     },
     "documents_add_row": {
@@ -540,6 +558,12 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def document_types_read_files(self, type_id: str, *, limit: int | None = None) -> ReadFiles:
+        "Read Files"
+        return self._t.call(
+            SERVICE, OPERATIONS["document_types_read_files"], {"type_id": type_id}, {"limit": limit}, {}, None
+        )  # type: ignore[no-any-return]
+
     def document_types_add_sample(self, type_id: str, body: SampleIn) -> Sample:
         "Add Sample"
         return self._t.call(SERVICE, OPERATIONS["document_types_add_sample"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -577,6 +601,12 @@ class Operations:
         "Get Try"
         return self._t.call(
             SERVICE, OPERATIONS["document_types_get_try"], {"type_id": type_id, "try_id": try_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def document_types_try_estimate(self, type_id: str, *, files: int | None = None) -> TryEstimate:
+        "Try Estimate"
+        return self._t.call(
+            SERVICE, OPERATIONS["document_types_try_estimate"], {"type_id": type_id}, {"files": files}, {}, None
         )  # type: ignore[no-any-return]
 
     def document_types_add_version(self, type_id: str, body: DocumentTypeVersionIn) -> DocumentTypeVersion:
@@ -949,6 +979,12 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def document_types_read_files(self, type_id: str, *, limit: int | None = None) -> ReadFiles:
+        "Read Files"
+        return await self._t.call(
+            SERVICE, OPERATIONS["document_types_read_files"], {"type_id": type_id}, {"limit": limit}, {}, None
+        )  # type: ignore[no-any-return]
+
     async def document_types_add_sample(self, type_id: str, body: SampleIn) -> Sample:
         "Add Sample"
         return await self._t.call(SERVICE, OPERATIONS["document_types_add_sample"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -990,6 +1026,12 @@ class AsyncOperations:
         "Get Try"
         return await self._t.call(
             SERVICE, OPERATIONS["document_types_get_try"], {"type_id": type_id, "try_id": try_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def document_types_try_estimate(self, type_id: str, *, files: int | None = None) -> TryEstimate:
+        "Try Estimate"
+        return await self._t.call(
+            SERVICE, OPERATIONS["document_types_try_estimate"], {"type_id": type_id}, {"files": files}, {}, None
         )  # type: ignore[no-any-return]
 
     async def document_types_add_version(self, type_id: str, body: DocumentTypeVersionIn) -> DocumentTypeVersion:

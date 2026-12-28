@@ -139,6 +139,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/document-types/{type_id}/read-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Files
+         * @description The files this type has read, the one read last first, to pick from for a try: each has a stored read to
+         *     compare with. A file read only in part is left out, and so is one the caller may not read.
+         */
+        get: operations["document_types_read_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/document-types/{type_id}/samples": {
         parameters: {
             query?: never;
@@ -278,6 +299,28 @@ export interface paths {
          *     in a team that masks personal data reads how each file went and no value (valuesHidden). Kept 30 days.
          */
         get: operations["document_types_get_try"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/document-types/{type_id}/try-estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Try Estimate
+         * @description What a try of the type on that many files spends, before it runs: the `estimate` its start answers with.
+         *     Refused where the start would refuse the caller: 403 without the right to change the type, 400 when the team
+         *     hides personal data from them.
+         */
+        get: operations["document_types_try_estimate"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1356,6 +1399,7 @@ export interface components {
             askedAt: string;
             /** Askedby */
             askedBy: string;
+            counts: components["schemas"]["TryCounts"];
             estimate?: components["schemas"]["TryEstimate"] | null;
             /** Files */
             files: components["schemas"]["TriedFile"][];
@@ -1622,6 +1666,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ReadFiles] */
+        Envelope_ReadFiles_: {
+            data: components["schemas"]["ReadFiles"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ReadingCost] */
         Envelope_ReadingCost_: {
             data: components["schemas"]["ReadingCost"];
@@ -1679,6 +1732,15 @@ export interface components {
         /** Envelope[TestRun] */
         Envelope_TestRun_: {
             data: components["schemas"]["TestRun"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[TryEstimate] */
+        Envelope_TryEstimate_: {
+            data: components["schemas"]["TryEstimate"];
             /**
              * Success
              * @constant
@@ -2403,6 +2465,28 @@ export interface components {
              */
             status: "none" | "queued" | "reading" | "failed";
         };
+        /** ReadFile */
+        ReadFile: {
+            /** Extractionid */
+            extractionId: string;
+            /** Fileid */
+            fileId: string;
+            /** Name */
+            name: string;
+            /**
+             * Readat
+             * Format: date-time
+             */
+            readAt: string;
+        };
+        /**
+         * ReadFiles
+         * @description Files the type has read, the one read last first.
+         */
+        ReadFiles: {
+            /** Files */
+            files: components["schemas"]["ReadFile"][];
+        };
         /** ReadingBlock */
         ReadingBlock: {
             /** Box */
@@ -3079,11 +3163,15 @@ export interface components {
         };
         /** TriedFile */
         TriedFile: {
+            /** Changedvalues */
+            changedValues: number | null;
             error: components["schemas"]["TryError"] | null;
             /** Extractionid */
             extractionId: string | null;
             /** Fileid */
             fileId: string;
+            /** Name */
+            name: string;
             /** Records */
             records: components["schemas"]["TriedRecord"][];
             /**
@@ -3098,6 +3186,24 @@ export interface components {
             fields: {
                 [key: string]: components["schemas"]["TriedField"];
             };
+        };
+        /**
+         * TryCounts
+         * @description The files of a try the caller may read, counted. The last three are null when values are hidden.
+         */
+        TryCounts: {
+            /** Changedfiles */
+            changedFiles: number | null;
+            /** Changedvalues */
+            changedValues: number | null;
+            /** Files */
+            files: number;
+            /** Firstreads */
+            firstReads: number | null;
+            /** Notread */
+            notRead: number;
+            /** Read */
+            read: number;
         };
         /** TryError */
         TryError: {
@@ -3871,6 +3977,111 @@ export interface operations {
             };
         };
     };
+    document_types_read_files: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ReadFiles_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     document_types_add_sample: {
         parameters: {
             query?: never;
@@ -4520,6 +4731,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_DocumentTypeTry_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    document_types_try_estimate: {
+        parameters: {
+            query: {
+                files: number;
+            };
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TryEstimate_"];
                 };
             };
             /** @description Invalid request */

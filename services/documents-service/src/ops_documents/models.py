@@ -481,12 +481,41 @@ class TryError(Out):
 
 class TriedFile(Out):
     file_id: str
+    name: str
     status: Literal["queued", "done", "failed", "unreadable"]
     error: TryError | None
     # The newest read the values stand beside; null when the file has none.
     extraction_id: str | None
+    # How many values differ from that read's; null when there is none, no value was read yet, or values are hidden.
+    changed_values: int | None
     # One record, or as many as a type reading several found; empty until the file is read.
     records: list[TriedRecord]
+
+
+class TryCounts(Out):
+    """The files of a try the caller may read, counted. The last three are null when values are hidden."""
+
+    files: int
+    read: int
+    not_read: int
+    # Read by the type for the first time, so with nothing stored to compare.
+    first_reads: int | None
+    changed_files: int | None
+    changed_values: int | None
+
+
+class ReadFile(Out):
+    file_id: str
+    name: str
+    # The file's newest read of the whole file as the type, which a try's values stand beside, and when it ended.
+    extraction_id: str
+    read_at: datetime
+
+
+class ReadFiles(Out):
+    """Files the type has read, the one read last first."""
+
+    files: list[ReadFile]
 
 
 class DocumentTypeTry(Out):
@@ -496,6 +525,7 @@ class DocumentTypeTry(Out):
     type_id: str
     status: Literal["running", "done"]
     files: list[TriedFile]
+    counts: TryCounts
     # Files asked for that the caller may not read, or that were deleted since.
     hidden_files: int
     # True for a person whose team hides personal data from them: every file's records are left out.

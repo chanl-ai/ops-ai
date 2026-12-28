@@ -837,9 +837,12 @@ class DocumentTypes:
             tokens, basis = await self._measured(type_id)
         return {**await self._cost(who, samples, tokens, basis), "samples": samples, "capped": MAX_TEST_SAMPLES}
 
-    async def spend(self, who: Who, type_id: str, files: int) -> Json:
-        """What reading `files` files with a version of the type spends, by the estimate a test is given."""
+    async def spend(self, who: Who, type_id: str, files: int) -> Json | None:
+        """What reading `files` files with a version of the type spends, by the estimate a test is given. None for a
+        type the team does not have."""
         async with isolation.request_transaction():
+            if await self._own(who, type_id) is None:
+                return None
             tokens, basis = await self._measured(type_id)
         return await self._cost(who, files, tokens, basis)
 
