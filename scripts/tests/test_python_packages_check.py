@@ -1,9 +1,11 @@
-"""The Python packages as an outside developer installs them (scripts/python_packages_check.py), by failure mode: a
-wheel that misses a module the command needs; an install without the plugin library that cannot read YAML; a plugin
-library that asks for a package only this repository has; a package younger than the repository's limit; a Python
-the plugin library allows and nobody tried; one of our two names asked of an index in place of the file built here;
-a check that fails on good packages, prints a hash that is not the file's or leaves files behind; and a machine with
-no network told anything other than that.
+"""The Python packages as an outside developer installs them (scripts/python_packages_check.py and the publish
+workflow), by failure mode: a wheel that misses a module the command needs; an install without the plugin library that
+cannot read YAML; a plugin library that asks for a package only this repository has; a package younger than the
+repository's limit; a Python the plugin library allows and nobody tried; one of our two names asked of an index in
+place of the file built here; code that a check runs able to sign, publish or change what is released, a cache
+included; a release built with packages nobody fixed; a check
+that fails on good packages, prints a hash that is not the file's or leaves files behind; and a machine with no network
+told anything other than that.
 
 Each check runs the script as a person does, against an index on this machine that offers the packages installed here,
 so no test needs a network. That the packages install from the real index is what `make sdk-install-check` shows."""
@@ -18,6 +20,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import socket
 import subprocess
@@ -32,13 +35,20 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = Path("scripts/python_packages_check.py")
 SDK = Path("sdk/python")
 PLUGIN_LIBRARY = Path("packages/ops_plugin_sdk")
 PYTHON = f"{sys.version_info.major}.{sys.version_info.minor}"
+SUPPORTED = {"3.11", "3.12", "3.13"}
 OUR_NAMES = {"ops-ai", "ops-plugin-sdk"}
+
+WORKFLOW: dict[str, Any] = yaml.safe_load((ROOT / ".github/workflows/sdk-publish.yml").read_text())
+PUBLISHERS = re.compile(r"\b(uv publish|twine upload|hatch publish|gh-action-pypi-publish)\b")
+# A step that runs the code of tests, or of the check itself.
+RUNS_TESTS = re.compile(rf"{re.escape(SCRIPT.name)}|sdk-install-check|\bpytest\b|\btest\b|node --test")
 
 
 @functools.cache
@@ -274,3 +284,133 @@ def test_no_network_is_said_in_those_words(tmp_path: Path) -> None:
         done = check(copied_tree(tmp_path), tmp_path, f"http://127.0.0.1:{held.getsockname()[1]}/simple")
     assert "no network" in reason(done)
     assert "Traceback" not in done.stdout + done.stderr
+
+
+def step_text(step: dict[str, Any]) -> str:
+    values: dict[str, Any] = step.get("with", {})
+    return "\n".join([str(step.get("uses", "")), str(step.get("run", "")), *map(str, values.values())])
+
+
+# What each action of the workflow must be told for it to keep no cache; None for one that never keeps any. An action
+# that is not named here has to be looked up first.
+CACHE_OFF: dict[str, dict[str, Any] | None] = {
+    "actions/checkout": None,
+    "actions/upload-artifact": None,
+    "actions/download-artifact": None,
+    "actions/attest-build-provenance": None,
+    "sigstore/cosign-installer": None,
+    "actions/setup-python": {"cache": None},
+    "pnpm/action-setup": {"cache": None},
+    "actions/setup-node": {"cache": None, "package-manager-cache": False},
+    "astral-sh/setup-uv": {"enable-cache": False, "cache-python": None},
+}
+
+
+def cached(steps: list[dict[str, Any]]) -> list[str]:
+    """The steps that keep or take over a cache, or may do so because nothing says they do not."""
+    found: list[str] = []
+    for step in steps:
+        action = str(step.get("uses", "")).partition("@")[0]
+        given: dict[str, Any] = step.get("with", {})
+        if action.startswith("./"):
+            found += cached(yaml.safe_load((ROOT / action / "action.yml").read_text())["runs"]["steps"])
+        elif action and action not in CACHE_OFF:
+            found.append(f"{action}: an action nobody looked at for a cache")
+        else:
+            off = CACHE_OFF.get(action) or {}
+            found += [
+                f"{action}: {name} is {given.get(name)}" for name, value in off.items() if given.get(name) != value
+            ]
+        found += [f"{line}" for line in step_text(step).splitlines() if re.search(r"type=gha|gh (cache|run) ", line)]
+    return found
+
+
+def test_a_job_that_can_sign_or_write_takes_no_cache_over_and_no_check_leaves_one() -> None:
+    """A check runs the code of tests, which could write into a cache that the signing job then builds from. The uv
+    action keeps one by itself on a run started by hand, as a release is."""
+    jobs: dict[str, Any] = WORKFLOW["jobs"]
+    assert {name: cached(job["steps"]) for name, job in jobs.items() if cached(job["steps"])} == {}
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"uses": "actions/cache@v5"},
+        {"uses": "actions/cache/restore@v5"},
+        {"uses": "astral-sh/setup-uv@v10"},
+        {"uses": "astral-sh/setup-uv@v10", "with": {"enable-cache": "auto"}},
+        {"uses": "actions/setup-node@v7", "with": {"node-version": 22}},
+        {"uses": "actions/setup-node@v7", "with": {"package-manager-cache": False, "cache": "pnpm"}},
+        {"uses": "pnpm/action-setup@v6", "with": {"cache": True}},
+        {"uses": "actions/setup-python@v7", "with": {"cache": "pip"}},
+        {"uses": "./.github/actions/setup"},
+        {"run": "gh run download"},
+        {"run": "gh cache restore"},
+        {"run": "docker buildx build --cache-from type=gha ."},
+        {"uses": "astral-sh/setup-uv@v10", "with": {"enable-cache": False, "cache-python": True}},
+    ],
+    ids=str,
+)
+def test_every_way_a_cache_passes_between_jobs_is_seen(step: dict[str, Any]) -> None:
+    assert cached([step])
+
+
+def test_no_job_that_can_sign_or_write_runs_the_code_of_a_test() -> None:
+    """Such code could ask for the signing identity or change the files before they are signed and published."""
+    assert WORKFLOW["permissions"] == {"contents": "read"}, "a job that names no permissions can write"
+    able = {n: job for n, job in WORKFLOW["jobs"].items() if "write" in (job.get("permissions") or {}).values()}
+    assert {"python", "typescript"} <= set(able), "a publish job is not recognised"
+    assert {job["runs-on"] for job in able.values()} == {"ubuntu-latest"}, "only GitHub's own runner starts empty"
+    runs = [f"{name}: {step['run']}" for name, job in able.items() for step in job["steps"] if "run" in step]
+    assert [run for run in runs if RUNS_TESTS.search(run)] == []
+
+
+@pytest.mark.parametrize("sdk", ["python", "typescript"])
+def test_a_package_is_published_only_after_its_check_and_takes_nothing_from_it(sdk: str) -> None:
+    jobs: dict[str, Any] = WORKFLOW["jobs"]
+    checking, publishing = jobs[f"{sdk}-check"], jobs[sdk]
+    assert publishing["needs"] == f"{sdk}-check" and "if" not in publishing
+    assert checking["permissions"] == {"contents": "read"}
+    assert "outputs" not in checking and "secrets." not in str(checking)
+    assert any(RUNS_TESTS.search(str(step.get("run", ""))) for step in checking["steps"])
+    assert not [s for s in checking["steps"] if "upload-artifact" in step_text(s)]
+    taken = ("download-artifact", f"needs.{sdk}-check")
+    assert not [s for s in publishing["steps"] if any(way in step_text(s) for way in taken)]
+
+
+def test_the_workflow_checks_every_supported_python_and_publishes_only_the_sdk() -> None:
+    jobs: dict[str, Any] = WORKFLOW["jobs"]
+    steps: list[dict[str, Any]] = jobs["python-check"]["steps"]
+    calls = [step["run"] for step in steps if SCRIPT.name in str(step.get("run", ""))]
+    assert len(calls) == 1, f"{len(calls)} steps of the check's job run {SCRIPT}"
+    words = shlex.split(calls[0], comments=True)
+    assert set(words[words.index("--pythons") + 1].split()) == SUPPORTED
+    setups = [step["with"]["python-version"] for step in steps if "actions/setup-python" in step.get("uses", "")]
+    assert set(" ".join(map(str, setups)).split()) >= SUPPORTED, "a Python the check needs is not installed"
+
+    steps = jobs["python"]["steps"]
+    builds = [line for s in steps for line in str(s.get("run", "")).splitlines() if "uv build" in line]
+    assert len(builds) == 1 and builds[0].endswith("--out-dir dist sdk/python"), builds
+    # The build's own packages are the ones uv.lock names, by their hashes, and not the newest of that day.
+    assert "--build-constraints build-constraints.txt --require-hashes" in builds[0]
+    assert "uv export --frozen --only-group dev --no-emit-workspace --output-file build-constraints.txt" in str(steps)
+    # What the SBOM's environment holds: the packages uv.lock names, by their hashes, and none of them built there.
+    installs = [line for s in steps for line in str(s.get("run", "")).splitlines() if "uv pip install" in line]
+    assert [i.split("uv pip install ")[1] for i in installs] == [
+        "--require-hashes --only-binary :all: -r runtime.txt",
+        "--no-deps --only-binary :all: dist/*.whl",
+    ]
+    assert "uv export --frozen --package ops-ai --no-dev --no-emit-workspace --output-file runtime.txt" in str(steps)
+    [image_uv] = set(re.findall(r"astral-sh/uv:([\d.]+)@", (ROOT / "deploy/fly/Dockerfile").read_text()))
+    uses = [s["with"].get("version") for job in jobs.values() for s in job.get("steps", []) if "setup-uv" in str(s)]
+    assert uses == [image_uv, image_uv], "a job takes the newest uv of the day"
+    assert "ops_plugin_sdk" not in str(jobs["python"]), "nobody decided to release the plugin library"
+
+    publishing = [s for job in jobs.values() for s in job.get("steps", []) if PUBLISHERS.search(step_text(s))]
+    assert [step.get("id") for step in publishing] == ["publish"]
+    lines = [line.strip() for line in publishing[0]["run"].splitlines()]
+    sends = [line for line in lines if PUBLISHERS.search(line)]
+    assert sends == ["uv publish dist/*.whl dist/*.tar.gz"]
+    assert publishing[0]["env"]["PUBLISH"] == "${{ vars.SDK_PUBLISH == '1' && secrets.PYPI_TOKEN != '' }}"
+    guards = [i for i, line in enumerate(lines) if line.startswith('if [ "$PUBLISH" != true ]') and "exit 0" in line]
+    assert guards and guards[0] < lines.index(sends[0]), "the publish runs with publishing off"
