@@ -86,6 +86,25 @@ async def test_start_brings_every_team_behind_up_to_date(store: ModuleStore, eng
     assert await store.get(tenant, f"mod_builtin_knowledge_{RETAIL}") is not None
 
 
+async def test_a_team_from_the_release_before_may_send_read_file_a_start_point(
+    store: ModuleStore, engine: AsyncEngine, tenant: str
+) -> None:
+    # The gateway refuses an input its operation does not declare, so a copy left as it was could not read on.
+    defaults = TeamDefaults(engine)
+    old = built_in_module(BUILT_IN[2], ["read_file"], tenant_id=tenant, team_id=OPS, at=NOW)
+    operation = old["operations"][0]
+    file_only = {**operation, "input": [f for f in operation["input"] if f["name"] == "file"]}
+    await store.insert_if_missing({**old, "operations": [file_only]})  # pyright: ignore[reportArgumentType]
+    await defaults.record(tenant, OPS, 2, NOW)
+    await catch_up(store, defaults)
+    held = await store.get(tenant, old["id"])
+    assert held is not None
+    assert [(f["name"], f["type"]) for f in held["operations"][0]["input"]] == [
+        ("file", "string"),
+        ("start", "integer"),
+    ]
+
+
 async def test_a_teams_tools_are_listed_once_beside_an_older_workspace_copy(
     local_catalog: Any, store: ModuleStore, tenant: str
 ) -> None:

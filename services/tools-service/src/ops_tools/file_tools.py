@@ -3,7 +3,7 @@ text of a file its team uploaded, from the file's reading in documents-service (
 model is asked), and `read_document` reads one of the team's document types' fields from a file, an extraction like any
 other. Both are documents-service's own reads,
 called as the calling run's tenant and team, so another team's file or type is never found. A knowledge base's file
-is read only when whoever is behind the call may read knowledge (`readable_by`): the person it acts for, or the
+is read only when whoever is behind the call may read knowledge (`may_read`): the person it acts for, or the
 person or key that calls. A service call with nobody behind it, such as a schedule, reads as the team. They run
 behind the tool gateway as the platform's local tools, so grants, the call log and the team's write rules apply as
 to any tool.
@@ -25,15 +25,15 @@ from ops_documents_client import (
     DocumentsRefused,
     reading_text,
 )
-from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused, readable_by
+from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused, may_read
 from ops_identity import Principal
-from ops_service_kit.errors import Forbidden
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonValue
 
 from .modules.seed import FILE_TOOL_NAMES, FILE_TOOL_TIMEOUT_MS
 
 READ_FILE, READ_DOCUMENT = FILE_TOOL_NAMES
-# A file's text past this is cut, with a note: one long contract would otherwise fill the model's context.
+# The most text one read answers with: one long contract would otherwise fill the model's context. A longer file is
+# read on from a start point, one read after the other.
 TEXT_LIMIT = 20_000
 # A large file's read is waited for within the operation's timeout, then the agent is told to ask again; the next ask
 # finds the same read by its key.
@@ -57,17 +57,6 @@ def _reason(answer: Json, otherwise: str) -> str:
     """Why documents-service could not read the file, as it said it."""
     error = cast(Json, answer.get("error") or {})
     return str(error.get("message") or otherwise)
-
-
-def _may_read(person: Principal | None, file: FileInfo, team: str) -> bool:
-    """Whether the call may read the file; `file` is its own detail, since a list row names no references."""
-    if person is None:
-        return True
-    try:
-        readable_by(person, file, team=team)
-    except Forbidden:
-        return False
-    return True
 
 
 class FileTools:
@@ -100,7 +89,7 @@ class FileTools:
             )
         try:
             if tool == READ_FILE:
-                return await self._text(tenant, team, found)
+                return await self._text(tenant, team, found, arguments.get("start"))
             return await self._fields(tenant, team, found, str(arguments.get("documentType") or "").strip())
         except DocumentNotFound:
             return ToolOutcome(False, {"error": f"{found.name} cannot be read: the team holds no such file."})
@@ -121,7 +110,7 @@ class FileTools:
             if e.status not in (400, 404, 422):
                 return ToolOutcome(False, {"error": FILES_NOT_REACHED})
         else:
-            if _may_read(person, found, team):
+            if may_read(person, found, team=team):
                 return found
             return ToolOutcome(
                 False,
@@ -137,7 +126,7 @@ class FileTools:
             stopped = person is not None or len(matches) >= MATCHES
             if person is not None:
                 details = await self._details(tenant, team, matches)
-                matches = [f for f in details if f is not None and _may_read(person, f, team)]
+                matches = [f for f in details if f is not None and may_read(person, f, team=team)]
         except FilesRefused:
             # One fixed sentence: the refusal's own text is the files service's, not something to tell an agent.
             return ToolOutcome(False, {"error": FILES_NOT_SEARCHED})
@@ -183,7 +172,9 @@ class FileTools:
             answer = await self.documents.extraction(tenant, team, str(answer["id"]))
         return answer
 
-    async def _text(self, tenant: str, team: str, file: FileInfo) -> ToolOutcome:
+    async def _text(self, tenant: str, team: str, file: FileInfo, start: JsonValue) -> ToolOutcome:
+        """The file's text: its first TEXT_LIMIT characters, or as many from `start`, a character's place counted from
+        0, with where the answer ends and how many characters are left after it."""
         answer = await self.documents.reading(
             tenant, team, file.id, ocr=self.ocr, wait_s=self.wait_s, poll_s=POLL_S, sleep=self.sleep
         )
@@ -194,6 +185,15 @@ class FileTools:
         if not text:
             reason = _reason(answer, "it has no text to read, even by OCR")
             return ToolOutcome(False, {**head, "error": f"{file.name} could not be read: {reason}"})
+        if start is not None:
+            # A bool is an int in Python, and no place in a text.
+            if not isinstance(start, int) or isinstance(start, bool) or not 0 <= start < len(text):
+                last = len(text) - 1
+                return ToolOutcome(False, {**head, "error": f"start is a whole number from 0 to {last} in this file."})
+            end = min(start + TEXT_LIMIT, len(text))
+            return ToolOutcome(
+                True, {**head, "text": text[start:end], "start": start, "end": end, "left": len(text) - end}
+            )
         out: Json = {**head, "text": text[:TEXT_LIMIT]}
         if len(text) > TEXT_LIMIT:
             out["note"] = f"Cut at {TEXT_LIMIT} of {len(text)} characters."

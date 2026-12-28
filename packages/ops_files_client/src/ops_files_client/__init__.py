@@ -19,6 +19,7 @@ from pydantic.alias_generators import to_camel
 
 from ops_access import can
 from ops_identity import Principal, ServiceCallError, ServiceClient, ServiceUnreachable, segment
+from ops_service_kit.errors import Forbidden
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.settings import Settings
 
@@ -34,6 +35,7 @@ __all__ = [
     "StoredFile",
     "WatchEvent",
     "WatchInfo",
+    "may_read",
     "readable_by",
 ]
 
@@ -106,6 +108,19 @@ def readable_by(person: Principal, file: FileInfo, *, team: str) -> FileInfo:
     if file.knowledge:
         can(person, "knowledge", "view", team=team, what="knowledge")
     return file
+
+
+def may_read(person: Principal | None, file: FileInfo, *, team: str) -> bool:
+    """Whether a call may read the file, by `readable_by`, for a caller that leaves a file out instead of refusing.
+    `person` is None for a call with nobody behind it, which reads as its team. `file` is its own detail, since a list
+    row names no references."""
+    if person is None:
+        return True
+    try:
+        readable_by(person, file, team=team)
+    except Forbidden:
+        return False
+    return True
 
 
 class StoredFile(_In):

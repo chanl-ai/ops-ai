@@ -546,3 +546,48 @@ async def test_a_reply_to_a_person_always_says_more_files_may_match() -> None:
     for held_back in (0, 1, MATCHES - 2):
         reply = await _several_for_a_person(held_back)
         assert reply.get("more") is True, (held_back, reply)
+
+
+# A paper of 60,000 characters whose last page alone holds the answer.
+ANSWER = "The parties settle at 4,317.20."
+PAPER = ("word " * 12_000)[: 60_000 - len(ANSWER)] + ANSWER
+
+
+async def _paper() -> tuple[FileTools, FakeDocuments, str]:
+    tools, files, documents = await _rig()
+    fid = await _upload(files, OPS, "paper.pdf")
+    documents.texts[fid] = PAPER
+    return tools, documents, fid
+
+
+async def test_a_fact_on_the_last_page_is_found_by_reading_on_from_where_each_answer_stopped() -> None:
+    tools, documents, fid = await _paper()
+    first = await _call(tools, "read_file", file=fid)
+    assert first.ok and first.output["text"] == PAPER[:TEXT_LIMIT] and "left" not in first.output, first.output
+    text, end, left = first.output["text"], TEXT_LIMIT, -1
+    while left:
+        read = await _call(tools, "read_file", file=fid, start=end)
+        assert read.ok and read.output.get("start") == end, {**read.output, "text": "…"}
+        text, end, left = text + read.output["text"], read.output["end"], read.output["left"]
+        assert left == len(PAPER) - end
+    assert text == PAPER and ANSWER in text
+    assert documents.reads == 1, "every part comes from the one reading already made"
+
+
+@pytest.mark.parametrize("start", [-1, len(PAPER), len(PAPER) + TEXT_LIMIT, True, "20000"])
+async def test_a_start_point_outside_the_file_is_refused_with_the_places_it_has(start: Any) -> None:
+    tools, _, fid = await _paper()
+    read = await _call(tools, "read_file", file=fid, start=start)
+    assert not read.ok and "text" not in read.output, {k: str(v)[:80] for k, v in read.output.items()}
+    assert read.output["error"] == "start is a whole number from 0 to 59999 in this file."
+
+
+async def test_a_start_point_is_no_way_into_a_file_the_caller_may_not_read() -> None:
+    tools, files, documents = await _rig()
+    fid = await _knowledge_file(files, documents, "staff-rates.txt")
+    allowed = await _ask(tools, "read_file", _person(KNOWLEDGE), file=fid, start=6)
+    assert allowed.ok and allowed.output["text"] == RATES[6:], allowed.output
+    refused = await _ask(tools, "read_file", _person(CASES), file=fid, start=6)
+    assert not refused.ok and refused.output["code"] == "role_required" and "left" not in refused.output, refused
+    elsewhere = await _call(tools, "read_file", team=RETAIL, file=fid, start=6)
+    assert not elsewhere.ok and "text" not in elsewhere.output, elsewhere.output
