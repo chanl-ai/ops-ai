@@ -314,8 +314,8 @@ export function TestConsole({
 
 /**
  * The card a Real test run of a write on a live account shows while it waits for the person who pressed Run: the
- * chat's own ask-first card, without "Allow for this chat". Allow runs the same request again with the person's yes;
- * Deny leaves it unsent. Give it a `key` that changes with each result, so a new run starts with an open card.
+ * chat's own ask-first card. Allow runs the same request again with the person's yes; Deny leaves it unsent. Give it a
+ * `key` that changes with each result, so a new run starts with an open card.
  */
 export function AskBeforeRun({ op, input, running, onYes }: { op: ModuleOperation; input: Record<string, unknown>; running: boolean; onYes: () => void }) {
   const [denied, setDenied] = React.useState(false);
@@ -343,7 +343,6 @@ function askCard(op: ModuleOperation, input: Record<string, unknown>, state: App
     risk: 'medium',
     state,
     askFirst: true,
-    allowForChat: false,
   };
 }
 

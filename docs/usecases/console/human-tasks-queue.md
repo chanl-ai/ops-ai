@@ -24,7 +24,7 @@ All tasks (`/reviews/all`).
 | 2 | Scroll the decision panel | Approve stays at the same place, inside the window |
 | 3 | Approve Marcus's task | Confirm it's you when the task asks; the run moves on; Jordan's task (same case) opens |
 | 4 | Open Priya's task, choose Decline, give a reason, decide | Each option shown as a choice; Decide changes to the chosen option's name; the run moves on |
-| 5 | Reassign Jordan's task | Its assignee is the person chosen |
+| 5 | Open More on Jordan's task; open a write approval that is already hers | More offers Assign to me and Open case, and no Reassign; the write approval has nothing for the menu, so none is drawn |
 | 6 | Open `/reviews/{id}`, then a decided task's `?review=` | Redirected to the queue; the decided task reads "Decided by …" |
 | 7 | Open All tasks | The table with its views |
 | 8 | Open the sidebar on Human Tasks, then open Cases | The sidebar stays open: it starts folded and keeps her own choice |
