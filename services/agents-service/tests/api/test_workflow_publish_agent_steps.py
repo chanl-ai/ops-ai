@@ -15,6 +15,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ops_agents.api.agent_registry import registry
 from ops_agents.api.engine_lifecycle import definitions
 from ops_agents.store.tenancy import tenant_scope
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
@@ -28,6 +29,7 @@ STEP = "summarise"
 ADMIN_A = person("ann", "team_a", "admin")
 ADMIN_B = person("bea", "team_b", "admin")
 BUILDER_A = person("alf", "team_a", "builder")
+VIEWER_A = person("vic", "team_a", "viewer")
 
 
 @pytest.fixture(scope="module", params=DATABASES)
@@ -312,13 +314,59 @@ async def test_approving_a_review_whose_other_team_agent_was_paused_since_is_ref
 
 
 def not_their_review(r: Any) -> None:
-    """The refusal a decision gets from an admin of a team that does not own what the request ships."""
-    assert r.status_code == 403 and r.json()["error"]["code"] == "role_required", r.text
+    """The answer a decision gets from an admin of a team that does not own what the request ships."""
+    assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", r.text
 
 
 async def still_waiting(c: AsyncClient, wid: str, request_id: str) -> None:
     assert _data(await c.get(f"/v1/publish-requests/{request_id}", headers=ADMIN_A))["status"] == "pending"
     assert _data(await c.get(f"/v1/workflows/definitions/{wid}", headers=BUILDER_A))["liveVersion"] is None
+
+
+@pytest.mark.parametrize(
+    "route",
+    [
+        "/v1/publish-requests/{id}/decision",
+        "/reviews/{id}/decision",
+        "/v1/guardrails/gr_any/publish-requests/{id}/decision",
+    ],
+)
+async def test_a_request_of_another_team_is_not_found_like_an_id_no_request_has(
+    reviewed: tuple[AsyncClient, Any], route: str
+) -> None:
+    c, rt = reviewed
+    wid, theirs = await review_waiting(c, rt, await an_agent(c, ADMIN_A))
+    unknown = f"WFP-{uuid4().hex[:8]}"
+
+    async def answer(request_id: str, who: dict[str, str]) -> tuple[int, str]:
+        r = await c.post(route.format(id=request_id), json={"decision": "approved"}, headers=who)
+        error = {k: v for k, v in r.json()["error"].items() if k != "requestId"}
+        return r.status_code, str(error).replace(request_id, "<id>")
+
+    missing = await answer(unknown, ADMIN_B)
+    assert missing[0] == 404 and "Publish request <id>" in missing[1], missing
+    assert await answer(theirs, ADMIN_B) == missing
+    # Someone of the owning team opens the request, so they are told what they lack.
+    assert (await answer(theirs, VIEWER_A))[0] == 403
+    await still_waiting(c, wid, theirs)
+
+
+async def test_a_stored_tool_access_request_of_another_team_is_not_found(reviewed: tuple[AsyncClient, Any]) -> None:
+    c, rt = reviewed
+    with tenant_scope("local"):
+        stored = await registry(rt).open_request(
+            "tool_access",
+            f"grant_{uuid4().hex[:8]}",
+            1,
+            note="",
+            by="alf",
+            body={"deciderTeam": "team_a"},
+            approved=False,
+        )
+    not_their_review(await decide(c, stored.id, "approved", ADMIN_B))
+    # Its own team is told where it is decided.
+    mine = await decide(c, stored.id, "approved")
+    assert (mine.status_code, mine.json()["error"]["code"]) == (409, "decided_in_workflow"), mine.text
 
 
 async def test_another_teams_admin_cannot_approve_a_workflows_first_publish(
