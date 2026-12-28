@@ -70,8 +70,8 @@ export const useMessageFeedback = () =>
  */
 export const useDecideFromChat = () =>
   useWrite(
-    ({ threadId, decision, reason, stepUpToken }: { threadId: string; decision: 'approved' | 'rejected'; reason?: string; stepUpToken?: string }) =>
-      api.reviews.decide(threadId, { decision, reason, stepUpToken }),
+    ({ threadId, decision, reason, stepUpToken, approvalId }: { threadId: string; decision: 'approved' | 'rejected'; reason?: string; stepUpToken?: string; approvalId?: string }) =>
+      api.reviews.decide(threadId, { decision, reason, stepUpToken, approvalId }),
     ['reviews', 'overview'],
   );
 /** Form widgets submit through the chat route; approvals use `useDecideFromChat`. */

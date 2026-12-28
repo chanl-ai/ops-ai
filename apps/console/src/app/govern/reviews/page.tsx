@@ -274,10 +274,12 @@ export default function AllTasksPage() {
           isPending={bulkDecide.isPending}
           onConfirm={async (ids, reason) => {
             const kind = shown.kind as ReviewDecision;
+            // Each chat approval is named as the list showed it.
+            const approvalIds = Object.fromEntries(shown.rows.flatMap((r) => (r.approvalId && ids.includes(r.id) ? [[r.id, r.approvalId]] : [])));
             // One step-up covers the whole batch when any of it needs one.
             let res;
             try {
-              res = await decider.stepUp.withStepUp(`Approving ${ids.length} reviews`, (stepUpToken) => bulkDecide.mutateAsync({ ids, decision: kind, reason, stepUpToken }));
+              res = await decider.stepUp.withStepUp(`Approving ${ids.length} reviews`, (stepUpToken) => bulkDecide.mutateAsync({ ids, decision: kind, reason, stepUpToken, approvalIds }));
             } catch (e) {
               if (e instanceof StepUpCancelled) return;
               throw e;
