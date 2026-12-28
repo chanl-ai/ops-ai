@@ -112,6 +112,7 @@ await withUiStack(
       await sam.getByRole('combobox', { name: 'Reviewer role' }).click();
       await sam.getByRole('option').first().click();
       const twRes = await saveTeam();
+      // The server derives this key, and the one by app below, only from an answer that is a reviewer.
       const twServer = (await policy('toolWritesNeedApproval')).value;
       await approvals();
       const twAfter = await team.getAttribute('aria-checked');
@@ -177,12 +178,15 @@ await withUiStack(
       const wrong = [];
       let locked = 0;
       let open = 0;
-      for (const pol of served.filter((x) => x.shownOn === 'policies' && x.kind !== 'plugins' && x.kind !== 'publish_modes')) {
+      // Publish modes are edited on Publish reviews, so that card has no Save for anyone.
+      for (const pol of served.filter((x) => x.shownOn === 'policies' && x.kind !== 'plugins')) {
         const mine = held.has(pol.changedBy);
-        const saves = await james.getByTestId(`setting-policy-${pol.key}`).getByRole('button', { name: 'Save' }).count();
+        const theirs = james.getByTestId(`setting-policy-${pol.key}`);
+        const saves = await theirs.getByRole('button', { name: 'Save' }).count();
+        const live = await theirs.locator('[role=radio]:enabled, [role=switch]:enabled, [role=combobox]:enabled, input[type=number]:enabled').count();
         if (mine) open += 1;
         else locked += 1;
-        if (saves !== (mine ? 1 : 0)) wrong.push({ key: pol.key, changedBy: pol.changedBy, mine, saves });
+        if (saves !== (mine && pol.kind !== 'publish_modes' ? 1 : 0) || (!mine && live > 0)) wrong.push({ key: pol.key, changedBy: pol.changedBy, mine, saves, live });
       }
       const jshown = {
         cards: await james.locator('[data-testid^="setting-policy-"]').count(),
@@ -192,7 +196,7 @@ await withUiStack(
         offDisabled: await jcard.getByRole('radio', { name: /^Off/ }).isDisabled(),
       };
       const refused = await fetch(`${platform}/v1/policies/stepUp`, { method: 'PUT', headers: { Authorization: `Bearer ${jtok}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' }, body: JSON.stringify({ value: true }) });
-      check('a builder reads the same cards, offers Save only where he holds the policy’s cell, sees the others off, and the server refuses his change to one (403)', jshown.cards >= 8 && jshown.locked > 0 && jshown.wrong.length === 0 && jshown.offDisabled && refused.status === 403, { ...jshown, status: refused.status });
+      check('a builder reads the same cards, offers Save only where he holds the policy’s cell, sees the others off, and the server refuses his change to one (403)', jshown.cards >= 8 && jshown.locked > 0 && jshown.open > 0 && jshown.wrong.length === 0 && jshown.offDisabled && refused.status === 403, { ...jshown, status: refused.status });
 
       check('no page errors', [...(sam.errors ?? []), ...(james.errors ?? [])].length === 0, [...(sam.errors ?? []), ...(james.errors ?? [])]);
     } finally {

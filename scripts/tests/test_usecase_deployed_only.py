@@ -49,6 +49,7 @@ def test_a_row_whose_scripts_refuse_without_a_deployed_origin_may_be_deployed_on
         {"ui": "if (process.env.STG_ORIGIN) {\n  " + GUARD + "}\n" + CHECK},
         {"ui": "const browser = await chromium.launch();\n" + GUARD + CHECK},
         {"ui": GUARD + CHECK, "sdk": CHECK},
+        {"ui": GUARD.replace("STG_ORIGIN)", "STG_ORIGIN ?? 'http://localhost:3016')") + CHECK},
     ],
     ids=[
         "no script",
@@ -56,6 +57,7 @@ def test_a_row_whose_scripts_refuse_without_a_deployed_origin_may_be_deployed_on
         "refusal only on one branch",
         "refusal after the browser started",
         "one of two layers",
+        "an address to fall back on",
     ],
 )
 def test_a_row_that_could_run_without_one_may_not_be_deployed_only(tmp_path: Path, scripts: dict[str, str]) -> None:

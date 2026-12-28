@@ -1,8 +1,10 @@
 """The test ids use-case scripts name, against the source that draws them (`make usecase-lint`, rule `test-id`).
 
-A script that counts a test id nobody draws passes whatever the page shows, so every id a script names has to be one
-the console, the website chat or a shared package can draw. Most ids are put together from parts, so an id counts as
-drawn when the source can compose it. An id that exists and is never drawn in the place a script looks still passes."""
+A script that counts a test id nobody draws passes whatever the page shows, so each id a script writes out has to be
+one the console, the website chat or a shared package can draw. Most ids are put together from parts, so an id counts as
+drawn when the source can compose it. Not seen: ids held in a variable or a pattern, `$=` selectors, and the end of
+a completed id. Any quoted string of the source counts, and an id that exists and is never drawn where a script looks
+still passes."""
 
 from __future__ import annotations
 
@@ -17,7 +19,8 @@ SKIP = {"node_modules", ".next", "dist"}
 # A quoted or template literal made of the characters an id is made of.
 LITERAL = re.compile(r"(?<![\w\\])'([\w.:/-]+)'|\"([\w.:/-]+)\"|`((?:[\w.:/-]|\$\{(?:[^{}`]|\{[^{}]*\})*\})+)`")
 HOLE = re.compile(r"\$\{(?:[^{}`]|\{[^{}]*\})*\}")
-COMMENT = re.compile(r"/\*.*?\*/|^\s*//[^\n]*", re.DOTALL | re.MULTILINE)
+# A block comment opens at a line start or after a space or bracket, so `"image/*"` does not start one.
+COMMENT = re.compile(r"(?<![^\s{(])/\*.*?\*/|^\s*//[^\n]*", re.DOTALL | re.MULTILINE)
 # `idPrefix="as"` composes with a name the data gives; `name="kb-preset"` composes a radio with its value.
 ID_PREFIX = re.compile(r"\b(?:idPrefix|testIdPrefix)=[{\s]*[\"']([\w-]+)[\"']")
 RADIO_NAME = re.compile(r"\bname=[\"']([\w]+-[\w-]+)[\"']")
@@ -104,7 +107,11 @@ def undrawn(root: Path, scripts: Path) -> list[tuple[str, str]]:
             for match in pattern.finditer(text):
                 test_id = match.group("id")
                 head = re.split(r"\$?\{", test_id)[0]
-                part = match.groupdict().get("op") == "^" or head != test_id
+                part = (
+                    match.groupdict().get("op") == "^"
+                    or head != test_id
+                    or text[match.end() :].lstrip().startswith("+")
+                )
                 if not (drawn.start(head) if part else drawn.whole(test_id)):
                     out.add((path.relative_to(root).as_posix(), test_id))
     return sorted(out)

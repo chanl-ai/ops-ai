@@ -25,7 +25,7 @@ Rules (each finding is `<rule> <where>: <detail>`):
                 (`deployed-only #12`) and every script of such a row is a
                 Node script that refuses to start without STG_ORIGIN (requireStagingOrigin) before it does anything.
 
-  test-id       Every test id a script names is one the console, the website chat or a shared package can draw
+  test-id       Every test id a script writes out is one the console, the website chat or a shared package can draw
                 (scripts/usecase_test_ids.py): a count of an id nobody draws passes whatever the page shows.
 
 Findings listed in scripts/usecase-lint-baseline.txt (`<rule> <where>: <reason>`) are tolerated; the file only shrinks:
@@ -238,7 +238,7 @@ SCAFFOLD_STUB = re.compile(r"""check\(\s*["']1 script written["'],\s*False\b""")
 
 
 # A call at a script's top level, ahead of everything that waits or starts a browser.
-DEPLOYED_GUARD = re.compile(r"^(?:const \w+ = )?requireStagingOrigin\(", re.MULTILINE)
+DEPLOYED_GUARD = re.compile(r"^(?:const \w+ = )?requireStagingOrigin\(process\.env\.STG_ORIGIN\);", re.MULTILINE)
 WORK = re.compile(r"^(?!\s*//).*?(?:\bawait\b|\.launch\()", re.MULTILINE)
 
 
@@ -739,7 +739,9 @@ GOOD_README = (
 
 
 # One id of each way the source puts an id together, and a script that names them all.
-GOOD_SOURCE = """<Button data-testid="new-skill" />
+GOOD_SOURCE = """<input accept="image/*" />
+<Button data-testid="new-skill" />
+await page.route("**/x", stop);
 <Scope idPrefix="as" />
 <Choices name="kb-preset" options={['precise']} />
 <List testId="role-holder" />
@@ -749,7 +751,7 @@ const picker = `${idPrefix}-${input.name}`;
 <tr data-testid={`case-row-${row.id}`} />
 """
 GOOD_UI = """page.getByTestId('new-skill'); page.getByTestId('as-sites-picker'); page.getByTestId('kb-preset-precise');
-page.getByTestId(`case-row-${id}`); page.locator('[data-testid^="role-holder-option-"]');
+page.getByTestId(`case-row-${id}`); page.getByTestId('case-row-' + id); page.locator('[data-testid^="role-holder-option-"]');
 """
 
 
