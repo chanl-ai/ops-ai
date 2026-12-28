@@ -8,6 +8,23 @@ The Python SDK, the TypeScript SDK and `opsai` carry the product's version numbe
 
 ## Releases
 
+### Version 2.0.1
+
+Not released yet. Upgrade from 2.0.0.
+
+**Breaking changes and required actions**
+
+- SDK callers: `credentials.finish` takes the `state` and `code` of the address the browser came back to, as `me.connectors.finish` does, and no app or account. No working caller breaks: the old form raised `TypeError` in Python and started a second sign-in in TypeScript.
+
+**Upgrade steps**: [Upgrade to 2.0.1](upgrading.md#upgrade-to-201).
+
+**Deprecations**: none.
+
+**Fixed**
+
+- `opsai files watch check`, `opsai runs redrive` and the same calls of the Python SDK reach the server.
+- A credential's `test` and `finish` start and finish the sign-in in both SDKs.
+
 ### Version 2.0.0
 
 Not released yet. Upgrade from 1.0.0 or later.
@@ -25,16 +42,11 @@ Not released yet. Upgrade from 1.0.0 or later.
 - SDK callers: no SDK reads `OPS_BASE_URL`, `OPS_API_KEY`, `OPS_TOKEN`, `OPS_TEAM` or `OPS_PROFILE`. Read them in your script and pass them. The `opsai` command line still reads them.
 - SDK callers: the `profile` argument is removed from `OpsAI(...)` and `new OpsAI({...})`. Use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`.
 - TypeScript callers: a client that holds a person's token and an API key sends the token and not the key, as the Python client does.
-- SDK callers: `credentials.finish` takes the `state` and `code` of the address the browser came back to, as `me.connectors.finish` does, and no app or account.
 - Command line scripts: `opsai agents list`, `opsai workflows types` and `opsai people me` print short lines for people. Add `--json` where a script reads their output; the JSON is unchanged.
 
 **Upgrade steps**: [Upgrade to 2.0.0](upgrading.md#upgrade-to-200).
 
 **Deprecations**: none. The old forms are removed.
-
-**Fixes**
-
-- `opsai files watch check`, `opsai runs redrive` and the same calls of the Python SDK reach the server. A credential's `test` and `finish` start and finish the sign-in in both SDKs.
 
 ### Version 1.3.0
 

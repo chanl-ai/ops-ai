@@ -13,6 +13,18 @@ What each release adds is in the [changelog](changelog.md).
 3. **Install the same SDK version.** Python `ops-ai` or TypeScript `@chanl-ai/ops-ai`.
 4. **Make the required actions** for each release between yours and the new one.
 
+## Upgrade to 2.0.1
+
+Upgrade from 2.0.0. This version is not released yet.
+
+**Required actions**
+
+- SDK callers: call `credentials.finish` with the `state` and `code` of the address the browser came back to, as `me.connectors.finish` does, and no app or account. The old form never finished a sign-in: in Python it raised `TypeError`, and in TypeScript it started a second sign-in. No working caller breaks.
+
+**Upgrade steps**: [the steps above](#upgrade-a-release).
+
+**Deprecations**: none.
+
 ## Upgrade to 2.0.0
 
 Upgrade from 1.0.0 or later. This is the next major version and is not released yet. The steps apply when you move the SDKs to it.
@@ -26,7 +38,6 @@ A script that builds `OpsAI()` and counts on `OPS_API_KEY` in the environment, o
 - SDK callers that named a profile: use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`. The `profile` argument is gone from both constructors.
 - Scripts that read the output of `opsai agents list`, `opsai workflows types` or `opsai people me`: add `--json`. Without it the three print short lines for people; with it the JSON is the same as before.
 - TypeScript callers that give a client a person's token and an API key: calls now act as the person, as they already do in Python.
-- SDK callers: `credentials.finish` takes the `state` and `code` of the address the browser came back to, as `me.connectors.finish` does, and no app or account.
 - Local dev stacks whose saved profile holds only an address and a team, with no key or token: `from_login` and `fromLogin` raise `MissingCredential`. Add `"anonymous": true` to that profile in the sign-in file. An anonymous profile works only when every address it reaches is `127.0.0.1`, `localhost` or `::1`.
 - Code that called a route needing no credential (sign-in) through a client built with empty strings: use `OpsAI.anonymous(base_url)` in Python or `OpsAI.anonymous(baseUrl)` in TypeScript. It sends no credential and no team.
 
