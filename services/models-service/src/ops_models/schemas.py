@@ -244,6 +244,11 @@ class BudgetQuery(In):
     ids: list[str] = Field(min_length=1, max_length=200)
 
 
+# Arguments of the OpenAI client's chat call that are not fields of the request: the client turns them into fields
+# beside `messages`, headers, a query string and its own wait.
+CLIENT_ARGUMENTS = ("extra_body", "extra_headers", "extra_query", "timeout")
+
+
 class ChatCompletionRequest(Passthrough):
     """OpenAI's chat completion request. Fields this service does not read (temperature, tool_choice and the rest) are
     kept and forwarded to the provider."""
@@ -255,15 +260,23 @@ class ChatCompletionRequest(Passthrough):
 
     @model_validator(mode="before")
     @classmethod
-    def _carries_no_extra_body(cls, sent: object) -> object:
-        """A setting is a field of the request itself, where this service reads and fits it. `extra_body` is not a
-        field of a call: whatever it holds, the request is the caller's 400, told the names it held and no value."""
-        if isinstance(sent, dict) and "extra_body" in sent:
-            held: object = cast(dict[str, object], sent)["extra_body"]
-            names = sorted(str(k) for k in cast(dict[object, object], held)) if isinstance(held, dict) else []
-            inside = f" It held: {', '.join(names)}." if names else ""
-            raise ValueError(f"extra_body is not a field of a model call; send each setting as its own field.{inside}")
-        return cast(object, sent)
+    def _carries_no_client_argument(cls, sent: object) -> object:
+        """A setting is a field of the request itself, where this service reads and fits it, and a header is sent as
+        a header. A request that carries one of CLIENT_ARGUMENTS, whatever it holds, is the caller's 400, told which
+        and, of `extra_body`, the names it held; never a value."""
+        if not isinstance(sent, dict):
+            return sent
+        given = cast(dict[str, object], sent)
+        found = [name for name in CLIENT_ARGUMENTS if name in given]
+        if not found:
+            return cast(object, sent)
+        held: object = given.get("extra_body")
+        names = sorted(str(k) for k in cast(dict[object, object], held)) if isinstance(held, dict) else []
+        inside = f" extra_body held: {', '.join(names)}." if names else ""
+        raise ValueError(
+            f"{', '.join(found)}: not a field of a model call. Send each setting as its own field and each header "
+            f"as a header.{inside}"
+        )
 
 
 class ToolFunction(ExternalOut):
