@@ -15,7 +15,7 @@ commands shared by every package: [../CLAUDE.md](../CLAUDE.md); repo-wide rules:
 | `ports` | `LeasePort`, `TimerClaimPort`, `AuditPort`: the repository protocols the conformance suites test |
 | `conformance` | `lease_suite`, `timer_claim_suite`, `audit_suite`, `isolation_suite`, run against every backend from `backends` |
 | `backends` | The registered backends; PostgreSQL is the only one, on a `<db>_conformance` database next to the test database |
-| `database` | `open_database(url)`: the handle code outside a store holds; tests pooled connections and retries a stalled connect. `reachable(db)`: /health's probe, False within `database_health_timeout_s`, an outage logged once |
+| `database` | `open_database(url)`: the handle code outside a store holds; tests pooled connections and retries a stalled connect; on SQL Server its driver has a thread per connection of the pool and one more, and a lock is waited for at most `OPS_DB__LOCK_WAIT_S`. `reachable(db)`: /health's probe, False within `database_health_timeout_s`, an outage logged once |
 | `isolation` | The one isolation context: `enter_caller`, `isolated_tx`, `tenant_wide`, `system_tx`, `install_wide`, `NoTenantError`; `request_transaction` (one transaction per request) and `attempt` (a savepoint) |
 | `store` | `Store`: the base of every service's store class (`tx()`, `install_tx(reason)`, `system_tx(reason)` as its `system_role`, `attempt(conn)`, `owner_teams`) |
 | `team_scope` | `team_visible` and `any_team`: the where-clause every read of a team-owned table carries |
@@ -95,6 +95,7 @@ images crash under Docker Desktop's emulation; the pinned 2025 image runs on the
 |---|---|
 | `backends()` names only PostgreSQL, so the conformance suites never run on SQL Server here | SQL Server DDL and model parity are checked in `deploy/database/tests` (`make test PKG=deploy/database`, the `pool-deploy` job of `make verify`) |
 | The conformance database is `<test database>_conformance`, created on first use | Two sessions with different test databases never migrate each other's |
+| `retry.try_again` is the one list of database errors that pass by themselves (a lock wait that ran out, a deadlock on SQL Server); the kit answers a request that ends in one with 503, retryable | A worker that catches a database error asks it before it gives work up |
 | Importing `ops_store` installs the connect retry on every SQLAlchemy engine in the process (`src/ops_store/__init__.py:11`) | Engines made in scripts and tests get it without passing anything |
 | A migration's stand-in `sa.Table` for `tenants` given a `tenant_id` column makes SQL Server's policy name a column dbo.tenants lacks (207) | Give the stand-in `id` as its primary key; `backfill_ddl` refuses it otherwise, on both databases |
 

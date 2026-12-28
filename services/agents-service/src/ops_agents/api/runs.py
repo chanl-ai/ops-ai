@@ -19,6 +19,7 @@ from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
 from ops_store import isolation
 from ops_store.isolation import Isolation
+from ops_store.retry import refusal
 
 from ..store.events import EventLog
 from ..store.graphs import TOOLS_ALLOWED, GraphStore, ThreadRow
@@ -370,7 +371,16 @@ async def _execute(
         yield event("error", data={"message": str(e)})
     except Exception as e:  # The run's error is the stream's last event; the checkpoint keeps the last good step.
         status = "error"
-        yield event("error", data={"message": f"{type(e).__name__}: {e}"})
+        if (passing := refusal(e)) is not None:
+            # The message holds no SQL. The code offers the person Retry, so only a run with a question of its own has
+            # it: that one goes on under its own keys.
+            from .chat_threads import ASKED_KINDS  # noqa: PLC0415 - chat_threads imports this module
+
+            log.warning("run_let_another_save_go_first", thread=thread_id, run=run_id, error=type(e).__name__)
+            code: Json = {"errorCode": passing.code} if kind in ASKED_KINDS else {}
+            yield event("error", data={"message": passing.message, **code})
+        else:
+            yield event("error", data={"message": f"{type(e).__name__}: {e}"})
     finally:
         await heartbeat.stop()
         await store.finish_run(run_id, status, events, now_iso(), generation=generation)

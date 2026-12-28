@@ -1,7 +1,7 @@
 """A chat reply as an engine_work turn, by failure mode: a reply whose process died is never finished, or finished by
 paying for its model call again; a resumed reply's writes go out under new keys, so the gateway sends them again; a
-team at its cap still starts a reply ahead of another team; two workers run one turn; and a turn past its time limit
-is never ended.
+team at its cap still starts a reply ahead of another team; two workers run one turn; a turn that waited too long for
+another save is given up instead of taken again; and a turn past its time limit is never ended.
 
 Two app instances on one PostgreSQL database stand in for two processes, as tests/api/test_leases.py does; the queue's
 own failure modes run on SQL Server too."""
@@ -14,6 +14,7 @@ import os
 import time
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -21,6 +22,7 @@ import sqlalchemy as sa
 from fastapi import FastAPI
 from httpx import AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agent_kernel.testing import Answer
@@ -309,6 +311,27 @@ async def test_two_workers_never_run_one_turn(engine: AsyncEngine) -> None:
     assert ran.ran == [thread], ran.ran
 
 
+async def test_a_turn_that_let_another_save_go_first_is_taken_again(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("ops_store.retry.jitter", lambda: 0.05)  # a quarter of a second of the first wait's five
+    tenant, ran, said = f"t-{uuid4().hex[:8]}", Runs(), "[SQL Server]Lock request time out. (1222) (SQLExecDirectW)"
+    thread = await queue_turn(engine, tenant, "team_a")
+    w = turn_worker(engine, ran)
+    (work,) = await claim_ours(w, {thread})
+    w.host.turn = AsyncMock(side_effect=[DBAPIError("UPDATE", {}, Exception("42000", said)), None])
+    await w.process(work)
+    assert await _status(engine, tenant, thread) == "queued"
+    # Due after its wait: the second run is of the row as a worker claims it from the queue.
+    deadline = time.monotonic() + 10
+    while not (again := await claim_ours(w, {thread})):
+        assert time.monotonic() < deadline, "no worker can claim the turn that was put back"
+        await asyncio.sleep(0.05)
+    await w.process(again[0])
+    assert [x.id for x in again] == [work.id] and w.host.turn.await_count == 2
+    assert await _status(engine, tenant, thread) == "done"
+
+
 async def test_a_turn_past_its_time_limit_is_ended_not_continued(procs: tuple[Proc, Proc]) -> None:
     a, b = procs
     tid = (await new_thread(a.client))["id"]
@@ -330,16 +353,18 @@ async def test_a_turn_past_its_time_limit_is_ended_not_continued(procs: tuple[Pr
     w = worker_on(b.rt, turn_limit_s=120.0)
     (work,) = await claim_ours(w, {tid})
     await w.process(work)
-    row = await _status(a.rt.db, tid)
+    row = await _status(a.rt.db, "local", tid)
     assert row == "failed", row
     assert await leases.held(tid) is None, "the late turn still holds its thread"
 
 
-async def _status(db: AsyncEngine, thread: str) -> str:
-    async with db.connect() as c:
-        return str(
-            (await c.execute(sa.select(engine_work.c.status).where(engine_work.c.run_id == thread))).scalar_one()
-        )
+async def _status(db: AsyncEngine, tenant: str, thread: str) -> str:
+    """Read inside `tenant`: SQL Server's row-level security shows a read that names no tenant nothing."""
+    with tenant_scope(tenant):
+        async with EngineTransactions(db).tenant_tx() as c:
+            return str(
+                (await c.execute(sa.select(engine_work.c.status).where(engine_work.c.run_id == thread))).scalar_one()
+            )
 
 
 async def test_a_worker_polling_as_a_reply_is_queued_never_takes_it_from_the_process_that_queued_it(
