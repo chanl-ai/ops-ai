@@ -27,6 +27,7 @@ export const signInEnded = (c: MyConnector) => c.accounts.find((a) => a.connecti
 
 /** Whether chat uses it, as the app's In chat line says it. */
 export function inChatWords(c: MyConnector): string {
+  if (c.knowledgeOnly) return 'Not used in chat; it loads knowledge';
   if (c.appGroup === 'on') return 'On in chat';
   if (c.appGroup === 'needs_you') return signInEnded(c) ? 'Paused until you sign in' : 'Asks when a tool needs it';
   return c.mayManage ? 'Your team sets it up first' : 'An admin sets it up first';

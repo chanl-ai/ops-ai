@@ -12,6 +12,7 @@ assistant message of a run is `m_<run id>`. Feedback and superseded turns are th
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
@@ -94,6 +95,7 @@ from .memory import fill_remembered
 from .review_text import call_label, input_rows, tool_titles
 from .run_person import person_of_thread
 from .runs import graph_store
+from .tool_access import ToolsUnavailable, policy_of
 from .turn_stop import stop_of
 
 CHAT_GRAPH = "agent_wrapper"
@@ -192,6 +194,8 @@ class AssistantBuilder:
     decisions: dict[str, DecisionOut] = field(default_factory=dict[str, DecisionOut])
     # Approvers so far per call step, for a money call that needs two before it is decided.
     approvals: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+    # The steps as many people have approved as their tool's policy asks, still waiting because the call did not go.
+    enough: frozenset[str] = frozenset()
     # Collect what a guardrail kept or took back (guardrail_audit): only for a reader allowed to view the audit, and
     # never on the live stream, whose message goes to the person who asked.
     audit: bool = False
@@ -325,7 +329,7 @@ class AssistantBuilder:
             else "your answer"
             if p.get("ask_first")
             else "a second approver"
-            if state == "awaiting_second"
+            if state == "awaiting_second" and step not in self.enough
             else str(p.get("reviewers") or (tpl.reviewers if tpl else "") or "a reviewer"),
         )
 
@@ -615,6 +619,24 @@ async def approvals_of(rt: Runtime, thread_id: str) -> dict[str, list[str]]:
     return await ReviewStore(graph_store(rt).engine).approvals_by_step(thread_id)
 
 
+async def _approved_by_enough(
+    rt: Runtime, approvals: dict[str, list[str]], decisions: dict[str, DecisionOut], events: list[EventOut]
+) -> frozenset[str]:
+    """The undecided steps that have all their approvals. A policy that cannot be read counts as asking for more: the
+    card is words only, and the decision reads the policy itself."""
+    done: set[str] = set()
+    for e in events:
+        asked = json_object(e.data) if e.type == "waiting_review" else {}
+        call = json_object(json_object(asked.get("payload")).get("call"))
+        step = str(call.get("step"))
+        if step not in approvals or str(asked.get("id")) in decisions:
+            continue
+        with suppress(ToolsUnavailable):
+            if len(approvals[step]) >= (await policy_of(rt, str(call.get("tool")))).approvers:
+                done.add(step)
+    return frozenset(done)
+
+
 async def messages_of(
     rt: Runtime,
     thread_ids: list[str],
@@ -684,6 +706,7 @@ async def _thread_messages(
 ) -> list[MessageDraft]:
     decisions = await decisions_of(rt, thread_id) if runs else {}
     approvals = await approvals_of(rt, thread_id) if runs else {}
+    enough = await _approved_by_enough(rt, approvals, decisions, events) if approvals else frozenset[str]()
     titles = await tool_titles(rt) if runs else {}
     per_run: dict[str, list[Any]] = {}
     superseded: set[str] = set()
@@ -730,6 +753,7 @@ async def _thread_messages(
             reply,
             decisions,
             approvals,
+            enough=enough,
             audit=audit,
             titles=titles,
             think_alias=rt.settings.think_harder_alias,

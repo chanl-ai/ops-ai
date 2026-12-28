@@ -9670,6 +9670,11 @@
             "title": "Inchat",
             "type": "boolean"
           },
+          "knowledgeOnly": {
+            "default": false,
+            "title": "Knowledgeonly",
+            "type": "boolean"
+          },
           "logo": {
             "anyOf": [
               {
@@ -12731,6 +12736,11 @@
             ],
             "title": "Kindlabel"
           },
+          "knowledgeOnly": {
+            "default": false,
+            "title": "Knowledgeonly",
+            "type": "boolean"
+          },
           "logo": {
             "anyOf": [
               {
@@ -13346,6 +13356,10 @@
             ],
             "title": "Deadlineseconds"
           },
+          "loadsKnowledge": {
+            "title": "Loadsknowledge",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -13363,6 +13377,16 @@
               }
             ],
             "title": "Outputschema"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolUnavailable"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -13370,7 +13394,9 @@
           "access",
           "approval",
           "outputSchema",
-          "deadlineSeconds"
+          "deadlineSeconds",
+          "loadsKnowledge",
+          "unavailable"
         ],
         "title": "ToolAccess",
         "type": "object"
@@ -15296,6 +15322,25 @@
           "live"
         ],
         "title": "ToolTryResult",
+        "type": "object"
+      },
+      "ToolUnavailable": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ToolUnavailable",
         "type": "object"
       },
       "ToolUsedBy": {

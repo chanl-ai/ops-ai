@@ -104,6 +104,21 @@ await withUiStack(
         check('2 an invited row shows no link to copy again', (await invitedRow.innerText()).includes('Invited') && (await invitedRow.getByRole('link').count()) === 0);
       });
 
+      // Inviting the newcomer again gives a fresh link, and the first one stops working; step 3 joins with the fresh one.
+      await step('2c inviting again shows a fresh link and ends the first', async () => {
+        const first = link;
+        await priya.getByTestId('access-invite').click();
+        const dialog = priya.getByRole('dialog');
+        await dialog.getByRole('textbox').first().fill(NEWCOMER);
+        await dialog.getByRole('radio', { name: /Viewer/ }).click();
+        const said = await dialog.innerText();
+        await dialog.getByRole('button', { name: /^Invite/ }).click();
+        link = await priya.getByRole('textbox', { name: `Invitation link for ${NEWCOMER}` }).inputValue();
+        await priya.getByRole('button', { name: 'Done' }).click();
+        const old = await fetch(`${platform}/v1/invites/${first.split('/').pop()}`);
+        check('2c inviting again shows a fresh link, says first that it has the role chosen now, and ends the first link', link !== first && /fresh link with the role you choose now/.test(said) && old.status === 404, { same: link === first, old: old.status });
+      });
+
       // 3. The link in a fresh browser names Priya, the team and the role, asks only for a name, and signs the person in.
       const newcomer = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
       newcomer.on('pageerror', (e) => errors.push(`newcomer: ${e.message}`));

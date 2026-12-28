@@ -85,9 +85,12 @@ async def test_the_relay_sends_each_tenants_events_as_that_tenant_and_marks_both
 
 
 async def test_the_keepalive_refreshes_each_tenants_idle_sign_in_in_its_own_tenant(
-    engine: AsyncEngine, tenant: str
+    engine: AsyncEngine,
+    tenant: str,
+    signs_out_after: list[str],
 ) -> None:
     other = _other()
+    signs_out_after.append(other)
     system = System()
     store, tokens, keepalive = rig(engine, system)
     held: dict[str, str] = {}

@@ -192,7 +192,8 @@ class AppsLine:
             return kept[1]
         assert self.rt.app_states is not None
         try:
-            cards = await self.rt.app_states.cards(email, team)
+            # An app that only loads knowledge gives an agent nothing to call, so a turn never hears of it.
+            cards = [c for c in await self.rt.app_states.cards(email, team) if not c.get("knowledgeOnly")]
         except ToolsUnavailable:
             log.info("apps_line_unavailable", team=team)
             return None

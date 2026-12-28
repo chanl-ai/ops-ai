@@ -11,7 +11,8 @@ the drop; a failed restore that leaves the machines stopped without saying so; a
 another process's port; and a deploy with no team ids replacing the roles secret; and the model keys the drop took: the
 deploy's key check left on (it stops the deploy before the role seed) or left off past that one call, keys not issued
 and checked before the provider key is saved, and a smoke check that runs after they failed; and a DRY=1 that
-neither script knows, which would drop the schema for someone who asked to only look, or stop at the deploy after it.
+neither script knows, which would drop the schema for someone who asked to only look, or stop at the deploy after it;
+and a reset that ends green while the court order demo it dropped was not set up again.
 Nothing here reaches Fly, GitHub or a database."""
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ STUBS = {
     'for a in "$@"; do case "$a" in *.sql) tr "\\n" " " < "$a" >> "$LOG"; echo >> "$LOG"; tr "\\n" " " < "$a";; '
     'esac; done\ncase "$*" in *relname*) echo agents_runs ;; esac\n',
     "nc": "exit 0\n",
+    # The reset starts the demo's setup with uv; STUB_SETUP_FAILS=1 makes that setup end with 3 failed steps.
+    "uv": 'echo "uv $*" >> "$LOG"\n[ -z "${STUB_SETUP_FAILS:-}" ] || exit 3\n',
     # `gh secret set` reads the value on stdin; GH_FAIL=1 refuses it the way a missing login or repo right does.
     "gh": 'echo "gh $*" >> "$LOG"\ncase "$*" in *"secret set"*) cat > "$GH_STDIN" ;; esac\n'
     '[ -z "${GH_FAIL:-}" ] || { echo "gh: HTTP 403: Resource not accessible" >&2; exit 1; }\n',
@@ -599,6 +602,21 @@ def test_a_red_deploy_or_smoke_check_still_saves_the_key_and_updates_the_secret(
     proc, calls, _ = run(tmp_path, CONFIRM="staging", STUB_SEED="1", **{f"STUB_{failing.upper()}_FAILS": "1"})
     assert proc.returncode != 0, proc.stdout + proc.stderr
     assert lines_with(calls, "ssh console", KEY_CALL), calls
+    assert "STG_ROLES_TEAM=team_new" in (tmp_path / "gh-stdin").read_text(), calls
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["setup-green", "setup-red"])
+def test_the_reset_sets_the_court_order_demo_up_again_and_is_red_when_that_fails(tmp_path: Path, fails: bool) -> None:
+    # The drop took the demo's team, workflows, mailbox and bank tools. A setup that failed is the reset's failure, with
+    # the command that runs it again, and the roles secret after it is still replaced.
+    proc, calls, _ = run(tmp_path, CONFIRM="staging", STUB_SEED="1", **({"STUB_SETUP_FAILS": "1"} if fails else {}))
+    out = proc.stdout + proc.stderr
+    setups = lines_with(calls, "uv run", "mailbox_demo.py setup", "--env staging")
+    assert len(setups) == 1, f"the demo's setup did not run once: {calls}"
+    [deploy], [key] = lines_with(calls, "stg_deploy REF=origin/develop"), lines_with(calls, "ssh console", KEY_CALL)
+    assert deploy < key < setups[0], calls
+    assert (proc.returncode != 0) == fails, out
+    assert ("make court-order-demo ENV=staging SETUP_ONLY=1" in out) == fails, out
     assert "STG_ROLES_TEAM=team_new" in (tmp_path / "gh-stdin").read_text(), calls
 
 

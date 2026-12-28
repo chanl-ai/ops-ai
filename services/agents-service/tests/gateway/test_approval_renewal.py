@@ -124,7 +124,7 @@ async def test_a_renewal_for_a_person_who_left_the_team_needs_a_fresh_review(
     reply: dict[str, Any] = {"to": "maria.lopez@example.com", "body": "Your refund is on its way."}
     with tenant_scope("local"):
         await ReviewStore(rt.graph_store.engine).approve(
-            thread, "s1", "m.okafor@bank.test", input_hash(reply), distinct=False
+            thread, "s1", "m.okafor@bank.test", input_hash(reply), needed=1
         )
     sent: list[str] = []
     minted_for: list[str] = []

@@ -1,6 +1,6 @@
 """The fake bank's levy operations, on its app in process: a person found by address or last-four SSN,
 an SSN fragment that is not the whole last four finding nobody, a note landing on the customer, and a hold over the
-available balance refused with 422."""
+available balance refused with 422, and one case's holds released without touching another's."""
 
 from __future__ import annotations
 
@@ -75,6 +75,23 @@ def test_a_hold_over_the_available_balance_is_refused() -> None:
     over = bank.post("/accounts/CHQ-2219/holds", json={"amount": 150, "reason": "levy"}, headers=KEY)
     assert over.status_code == 422 and "available balance" in over.json()["detail"]
     assert len(bank.get("/accounts/CHQ-2219", headers=KEY).json()["holds"]) == 1
+
+
+def test_releasing_a_cases_holds_frees_its_money_and_leaves_the_other_cases_alone() -> None:
+    """A demo that runs again needs the money its last run held. The release needs the bank's key and is no operation
+    of the bank's document, so an import never offers it to an agent."""
+    bank = client()
+    for amount, case in ((1500, "CASE-1"), (400, "CASE-1"), (100, "CASE-2")):
+        placed = bank.post("/accounts/CHQ-2219/holds", json={"amount": amount, "reason": case}, headers=KEY)
+        assert placed.status_code == 201, placed.text
+    assert bank.delete("/holds", params={"reason": "CASE-1"}).status_code == 401
+    released = bank.delete("/holds", params={"reason": "CASE-1"}, headers=KEY)
+    assert (released.status_code, released.json()) == (200, {"released": 2})
+    left = bank.get("/accounts/CHQ-2219", headers=KEY).json()["holds"]
+    assert [(h["amount"], h["reason"]) for h in left] == [(100, "CASE-2")]
+    again = bank.post("/accounts/CHQ-2219/holds", json={"amount": 2000, "reason": "CASE-1"}, headers=KEY)
+    assert again.status_code == 201, again.text
+    assert "/holds" not in bank.get("/openapi.json").json()["paths"]
 
 
 def test_the_document_names_the_levy_operations() -> None:
