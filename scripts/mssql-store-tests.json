@@ -27,6 +27,7 @@
       "tests/engine/test_dropped_session.py",
       "tests/engine/test_answers_kept.py",
       "tests/engine/test_approved_write_sent_again.py",
+      "tests/engine/test_approved_while_a_service_is_away.py",
       "tests/engine/test_worker_lost_after_a_wait.py",
       "tests/checkpointer/test_checkpoint_long_metadata.py",
       "tests/engine/test_run_reaches_its_end.py",
