@@ -28,6 +28,7 @@ from ops_agents.store.base import metadata
 from ops_agents.store.skills import SkillVersionRow
 from ops_engine.store import metadata as engine_metadata
 from ops_service_kit.settings import Settings
+from ops_store.testing import held_by_request
 from tests.conftest import scripted_model
 
 from ..conftest import SEED, FakeGraphModels
@@ -37,7 +38,6 @@ from .role_app import ok, role_app
 from .test_reply_pins import FIXTURES, answer, compare
 from .test_template_install import AGENT, SOURCE, TOOLS, wire
 from .test_template_install_kinds import WORKFLOW
-from .test_workflow_routes import _held_by_request  # pyright: ignore[reportPrivateUsage]
 
 OPS = person("james", "team_ops", "builder")
 VIEWER = person("vera", "team_ops", "viewer")
@@ -359,7 +359,7 @@ async def test_no_connection_is_held_while_tools_service_answers_and_a_detach_ta
     templates = wire(client, [SKILL])
     sid = await add_skill(client)
     wire(client, [pack(2, use_when="A customer disputes a fee")])
-    with _held_by_request() as held:
+    with held_by_request() as held:
         asked: list[int] = []
         real = type(templates).get
 

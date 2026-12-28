@@ -42,8 +42,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
+from unittest.mock import patch
 from urllib.parse import urlsplit, urlunsplit
 
+import httpx
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
@@ -203,28 +205,49 @@ async def lock_awaited(
 
 # Connections held -----------------------------------------------------------------------------------------------
 
-# The connections taken by a task and by those it was started from. A task sees what its caller holds, never what a
-# task beside it does.
-_TAKEN: ContextVar[frozenset[object]] = ContextVar("taken", default=frozenset())
+# The request a task works for: set for the length of one HTTP request to an app under test, and inherited by every task
+# started in it.
+_REQUEST: ContextVar[object | None] = ContextVar("request", default=None)
+
+
+def _outlives_the_request() -> bool:
+    """Whether the running task is one `background.start` put on the lifespan, which inherits the request's context."""
+    task = asyncio.current_task()
+    groups = background._GROUPS.values()  # pyright: ignore[reportPrivateUsage]
+    return any(task in held.tasks for service in groups for held in service)
 
 
 @contextmanager
 def held_by_request() -> Generator[Callable[[], int]]:
-    """Yields a function that says how many connections the request it is called in holds right now. The app's loops
-    check out connections too; those do not count."""
-    out: dict[int, object] = {}
+    """Yields a function that says how many connections the request it is called in holds right now, in its own task and
+    in those it started. Another request's, a loop's and a `background.start`ed task's do not count. A request is one
+    sent through `httpx.ASGITransport`; asked outside one, the function raises."""
+    out: dict[int, object | None] = {}
+    send = httpx.ASGITransport.handle_async_request
+
+    async def one_request(self: httpx.ASGITransport, request: httpx.Request) -> httpx.Response:
+        mine = _REQUEST.set(object())
+        try:
+            return await send(self, request)
+        finally:
+            _REQUEST.reset(mine)
 
     def take(_conn: object, record: object, _proxy: object) -> None:
-        out[id(record)] = taking = object()
-        _TAKEN.set(_TAKEN.get().intersection(out.values()) | {taking})
+        out[id(record)] = None if _outlives_the_request() else _REQUEST.get()
 
     def give_back(_conn: object, record: object) -> None:
         out.pop(id(record), None)
 
+    def holds() -> int:
+        if (mine := _REQUEST.get()) is None:
+            raise RuntimeError("held_by_request was asked outside a request")
+        return sum(1 for owner in out.values() if owner is mine)
+
     event.listen(Pool, "checkout", take)
     event.listen(Pool, "checkin", give_back)
     try:
-        yield lambda: len(_TAKEN.get().intersection(out.values()))
+        with patch.object(httpx.ASGITransport, "handle_async_request", one_request):
+            yield holds
     finally:
         event.remove(Pool, "checkout", take)
         event.remove(Pool, "checkin", give_back)
