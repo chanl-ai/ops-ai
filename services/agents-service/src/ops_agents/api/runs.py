@@ -21,7 +21,7 @@ from ops_store import isolation
 from ops_store.isolation import Isolation
 
 from ..store.events import EventLog
-from ..store.graphs import TOOLS_ALLOWED, GraphStore, ThreadRow
+from ..store.graphs import TOOLS_ALLOWED, GraphStore, StoredThread, ThreadRow
 from ..store.leases import Heartbeat, Leases
 from ..store.reviews import ReviewStore
 from .agent_input import as_recorded, is_agent_graph, sent_to_agent
@@ -284,7 +284,7 @@ async def _execute(
     heartbeat = Heartbeat(leases, thread_id, run_id)
     heartbeat.start()
     generation = await leases.generation_of(thread_id, run_id)
-    environment = await kind_of(store, row)
+    environment = await kind_of(store, StoredThread.model_validate(row))
 
     def event(name: str, node: str | None = None, data: Any = None) -> Json:
         e: Json = {"event": name, "runId": run_id, "seq": len(events)}

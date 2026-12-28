@@ -26,6 +26,7 @@ from ops_service_kit.http import Envelope, In, Json, Out
 from ops_store import isolation
 
 from ...activities.gateway import ApprovalAsk
+from ...store.graphs import StoredThread
 from ...store.review_assignments import ReviewAssignments
 from ...store.reviews import ReviewStore
 from ...store.service_events import attempts_of
@@ -146,7 +147,7 @@ async def record_approval(
             digest,
             tuple(approvers),
             asker=asker,
-            environment=await kind_of(store, row),
+            environment=await kind_of(store, StoredThread.model_validate(row)),
             team=str(row["team_id"]),
         )
         token = await rt.approvals.approval(ask)

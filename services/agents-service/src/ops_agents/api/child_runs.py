@@ -516,7 +516,7 @@ class ChildRuns:
             **(meta or {}),
             "parentThreadId": parent_thread_id,
             "parentRunId": parent_run_id,
-            **await handed_on(store, parent.model_dump()),
+            **await handed_on(store, parent),
         }
         row, created = await store.open_thread(
             new_id("gth"),
@@ -635,7 +635,7 @@ class ChildRuns:
         step whose present attempt has a run still open: one attempt, one run at a time."""
         parent = await graph_store(self.rt).thread_row(parent_thread_id)
         meta = parent.meta_object() if parent is not None else {}
-        kind = await kind_of(graph_store(self.rt), parent.model_dump()) if parent is not None else TEST
+        kind = await kind_of(graph_store(self.rt), parent) if parent is not None else TEST
         chat, step = await self._chat_of(parent), current_step()
         tx = EngineTransactions(self.rt.db)
         runs = RunStore(tx)

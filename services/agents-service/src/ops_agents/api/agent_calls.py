@@ -293,7 +293,7 @@ class AgentCalls:
             "parentRunId": parent_run_id,
             # Kept on the thread, so a turn resumed after an approval is on the same chain.
             "chain": chain.wire(),
-            **await handed_on(store, parent.model_dump()),
+            **await handed_on(store, parent),
         }
         row, created = await store.open_thread(
             new_id("th"),
