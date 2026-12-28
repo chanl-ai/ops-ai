@@ -35,6 +35,7 @@ from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import (
     FaqUnitWrite,
     RunWrite,
+    SourceRow,
     hold_items,
     kb_chunks,
     kb_item_cards,
@@ -53,7 +54,7 @@ from .conftest import kb_client, sync_run
 from .pdfs import RATES
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
-from .test_list_routes import AT, item_row, run_row
+from .test_list_routes import AT, base_row, item_row, run_row
 from .test_meaning_search import HELP, needs_vectors
 from .test_sync import file_source, upload
 from .test_unit_words import OPS, Document
@@ -356,6 +357,30 @@ async def test_a_source_deleted_before_its_turn_leaves_the_other_sources_syncing
         service = KnowledgeService(store, files, HybridRetriever(engine), StaticAgents(), readings=LocalReadings(files))
         ran = await run_due(service, datetime.now(UTC))
         assert [src["id"] for src in made if src["id"] in ran] == [s["id"] for s in made if s["id"] != store.gone]
+
+
+async def test_a_source_deleted_while_its_base_is_refreshed_leaves_the_others_syncing(
+    engine: AsyncEngine, tenant: str, tmp_path: Path
+) -> None:
+    class DeletesFirst(KnowledgeStore):
+        """Deletes the first source of the base between Refresh reading the list and working through it."""
+
+        async def sources(self, tenant: str, ids: list[str] | None = None) -> list[SourceRow]:
+            found = await super().sources(tenant, ids)
+            assert await self.remove_source(tenant, found[0].id)
+            return found
+
+    files = KnowledgeFiles(tmp_path)
+    async with kb_client(engine, tenant, files=files, readings=LocalReadings(files)) as client:
+        made = [(await file_source(client))["id"] for _ in range(3)]
+        with isolation.scope(tenant, DEV_TEAM):
+            base = base_row(tenant, DEV_TEAM, "Lending desk")
+            await KnowledgeStore(engine).create_base(base, made)
+            retriever = HybridRetriever(engine)
+            service = KnowledgeService(DeletesFirst(engine), files, retriever, StaticAgents())
+            runs, skipped = await service.refresh(Who(tenant, "james@harborpine.example", DEV_TEAM), base["id"])
+        assert len(skipped) == 1 and {r["sourceId"] for r in runs} | {skipped[0].source_id} == set(made)
+        assert len(runs) == 2
 
 
 async def test_a_deleted_source_takes_its_documents_cards(engine: AsyncEngine, tenant: str) -> None:

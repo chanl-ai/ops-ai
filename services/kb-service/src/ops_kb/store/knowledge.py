@@ -44,7 +44,7 @@ from ops_store.dialect import (
     db_now,
     in_one_trip,
     insert_ignore,
-    json_text,
+    json_named_text,
     lock_key,
     locked,
 )
@@ -1954,14 +1954,16 @@ class KnowledgeStore(Store):
             .where(link.tenant_id == tenant, item.status == "failed")
             .where(team_visible(kb_base_sources), team_visible(kb_items))
         )
-        # The two states `service.source_state` calls failing and needs_reconnect.
+        # The two states `service.source_state` calls failing and needs_reconnect, of a source nobody paused.
+        # json_named_text, not json_text: a source made with no settings stores JSON null, which JSON_VALUE refuses.
+        signed_out = json_named_text(src.config, "paused") == "needs_reconnect"
         by_source = (
             sa.select(link.kb_id)
             .select_from(
                 kb_base_sources.join(kb_sources, sa.and_(src.tenant_id == link.tenant_id, src.id == link.source_id))
             )
-            .where(link.tenant_id == tenant)
-            .where(sa.or_(src.failing_since.is_not(None), json_text(src.config, "paused") == "needs_reconnect"))
+            .where(link.tenant_id == tenant, src.status != "paused")
+            .where(sa.or_(src.failing_since.is_not(None), signed_out))
             .where(team_visible(kb_base_sources), team_visible(kb_sources))
         )
         # UNION answers each base once, so the join below adds no row.

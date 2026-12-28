@@ -187,6 +187,7 @@ from .store.knowledge import (
     RunStatus,
     RunWrite,
     SourceChanges,
+    SourceGone,
     SourceRow,
     TeamBusy,
     TextCopy,
@@ -289,6 +290,7 @@ class Sync(TypedDict):
 
 # Why a refresh skipped a source the caller may not see: its id alone is told, with no name and no state.
 UNSEEN_SOURCE = "You cannot see this source, so it was not synced."
+GONE_SOURCE = "This source was deleted, so it was not synced."
 
 # The sync rules a source's page shows, each decided by the bases it feeds.
 type SharedRule = Literal["changes", "removedAtSource", "staleAfterDays", "notifyOnFailure"]
@@ -1080,7 +1082,8 @@ class KnowledgeService:
             "chunks": n.get("chunks", 0),
             "synced": s.last_sync_at,
             "freshness": self.freshness_of(s),
-            "state": source_state(s),
+            # A source someone paused cannot sync until it is resumed, so its last failure is not the base's problem.
+            "state": "paused" if s.status == "paused" else source_state(s),
         }
 
     async def _jobs(self, tenant: str, source_ids: list[str]) -> list[IndexJob]:
@@ -4587,6 +4590,8 @@ class KnowledgeService:
             except Conflict as e:
                 # Paused, waiting on a host's approval or with no tools to read by: the others still sync.
                 skipped.append(SkippedSource(source_id=s.id, name=s.name, reason=e.message))
+            except SourceGone:
+                skipped.append(SkippedSource(source_id=s.id, name=s.name, reason=GONE_SOURCE))
             except ApiError as e:
                 # One source that cannot be queued does not keep the ones after it from syncing.
                 failed = failed or e
@@ -6477,7 +6482,8 @@ class ItemCounts(TypedDict):
 
 class SourceCounts(TypedDict, total=False):
     """What a base's reply reads of one source: its documents indexed and failed, its chunks, when it last synced, how
-    fresh it is and whether it syncs (`source_state`). A source with no row reads as {}: no documents, never synced."""
+    fresh it is and whether it syncs (`source_state`, or paused). A source with no row reads as {}: no documents,
+    never synced."""
 
     indexed: int
     failed: int

@@ -313,8 +313,12 @@ async def test_a_base_whose_source_cannot_sync_is_degraded_in_its_row_its_page_a
     tenant: str,
 ) -> None:
     """fails-when: a base reads "healthy" while a source it reads fails to sync or waits for its connection to be
-    signed in again, or the facet and the filter count that base under another word than its row."""
-    broken, signed_out, fine = await _seed_sources(engine, tenant, "team_ops", "Rates", "Notices", "Fees")
+    signed in again; the facet and the filter count that base under another word than its row; a source someone
+    paused, which cannot sync until it is resumed, keeps a base degraded; or a source made with no settings, whose
+    config is stored as JSON null, makes the list an error on SQL Server."""
+    broken, signed_out, fine, paused = await _seed_sources(
+        engine, tenant, "team_ops", "Rates", "Notices", "Fees", "Old fees"
+    )
     src = kb_sources.c
     with isolation.scope(tenant, "team_ops"):
         store = KnowledgeStore(engine)
@@ -322,9 +326,11 @@ async def test_a_base_whose_source_cannot_sync_is_degraded_in_its_row_its_page_a
             mine = sa.update(kb_sources).where(src.tenant_id == tenant)
             await c.execute(mine.where(src.id == broken).values(failing_since=AT, failures_in_row=3))
             await c.execute(mine.where(src.id == signed_out).values(config={"paused": "needs_reconnect"}))
+            await c.execute(mine.where(src.id == fine).values(config=sa.JSON.NULL))
+            await c.execute(mine.where(src.id == paused).values(failing_since=AT, status="paused"))
         both = base_row(tenant, "team_ops", "Lending desk")
         await store.create_base(both, [broken, signed_out, fine])
-        await store.create_base(base_row(tenant, "team_ops", "Fee desk"), [fine])
+        await store.create_base(base_row(tenant, "team_ops", "Fee desk"), [fine, paused])
 
     page = await _page(kb, "/v1/knowledge-bases")
     assert {r["name"]: r["health"] for r in page["data"]} == {"Lending desk": "degraded", "Fee desk": "healthy"}
