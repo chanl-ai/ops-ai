@@ -6,9 +6,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from ops_service_kit.http import ExternalOut, In, Json, ListResult, Out, Passthrough
 
@@ -252,9 +252,18 @@ class ChatCompletionRequest(Passthrough):
     messages: list[dict[str, Any]]
     stream: bool = False
     tools: list[dict[str, Any]] | None = None
-    # Settings the provider takes beyond OpenAI's, merged with the other unread fields before sending. Typed here so a
-    # body that is not an object is the caller's 400, not a provider failure, and is never sent or dropped.
-    extra_body: Json | None = Field(default=None, alias="extra_body")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _carries_no_extra_body(cls, sent: object) -> object:
+        """A setting is a field of the request itself, where this service reads and fits it. `extra_body` is not a
+        field of a call: whatever it holds, the request is the caller's 400, told the names it held and no value."""
+        if isinstance(sent, dict) and "extra_body" in sent:
+            held: object = cast(dict[str, object], sent)["extra_body"]
+            names = sorted(str(k) for k in cast(dict[object, object], held)) if isinstance(held, dict) else []
+            inside = f" It held: {', '.join(names)}." if names else ""
+            raise ValueError(f"extra_body is not a field of a model call; send each setting as its own field.{inside}")
+        return cast(object, sent)
 
 
 class ToolFunction(ExternalOut):

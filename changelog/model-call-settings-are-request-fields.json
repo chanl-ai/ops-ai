@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "A model call sends each setting as its own field",
+  "description": "A model call that carries an extra_body field is refused with 400 validation_failed. OpenAI clients are not affected.",
+  "tag": "fix"
+}
