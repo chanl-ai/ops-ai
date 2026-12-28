@@ -85,7 +85,7 @@ from ..skills import check_pins_hold, skills
 from ..skills import pin as pin_skill
 from ..widgets import published as published_widget
 from .agents import changeable
-from .tool_catalog import directory_if_read, known_tools
+from .tool_catalog import directory_if_read, held_loading, known_tools
 
 router = APIRouter(prefix="/v1/agents", dependencies=[Depends(caller_in("agents"))])
 Rt: TypeAlias = Annotated[Runtime, Depends(runtime)]  # noqa: UP040 - FastAPI reads Annotated aliases
@@ -118,6 +118,17 @@ class RouteRecords:
             except ToolsUnavailable as exc:
                 raise _unavailable("The tools service", exc) from exc
         return self._tools
+
+    async def keep_loading(self, names: list[str]) -> None:
+        """Lets the tools of `names` that only load knowledge stand, for a document that holds
+        them already."""
+        if not names:
+            return
+        offered = await self.tools()
+        try:
+            self._tools = offered | set(await held_loading(self.rt, names, offered))
+        except ToolsUnavailable as exc:
+            raise _unavailable("The tools service", exc) from exc
 
     async def knowledge_bases(self) -> set[str]:
         try:
@@ -189,7 +200,9 @@ async def spec_problems(rt: Runtime, row: AgentRow, stored: Json) -> list[doc.Pr
     draft named when it was saved may have gone since.
     Headings play no part in a problem, so the list's labels are not read."""
     exported = doc.exported(stored, row.id)
-    found = await checks.check(exported, RouteRecords(rt), team_id=row.team_id, agent_id=row.id, aliases=False)
+    records = RouteRecords(rt)
+    await records.keep_loading([str(t) for t in json_list(exported.get("toolIds"))])
+    found = await checks.check(exported, records, team_id=row.team_id, agent_id=row.id, aliases=False)
     return found.problems
 
 
@@ -770,7 +783,10 @@ async def _draft_round(
         asked=f"{body.description}\n{body.message or ''}",
         why=why,
     )
-    found = await checks.check(spec, RouteRecords(rt), team_id=team, agent_id=body.agent_id)
+    records = RouteRecords(rt)
+    if body.agent_id:
+        await records.keep_loading([str(t) for t in json_list(base.get("toolIds"))])
+    found = await checks.check(spec, records, team_id=team, agent_id=body.agent_id)
     return result, answer, spec, parts, found
 
 
