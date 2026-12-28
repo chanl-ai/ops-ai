@@ -45,7 +45,7 @@ and this page links to it instead of repeating them. Table layout is in [data](d
 | Filters on collection, source, tags and metadata applied to search, each base its own, in both lanes; a per-request collection | Built | `retrieval.py` (`Scope`); `store/scope.py` (`in_scope`); `store/vectors.py` (`nearest`); `schemas.py` (`SearchIn.collection`) |
 | Filters from conversation variables; freshness and trust boosts | Designed, not built yet | |
 | Keyword lane on the shared `ops_store.dialect.full_text` | Designed, not built yet | the lane has its own PostgreSQL query (`store/fulltext.py:1-2`) |
-| Search on SQL Server | Designed, not built yet | kb-service has no vector table or full-text index on SQL Server, so a search there returns no passages and each result names both lanes as skipped |
+| Search on SQL Server | Partly built | The keyword lane reads `kb_unit_words` (`store/word_search.py`). kb-service has no vector table on SQL Server, so each result there names the meaning lane as skipped |
 | Who-can-see enforced per item | Designed, not built yet | stored, not enforced |
 | Query log, unanswered list, gap job, evals over retrieval | Designed, not built yet | |
 | Draft then publish for knowledge content | Designed, not built yet | |
@@ -86,7 +86,7 @@ Because every item has a snapshot, a re-index never fetches from the web or the 
 | `kb_items`, `kb_item_versions` | Items and their versions; `indexed_with` is the digest of the settings an item was built under, and `page_readers` how each page of a read file was read, which a citation shows without asking documents-service (null for items indexed before 2026-12-07, which ask it until their next index) | Yes |
 | `kb_chunks` | Passages, the unit a search returns and an answer cites | Yes |
 | `kb_units` | Index units of a passage: its own text with context header, its children, its likely questions, its approved FAQ pairs; full-text vector | Yes |
-| `kb_unit_words` | Each unit's words, stemmed as English, with how often each is in the heading and in the text, on PostgreSQL and SQL Server. Stored with the unit; the `kb_words` background process fills units stored before the table. No search reads it yet | Yes |
+| `kb_unit_words` | Each unit's words, stemmed as English, with how often each is in the heading and in the text, on PostgreSQL and SQL Server. Stored with the unit; the `kb_words` background process fills units stored before the table. The keyword lane reads it on SQL Server | Yes |
 | `kb_unit_vectors` | Each unit's embedding, with the model and width it was made with (PostgreSQL with pgvector) | Yes |
 | `kb_changes` | Version replacements and FAQ drafts awaiting review | Yes |
 | `kb_runs` | Each sync or rebuild run with counts and model spend | Yes |

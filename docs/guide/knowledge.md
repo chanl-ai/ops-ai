@@ -98,7 +98,7 @@ The document list also runs these on several documents at once.
 ### Questions to fix
 
 A base lists the questions it could not answer and the answers marked wrong, on its **Changes** tab under **Questions to
-fix**. Personal data is removed, no asker is kept, and a question nobody asks again for 90 days is dropped. A builder or
+fix**. A question whose search could not finish, because a model was down for example, is not listed. Personal data is removed, no asker is kept, and a question nobody asks again for 90 days is dropped. A builder or
 admin of the base's team assigns a question, marks it solved or discards it; viewers do not see the list. Turn **Keep
 unanswered questions** off in a base's **Settings** to stop listing them.
 
@@ -588,8 +588,8 @@ default for every source on the install, which starts the move below.
 - Per-item visibility, which sets who may see a single document, is stored but not enforced. Until it is, anyone who
   may search a base sees every item in it. Enforcement is planned.
 - Drafting and then publishing knowledge content and a query log are both planned.
-- Search runs on PostgreSQL only. It is not built for SQL Server yet, so a search there returns no chunks and reports
-  that both kinds of search were skipped.
+- On SQL Server, search matches words only. Search by meaning is not built there yet, so each search reports that it was
+  skipped.
 - Pages that need a browser to render, such as pages built with heavy JavaScript, are not read yet. Support is planned.
 
 ## Expected result

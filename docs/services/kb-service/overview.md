@@ -1,6 +1,6 @@
 # Knowledge service
 
-Status: current, checked against the code on 2026-11-18. Built: bases, four source kinds, sync, keyword and meaning search, rerank and rewrite. Not built: search on SQL Server, per-item access from a connector.
+Status: current, checked against the code on 2026-11-18. Built: bases, four source kinds, sync, keyword and meaning search, rerank and rewrite. Not built: search by meaning on SQL Server, per-item access from a connector.
 
 The knowledge service holds a team's knowledge bases. A department adds files, typed pages or a connected app's pages
 as sources; the service reads them, splits them into passages, indexes each passage for keyword and meaning search,
@@ -106,7 +106,7 @@ a kb-service per run and fill it with the agents fixtures' knowledge through thi
 | Designed in the [knowledge base](../../architecture/knowledge-base.md) page | State |
 |---|---|
 | Connectors against a real tenant | partial: the website, SharePoint and Confluence plugins sync; none has run against a real tenant; per-item access from `allowed` is stored and not enforced |
-| Search on SQL Server | partly built: the keyword lane reads the word table `kb_unit_words` (`store/word_search.py`) and scores as PostgreSQL's lane does (`test_word_search.py`). It has not yet run on SQL Server. There is no vector table there, so the meaning lane is named skipped (`no_vector_store`) |
+| Search on SQL Server | partly built: the keyword lane reads the word table `kb_unit_words` (`store/word_search.py`) and scores as PostgreSQL's lane does (`test_word_search.py`, which passes on SQL Server 2025). There is no vector table there, so the meaning lane is named skipped (`no_vector_store`) |
 | Filters from conversation details, freshness and trust, rewrite templates with variables | not built; rerank and rewrite with an instruction are built |
 | Curation queue, golden sets, evaluations, metadata profiles, precedence across knowledge bases | not built |
 | Answer writing in K12 | not built: the Playground answer is the top passage quoted; no model writes an answer here |
@@ -117,6 +117,8 @@ a kb-service per run and fill it with the agents fixtures' knowledge through thi
 
 A search that finds nothing, a withheld agent answer and a thumbs down with a reason each add to the base's list
 (`kb_unanswered`, `questions.py`): one row per base and question, masked, counted on a repeat, with no asker kept.
+A search that could not finish adds nothing, here or from an agent chat: one whose words are still being filled in,
+or whose embedding model did not answer (`ops_contracts.knowledge_answer.cut_short`), may find the answer next time.
 The base's own team reads it; `knowledge.edit` works it. A row expires 90 days after it was last asked, through the
 `expire_questions` job. agents-service holds `events:emit` at kb-service only (`Settings.service_scopes_at`), and kb
 takes these two events from no other service, and nothing else from it. Keep unanswered questions, off, stops the list for a base.
