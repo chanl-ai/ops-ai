@@ -70,6 +70,7 @@ _UNITS = any_of(
 _CODES = any_of({w for w in CURRENCY_WORDS if len(w) == 3} - {"all", "ang", "ars", "ern", "top", "try"})
 # A scale the text states for all its numbers: "in thousands", "amounts in millions", "In 000s", "£'000", "€m", "TEUR",
 # "Mio. €", "USD million", "₹ Cr", "(million)". Then only a number with a scale of its own is certain.
+# A letter joined to a code counts in capitals ("KSEK"), but T, K and M before EUR, USD, GBP and CHF in any case (teur).
 _STATED = re.compile(
     rf"\b(?:thousand|million|billion|lakh|crore)s\b|\bin\s+(?:{_UNITS})\b"
     rf"|(?<![\d.,])000s\b|(?<!\d)['\u2018\u2019]000\b"
@@ -80,7 +81,8 @@ _STATED = re.compile(
     rf"|(?<!\w)(?:{_scales})\s?[{CURRENCY_SIGNS}]|(?<!\w)t[{CURRENCY_SIGNS}]"
     rf"|(?<!\w)(?<!\d[\s-])(?:mio|mrd|tsd|mn|mm|bn)\b\.?\s?(?:[{CURRENCY_SIGNS}]|(?:{_CODES})\b)"
     rf"|(?<!\w)(?<!\w[\s-])(?:thousand|million|billion)\s(?:{_CODES})\b"
-    rf"|(?<!\w)(?-i:[TtKkMmBb](?:{_CODES.upper()}))\b",
+    rf"|(?<!\w)(?-i:[TtKkMmBb](?:{_CODES.upper()}))\b"
+    r"|(?<!\w)[tkm](?:eur|usd|gbp|chf)\b",
     _FLAGS,
 )
 # What makes a number another amount: a colon that makes it a label, a cent, coin or percent
