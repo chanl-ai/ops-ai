@@ -25,6 +25,9 @@ Rules (each finding is `<rule> <where>: <detail>`):
                 (`deployed-only #12`) and every script of such a row is a
                 Node script that refuses to start without STG_ORIGIN (requireStagingOrigin) before it does anything.
 
+  test-id       Every test id a script names is one the console, the website chat or a shared package can draw
+                (scripts/usecase_test_ids.py): a count of an id nobody draws passes whatever the page shows.
+
 Findings listed in scripts/usecase-lint-baseline.txt (`<rule> <where>: <reason>`) are tolerated; the file only shrinks:
 an entry that no longer fails is an error, so it is deleted when the fault is fixed.
 """
@@ -49,6 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import baseline_history
 from ci_usecases import DEPLOYED_ONLY
 from deployed_guard import MODEL_ROUTE, mark_layers
+from usecase_test_ids import undrawn
 
 USECASES = "docs/usecases"
 BASELINE = "scripts/usecase-lint-baseline.txt"
@@ -437,6 +441,9 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
                 )
             )
 
+    for rel, test_id in undrawn(root, root / USECASES):
+        found.append(Finding("test-id", f"{rel}#{test_id}", "no source draws this test id"))
+
     if ledger is not None:
         for uc, row in sorted(registry.items()):
             if row.get("status", "").startswith(("retired", "deleted", "superseded")):
@@ -731,19 +738,40 @@ GOOD_README = (
 )
 
 
+# One id of each way the source puts an id together, and a script that names them all.
+GOOD_SOURCE = """<Button data-testid="new-skill" />
+<Scope idPrefix="as" />
+<Choices name="kb-preset" options={['precise']} />
+<List testId="role-holder" />
+const picker = `${idPrefix}-${input.name}`;
+<div data-testid={`${picker}-picker`} />
+<li data-testid={`${testId}-option-${item.id}`} />
+<tr data-testid={`case-row-${row.id}`} />
+"""
+GOOD_UI = """page.getByTestId('new-skill'); page.getByTestId('as-sites-picker'); page.getByTestId('kb-preset-precise');
+page.getByTestId(`case-row-${id}`); page.locator('[data-testid^="role-holder-option-"]');
+"""
+
+
 def fixture(
     root: Path,
     page: str = GOOD_PAGE,
     script: str = GOOD_SCRIPT,
     area: str = "agents",
     name: str = "refuse-a-late-payee",
+    *,
+    ui: str = GOOD_UI,
+    source: str = GOOD_SOURCE,
 ) -> None:
+    (root / "apps" / "console" / "src").mkdir(parents=True, exist_ok=True)
+    (root / "apps" / "console" / "src" / "page.tsx").write_text(source)
     (root / USECASES / area / name).mkdir(parents=True, exist_ok=True)
     (root / USECASES / "README.md").write_text(GOOD_README)
     (root / USECASES / area / name / "page.md").write_text(page)
     scripts = root / USECASES / "agents-service" / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     (scripts / "test-uc-901-api.py").write_text(script)
+    (scripts / "walk.mjs").write_text(ui)
 
 
 GOOD_PAGE_DEPLOYED = """| Id | `uc-990` |\n| Names it makes | `x_flow` |\n\nbuilder.workflows.apply(SCHEMA)\n"""
@@ -793,6 +821,13 @@ def self_test() -> int:
         },
         "check:none": {"script": "print('PASS nothing')\n"},
         "check:peek": {"script": GOOD_SCRIPT + "# await page.getByText('x').isVisible({ timeout: 5_000 })\n"},
+        "test-id:gone": {"ui": GOOD_UI + "await page.getByTestId('import-skill').count();\n"},
+        "test-id:selector": {"ui": GOOD_UI + "page.locator('[data-testid=chat-rail]');\n"},
+        "test-id:python": {"script": GOOD_SCRIPT + 'page.get_by_test_id("viewer-role")\n'},
+        "test-id:comment": {
+            "source": GOOD_SOURCE + '// data-testid="new-skill-import"\n',
+            "ui": "page.getByTestId('new-skill-import');\n",
+        },
         "check:page": {"page": GOOD_PAGE.replace('assert agent["availability"] == "not_published"', "assert True")},
     }
     failed = 0

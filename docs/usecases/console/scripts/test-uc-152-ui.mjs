@@ -46,7 +46,7 @@ await withUiStack(
         appNav: await sam.getByRole('link', { name: 'Human Tasks', exact: true }).count(),
         groups: await sam.locator('[data-sidebar="group-label"]').allInnerTexts(),
         mine: await sam.getByRole('link', { name: 'My account', exact: true }).count(),
-        roleSwitch: await sam.getByTestId('viewer-role').count(),
+        roleSwitch: await sam.locator('[data-sidebar="sidebar"]').getByRole('combobox').or(sam.getByLabel(/drawn for the role/i)).count(),
       };
       check('settings has its own sidebar: back arrow, Find, Workspace, Team and Govern, My account, and no role switch', shell.back === 1 && shell.find === 1 && shell.appNav === 0 && ['Workspace', 'Team', 'Govern'].every((g) => shell.groups.includes(g)) && shell.mine === 1 && shell.roleSwitch === 0, shell);
 
