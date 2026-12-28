@@ -19,8 +19,8 @@ people it names, opens a case for each, a person approves the hold, the bank pla
 | 6 | Human Tasks, "Tell the sender the hold has been applied?": Approve; then the sender's inbox | "Nothing leaves without a yes, and here is the answer." |
 | A step fails | Run the command again: it repairs the setup, releases earlier holds and names the step that is broken. With no mail, leave out `MODE=mail` and show steps 2 to 5 | "The same order, uploaded by a clerk." |
 
-Before you email the notice yourself, the holds of the last run are still at the bank. They are released only when the
-command runs, so run it once before each showing.
+Each notice places holds that stay at the bank. After the command has run with `MODE=mail`, two more notices fit before
+Priya Natarajan's account is fully held; running the command again releases them all.
 
 ## The command
 
@@ -70,7 +70,8 @@ The mail server and its two mailboxes: [demo mailbox](../deploy/demo-mailbox.md)
 
 The bank stand-in's address comes from `staging.env` and its keys from `staging-bank.env`. The second person's sign-in is
 kept in `staging-demo-people.env`. `make stg-db-reset` runs the setup after its deploy; when that fails, the reset ends
-red and prints the command that runs it again. The bank stand-in suspends when idle and answers again on the next
+red and prints the command that runs it again. With no mailbox settings the setup of staging makes everything else and
+ends red, naming them. The bank stand-in suspends when idle and answers again on the next
 request; a restart loses its holds. It is an app of its own that `make stg-deploy` does not touch: when the walk prints
 `deploy it from this checkout`, run `fly deploy <dir> -c <dir>/deploy/fly/staging/bank.toml --local-only --ha=false`
 ([Fly](../deploy/fly.md)).

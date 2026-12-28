@@ -9,8 +9,8 @@ in its sender's inbox (docs/console/mailbox-demo.md).
 `setup` repairs what is missing and leaves the rest. The team is found by its name; the second person, who approves
 what the admin publishes, is invited again when the install no longer knows them; then the egress hosts, the bank
 module, the levy agent and its handbook, the document type, the code module, the mailbox with its secret, and the
-workflows. Each line says FOUND, MADE, FIXED, SKIP or FAIL; the first FAIL ends it. A second run changes nothing and
-says so. The steps are the sample team installer's own (scripts/sample_team.py), so installing the whole sample team
+workflows. Each line says FOUND, MADE, FIXED, NOTE, SKIP or FAIL; the first FAIL ends it. A second run changes nothing
+and says so. The steps are the sample team installer's own (scripts/sample_team.py), so installing the whole sample team
 under the same name finds these records.
 
 `run` is `setup`, then the walk (scripts/court_order_walk.py): PASS, FAIL or SKIP per step, the exit status the number
@@ -74,8 +74,9 @@ def step(what: str) -> Iterator[None]:
         yield
     except Halted:
         raise
-    except (Refused, httpx.HTTPError, OSError, ValueError, StopIteration, SystemExit) as e:
-        say("FAIL", what, str(e)[:400] or type(e).__name__)
+    except (Exception, SystemExit) as e:  # whatever stops a step is its FAIL line, never a traceback
+        known = isinstance(e, (Refused, SystemExit))
+        say("FAIL", what, str(e)[:400] if known else f"{type(e).__name__}: {e}"[:400])
     if len(team_of.FAILED) > before:
         raise Halted
 
@@ -290,7 +291,13 @@ def court_order_only(spec: dict[str, Any]) -> dict[str, Any]:
     return spec
 
 
-def setup(place: Place, team: str) -> Ready:
+def missing_mailbox(env: str, command: str, mode: str | None, mailbox: str | None) -> bool:
+    """Whether the demo lacks a mailbox it needs: to walk by email, and always after a setup of staging, where the reset
+    would otherwise end green with nothing for a notice to arrive in."""
+    return mailbox is None and (mode == "mail" or (env == "staging" and command == "setup"))
+
+
+def setup(place: Place, team: str, command: str = "setup", mode: str | None = None) -> Ready:
     if not place.admin_env.exists():
         say(
             "FAIL",
@@ -298,11 +305,11 @@ def setup(place: Place, team: str) -> Ready:
             f"no {place.admin_env}: it holds OPS_BOOTSTRAP_ADMIN_EMAIL and OPS_BOOTSTRAP_ADMIN_PASSWORD",
         )
         raise Halted
-    env = read_env(place.admin_env)
-    email = env.get("OPS_DEMO_ADMIN_EMAIL") or env["OPS_BOOTSTRAP_ADMIN_EMAIL"]
-    password = env.get("OPS_DEMO_ADMIN_PASSWORD") or env["OPS_BOOTSTRAP_ADMIN_PASSWORD"]
     spec = court_order_only(team_of.team_spec(team))
     with step("admin"):
+        env = read_env(place.admin_env)
+        email = env.get("OPS_DEMO_ADMIN_EMAIL") or env["OPS_BOOTSTRAP_ADMIN_EMAIL"]
+        password = env.get("OPS_DEMO_ADMIN_PASSWORD") or env["OPS_BOOTSTRAP_ADMIN_PASSWORD"]
         urls = team_of.service_urls(place.origin)
         token = str(sign_in(urls["platform"], email, password)["token"])
         first = Session(urls, token, email, None, password)
@@ -356,6 +363,10 @@ def setup(place: Place, team: str) -> Ready:
         team_of.ensure_workflows(admin, approver, wanted, names, mailbox)
     changed = len(team_of.CHANGED)
     print(f"\n{changed} made or fixed" if changed else "\nnothing made: everything was already there", flush=True)
+    with step("mailbox"):
+        # Last, so the notice can still be uploaded while a person finds the settings.
+        if missing_mailbox(place.env, command, mode, mailbox):
+            say("FAIL", "mailbox", "set OPS_DEMO_MAILBOX and the names beside it: no notice can arrive by email")
     return Ready(admin, approver, ids["levy_mail"], ids["levy_reply_document"], ids["levy_document"], mailbox)
 
 
@@ -398,6 +409,9 @@ def sending_box(place: Place) -> story.MailBox:
     if missing:
         say("FAIL", "sender's mailbox", f"{', '.join(missing)} not set: MODE=mail sends from it and reads its inbox")
         raise Halted
+    if mail["OPS_DEMO_SENDER"].lower() == mail["OPS_DEMO_MAILBOX"].lower():
+        say("FAIL", "sender's mailbox", "OPS_DEMO_SENDER is the team's own mailbox; name a second one")
+        raise Halted
     return story.MailBox(
         mail["OPS_DEMO_SENDER"],
         mail.get("OPS_DEMO_SENDER_SMTP") or mail["OPS_DEMO_REPLY_SMTP"],
@@ -409,7 +423,7 @@ def sending_box(place: Place) -> story.MailBox:
 
 def run(place: Place, a: argparse.Namespace) -> int:
     sending = sending_box(place) if a.mode == "mail" else None
-    ready = setup(place, a.team_name)
+    ready = setup(place, a.team_name, a.cmd, a.mode)
     print("", flush=True)
     bank = place.bank_client()
     story.release_holds(bank)

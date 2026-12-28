@@ -727,6 +727,10 @@ def hostport(value: str) -> tuple[str, int]:
     return host, int(port)
 
 
+# How a failed sign-in reads when the mail server did not answer, which says nothing about the password.
+UNREACHABLE = ("[Errno", "timed out", "TimeoutError", "[SSL")
+
+
 def security_admin(admin: Session) -> Session:
     """The admin acting in the workspace's Security team, whose admins write every team's secrets."""
     security_team = str(data(admin("platform").get("/v1/settings/workspace-teams"))["securityTeam"])
@@ -772,25 +776,22 @@ def ensure_mailbox(
         return None
     # The secret is the lead's team's own; a Security admin writes and reads it by naming that team.
     ensure_team_secret(admin, team_id, secret, password or uuid.uuid4().hex)
-    connection = {
+    servers = {
         "imapHost": imap_host,
         "imapPort": imap_port,
         "imapTls": tls,
-        "passwordSecret": secret,
-        "sender": "smtp",
-        "fromAddress": address,
         "smtpHost": smtp_host,
         "smtpPort": smtp_port,
         "smtpStarttls": tls,
-        "senderSecret": secret,
     }
     boxes = items(data(lead("agents").get("/v1/channels/mailboxes")))
     box = next((b for b in boxes if b["address"].lower() == address.lower()), None)
     if box is None:
-        body = {"name": spec["name"], "address": address, "provider": "imap", **connection}
+        signs_in = {"passwordSecret": secret, "sender": "smtp", "fromAddress": address, "senderSecret": secret}
+        body = {"name": spec["name"], "address": address, "provider": "imap", **servers, **signs_in}
         box = data(lead("agents").post("/v1/channels/mailboxes", json=body))
         say("MADE", f"mailbox {address}", str(box["id"]))
-    elif moved := {k: v for k, v in connection.items() if box.get(k) != v}:
+    elif moved := {k: v for k, v in servers.items() if box.get(k) != v}:
         data(lead("agents").patch(f"/v1/channels/mailboxes/{box['id']}", json=moved))
         say("FIXED", f"mailbox {address}", f"{box['id']}: {', '.join(moved)}")
     else:
@@ -799,17 +800,21 @@ def ensure_mailbox(
         data(lead("agents").patch(f"/v1/channels/{box['id']}", json={"paused": False}))
         say("FIXED", f"mailbox {address}", "resumed")
 
-    def tested() -> tuple[bool, str]:
+    def tested() -> tuple[bool, str, bool]:
+        """Whether the mailbox works, what the test said, and whether the server refused the password."""
         result = data(lead("agents").post(f"/v1/channels/mailboxes/{box['id']}/test"))
-        steps = ", ".join(f"{x['title']}: {x['state']}" for x in result.get("steps") or [])
-        return bool(result.get("ok")), f"{steps}{f' ({why})' if (why := result.get('error')) else ''}"
+        ran, why = result.get("steps") or [], str(result.get("error") or "")
+        steps = ", ".join(f"{x['title']}: {x['state']}" for x in ran)
+        at_sign_in = any(x["title"] == "Sign in" and x["state"] == "failed" for x in ran)
+        refused = at_sign_in and not any(sign in why for sign in UNREACHABLE)
+        return bool(result.get("ok")), f"{steps}{f' ({why})' if why else ''}", refused
 
-    works, steps = tested()
-    if not works and password:
+    works, steps, refused = tested()
+    if refused and password:
         # The value never comes back, so a refused secret is the only sign that the server's password changed.
         body = {"value": password}
         data(security_admin(admin)("tools").post(f"/v1/secrets/{secret}/rotate?teamId={team_id}", json=body))
-        works, steps = tested()
+        works, steps, _ = tested()
         if works:
             say("FIXED", f"secret {secret}", "the mailbox refused the stored password; it takes the one given")
     say("FOUND" if works else "FAIL", f"mailbox {address} test", steps)

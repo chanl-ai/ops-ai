@@ -34,6 +34,8 @@ from own_upload import own_upload_url
 from sample_team import ROOT, Refused, Session, data, hostport
 from sample_team import decide as decide_as
 
+from ops_email.outbound import implicit_tls
+
 STEPS = (
     "notice sent",
     "intake started",
@@ -51,8 +53,10 @@ NOTICE = FIXTURES / "levy_notice.pdf"
 LONG_NOTICE = FIXTURES / "levy_notice_long.pdf"
 # The orders the notice names; each hold is placed for one of them.
 NOTICE_ORDERS = ("NS-2026-GN-01187", "ON-2026-GN-04421", "MB-2026-GN-00318")
+# What tells the answers apart (scripts/sample-team/workflows/levy_reply_*.json): the thank-you, the answer about a
+# person whose funds are held, and any other answer, which names its person.
 THANKS = "We received your notice and are working on it."
-IMPLICIT_TLS_PORT = 465
+HELD = "The hold has been applied."
 ENDED = ("succeeded", "failed", "cancelled")
 # Where a person's run waits for a decision: on the hold, on the answer to the sender, or on who the person is.
 HOLD_TASK = "review"
@@ -160,7 +164,7 @@ def walk(story: Story) -> int:
         _walk(story, board)
     except Stopped:
         pass
-    except (httpx.HTTPError, Refused, OSError, imaplib.IMAP4.error, smtplib.SMTPException, SystemExit) as e:
+    except (Exception, SystemExit) as e:  # whatever stops a step is that step's FAIL line, never a traceback
         board.failed += 1
         board._line("FAIL", f"{type(e).__name__}: {e}"[:400])
     board.rest()
@@ -343,6 +347,8 @@ def _answered(story: Story, board: Board, doc_id: str, people: list[dict[str, An
         got = story.run(run_id)
         return got if got["status"] in ENDED else None
 
+    # Each person the answers are about, and whether their run placed a hold.
+    about: list[tuple[str, bool]] = []
     for p in people:
         rid, name = str(p["runId"]), str(p.get("label"))
         got = until(lambda rid=rid: asked(rid), story.wait_s) or story.run(rid)
@@ -351,21 +357,35 @@ def _answered(story: Story, board: Board, doc_id: str, people: list[dict[str, An
         got = until(lambda rid=rid: ended(rid), story.wait_s) or story.run(rid)
         if got["status"] != "succeeded":
             board.fail(f"the answer about {name} was not sent: {told(got)}")
+        about.append((name, bool((output(got, "hold") or {}).get("id"))))
     want = 1 + len(people)
     box: list[Mail] = []
 
     def arrived() -> bool:
         box[:] = [m for m in story.inbox() if parseaddr(m.sender)[1].lower() == story.mailbox.lower()]
-        thanked = [m for m in box if THANKS in m.text]
-        return len(thanked) == 1 and len(box) == want
+        return not _unanswered(box, about) and len(box) == want
 
     if not until(arrived, story.wait_s):
-        thanked = sum(THANKS in m.text for m in box)
+        missing = ", ".join(_unanswered(box, about))
         board.fail(
             f"the runs say every reply was sent, but {len(box)} of {want} arrived in the INBOX of {story.sender} "
-            f"within {story.wait_s:.0f} s ({thanked} thank-you, {len(box) - thanked} answers)"
+            f"within {story.wait_s:.0f} s{f'; missing: {missing}' if missing else ''}"
         )
     board.passed(f"{len(box)} of {want} in the INBOX of {story.sender}, from {box[0].sender}")
+
+
+def _unanswered(box: list[Mail], about: list[tuple[str, bool]]) -> list[str]:
+    """What the sender was told by none of `box`: the thank-you, or the answer about a person. Matched one to one, so a
+    message that came twice does not stand for one that did not come."""
+    texts = [m.text for m in box]
+    missing: list[str] = []
+    for what, words in [("the thank-you", THANKS), *((name, HELD if held else name) for name, held in about)]:
+        found = next((t for t in texts if words in t), None)
+        if found is None:
+            missing.append(what)
+        else:
+            texts.remove(found)
+    return missing
 
 
 # ── The story of a real install ─────────────────────────────────────────────────────────────────────────────────
@@ -390,7 +410,7 @@ class MailBox:
                 smtp.send_message(message)
             return
         context = ssl.create_default_context()
-        if port == IMPLICIT_TLS_PORT:
+        if implicit_tls(port):
             with smtplib.SMTP_SSL(host, port, timeout=30, context=context) as smtp:
                 smtp.login(self.address, self.password)
                 smtp.send_message(message)
@@ -596,7 +616,7 @@ def release_holds(bank: httpx.Client) -> None:
                 )
                 return
             released += int(r.json()["released"])
-    except httpx.HTTPError as e:
+    except (httpx.HTTPError, ValueError, KeyError) as e:
         print(f"      the bank stand-in did not answer {bank.base_url}: {type(e).__name__}", flush=True)
         return
     if released:
