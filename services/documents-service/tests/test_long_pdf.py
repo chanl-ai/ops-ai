@@ -74,23 +74,25 @@ async def test_a_file_slow_to_measure_keeps_its_pages(make: Make) -> None:
 
 async def test_a_measure_that_overran_is_not_run_again(make: Make, monkeypatch: pytest.MonkeyPatch) -> None:
     measures: list[None] = []
-    read_page = PdfFile.page
+    measure, read_page = PdfFile._measure, PdfFile.page  # pyright: ignore[reportPrivateUsage]
 
-    def slow_measure(self: PdfFile) -> None:
-        measures.append(None)
-        time.sleep(8)
+    def slow_measure(self: PdfFile) -> object:
+        if getattr(self, "_sizes") is None:  # noqa: B009 - the measure not made yet, wherever it is asked from
+            measures.append(None)
+            time.sleep(11)
+        return measure(self)
 
     def slow_second_page(self: PdfFile, number: int) -> Page:
         if number == 2:
-            time.sleep(2)
+            time.sleep(3)
         return read_page(self, number)
 
-    monkeypatch.setattr(PdfFile, "prepare", slow_measure)
+    monkeypatch.setattr(PdfFile, "_measure", slow_measure)
     monkeypatch.setattr(PdfFile, "page", slow_second_page)
     s = make(Models(), Floor())
     readings = s.extractor.readings
     assert readings is not None
-    readings.page_timeout_s = 1  # six pages, the fewest that are queued, give measuring 6 seconds
+    readings.page_timeout_s = 1.5  # six pages, the fewest that are queued, give measuring 9 seconds
     async with s.client as c:
         fid = await s.stored(text_pdf(6), name="long.pdf", mime="application/pdf")
         await c.post("/v1/documents/readings", json={"fileId": fid}, headers=OPS)

@@ -423,6 +423,10 @@ class PdfFile:
         if self._settings.ocr != "always":
             self._measure()
 
+    def skip_measure(self) -> None:
+        """Reads the pages with no heading sizes, for a file whose measure took too long."""
+        self._sizes = _Sizes(body=0.0, levels={})
+
     def _render(self, page: Any) -> Image.Image:
         """The page drawn for OCR at `OCR_RESOLUTION`, or lower when that would pass `MAX_RENDER_PIXELS`."""
         inches = float(page.width) * float(page.height) / (72 * 72)
