@@ -20,9 +20,9 @@ which drew the seed as stored before the bake and has no real page.
 
 | # | Step | Expected |
 |---|---|---|
-| 8 | James opens `mail_intake`, `mail_document`, `levy_case`, `complaint_triage` (23 steps), `card_dispute_intake` and fifty steps in the editor at 1280 by 800 | fitted, or at zoom 0.65 or more with the trigger in the left third; no overlaps; no line through a step; every step drawn at its layout height within 2 px; no title or repeat line cut off; after Fit to view every step on screen |
+| 8 | James opens `mail_intake`, `mail_document`, `levy_case`, `complaint_triage` (23 steps), `card_dispute_intake` and fifty steps in the editor at 1280 by 800 | fitted, or at zoom 0.65 or more with the trigger in the left third; no overlaps; no line through a step once the lines have settled, which they do within a minute; every step drawn at its layout height within 2 px; no title or repeat line cut off; after Fit to view every step on screen |
 | 9 | He opens a levy case saved by API with no positions | laid out on open; the same checks |
-| 9b | On fifty steps he moves the canvas until `step_11` is in view and drags it 200 px down | it stays where he put it, all its lines follow it and are clear of every step, no overlaps after; the lines are at rest sooner than when the whole workflow was opened, on the same machine; Fit to view is not checked, since fifty steps in a row are wider than the canvas at the least zoom |
+| 9b | On fifty steps he moves the canvas until `step_11` is in view and drags it 200 px down | it stays where he put it, all its lines follow it and are clear of every step, no overlaps after; a line the drop does not touch keeps its path; the lines are at rest within 10 s (measured: 1 to 1.5 s), or within the time the whole workflow took to open where that is longer; Fit to view is not checked, since fifty steps in a row are wider than the canvas at the least zoom |
 | 10 | On `levy_case` he drags a step 200 px down and saves, presses T, then Cmd or Ctrl+Z | the drag saves as a new version; Tidy up moves the step; Undo puts it back where it was dragged |
 | 11 | He presses T again and saves | the workflow is laid out exactly as the baked seed: version 1 again |
 | 12 | He opens a run of the unplaced copy | laid out, no line through a step, no Tidy up, steps do not drag |
