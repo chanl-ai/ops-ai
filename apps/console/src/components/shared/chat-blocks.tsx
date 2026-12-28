@@ -110,7 +110,8 @@ export function ChatToolCall({ name, state, input, output, error, detail, badge,
 
 /**
  * Stop goes when the reply ends, and the browser then drops the focus it had. This puts the focus in the message box, and
- * only when Stop was the last thing the person focused or pressed: whoever has moved on since stays where they are.
+ * only when Stop was the last thing the person focused or pressed: whoever has moved on since, also to a field outside
+ * the frame this page may live in, stays where they are. After a tap on Stop nothing moves: a phone would open its keyboard.
  */
 function useFocusAfterStop(streaming: boolean) {
   const box = React.useRef<HTMLTextAreaElement>(null);
@@ -118,15 +119,17 @@ function useFocusAfterStop(streaming: boolean) {
   React.useEffect(() => {
     if (!streaming) return;
     let stopWasLast = false;
+    let byTap = false;
+    const events = ['pointerdown', 'keydown', 'focusin'];
     const note = (e: Event) => {
-      stopWasLast = e.target instanceof Node && !!stop.current?.contains(e.target);
+      // A tap, by finger or pen, gives Stop the focus too, so it counts until the next key or mouse press.
+      if (e.type !== 'focusin') byTap = e instanceof PointerEvent && e.pointerType !== 'mouse';
+      stopWasLast = !byTap && e.target instanceof Node && !!stop.current?.contains(e.target);
     };
-    document.addEventListener('focusin', note);
-    document.addEventListener('pointerdown', note);
+    for (const name of events) document.addEventListener(name, note);
     return () => {
-      document.removeEventListener('focusin', note);
-      document.removeEventListener('pointerdown', note);
-      if (stopWasLast && document.activeElement === document.body) box.current?.focus({ preventScroll: true });
+      for (const name of events) document.removeEventListener(name, note);
+      if (stopWasLast && document.hasFocus() && document.activeElement === document.body) box.current?.focus({ preventScroll: true });
     };
   }, [streaming]);
   return { box, stop };
