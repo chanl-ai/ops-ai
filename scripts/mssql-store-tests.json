@@ -17,6 +17,7 @@
       "tests/store/test_workflow_schedules.py",
       "tests/store/test_skill_pins_migration.py",
       "tests/store/test_type_seeds_race.py",
+      "tests/store/test_chat_search_at_once.py",
       "tests/engine/test_fair_claim.py",
       "tests/engine/test_chat_turns.py",
       "tests/engine/test_runs_of_a_chat.py",
