@@ -274,7 +274,6 @@ async def test_switching_the_default_off_gives_a_new_source_the_old_split(
     assert steps == {"true": [*WITH_ROWS, "card"], "false": [*LEGACY, "card"]}
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_the_schedule_moves_a_source_saved_with_the_old_steps_to_table_rows_and_back_with_the_switch(
     engine: AsyncEngine, tenant: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

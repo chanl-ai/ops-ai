@@ -174,7 +174,6 @@ async def test_a_stored_include_rule_with_no_value_removes_no_document(
     assert (run["counts"]["excluded"], run["counts"]["deleted"], paths) == (0, 0, ["hardship.pdf", "rates.pdf"]), run
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_an_exclude_rule_keeps_an_item_out_and_takes_an_indexed_one_out_of_search(
     client: httpx.AsyncClient,
 ) -> None:
@@ -226,7 +225,6 @@ async def test_a_rewrite_of_passage_details_leaves_another_teams_passages_alone(
         assert set(after) == {"underwriting"}, after
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_changed_collection_or_sensitivity_reaches_the_passages_already_indexed(
     client: httpx.AsyncClient,
 ) -> None:

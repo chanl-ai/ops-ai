@@ -1,7 +1,7 @@
 """kb-service in-process on the compose PostgreSQL (`make db-up`), migrated by its own chain, and on a scratch SQL
 Server database holding the chain's golden DDL when OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set
 (ops_store.testing). The store, isolation and outbox tests in BOTH_DATABASES run on both; the rest read the
-PostgreSQL-only search lanes or have not been run on SQL Server yet, and run on PostgreSQL alone."""
+PostgreSQL-only meaning lane or have not been run on SQL Server yet, and run on PostgreSQL alone."""
 
 from __future__ import annotations
 
@@ -105,12 +105,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for nodeid, why in dropped:
             if terminal is not None and why != "not in BOTH_DATABASES":
                 terminal.write_line(f"postgresql only: {nodeid}: {why}")
-
-
-@pytest.fixture
-def searches(engine: AsyncEngine) -> bool:
-    """Whether this database has the keyword lane to ask; a test asserts the rest of its rule either way."""
-    return engine.dialect.name == "postgresql"
 
 
 @pytest.fixture(autouse=True)

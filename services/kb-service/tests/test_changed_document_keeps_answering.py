@@ -199,7 +199,6 @@ async def connected(engine: AsyncEngine, tenant: str) -> AsyncIterator[tuple[_Co
         yield _Connected(client, fake, readings), tools
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_connected_source_keeps_the_answering_versions_file_until_the_new_version_is_indexed(
     connected: tuple[_Connected, tool_source.FakeTools], tenant: str
 ) -> None:
@@ -251,7 +250,6 @@ class _DrawnWhenAsked(Drawn):
         return got
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_change_held_after_a_late_reading_then_rejected_leaves_the_current_version_answering_and_shown(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -308,7 +306,7 @@ async def test_a_change_held_after_a_late_reading_then_rejected_leaves_the_curre
 
 
 async def test_a_skipped_copy_that_changes_stays_out_of_search_while_its_new_version_is_read(
-    engine: AsyncEngine, tenant: str, tmp_path: Path, searches: bool
+    engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
     """A document left out of search as a copy of another keeps the text it was skipped for; when it changes and its
     new version waits for a reading, that text still answers once, from the document that was kept. Neither the copy
@@ -336,9 +334,8 @@ async def test_a_skipped_copy_that_changes_stays_out_of_search_while_its_new_ver
         changed, never = rows[copy["path"]], rows["fees.html"]
         waiting = (changed["id"], changed["status"], changed["chunkCount"] > 0, never["status"], never["version"])
         assert waiting == (copy["id"], "processing", True, "processing", "v0"), rows
-        if searches:
-            found = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], **question}))
-            assert [p["itemId"] for p in found["passages"]] == [kept["id"]], found["passages"]
+        found = data(await client.post("/v1/knowledge-bases/search", json={"kbIds": [kb["id"]], **question}))
+        assert [p["itemId"] for p in found["passages"]] == [kept["id"]], found["passages"]
     named = (changed.get("answeringVersion"), never.get("answeringVersion"))
     assert named == (None, None), "version named as still answering: the changed copy, the first version"
 
@@ -372,7 +369,6 @@ async def _rate_answers(client: httpx.AsyncClient, kb_id: str) -> list[dict[str,
     return data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_change_approved_while_a_sync_reads_the_document_is_cited_by_its_own_file(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -412,7 +408,7 @@ class _FilesWithOutage(FakeFilesService):
 
 
 async def test_an_approval_while_files_cannot_be_reached_is_recorded_once_as_approved(
-    engine: AsyncEngine, tenant: str, searches: bool
+    engine: AsyncEngine, tenant: str
 ) -> None:
     """Approving a held change to a document shown with a page picture while files-service, which holds that picture
     for the source, cannot be reached: the approval succeeds, the change reads approved, the new text answers, and
@@ -430,8 +426,7 @@ async def test_an_approval_while_files_cannot_be_reached_is_recorded_once_as_app
         again = await client.post("/v1/knowledge-changes/decide", json=body)
         listed = data(await client.get("/v1/knowledge-changes", params={"view": "all"}))["data"]
         [status] = [c["status"] for c in listed if c["id"] == held["id"]]
-        if searches:
-            assert _rates(await _rate_answers(client, kb["id"])) == ["5.19"], first.text
+        assert _rates(await _rate_answers(client, kb["id"])) == ["5.19"], first.text
         seen = (first.status_code, status, again.status_code)
     assert seen == (200, "approved", 200), (
         f"the approval, the change's status, approving again: {seen}; {first.text}; {again.text}"
@@ -451,7 +446,7 @@ class _ReaderThatCanBreak(LocalReadings):
 
 
 async def test_a_retry_of_an_unchanged_document_that_failed_a_rebuild_keeps_its_version(
-    engine: AsyncEngine, tenant: str, tmp_path: Path, searches: bool
+    engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
     """An indexed document whose unchanged file is read again by a full sync and fails, then is retried with the
     reader working: it is indexed as the version it was, with no change recorded, and it answers."""
@@ -473,7 +468,7 @@ async def test_a_retry_of_an_unchanged_document_that_failed_a_rebuild_keeps_its_
             return item["status"], item["version"], [c["id"] for c in changes if c["documentId"] == item["id"]], answers
 
         before = await shown()
-        assert before[:2] == ("indexed", "v1") and (before[3] or not searches), before
+        assert before[:2] == ("indexed", "v1") and before[3], before
         readings.broken = True
         run = data(await client.post(f"/v1/sources/{src['id']}/sync", json={"full": True}))
         readings.broken = False
@@ -484,7 +479,6 @@ async def test_a_retry_of_an_unchanged_document_that_failed_a_rebuild_keeps_its_
     assert after == before, f"status, version, changes recorded, answering documents: {after}, before: {before}"
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_document_first_read_on_a_retry_is_version_one_and_answers_while_its_next_file_is_unread(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -515,7 +509,6 @@ async def test_a_document_first_read_on_a_retry_is_version_one_and_answers_while
     )
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 @pytest.mark.parametrize("then", ["its next file cannot be read", "its next file waits for review"])
 async def test_a_document_indexed_with_no_version_recorded_keeps_answering_until_its_change_is_live(
     engine: AsyncEngine, tenant: str, then: str
@@ -590,7 +583,6 @@ async def _cited(client: httpx.AsyncClient, kb_id: str) -> list[tuple[str, str |
     return list(zip(_rates(found), [p.get("fileId") for p in found], strict=True))
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_change_approved_while_a_sync_reads_the_same_text_saved_again_is_cited_by_its_own_file(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -652,7 +644,7 @@ async def test_a_document_with_no_version_recorded_and_an_unread_newest_file_nev
 
 
 async def test_text_approved_earlier_and_since_replaced_is_offered_for_review_when_it_returns(
-    engine: AsyncEngine, tenant: str, searches: bool
+    engine: AsyncEngine, tenant: str
 ) -> None:
     """Text that was approved, then replaced by a later approved version, and is found again at the source is held for
     review once more. While that change waits, and after it is rejected, later syncs do not offer that text twice."""
@@ -666,8 +658,7 @@ async def test_text_approved_earlier_and_since_replaced_is_offered_for_review_wh
         data(await client.post(f"/v1/sources/{src['id']}/sync"))
         [third] = data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]
         assert await _approve(client, third["id"]) == ["approved"]
-        if searches:
-            assert _rates(await _rate_answers(client, kb["id"])) == ["other"]
+        assert _rates(await _rate_answers(client, kb["id"])) == ["other"]
         data(await add(client, src["id"], second))
 
         async def offered() -> list[str]:
@@ -688,7 +679,7 @@ async def test_text_approved_earlier_and_since_replaced_is_offered_for_review_wh
 
 @pytest.mark.parametrize("other", ["approve", "reject"])
 async def test_two_decisions_on_one_change_at_once_record_one_and_refuse_a_different_one(
-    engine: AsyncEngine, tenant: str, other: str, monkeypatch: pytest.MonkeyPatch, searches: bool
+    engine: AsyncEngine, tenant: str, other: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Two decisions on one held change that overlap. Two approvals both succeed and index one new version once; of an
     approval and a rejection one succeeds, the other is refused as already decided, and the change's status matches
@@ -740,9 +731,8 @@ async def test_two_decisions_on_one_change_at_once_record_one_and_refuse_a_diffe
         listed = data(await client.get("/v1/knowledge-changes", params={"view": "all"}))["data"]
         [status] = [c["status"] for c in listed if c["id"] == held["id"]]
         version = (await only_item(client, src["id"]))["version"]
-        if searches:
-            rates = ["5.19" if version == "v2" else "4.89"]
-            assert _rates(await _rate_answers(client, kb["id"])) == rates, (status, version)
+        rates = ["5.19" if version == "v2" else "4.89"]
+        assert _rates(await _rate_answers(client, kb["id"])) == rates, (status, version)
         seen = (answered, status, version, len(indexed))
     approved, rejected = ([200, 409], "approved", "v2", 1), ([200, 409], "rejected", "v1", 0)
     allowed = (([200, 200], "approved", "v2", 1),) if other == "approve" else (approved, rejected)
@@ -761,7 +751,6 @@ class _MidRead(LocalReadings):
         return await super().reading(tenant, team, file_id, ocr=ocr, pictures=pictures)
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_rebuild_that_listed_a_document_before_its_change_was_approved_leaves_the_approved_version(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -869,7 +858,6 @@ async def test_a_change_decided_as_a_sync_replaces_it_keeps_its_decision(
     assert (decided, status) == ([200], want), f"the decision's answer, then the change's status: {(decided, status)}"
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 @pytest.mark.parametrize("then", ["a newer file waits to be read", "the answering text is saved again", "a full sync"])
 async def test_a_document_whose_answering_version_names_no_file_never_cites_a_file_that_does_not_answer(
     engine: AsyncEngine, tenant: str, then: str

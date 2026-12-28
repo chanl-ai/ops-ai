@@ -59,7 +59,6 @@ async def passages(client: httpx.AsyncClient, *kb_ids: str) -> list[str]:
     return [p["itemId"] for p in data(await client.post("/v1/knowledge-bases/search", json=body))["passages"]]
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_a_copy_outside_the_bases_scope_does_not_hide_the_one_inside(client: httpx.AsyncClient) -> None:
     kb = await base_of(client)
     old, _ = await two_copies(client, kb)
@@ -73,7 +72,6 @@ async def test_a_copy_outside_the_bases_scope_does_not_hide_the_one_inside(clien
     assert data(await client.get(f"/v1/sources/{old}"))["governance"]["duplicates"] == 0
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_one_search_over_two_bases_gives_a_text_once(client: httpx.AsyncClient) -> None:
     kbs = [await base_of(client, name) for name in ("Claims", "Quotes")]
     for kb, source, page in zip(kbs, ("Help centre", "Policy pages"), ("late.html", "late-notice.html"), strict=True):

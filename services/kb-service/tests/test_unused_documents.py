@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -22,7 +21,6 @@ from .test_bases_and_sources import data
 from .test_rerank_and_rewrite import base_with_pages, query
 
 
-@pytest.mark.postgresql_only("asks the keyword lane, which SQL Server does not have")
 async def test_unused_waits_90_days_of_counting_and_a_search_clears_it(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
