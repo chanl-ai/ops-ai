@@ -172,7 +172,7 @@ await withUiStack(
       await step('3 after Human Tasks approves, the widget conversation carries on', async () => {
         const tid = await chat.evaluate((d) => sessionStorage.getItem(`ops-chat:${d}:thread`), dep);
         const O = as(await tokenFor('m.okafor@harborpine.example'), 'team_ops');
-        const up = await (await fetch(`${agents}/v1/auth/step-up`, { method: 'POST', headers: O, body: JSON.stringify({ password: PASSWORD }) })).json();
+        const up = await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/step-up`, { method: 'POST', headers: O, body: JSON.stringify({ password: PASSWORD }) })).json();
         const decided = await fetch(`${agents}/reviews/${tid}/decision`, { method: 'POST', headers: O, body: JSON.stringify({ decision: 'approved', stepUpToken: up.data?.token }) });
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.OpsChat && document.querySelector('[data-ops-chat]'), null, { timeout: 60_000 });
@@ -304,6 +304,50 @@ await withUiStack(
         const early = (r) => r.first < r.end / 2;
         console.log(`first words and end, ms: chat ${shown.first} ${shown.end}, direct ${direct.first} ${direct.end}, host ${hosted.first} ${hosted.end}`);
         check('10 a reply shows in the website chat as it is written, its first words before half its time has passed, through a host that compresses its answers', early(shown) && shown.sizes > 3 && early(direct) && early(hosted) && hosted.pieces > 3, { shown, direct, hosted });
+      });
+
+      // 11. Enter while a reply runs: the reply goes on and the next message waits in the box; once it has ended Enter sends it.
+      await step('11 Enter while a reply runs', async () => {
+        const current = page.frames().find((x) => x.url().startsWith(`${embedUrl}/embed/${dep}`));
+        const HELD = 'What can you help me with? (hold 10 seconds)';
+        const NEXT = 'And what else can you do?';
+        const tid = await current.evaluate((d) => sessionStorage.getItem(`ops-chat:${d}:thread`), dep);
+        const messages = async () => {
+          const res = await fetch(`${agents}/v1/widget/${dep}/threads/${tid}`, { headers: { 'X-Widget-Session': session, Origin: embedUrl } });
+          if (!res.ok) throw new Error(`reading the conversation: ${res.status} ${(await res.text()).slice(0, 200)}`);
+          return (await res.json()).data.messages;
+        };
+        const start = (await messages()).length;
+        let posts = 0;
+        const countPosts = (r) => r.method() === 'POST' && /\/v1\/widget\/[^/]+\/threads\/[^/]+\/messages$/.test(r.url()) && (posts += 1);
+        page.on('request', countPosts);
+        const box = current.getByRole('textbox', { name: 'Message' });
+        const stop = current.getByRole('button', { name: 'Stop', exact: true });
+        const send = current.getByRole('button', { name: 'Send', exact: true });
+        await box.fill(HELD);
+        await send.click();
+        await stop.waitFor({ timeout: 10_000 });
+        await box.fill(NEXT);
+        await box.press('Enter');
+        const stillOffered = await stop.waitFor({ state: 'hidden', timeout: 3_000 }).then(() => false, () => true);
+        const keptWhileRunning = await box.inputValue();
+        await send.waitFor({ timeout: 60_000 });
+        const keptAfter = await box.inputValue();
+        const postsBefore = posts;
+        const reply = (await messages()).slice(start);
+        const whole = reply.length === 2 && reply[0].content === HELD && !!reply[1].content && !reply[1].stopped && !reply[1].running;
+        await box.press('Enter');
+        const nextRan = await stop.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        await send.waitFor({ timeout: 60_000 });
+        const emptied = (await box.inputValue()) === '';
+        const now = (await messages()).slice(start);
+        const nextOnce = now.length === 4 && now[2].content === NEXT && now[3].role === 'assistant' && !!now[3].content && !now[3].stopped && !now[3].running;
+        page.off('request', countPosts);
+        check(
+          '11 Enter while a reply runs leaves the reply and the typed message alone, and Enter once it has ended sends the message, answered once',
+          stillOffered && keptWhileRunning === NEXT && keptAfter === NEXT && postsBefore === 1 && whole && posts === 2 && emptied && nextOnce,
+          { stillOffered, keptWhileRunning, keptAfter, postsBefore, posts, nextRan, emptied, messages: now.map((m) => `${m.role}${m.stopped ? ' (stopped)' : ''}${m.running ? ' (running)' : ''}: ${String(m.content).slice(0, 50)}`) },
+        );
       });
 
       // 6. Signed out, the chat shows Sign in, which runs the page's own login.

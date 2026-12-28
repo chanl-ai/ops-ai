@@ -208,6 +208,39 @@ await withUiStack(
         cells.map((c) => `${c.route} at ${c.width}: ${c.frame} ${c.loading === null ? 'not drawn' : `${Math.round(c.loading)}px`} against ${c.loaded === null ? 'not drawn' : `${Math.round(c.loaded)}px`} (held ${c.holds})`).join('; '),
       );
 
+      // Enter while a reply runs: the reply is a real one the scripted model holds. The next message is typed meanwhile, and
+      // Enter leaves both alone; once the reply has ended Enter sends the message. Last, in the conversation still open.
+      const HELD = 'What can you help me with? (hold 10 seconds)';
+      const NEXT = 'And what else can you do?';
+      const start = (await thread(tid)).messages.length;
+      let posts = 0;
+      const countPosts = (r) => r.method() === 'POST' && MESSAGES.test(r.url()) && (posts += 1);
+      page.on('request', countPosts);
+      await box.fill(HELD);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const running = await stop.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+      await box.fill(NEXT);
+      await box.press('Enter');
+      const stillOffered = running && (await stop.waitFor({ state: 'hidden', timeout: 3_000 }).then(() => false, () => true));
+      const keptWhileRunning = await box.inputValue();
+      await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 60_000 }).catch(() => undefined);
+      const keptAfter = await box.inputValue();
+      const postsBefore = posts;
+      const reply = (await thread(tid)).messages.slice(start);
+      const whole = reply.length === 2 && reply[0].content === HELD && !!reply[1].content && !reply[1].stopped && !reply[1].running;
+      const nextSent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && MESSAGES.test(r.url()), { timeout: 15_000 }));
+      await box.press('Enter');
+      await settled(nextSent).catch(() => undefined);
+      const emptied = (await box.inputValue()) === '';
+      const now = (await thread(tid)).messages.slice(start);
+      const nextOnce = now.length === 4 && now[2].content === NEXT && now[3].role === 'assistant' && !!now[3].content && !now[3].stopped && !now[3].running;
+      page.off('request', countPosts);
+      check(
+        'Enter while a reply runs leaves the reply and the typed message alone, and Enter once it has ended sends the message, answered once',
+        running && stillOffered && keptWhileRunning === NEXT && keptAfter === NEXT && postsBefore === 1 && whole && posts === 2 && emptied && nextOnce,
+        { running, stillOffered, keptWhileRunning, keptAfter, postsBefore, posts, emptied, messages: now.map((m) => `${m.role}${m.stopped ? ' (stopped)' : ''}: ${String(m.content).slice(0, 50)}`) },
+      );
+
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();

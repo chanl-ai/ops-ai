@@ -17,7 +17,7 @@ approves the hold after re-entering her password, and James adds a note to the c
 | 1 | James starts the hold copy for Marcus Bell, 2,140.55, test run | The run waits on a Human Task |
 | 2 | He opens Activity filtered to the workflow | The calls read "Search customers: …" and "List accounts: …"; no row shows an operation, node or workflow id |
 | 3 | Maya opens the Human Task | The task carries the write's fields as the operation labels them and a sentence; no label is an input key |
-| 4 | Maya approves; the run places the hold and opens a case; James adds a note and shows First response from View on the case list | Before the note the case has no first response (the run's own events do not count); after it, First response reads Met |
+| 4 | Maya approves; the run places the hold and opens a case; James adds a note and reads First response on the case list | Before the note the case has no first response (the run's own events do not count); after it, First response reads Met |
 | 5 | James opens the run page | The Run panel reads "Outcome Held" and "Hold on a customer's account (uc-508) v1", not `held` or `uc508_hold`; the story has "Maya Okafor approved: …" and no step names |
 | 6 | Every page at 1280 and 400 px | No page errors and no sideways scroll |
 

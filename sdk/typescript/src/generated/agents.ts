@@ -1126,7 +1126,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Step Up */
+        /**
+         * Step Up
+         * @description A step-up for the caller's password, development sign-in only.
+         */
         post: operations["auth_step_up"];
         delete?: never;
         options?: never;
@@ -1145,8 +1148,8 @@ export interface paths {
         put?: never;
         /**
          * Sso Step Up
-         * @description The identity provider's step-up callback code. The dev mock IdP's code is the base64 of the account it
-         *     confirmed, so this checks that account is the caller; a real IdP adapter verifies its signed assertion instead.
+         * @description A step-up for the identity provider's callback code, development sign-in only. The mock provider's code is the
+         *     base64 of the account it confirmed, so this checks that account is the caller.
          */
         post: operations["auth_sso_step_up"];
         delete?: never;
@@ -5618,6 +5621,8 @@ export interface components {
         };
         /** ApprovalInput */
         ApprovalInput: {
+            /** Approvalid */
+            approvalId?: string | null;
             /** Stepuptoken */
             stepUpToken?: string | null;
         };
@@ -5627,6 +5632,11 @@ export interface components {
             action: string;
             /** App */
             app: string;
+            /**
+             * Approvalid
+             * @default null
+             */
+            approvalId: string | null;
             /** Asof */
             asOf: string;
             /**
@@ -6252,6 +6262,10 @@ export interface components {
         };
         /** BulkDecisionInput */
         BulkDecisionInput: {
+            /** Approvalids */
+            approvalIds?: {
+                [key: string]: string;
+            } | null;
             /** Decision */
             decision: string;
             /** Ids */
@@ -13380,6 +13394,8 @@ export interface components {
             addTestCase?: boolean | null;
             /** Amount */
             amount?: number | null;
+            /** Approvalid */
+            approvalId?: string | null;
             /** Conditions */
             conditions?: {
                 [key: string]: unknown;
@@ -16565,6 +16581,8 @@ export interface components {
             agentSlug: string;
             /** Amount */
             amount?: number | null;
+            /** Approvalid */
+            approvalId?: string | null;
             /** Approvals */
             approvals: string[];
             /**

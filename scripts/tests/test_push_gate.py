@@ -285,7 +285,15 @@ def test_housekeeping_needs_no_card_but_one_code_file_brings_the_gate_back(tmp_p
 
 
 def test_the_gates_own_files_are_never_housekeeping(tmp_path: Path) -> None:
-    for i, name in enumerate(["scripts/push_gate.py", "scripts/ci_ok.py", ".githooks/pre-push", "docs/usecases/x.py"]):
+    for i, name in enumerate(
+        [
+            "scripts/push_gate.py",
+            "scripts/ci_ok.py",
+            ".githooks/pre-push",
+            "docs/usecases/x.py",
+            ".github/actions/x/action.yml",
+        ]
+    ):
         repo, env = repo_on_develop(tmp_path / str(i))  # cl is down: only housekeeping could let it through
         old = (repo / name).read_text() if (repo / name).exists() else ""  # the gate's own file stays runnable
         commit_files(repo, {name: old + "x = 1\n", "docs/page.md": "x\n"})

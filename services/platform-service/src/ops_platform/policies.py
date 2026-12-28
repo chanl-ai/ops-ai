@@ -65,7 +65,7 @@ class Policies:
 
     async def set(self, actor: Actor, key: str, value: Any) -> PolicyView:
         # The cell the policy names: settings.manage in the security team for most, approvals.manage in the acting team
-        # for a team's approval rule (`held_in`), chat.manage for memory retention.
+        # for a team's approval rule (`held_in`).
         # An old key lands in appChanges / appChangesByApp (the store moves it), so the cell checked is that key's:
         # otherwise a holder of the old key's cell could change what its cell never covered.
         landing = {"toolWritesNeedApproval": "appChanges"}.get(key, "appChangesByApp") if key in OLD_KEYS else key
@@ -73,7 +73,9 @@ class Policies:
         if policy and policy.shown_on == "risk" and not self.risk_area():
             raise ValidationFailed(f"{key} is not a policy", code="policy_value")
         area, action = policy.changed_by if policy else ("settings", "manage")
-        await self.members.require_admin(actor, area, action, in_team=bool(policy and policy.held_in == "team"))
+        await self.members.require_admin(
+            actor, area, action, in_team=bool(policy and policy.held_in == "team"), doing="change this setting"
+        )
         if key == "requesterMayDecide":
             # Checked after the cell, so only someone who may change approval rules learns where it went.
             # Approve own requests is the Approvals · decide cell from 1.2.0; the stored value stays, false, for a

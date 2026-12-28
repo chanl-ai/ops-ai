@@ -210,7 +210,7 @@ export interface OpsApi {
     /** The requester takes back a waiting publish request. 403 for anyone else, 409 once it is decided. */
     withdraw(id: string): Promise<Review>;
     /** Approving calls that need two approvers needs `stepUpToken` from a re-authentication in the last 5 minutes; one covers the batch. */
-    bulkDecide(ids: string[], decision: ReviewDecision, reason?: string, opts?: { stepUpToken?: string }): Promise<BulkResult>;
+    bulkDecide(ids: string[], decision: ReviewDecision, reason?: string, opts?: { stepUpToken?: string; approvalIds?: Record<string, string> }): Promise<BulkResult>;
   };
   policies: {
     list(params: ListParams<PolicyFilters>): Promise<ListResult<GatePolicy>>;

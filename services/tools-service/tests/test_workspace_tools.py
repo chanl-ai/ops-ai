@@ -127,11 +127,11 @@ async def test_an_invites_answer_names_who_was_invited_and_who_was_skipped_and_n
         caller=caller(person("admin", [("access", "create", "all")])),
     )
     assert out.ok and out.output == {
-        "role": "reviewer",
-        "invited": ["sam@bank.test"],
+        "role": "Reviewer",
+        "invited": [{"email": "sam@bank.test", "memberId": "mem_1"}],
         "notInvited": [
-            {"email": "kim@bank.test", "reason": "already_invited"},
-            {"email": "ana@bank.test", "reason": "already_member"},
+            {"email": "kim@bank.test", "memberId": "mem_3", "reason": "was invited before and hasn't joined yet"},
+            {"email": "ana@bank.test", "memberId": "mem_2", "reason": "is already a member"},
         ],
         "link": INVITE_LINK,
     }
@@ -140,7 +140,7 @@ async def test_an_invites_answer_names_who_was_invited_and_who_was_skipped_and_n
 async def test_an_invites_answer_says_who_was_invited_when_a_skipped_person_comes_without_an_email() -> None:
     reply = {
         "updated": ["mem_1"],
-        "skipped": [{"id": "mem_2", "reason": "already_member"}],
+        "skipped": [{"id": "mem_2", "reason": "already_member"}, {"id": "mem_4", "reason": "on_hold"}],
         "invites": [{"memberId": "mem_1", "email": "sam@bank.test", "token": "inv_one_use"}],
     }
     out = await runner(Upstream(reply)).run(
@@ -150,9 +150,13 @@ async def test_an_invites_answer_says_who_was_invited_when_a_skipped_person_come
         caller=caller(person("admin", [("access", "create", "all")])),
     )
     assert out.ok and out.output == {
-        "role": "viewer",
-        "invited": ["sam@bank.test"],
-        "notInvited": [{"reason": "already_member"}],
+        "role": "Viewer",
+        "invited": [{"email": "sam@bank.test", "memberId": "mem_1"}],
+        # A reason this version has no sentence for says what is certain, never its code.
+        "notInvited": [
+            {"memberId": "mem_2", "reason": "is already a member"},
+            {"memberId": "mem_4", "reason": "was not invited"},
+        ],
         "link": INVITE_LINK,
     }
 

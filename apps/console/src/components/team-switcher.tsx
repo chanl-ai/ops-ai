@@ -73,6 +73,13 @@ export function TeamSwitcher({
   const [open, setOpen] = React.useState(false);
   const [search, setSearch] = React.useState('');
   const found = useOptionSearch(TEAMS, open ? search : '', true);
+  // The list is read for the shortcuts while the menu is closed, so opening it does not ask again on its own.
+  const { isStale, refetch } = found;
+  const openMenu = (next: boolean) => {
+    setOpen(next);
+    if (!next) setSearch('');
+    else if (isStale) void refetch();
+  };
   const teams = (found.data?.pages ?? []).flatMap((p) => p.data.map((o) => o.team));
   // The shortcuts name the first nine by name, the same rows the unsearched menu shows first.
   const first = React.useRef<Team[]>([]);
@@ -115,7 +122,7 @@ export function TeamSwitcher({
   return (
     <SidebarMenu>
       <SidebarMenuItem>
-        <DropdownMenu open={open} onOpenChange={(o) => (setOpen(o), o || setSearch(''))}>
+        <DropdownMenu open={open} onOpenChange={openMenu}>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton
               size="lg"

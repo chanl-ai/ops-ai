@@ -196,9 +196,16 @@ await withUiStack(async (consoleUrl) => {
     // The editor at phone width: the brief and the test panel are reachable and the page does not scroll sideways.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`${consoleUrl}/build/agents/${up?.id}`, { waitUntil: 'networkidle', timeout: 120_000 });
-    const phoneBrief = await page.getByTestId('agent-brief').innerText({ timeout: 60_000 });
+    // The editor puts its text in after the page is drawn, so the network going quiet does not mean it is there.
+    const phone = page.getByTestId('agent-brief');
+    await phone.waitFor({ timeout: 60_000 });
+    const drawn = Date.now();
+    const came = await phone.getByText('Say which payee you checked.').waitFor({ timeout: 30_000 }).then(() => true, () => false);
+    console.log(`the brief's text ${came ? 'came' : 'did not come'} ${Date.now() - drawn} ms after the brief was drawn`);
+    const phoneBrief = await phone.innerText();
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-    check('at 390 the uploaded agent shows its edited brief and the page does not scroll sideways', phoneBrief.includes('Say which payee you checked.') && !sideways, { sideways, brief: phoneBrief.slice(-120) });
+    const held = came ? undefined : (await (await fetch(`${agents}/v1/agents/${up?.id}`, { headers: TEAM })).json()).data?.brief?.howToAnswer;
+    check('at 390 the uploaded agent shows its edited brief and the page does not scroll sideways', came && !sideways, { sideways, brief: phoneBrief, howToAnswer: held });
     check('the console called no private /chat route', privateChat.length === 0, privateChat);
     check('no page errors', errors.length === 0, errors);
   } finally {
