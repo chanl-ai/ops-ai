@@ -93,6 +93,39 @@ async def test_two_people_approving_at_the_same_moment_both_count(
         if route == "bulk":
             assert answer.json()["data"] == {"updated": [thread], "skipped": []}, answer.text
     if route == "decision":
-        assert early.json()["data"]["approvalId"] == name, "the answer is about the step approved"
+        answered = early.json()["data"]
+        assert (answered["approvalId"], answered["status"]) == (name, "approved"), "the answer is about that step"
     now = str((await runtime.get(f"/reviews/{thread}")).json()["data"]["approvalId"])
     assert now != name, "the turn stopped again"
+
+
+async def test_a_first_approval_answered_after_the_step_was_rejected_says_it_was_decided(
+    runtime: httpx.AsyncClient,  # noqa: F811
+    gateway: Gateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    thread = str((await new_thread(runtime))["id"])
+    await send(runtime, thread, {"content": HOLD})
+    name = str((await runtime.get(f"/reviews/{thread}")).json()["data"]["approvalId"])
+    token = await step_up(runtime)
+    held, go = asyncio.Event(), asyncio.Event()
+    approve = ReviewStore.approve
+
+    async def recording(self: Any, *args: Any, **kwargs: Any) -> list[str] | None:
+        found = await approve(self, *args, **kwargs)
+        held.set()
+        await go.wait()
+        return found
+
+    monkeypatch.setattr(ReviewStore, "approve", recording)
+    url = f"/reviews/{thread}/decision"
+    body = {"decision": "approved", "stepUpToken": token, "approvalId": name}
+    first = asyncio.create_task(runtime.post(url, json=body))
+    await asyncio.wait_for(held.wait(), 30)
+    no = {"decision": "rejected", "reason": "not this payee", "approvalId": name}
+    other = await asyncio.wait_for(runtime.post(url, json=no, headers={"X-Dev-User": LEE}), 30)
+    assert other.status_code == 200, other.text
+    go.set()
+    early = await asyncio.wait_for(first, 30)
+    assert early.status_code == 409, early.text
+    assert early.json()["error"]["code"] == "already_decided", early.text

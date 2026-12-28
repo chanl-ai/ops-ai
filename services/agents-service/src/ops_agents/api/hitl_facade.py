@@ -1355,6 +1355,13 @@ async def check_latest(rt: Runtime, thread_id: str, approval_id: str, waiting: l
         raise _changed()
 
 
+def _check_same(recorded: DecisionOut, decision: str) -> None:
+    """A repeat of what a step was decided with passes; another decision is refused with what it was."""
+    option = cast(Json, recorded.review.get("resume") or {}).get("option")
+    if recorded.decision != decision and not (option and option == decision):
+        raise Conflict(f"This review was already decided: {option or recorded.decision}.", code="already_decided")
+
+
 async def get_review(rt: Runtime, thread_id: str) -> Review:
     """One thread's review, chat-agent threads included: decide serves every review-owned interrupt. A publish
     request's id (AGP-…, WFP-…) answers with that request."""
@@ -1491,11 +1498,7 @@ async def decide(
         step = cast(Json, waiting[0]["payload"]) if current else cast(Json, recorded.review.get(DECIDED_STEP) or {})
         asked = None if current else cast(str | None, step.get("requester"))
         await check_thread_decider(rt, approver, row, step, [], requester=asked)
-        earlier: Json = dict(cast(Json, recorded.review.get("resume") or {}))
-        same = recorded.decision == decision or (earlier.get("option") and earlier["option"] == decision)
-        if not same:
-            was = earlier.get("option") or recorded.decision
-            raise Conflict(f"This review was already decided: {was}.", code="already_decided")
+        _check_same(recorded, decision)
         if recorded.resumed_at is None and current:
             await _resume(rt, thread_id, recorded)
         return await get_review(rt, thread_id)
@@ -1551,7 +1554,13 @@ async def decide(
             approvers = cast(JsonValue, approval["approvers"])
             # Named by the step approved: the other approver may have completed it, and the turn stopped again, by now.
             counted: Json = {"status": "in_review", "approvals": approvers, "approvalId": interrupt["id"]}
-            return cast(Json, await get_review(rt, thread_id)) | counted
+            # Read before the decision is looked up: a thread moves to another step only once this one is decided.
+            view = cast(Json, await get_review(rt, thread_id))
+            other = (await ReviewStore(store.engine).decisions_of(thread_id)).get(str(interrupt["id"]))
+            if other is None:
+                return view | counted
+            _check_same(other, decision)
+            return _decided(other)
         resume["approval_token"] = approval["approvalToken"]
     review = await review_view(rt, row, interrupt, datetime.now(UTC))
     # Recorded before the resume: the decision stands even if the resume fails, and a retry resumes once.
