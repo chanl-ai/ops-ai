@@ -185,26 +185,43 @@ async def test_a_word_is_of_its_units_team_and_goes_with_the_unit(engine: AsyncE
         assert await c.scalar(left) == 0
 
 
-async def test_a_large_delete_leaves_other_teams_writes_free(engine: AsyncEngine, tenant: str) -> None:
-    """Held open before its commit, the delete of a source of 9,000 word rows: on SQL Server a lock on the whole word
-    table makes the other team's document wait until it ends."""
+async def test_a_large_delete_does_not_lock_the_whole_word_table(engine: AsyncEngine, tenant: str) -> None:
+    """Held open before its commit, the delete of a source of 9,000 word rows: with too many of them in one statement,
+    SQL Server locks the whole word table, and another team's own rows wait until the delete ends. A new row of that
+    team can still wait there, when its key falls beside a deleted one: a cascade locks the gaps between keys."""
     many = [" ".join(f"w{n}x{m}" for m in range(150)) for n in range(60)]
     doc, other = Document(engine, tenant), Document(engine, tenant, LEND)
     await doc.write(1, many)
-    written: list[bool] = []
+    await other.write(1, TEXTS)
+    writes: list[asyncio.Task[None]] = []
+
+    async def count_again() -> None:
+        w = kb_unit_words
+        mine = (w.c.tenant_id == tenant, w.c.unit_id.in_(theirs))
+        with isolation.scope(tenant, LEND):
+            async with other.store.tx() as c:
+                await c.execute(sa.update(w).where(*mine).values(in_text=w.c.in_text))
+
+    async def beside_it() -> None:
+        writes.append(asyncio.create_task(count_again()))
+        # Not cancelled when it is late: a cancelled statement waits for its lock all the same, and the delete that
+        # holds it would never end. The delete fails first, which frees the row.
+        done, _ = await asyncio.wait(writes, timeout=20)
+        assert done, "the other team's write waits for the delete"
 
     def before_it_commits(_c: object, _cur: object, sql: str, *_: object) -> None:
         if "DELETE FROM kb_sources" in sql:
-            await_only(asyncio.wait_for(other.write(1, TEXTS), 20))
-            written.append(True)
+            await_only(beside_it())
 
+    theirs = list(await other.units())
     event.listen(engine.sync_engine, "after_cursor_execute", before_it_commits)
     try:
         with isolation.scope(tenant, OPS):
             assert await doc.store.remove_source(tenant, str(doc.source["id"]))
     finally:
         event.remove(engine.sync_engine, "after_cursor_execute", before_it_commits)
-    assert written == [True]
+        await asyncio.gather(*writes)
+    assert len(writes) == 1
     await other.assert_split()
     assert await doc.words() == {}
 
