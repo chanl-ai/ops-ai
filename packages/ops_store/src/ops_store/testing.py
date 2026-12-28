@@ -19,7 +19,7 @@ does not depend on pytest, so the service's conftest makes the fixture:
 `held_by_request` counts the database connections a request holds, for a test that none is held while the route asks
 another service:
 
-  with held_by_request() as holds:
+  with held_by_request(httpx.ASGITransport) as holds:
       ...the stand-in for the other service notes holds() each time it is asked...
       await client.get("/v1/things")
 
@@ -45,7 +45,6 @@ from typing import Any, Protocol, cast
 from unittest.mock import patch
 from urllib.parse import urlsplit, urlunsplit
 
-import httpx
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
@@ -211,22 +210,24 @@ _REQUEST: ContextVar[object | None] = ContextVar("request", default=None)
 
 
 def _outlives_the_request() -> bool:
-    """Whether the running task is one `background.start` put on the lifespan, which inherits the request's context."""
+    """Whether the running task is one `background.start` put on the lifespan, which inherits the request's context. A
+    task that one starts in its turn is not on the lifespan, so what it holds still counts for the request."""
     task = asyncio.current_task()
     groups = background._GROUPS.values()  # pyright: ignore[reportPrivateUsage]
     return any(task in held.tasks for service in groups for held in service)
 
 
 @contextmanager
-def held_by_request() -> Generator[Callable[[], int]]:
+def held_by_request(transport: type[Any]) -> Generator[Callable[[], int]]:
     """Yields a function that says how many connections the request it is called in holds right now, in its own task and
     in those it started. Another request's, a loop's and a `background.start`ed task's do not count. A request is one
-    sent through `httpx.ASGITransport`; asked outside one, the function raises."""
+    sent through `transport`, the client's in-process transport class (`httpx.ASGITransport`), with what it sends on to
+    another app the same way; asked outside one, the function raises."""
     out: dict[int, object | None] = {}
-    send = httpx.ASGITransport.handle_async_request
+    send = transport.handle_async_request
 
-    async def one_request(self: httpx.ASGITransport, request: httpx.Request) -> httpx.Response:
-        mine = _REQUEST.set(object())
+    async def one_request(self: Any, request: Any) -> Any:
+        mine = _REQUEST.set(_REQUEST.get() or object())
         try:
             return await send(self, request)
         finally:
@@ -246,7 +247,7 @@ def held_by_request() -> Generator[Callable[[], int]]:
     event.listen(Pool, "checkout", take)
     event.listen(Pool, "checkin", give_back)
     try:
-        with patch.object(httpx.ASGITransport, "handle_async_request", one_request):
+        with patch.object(transport, "handle_async_request", one_request):
             yield holds
     finally:
         event.remove(Pool, "checkout", take)

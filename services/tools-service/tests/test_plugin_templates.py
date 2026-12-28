@@ -334,7 +334,7 @@ async def test_no_connection_is_held_while_the_resources_tab_asks_for_the_teams_
 
     monkeypatch.setattr(FakeCopies, "of", watched)
     monkeypatch.setattr(FakeCopies, "sources", watched_sources)
-    with held_by_request() as holds:
+    with held_by_request(httpx.ASGITransport) as holds:
         r = await client.get(
             f"/v1/apps/plugin:{LINKED}/resources", headers=person(tenant, "Ravi Menon", {ON: "builder"})
         )

@@ -58,7 +58,7 @@ async def gateway(seed: dict[str, Any], tenant: str, catalog_tools: list[dict[st
         approvals = WriteApprovals(fake_service(platform, "platform", ["settings:view"]))
         app = build_app(engine, seed, tenant, opa=opa, write_approvals=approvals)
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as c:
-            with held_by_request() as holds:
+            with held_by_request(httpx.ASGITransport) as holds:
                 yield Gateway(c, tenant, held)
     await engine.dispose()
 

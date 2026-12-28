@@ -56,7 +56,7 @@ async def test_no_connection_is_held_while_platform_says_which_writes_wait(
         return await asked(self, tenant_id, team_id)
 
     monkeypatch.setattr(WriteApprovals, "levels", watched)
-    with held_by_request() as holds:
+    with held_by_request(httpx.ASGITransport) as holds:
         r = await client.get(f"/v1/tool-modules/{seeded.ids['module_id']}", headers=dict(seeded.headers))
     assert (r.status_code, held) == (200, [0]), r.text
 

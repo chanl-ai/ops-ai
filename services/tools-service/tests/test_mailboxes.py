@@ -207,7 +207,7 @@ async def test_mailbox_routes_answer_and_refuse_as_pinned(env: Env, monkeypatch:
         "other tenant": headers(f"{env.tenant}_other"),
     }
     held: list[int] = []
-    with held_by_request() as holds:
+    with held_by_request(httpx.ASGITransport) as holds:
 
         def watched(connect: Any, folder: str) -> Any:
             def dial() -> Any:

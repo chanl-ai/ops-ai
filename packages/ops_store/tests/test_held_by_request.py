@@ -45,7 +45,7 @@ async def test_a_connection_counts_until_it_goes_back(engine: AsyncEngine) -> No
             seen.append(holds())
         seen.append(holds())
 
-    with held_by_request() as holds:
+    with held_by_request(httpx.ASGITransport) as holds:
         await request(work)
     assert seen == [2, 1, 0]
 
@@ -74,7 +74,7 @@ async def test_what_a_task_of_the_request_holds_counts_in_all_of_it(engine: Asyn
             await asyncio.create_task(asks("a task, of its request"))
         await asks("after")
 
-    with held_by_request() as holds:
+    with held_by_request(httpx.ASGITransport) as holds:
         await request(work)
     assert seen == {
         "the request, of its task": 1,
@@ -82,6 +82,21 @@ async def test_what_a_task_of_the_request_holds_counts_in_all_of_it(engine: Asyn
         "a task, of its request": 1,
         "after": 0,
     }
+
+
+async def test_a_request_sent_on_to_another_app_is_the_same_one(engine: AsyncEngine) -> None:
+    seen: list[int] = []
+
+    async def asks() -> None:
+        seen.append(holds())
+
+    async def work() -> None:
+        async with engine.connect():
+            await request(asks)
+
+    with held_by_request(httpx.ASGITransport) as holds:
+        await request(work)
+    assert seen == [1]
 
 
 async def test_nothing_beside_the_request_counts(engine: AsyncEngine) -> None:
@@ -103,7 +118,7 @@ async def test_nothing_beside_the_request_counts(engine: AsyncEngine) -> None:
         seen.append(holds())
         done.set()
 
-    with held_by_request() as holds:
+    with held_by_request(httpx.ASGITransport) as holds:
         async with background.supervisor(), asyncio.TaskGroup() as beside:
             beside.create_task(holds_one(loop))
             beside.create_task(request(lambda: holds_one(other)))
@@ -113,5 +128,5 @@ async def test_nothing_beside_the_request_counts(engine: AsyncEngine) -> None:
 
 async def test_asked_outside_a_request_it_refuses(engine: AsyncEngine) -> None:
     """A count that belongs to nobody would read 0 and never go red."""
-    with held_by_request() as holds, pytest.raises(RuntimeError, match="outside a request"):
+    with held_by_request(httpx.ASGITransport) as holds, pytest.raises(RuntimeError, match="outside a request"):
         holds()

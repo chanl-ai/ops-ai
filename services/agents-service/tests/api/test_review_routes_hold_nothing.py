@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 
 from ops_agents.api import tool_access
 from ops_agents.api.deps import Runtime
@@ -57,7 +57,7 @@ async def test_no_connection_is_held_while_tools_service_answers_a_review_route(
     tid = await paused_dispute(client)
     held: list[int] = []
 
-    with held_by_request() as holds:
+    with held_by_request(ASGITransport) as holds:
 
         async def watched(_rt: Any, _tool: str) -> WritePolicy:
             held.append(holds())
@@ -99,7 +99,7 @@ async def test_no_connection_is_held_when_platform_service_is_asked_by_a_review_
     c, rt = case_stack
     case_id = await typed_case(case_stack, customer="C-platform")
     await _waiting_on(case_stack, case_id, 1)
-    with held_by_request() as holds:
+    with held_by_request(ASGITransport) as holds:
         platform = WatchedPlatform(mode, holds)
         rt.team_names, rt.review_sla = PlatformTeamNames(platform), PlatformReviewSla(platform)  # type: ignore[arg-type]
         listed = await c.get("/reviews", headers=BUILDER)

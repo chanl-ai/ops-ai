@@ -392,7 +392,7 @@ async def test_no_connection_is_held_while_an_agent_route_asks_another_party(
 
     new = (await _create(client, "Preview check"))["id"]
     seen: list[tuple[str, int, dict[str, set[int]]]] = []
-    with held_by_request() as held:
+    with held_by_request(httpx.ASGITransport) as held:
         asked: dict[str, set[int]] = {}
         for name in ("_directory", "team_name", "team_document", "_rules_unread", "_rules_asked", "one_test_turn"):
             real = getattr(agents, name)

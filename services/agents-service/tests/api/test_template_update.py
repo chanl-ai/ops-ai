@@ -359,7 +359,7 @@ async def test_no_connection_is_held_while_tools_service_answers_and_a_detach_ta
     templates = wire(client, [SKILL])
     sid = await add_skill(client)
     wire(client, [pack(2, use_when="A customer disputes a fee")])
-    with held_by_request() as held:
+    with held_by_request(ASGITransport) as held:
         asked: list[int] = []
         real = type(templates).get
 

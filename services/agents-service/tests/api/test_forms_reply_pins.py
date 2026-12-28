@@ -129,7 +129,7 @@ async def test_a_form_upload_holds_no_connection_while_files_stores_it(stack: St
     dark = await c.get(page, params={"t": form["token"]})
     assert dark.status_code == 200 and "filesScanned" not in dark.json()["data"]["form"], dark.text
     rt.start_files = SimpleNamespace(write=write, scanning=scanning)
-    with held_by_request() as holds:
+    with held_by_request(httpx.ASGITransport) as holds:
         seen = await c.get(page, params={"t": form["token"]})
         assert (seen.json()["data"]["form"].get("filesScanned"), held) == (True, [0])
         held.clear()

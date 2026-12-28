@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 import sqlalchemy as sa
 
@@ -36,11 +37,11 @@ from .conftest import DEMO_PASSWORD, SignInRig
 class FakeUsage:
     """agents-service's answer per team: runs in progress and live workflow names."""
 
+    # How many connections the asking request holds: none while agents-service is asked (no transaction across a call).
+    holds: Callable[[], int]
     runs: dict[str, int] = field(default_factory=dict[str, int])
     live: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
     down: bool = False
-    # How many connections the asking request holds: none while agents-service is asked (no transaction across a call).
-    holds: Callable[[], int] = lambda: 0
 
     async def of(self, tenant_id: str, team_id: str) -> TeamUsage:
         held = self.holds()
@@ -52,7 +53,7 @@ class FakeUsage:
 
 @pytest.fixture
 def usage(signin: SignInRig) -> Iterator[FakeUsage]:
-    with held_by_request() as holds:
+    with held_by_request(httpx.ASGITransport) as holds:
         fake = FakeUsage(holds=holds)
         signin.app.dependency_overrides[team_usage] = lambda: fake
         yield fake

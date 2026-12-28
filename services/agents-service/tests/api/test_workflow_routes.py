@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import pytest
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 from sqlalchemy.pool import Pool
 
@@ -166,7 +166,7 @@ async def test_no_connection_is_held_while_a_workflow_route_asks_another_party(
     wid = (await client.post("/v1/workflows", json=APPROVAL)).json()["data"]["id"]
     draft = (await client.get(f"/v1/workflows/{wid}")).json()["data"]["draft"]["graph"]
     seen: dict[str, list[int]] = {}
-    with held_by_request() as held:
+    with held_by_request(ASGITransport) as held:
 
         def watched(name: str) -> None:
             real = getattr(workflows, name)

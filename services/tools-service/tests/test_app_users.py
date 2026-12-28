@@ -4,6 +4,7 @@ workflows; a viewer reads it; and a missing agents-service answer reads as "nobo
 
 from __future__ import annotations
 
+import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -73,7 +74,7 @@ async def test_the_app_pages_tools_carry_who_uses_each_and_a_missing_answer_is_n
         return await asked(tenant_id, team_id, tools)
 
     monkeypatch.setattr(world.users, "of", watched)
-    with held_by_request() as holds:
+    with held_by_request(httpx.ASGITransport) as holds:
         page = await world.client.get(f"/v1/apps/plugin:{ID}", headers=admin(tenant))
     assert (page.status_code, checked_out) == (200, [0]), page.text
     tools = {t["name"]: t for t in page.json()["data"]["tools"]}
