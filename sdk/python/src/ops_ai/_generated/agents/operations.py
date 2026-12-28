@@ -2706,7 +2706,7 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
-    def agents_create_eval_run(self, agent_id: str, body: EvalRunInput) -> Any:
+    def agents_create_eval_run(self, agent_id: str, body: EvalRunInput | None = None) -> Any:
         "Create Eval Run"
         return self._t.call(SERVICE, OPERATIONS["agents_create_eval_run"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -3569,7 +3569,7 @@ class Operations:
             SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    def runs_redrive_engine(self, run_id: str, body: RedriveRequest) -> RunRow:
+    def runs_redrive_engine(self, run_id: str, body: RedriveRequest | None = None) -> RunRow:
         "Redrive Engine"
         return self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -4709,7 +4709,7 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
-    async def agents_create_eval_run(self, agent_id: str, body: EvalRunInput) -> Any:
+    async def agents_create_eval_run(self, agent_id: str, body: EvalRunInput | None = None) -> Any:
         "Create Eval Run"
         return await self._t.call(SERVICE, OPERATIONS["agents_create_eval_run"], {"agent_id": agent_id}, {}, {}, body)  # type: ignore[no-any-return]
 
@@ -5602,7 +5602,7 @@ class AsyncOperations:
             SERVICE, OPERATIONS["runs_engine_events"], {"run_id": run_id}, {"after": after, "follow": follow}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def runs_redrive_engine(self, run_id: str, body: RedriveRequest) -> RunRow:
+    async def runs_redrive_engine(self, run_id: str, body: RedriveRequest | None = None) -> RunRow:
         "Redrive Engine"
         return await self._t.call(SERVICE, OPERATIONS["runs_redrive_engine"], {"run_id": run_id}, {}, {}, body)  # type: ignore[no-any-return]
 

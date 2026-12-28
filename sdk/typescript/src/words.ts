@@ -185,6 +185,9 @@ export class Apps {
   }
 }
 
+const finishSignIn = (raw: Raw, state: string, code?: string, error?: string): Promise<Obj> =>
+  call(raw, 'tools', 'apps_finish_sign_in', { body: { state, ...(code ? { code } : {}), ...(error ? { error } : {}) } });
+
 /** How an app signs in: Ops AI's app, or one of the team's own clients (app credentials). */
 export class Credentials {
   constructor(private readonly raw: Raw, private readonly apps: Apps) {}
@@ -225,12 +228,12 @@ export class Credentials {
   /** Test with my account: where to send the browser; `finish` hands back what the sign-in page was given. */
   async test(app: string, { account }: { account?: string } = {}): Promise<Obj> {
     const found = account ?? accountOf(await this.apps.get(app));
-    return call(this.raw, 'tools', 'apps_check_credential', { path: at(app, found), body: {} });
+    return call(this.raw, 'tools', 'apps_check_credential', { path: at(app, found) });
   }
 
-  async finish(app: string, o: { state: string; code: string; account?: string }): Promise<Obj> {
-    const found = o.account ?? accountOf(await this.apps.get(app));
-    return call(this.raw, 'tools', 'apps_check_credential', { path: at(app, found), body: { state: o.state, code: o.code } });
+  /** Finishes the sign-in `test` started, with the `state` and `code` of its return address. */
+  finish(state: string, code?: string, { error }: { error?: string } = {}): Promise<Obj> {
+    return finishSignIn(this.raw, state, code, error);
   }
 }
 
@@ -316,7 +319,7 @@ export class Connectors {
 
   /** Finishes the sign-in the browser came back from, with the `state` and `code` in the address it returned to. */
   finish(state: string, code?: string, { error }: { error?: string } = {}): Promise<Obj> {
-    return call(this.raw, 'tools', 'apps_finish_sign_in', { body: { state, ...(code ? { code } : {}), ...(error ? { error } : {}) } });
+    return finishSignIn(this.raw, state, code, error);
   }
 
   /** The caller's own accounts on every app. */

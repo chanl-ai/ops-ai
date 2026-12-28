@@ -242,6 +242,10 @@ class Apps:
         return cast(dict[str, Any], self._raw.tools.apps_change_account(made["id"], made["id"], body))
 
 
+def _finish_body(state: str, code: str | None, error: str | None) -> dict[str, Any]:
+    return {k: v for k, v in {"state": state, "code": code, "error": error}.items() if v is not None}
+
+
 class Credentials:
     """How an app signs in: Ops AI's app, or one of the team's own clients (app credentials)."""
 
@@ -293,12 +297,11 @@ class Credentials:
     def test(self, app: str, *, account: str | None = None) -> dict[str, Any]:
         """Test with my account: where to send the browser; `finish` hands back what the sign-in page was given."""
         account = account or _account(self._apps.get(app))
-        return cast(dict[str, Any], self._raw.tools.apps_check_credential(app, account, {}))
+        return cast(dict[str, Any], self._raw.tools.apps_check_credential(app, account))
 
-    def finish(self, app: str, *, state: str, code: str, account: str | None = None) -> dict[str, Any]:
-        account = account or _account(self._apps.get(app))
-        body = {"state": state, "code": code}
-        return cast(dict[str, Any], self._raw.tools.apps_check_credential(app, account, body))
+    def finish(self, state: str, code: str | None = None, *, error: str | None = None) -> dict[str, Any]:
+        """Finishes the sign-in `test` started, with the `state` and `code` of its return address."""
+        return cast(dict[str, Any], self._raw.tools.apps_finish_sign_in(_finish_body(state, code, error)))
 
 
 class Accounts:
@@ -380,8 +383,7 @@ class Connectors:
 
     def finish(self, state: str, code: str | None = None, *, error: str | None = None) -> dict[str, Any]:
         """Finishes the sign-in the browser came back from, with the `state` and `code` of its return address."""
-        body = {k: v for k, v in {"state": state, "code": code, "error": error}.items() if v is not None}
-        return cast(dict[str, Any], self._raw.tools.apps_finish_sign_in(body))
+        return cast(dict[str, Any], self._raw.tools.apps_finish_sign_in(_finish_body(state, code, error)))
 
     def accounts(self) -> list[dict[str, Any]]:
         """The caller's own accounts on every app."""
@@ -625,12 +627,10 @@ class AsyncCredentials:
 
     async def test(self, app: str, *, account: str | None = None) -> dict[str, Any]:
         account = account or _account(await self._apps.get(app))
-        return cast(dict[str, Any], await self._raw.tools.apps_check_credential(app, account, {}))
+        return cast(dict[str, Any], await self._raw.tools.apps_check_credential(app, account))
 
-    async def finish(self, app: str, *, state: str, code: str, account: str | None = None) -> dict[str, Any]:
-        account = account or _account(await self._apps.get(app))
-        body = {"state": state, "code": code}
-        return cast(dict[str, Any], await self._raw.tools.apps_check_credential(app, account, body))
+    async def finish(self, state: str, code: str | None = None, *, error: str | None = None) -> dict[str, Any]:
+        return cast(dict[str, Any], await self._raw.tools.apps_finish_sign_in(_finish_body(state, code, error)))
 
 
 class AsyncAccounts:
@@ -705,8 +705,7 @@ class AsyncConnectors:
 
     async def finish(self, state: str, code: str | None = None, *, error: str | None = None) -> dict[str, Any]:
         """Finishes the sign-in the browser came back from, with the `state` and `code` of its return address."""
-        body = {k: v for k, v in {"state": state, "code": code, "error": error}.items() if v is not None}
-        return cast(dict[str, Any], await self._raw.tools.apps_finish_sign_in(body))
+        return cast(dict[str, Any], await self._raw.tools.apps_finish_sign_in(_finish_body(state, code, error)))
 
     async def accounts(self) -> list[dict[str, Any]]:
         """The caller's own accounts on every app."""

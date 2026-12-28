@@ -17,7 +17,7 @@ A builder fixes the cause of a failure and then sends the run on from where it s
 4. If the workflow has a newer live version, **Retry** opens a menu instead. **Use v{N}** continues on the version the run started on, where {N} is that version's number. **Use live** moves the run to the live version, so a run that failed on a mistake you have since fixed now runs with the fix. Ops AI runs again the steps the live version changed and every step after the first of them. Before it resends a change to one of your systems among those steps, it checks the Data Gateway's record of that change.
 5. Look at the steps that finished before the failure. Each of them shows a single attempt. Ops AI reused the result it had saved for those steps and did not run them again.
 
-Without the console, send `POST /v1/runs/{id}/redrive` with `{"version": "pinned"}` or `{"version": "live"}`. A call with no body stays on the version the run started on. From TypeScript, `ops.runs.redrive(runId)` does the same on the version the run started on. From Python, `ops.runs.redrive(run_id)` and `opsai runs redrive` fail today, and [What you cannot do yet](#what-you-cannot-do-yet) has the workaround. For bulk work, run `opsai runs bulk redrive` with a filter.
+Without the console, send `POST /v1/runs/{id}/redrive` with `{"version": "pinned"}` or `{"version": "live"}`. A call with no body stays on the version the run started on. `ops.runs.redrive(runId)` in TypeScript, `ops.runs.redrive(run_id)` in Python and `opsai runs redrive <run-id>` do the same, on the version the run started on. For bulk work, run `opsai runs bulk redrive` with a filter.
 
 ## What a redrive looks like
 
@@ -85,7 +85,6 @@ A redrive is refused with a 409 when it cannot go on.
 
 - Dead letters have no route or screen. Nothing lists them, and sending one again needs an operator with access to the service's database.
 - Bulk redrive and cancel have no console screen.
-- The Python SDK's `ops.runs.redrive(run_id)` and `opsai runs redrive <run-id>` fail with a `TypeError`, because the SDK method calls the generated `runs_redrive_engine` without the `body` argument it now requires. Use the console, the TypeScript SDK or the HTTP API. From Python, `ops.raw.agents.runs_redrive_engine(run_id, {"version": "pinned"})` works.
 - Moving a Stuck run onto the live version is possible only through the API. The console menu is offered on a Failed run, and no SDK method or command line option chooses the live version.
 - Tools cannot yet say how to confirm a change after the gateway stopped, so every such change stops the run as Stuck and waits for a person. Tools also do not yet pass the run and step key to the system they change.
 - Redriving a run whose Run workflow step failed because a child run failed finds the same child and fails again. Redrive the child run instead.

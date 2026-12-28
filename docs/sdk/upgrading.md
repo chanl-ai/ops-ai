@@ -13,6 +13,18 @@ What each release adds is in the [changelog](changelog.md).
 3. **Install the same SDK version.** Python `ops-ai` or TypeScript `@chanl-ai/ops-ai`.
 4. **Make the required actions** for each release between yours and the new one.
 
+## Upgrade to 2.0.1
+
+Upgrade from 2.0.0. This version is not released yet.
+
+**Required actions**
+
+- SDK callers: call `credentials.finish` with the `state` and `code` of the address the browser came back to, as `me.connectors.finish` does, and no app or account. The old form never finished a sign-in: in Python it raised `TypeError`, and in TypeScript it started a second sign-in. No working caller breaks.
+
+**Upgrade steps**: [the steps above](#upgrade-a-release).
+
+**Deprecations**: none.
+
 ## Upgrade to 2.0.0
 
 Upgrade from 1.0.0 or later. This is the next major version and is not released yet. The steps apply when you move the SDKs to it.

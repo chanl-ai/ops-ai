@@ -57,7 +57,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Crash safety: every step journaled, a write made once, a dead worker's run taken over | Built |
 | Versions pinned per run; publishing through a second person's review | Built |
 | Starting a run in the console as a test or a live run, and cancelling it | Built: the start dialog opens on a test run for anyone who may edit workflows. A cancelled run withdraws the review it waits on, and its waiting step shows as Withdrawn ([Workflows](workflows.md#start-a-run-in-the-console)) |
-| Retrying a failed workflow run from the step that failed | Partial: **Retry** on a failed run in the console, the API route, `ops.runs.redrive` in TypeScript, and `opsai runs bulk redrive` for the runs a filter matches, at most 500 a call, oldest first. Retrying one run with `opsai runs redrive` or the Python SDK fails today ([Workflows](workflows.md#publish-and-run)) |
+| Retrying a failed workflow run from the step that failed | Built: **Retry** on a failed run in the console, the API route, `ops.runs.redrive` in both SDKs, `opsai runs redrive` for one run, and `opsai runs bulk redrive` for the runs a filter matches, at most 500 a call, oldest first ([Workflows](workflows.md#publish-and-run)) |
 | Triggers: an API request, a team mailbox, an event from another service | Built |
 | Triggers: a due time on the platform clock, one run per key | Built |
 | Triggers: a recurring schedule | Built: set on the Schedule trigger in the console, the CLI or the SDKs |

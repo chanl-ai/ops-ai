@@ -38,7 +38,7 @@ screens were retired with them.
 | PUT `/v1/apps/plugin:{id}/team` | A plugin's team switch and settings; the first turn-on makes the default account | connections.manage | `apps.py`, `plugins/routes.py` | built |
 | POST `/v1/apps/{app_id}/accounts` | Another account of the app: a test account, or another named one | connections.manage | `apps.py` | built |
 | GET · PATCH · DELETE `/v1/apps/{app_id}/accounts/{id}` | An account's settings, which secret parts are set, who signed in, activity; name, sign-in, sandbox flag, settings and secret parts (409 on a stale revision); delete refused 409 `connection_in_use` | view; manage | `connections/routes.py` | built |
-| POST `…/accounts/{id}/sign-in`, `…/sign-in/complete`, `…/sign-out`, `…/test`, `…/test-credential`; PUT `…/default` | Authorization code with PKCE S256 (once, ten minutes, the same person); forget the token; Test connection; an admin's Test with my account; the caller's default account | connections.manage, or own | `connections/routes.py` | built |
+| POST `…/accounts/{id}/sign-in`, `/v1/sign-ins/complete`, `…/sign-out`, `…/test`, `…/test-credential`; PUT `…/default` | Authorization code with PKCE S256 (once, ten minutes, the same person); forget the token; Test connection; an admin's Test with my account; the caller's default account | connections.manage, or own | `connections/routes.py` | built |
 | GET `/v1/me/accounts`, PUT `/v1/me/accounts/{id}/credentials`, DELETE `/v1/me/accounts/{id}` | The caller's own sign-ins and keys | own | `connections/routes.py` | built |
 | GET · POST `/v1/app-credentials`, PUT `…/{id}/secret` | The team's own OAuth clients, one row each | connections.manage | `apps.py` | built |
 | POST `/v1/tool-modules/discover` | An MCP source with `connectionId` lists the tools with the connection's token; without sign-in, 400 `sign_in_required` | tools.create | `modules/routes.py` | built |
@@ -78,5 +78,5 @@ All in tools-service's own chain (`tools_0028_connections`), every table keyed b
 
 1. Console: `POST …/sign-in {environment}`; the service checks the sign-in address is on the allow-list, stores the state hash and the encrypted PKCE verifier for ten minutes
 1. The browser goes to `authorizeUrl`; the person signs in; the system sends the browser to the console's return page with `code` and `state`
-1. Console: `POST …/sign-in/complete {state, code}` under the same person's token; the state is taken once
+1. Console: `POST /v1/sign-ins/complete {state, code}` under the same person's token; the state is taken once
 1. The service exchanges the code with the verifier through the egress client and stores the tokens; status working; activity names the account

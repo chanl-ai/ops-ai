@@ -129,6 +129,16 @@ test('a connector is disconnected on its primary account, not the app\'s first',
   await assert.rejects(ops.me.connectors.disconnect('plugin:hubspot'), /not one of your connectors/);
 });
 
+test('a test of a credential finishes where every sign-in does', async () => {
+  const seen = [];
+  const out = { authorizeUrl: 'https://login.example/authorize?state=s1' };
+  const ops = client({ 'POST apps/desk/accounts/acc_1/test-credential': out }, seen);
+  assert.deepEqual(await ops.credentials.test('desk', { account: 'acc_1' }), out);
+  await ops.credentials.finish('s1', 'c1');
+  assert.equal(seen.at(-1).url.pathname, '/api/tools/v1/sign-ins/complete');
+  assert.deepEqual(seen.at(-1).body, { state: 's1', code: 'c1' });
+});
+
 test('a connector signs in from a connect link or itself and finishes with the browser\'s answer', async () => {
   const rows = [{ appId: 'con_sf', name: 'Salesforce claims', primaryAccountId: null, accountCount: 0 }];
   const out = { authorizeUrl: 'https://login.example/authorize?state=s1' };
