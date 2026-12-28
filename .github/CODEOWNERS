@@ -19,6 +19,7 @@
 /scripts/box-check.mjs @chanl-ai/gate-owners
 /scripts/box-secrets-token.sh @chanl-ai/gate-owners
 /config/review-levels.txt @chanl-ai/gate-owners
+/config/api-breaks.txt @chanl-ai/gate-owners
 /config/quarantine.json @chanl-ai/gate-owners
 /make/checks.mk @chanl-ai/gate-owners
 /make/gateway.mk @chanl-ai/gate-owners
