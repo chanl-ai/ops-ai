@@ -194,8 +194,8 @@ def history_entry(m: ChatMessage, bases: Sequence[str] = (), approved: frozenset
 
 def history_for(agent_id: str, transcript: Sequence[MessageDraft]) -> list[Json]:
     """The conversation as `agent_id` is sent it. Up to the last reply another agent wrote, only what was said: what
-    was looked up before a switch was found with another agent's tools and bases. By position, because a reply that goes
-    on after a review does not name its agent."""
+    was looked up before a switch was found with another agent's tools and bases. A reply that goes on after a review
+    names the agent of the reply that paused (chat_threads)."""
     switched = max((i for i, m in enumerate(transcript) if m.agent_id and m.agent_id != agent_id), default=-1)
     approved = approved_calls(transcript)
     out: list[Json] = []

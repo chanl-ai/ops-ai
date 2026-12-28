@@ -730,6 +730,9 @@ async def _thread_messages(
         elif e.run_id:
             per_run.setdefault(e.run_id, []).append(e)
     messages: list[MessageDraft] = []
+    # Each run's agent, and the run before the one being read.
+    wrote: dict[str, str] = {}
+    before: str | None = None
     for run in runs:
         given = json_object(json_object(run.input).get("input"))
         if run.kind == "input" and given.get("user_message_id"):
@@ -749,10 +752,16 @@ async def _thread_messages(
             settings = EffectiveSettings.model_validate(given["settings"])
             reply.settings = seen_by(me, settings) if me is not None else settings
             reply.searched_bases = settings.knowledge_base_ids
-        if given.get("agent_id"):
+        # A run that goes on after a review or a restart names no agent: it is written by the agent of the run it goes
+        # on with, the one a recovery names or else the run before it. From the runs, as one that showed nothing is in
+        # no message.
+        went_on_with = str(json_object(run.input).get("recovers") or before or "")
+        wrote[run.id] = str(given.get("agent_id") or wrote.get(went_on_with) or "")
+        before = run.id
+        if wrote[run.id]:
             # Who answered, so a reload after a handover still credits the agent that wrote each reply.
-            answered = rt.catalog.agent_in_flight(str(given["agent_id"]))
-            reply.agent_id, reply.agent_name = str(given["agent_id"]), answered.name if answered else None
+            answered = rt.catalog.agent_in_flight(wrote[run.id])
+            reply.agent_id, reply.agent_name = wrote[run.id], answered.name if answered else None
         builder = AssistantBuilder(
             rt.catalog,
             reply,
