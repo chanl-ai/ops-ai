@@ -486,6 +486,7 @@ class TestEstimate(TypedDict, closed=True):
     estimatedCost: str | None
     maxCalls: int
     maxCost: NotRequired[str | None]
+    readingTier: Literal["fast", "accurate"]
     samples: int
 
 
@@ -552,6 +553,7 @@ class TryEstimate(TypedDict, closed=True):
     estimatedCost: str | None
     maxCalls: int
     maxCost: NotRequired[str | None]
+    readingTier: Literal["fast", "accurate"]
 
 
 class TypedValue(TypedDict, closed=True):

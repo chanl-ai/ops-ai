@@ -1250,9 +1250,19 @@ class Extractor:
             return {"asked": asked, "used": ACCURATE}
         return {"asked": asked, "used": FAST, **({"reason": IMAGES_OFF} if asked == ACCURATE else {})}
 
-    async def team_tier(self, who: Who) -> str:
-        """The tier the team's reads run at when neither the call nor the type version names one."""
-        return str((await self._tier(who, None))["used"])
+    async def used_tier(self, who: Who, asked: str | None) -> str:
+        """The tier a read runs at when the call or the type version names `asked`; the team's for None."""
+        return str((await self._tier(who, asked))["used"])
+
+    def calls_of_a_read(self, *, many: bool) -> tuple[int, int]:
+        """The model calls one read of a file's fields makes when its readers agree and every check passes, and the
+        most it makes. Accurate adds one call a page, and a filled form or a matched template makes none of the
+        first. A read of several records has one reader and no re-read (`_asks`)."""
+        asks = 2 + max(int(r) for r in RETRIES)
+        if many:
+            return 1, asks
+        # The re-read of the fields a rule refused; then the second reader, its judge and the judge of a failed check.
+        return (2, asks + 4) if self.second_opinion else (1, asks + 1)
 
     async def accurate_allowed(self, who: Who) -> None:
         """Refuses a call naming accurate: 400 where the team's pageImages policy is off, 503 where platform-service

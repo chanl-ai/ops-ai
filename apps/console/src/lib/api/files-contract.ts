@@ -110,13 +110,13 @@ export interface FilesApi {
     /** `expected` names fields of the newest version; a list of records when that version reads several. */
     addSample(id: string, input: DocumentTypeSampleInput): Promise<DocumentTypeSample>;
     removeSample(id: string, sampleId: string): Promise<void>;
-    /** What testing the version spends: one model call per sample, at most `capped` samples. */
+    /** What testing the version spends: `calls` to `maxCalls` model calls over at most `capped` samples. */
     estimate(id: string, version: number): Promise<DocumentTypeTestEstimate>;
     /** Queues a test over the samples; 400 when the type has none. */
     startTest(id: string, version: number): Promise<DocumentTypeTestRun>;
     test(id: string, testId: string): Promise<DocumentTypeTestRun>;
     /** What a try of 1 to 5 files spends. 400 when the caller's team hides personal data, since a try could show them no value. */
-    tryEstimate(id: string, files: number): Promise<DocumentTypeTryEstimate>;
+    tryEstimate(id: string, files: number, version: Pick<DocumentTypeVersionInput, 'readingTier' | 'many'>): Promise<DocumentTypeTryEstimate>;
     /** The files the type read last that the caller may open, newest first. */
     readFiles(id: string, limit: number): Promise<DocumentTypeReadFiles>;
     /** Reads the files with a version that is not saved. 409 while a try of the type runs. */

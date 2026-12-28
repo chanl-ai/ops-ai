@@ -161,7 +161,7 @@ class Tries:
         if draft["readingTier"] == ACCURATE:
             await self.extractor.accurate_allowed(who)
         named = await self.extractor.files.readable_all(who, file_ids)
-        estimate = await self.types.spend(who, type_id, len(file_ids))
+        estimate = await self.types.spend(who, type_id, len(file_ids), many=draft["many"], tier=draft["readingTier"])
         if (last := await self.store.running(who.team, type_id)) is not None:
             await self._carried(last)
         new = TryRow(
@@ -209,13 +209,13 @@ class Tries:
         named = await self.extractor.files.shown(who, (f.file_id for f in files))
         return self._view(tried, files, named, {} if masked else stored, masked=masked)
 
-    async def estimate(self, who: Who, type_id: str, files: int) -> Json | None:
+    async def estimate(self, who: Who, type_id: str, files: int, *, many: bool, tier: str | None) -> Json | None:
         """What a try of `files` files spends, before it runs. Refused as `start` refuses the person, so they are told
         before they choose files. None for a type the team does not have."""
         self.types.may_change(who)
         if await self.extractor.sees_masked(who):
             raise InvalidRequestError(OWN_FIELDS_HIDDEN)
-        return await self.types.spend(who, type_id, files)
+        return await self.types.spend(who, type_id, files, many=many, tier=tier)
 
     async def read_files(self, who: Who, type_id: str, limit: int) -> Json | None:
         """The files the type read last that `who` may read, newest first, each with its newest whole read: the ones a

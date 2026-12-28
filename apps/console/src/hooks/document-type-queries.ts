@@ -28,8 +28,8 @@ export const dtk = {
   /** Tests started in this session, by version: the service lists no past runs, so the page remembers its own. */
   sessionTests: (id: string) =>
     ["document-types", "session-tests", id] as const,
-  tryEstimate: (id: string, files: number) =>
-    ["document-types", "try-estimate", id, files] as const,
+  tryEstimate: (id: string, files: number, readingTier: DocumentTypeVersionInput['readingTier'], many: boolean) =>
+    ["document-types", "try-estimate", id, files, readingTier ?? 'team', many] as const,
   aTry: (id: string, tryId: string) =>
     ["document-types", "try", id, tryId] as const,
   /** The try last started in this session: the service lists no past tries, so the page remembers its own. */
@@ -204,10 +204,11 @@ export function useForgetTry() {
   return (id: string) => qc.setQueryData(teamKey(dtk.sessionTry(id)), null);
 }
 
-export const useTryEstimate = (id: string, files: number) =>
+/** What a try spends: a version read Accurate, or read as several records, takes other calls than one that is not. */
+export const useTryEstimate = (id: string, files: number, { readingTier, many }: DocumentTypeVersionInput) =>
   useTeamQuery({
-    queryKey: dtk.tryEstimate(id, files),
-    queryFn: () => api.files.documentTypes.tryEstimate(id, files),
+    queryKey: dtk.tryEstimate(id, files, readingTier, many ?? false),
+    queryFn: () => api.files.documentTypes.tryEstimate(id, files, { readingTier, many }),
     retry: false,
   });
 

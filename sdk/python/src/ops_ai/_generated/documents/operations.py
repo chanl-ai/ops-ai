@@ -187,7 +187,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/document-types/{type_id}/try-estimate",
         "pathParams": ["type_id"],
-        "query": ["files"],
+        "query": ["files", "readingTier", "many"],
         "stream": False,
     },
     "documents_add_row": {
@@ -603,10 +603,17 @@ class Operations:
             SERVICE, OPERATIONS["document_types_get_try"], {"type_id": type_id, "try_id": try_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    def document_types_try_estimate(self, type_id: str, *, files: int | None = None) -> TryEstimate:
+    def document_types_try_estimate(
+        self, type_id: str, *, files: int | None = None, reading_tier: str | None = None, many: bool | None = None
+    ) -> TryEstimate:
         "Try Estimate"
         return self._t.call(
-            SERVICE, OPERATIONS["document_types_try_estimate"], {"type_id": type_id}, {"files": files}, {}, None
+            SERVICE,
+            OPERATIONS["document_types_try_estimate"],
+            {"type_id": type_id},
+            {"files": files, "readingTier": reading_tier, "many": many},
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     def document_types_add_version(self, type_id: str, body: DocumentTypeVersionIn) -> DocumentTypeVersion:
@@ -1028,10 +1035,17 @@ class AsyncOperations:
             SERVICE, OPERATIONS["document_types_get_try"], {"type_id": type_id, "try_id": try_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
-    async def document_types_try_estimate(self, type_id: str, *, files: int | None = None) -> TryEstimate:
+    async def document_types_try_estimate(
+        self, type_id: str, *, files: int | None = None, reading_tier: str | None = None, many: bool | None = None
+    ) -> TryEstimate:
         "Try Estimate"
         return await self._t.call(
-            SERVICE, OPERATIONS["document_types_try_estimate"], {"type_id": type_id}, {"files": files}, {}, None
+            SERVICE,
+            OPERATIONS["document_types_try_estimate"],
+            {"type_id": type_id},
+            {"files": files, "readingTier": reading_tier, "many": many},
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     async def document_types_add_version(self, type_id: str, body: DocumentTypeVersionIn) -> DocumentTypeVersion:

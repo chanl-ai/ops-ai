@@ -4,6 +4,7 @@ import * as React from 'react';
 import { CircleAlert, CircleCheck, Clock, EyeOff, FileText, FlaskConical, Loader2, RotateCcw } from 'lucide-react';
 
 import { TriedValues } from '@/components/document-types/tried-values';
+import { callsText } from '@/components/document-types/type-draft';
 import { EntityPicker } from '@/components/shared/entity-picker';
 import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -51,7 +52,7 @@ function TryPanel({ typeId, input }: { typeId: string; input: DocumentTypeVersio
   const [choosing, setChoosing] = React.useState(false);
   const files = picked ?? last?.fileIds ?? [];
   // Asked for one file before any is chosen: a team that hides personal data is refused here, before choosing.
-  const cost = useTryEstimate(typeId, Math.min(Math.max(files.length, 1), MAX_FILES));
+  const cost = useTryEstimate(typeId, Math.min(Math.max(files.length, 1), MAX_FILES), input);
   const source = React.useMemo(() => tryFileOptions(typeId), [typeId]);
 
   if (refusedWith(cost.error, 400))
@@ -64,7 +65,7 @@ function TryPanel({ typeId, input }: { typeId: string; input: DocumentTypeVersio
     );
 
   const run = () => start.mutate({ id: typeId, input, fileIds: files }, { onSuccess: () => (setPicked(null), setChoosing(false)) });
-  const spend = cost.isError ? 'Cost unknown' : !cost.data ? 'Working out the cost…' : `${plural(cost.data.calls, 'model call')}, ${cost.data.estimatedCost == null ? 'cost unknown' : `about $${cost.data.estimatedCost}`}`;
+  const spend = cost.isError ? 'Cost unknown' : !cost.data ? 'Working out the cost…' : `${callsText(cost.data)}, ${cost.data.estimatedCost == null ? 'cost unknown' : `about $${cost.data.estimatedCost} to $${cost.data.maxCost}`}`;
   const refused = start.isError && (
     <Alert variant={refusedWith(start.error, 409) ? 'default' : 'destructive'} data-testid={refusedWith(start.error, 409) ? 'try-busy' : 'try-refused'}>
       {refusedWith(start.error, 409) ? <Clock className="size-4" /> : <CircleAlert className="size-4" />}

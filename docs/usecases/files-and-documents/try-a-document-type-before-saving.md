@@ -103,7 +103,7 @@ Expected: the read names the person the letter is addressed to, which is the mis
 assert [f["fileId"] for f in docs.document_types_read_files("offer_letter")["files"]] == [bakery]
 # The cost is asked for on its own, so nothing runs before a person has seen it.
 cost = docs.document_types_try_estimate("offer_letter", files=2)
-assert cost["calls"] == 2 and cost["estimatedCost"], cost
+assert (cost["calls"], cost["maxCalls"]) == (4, 16) and cost["estimatedCost"], cost
 ```
 
 ```ts tab="TypeScript" tab-group="language"
@@ -112,11 +112,11 @@ const readBefore: any = await docs.document_types_read_files({ path: { type_id: 
 assert.deepEqual(readBefore.files.map((f: any) => f.fileId), [bakery]);
 // The cost is asked for on its own, so nothing runs before a person has seen it.
 const cost: any = await docs.document_types_try_estimate({ path: { type_id: 'offer_letter' }, query: { files: 2 } });
-assert.equal(cost.calls, 2);
+assert.deepEqual([cost.calls, cost.maxCalls], [4, 16]);
 assert.ok(cost.estimatedCost);
 ```
 
-Expected: the first letter is listed, and two files would take two model calls, with their price.
+Expected: the first letter is listed. Two readers read each file, so two files take four model calls, and up to 16 when the readers differ or a value is read again, with their price.
 
 ### 3. Try new instructions on both letters
 

@@ -454,8 +454,9 @@ class DocumentTypeTryIn(In):
 
 
 class TryEstimate(Out):
-    """What a try spends, priced as a test of the type is (`basis`): one call a file, up to `maxCalls` with re-asks."""
+    """What a try spends, counted and priced as a test of the type is (`TestEstimate`)."""
 
+    reading_tier: Literal["fast", "accurate"]
     calls: int
     max_calls: int
     alias: str
@@ -629,9 +630,12 @@ class DocumentType(DocumentTypeRow):
 
 
 class TestEstimate(Out):
-    """What testing a version spends, before it runs: priced at the type's measured tokens per call, the
-    tenant's when the type has none yet, else a fixed guess; `basis` says which."""
+    """What testing a version spends, before it runs. `calls` is a read whose readers agree, `maxCalls` the most a read
+    asks; `accurate` adds one call a page to both. The cost is what the type's reads at that level measured, the
+    tenant's when the type has none yet, else a fixed guess (`basis` says which); null when no accurate read is
+    measured yet, or the model has no price."""
 
+    reading_tier: Literal["fast", "accurate"]
     samples: int
     calls: int
     max_calls: int

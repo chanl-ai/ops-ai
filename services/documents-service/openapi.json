@@ -5733,7 +5733,7 @@
       },
       "TestEstimate": {
         "additionalProperties": false,
-        "description": "What testing a version spends, before it runs: priced at the type's measured tokens per call, the\ntenant's when the type has none yet, else a fixed guess; `basis` says which.",
+        "description": "What testing a version spends, before it runs. `calls` is a read whose readers agree, `maxCalls` the most a read\nasks; `accurate` adds one call a page to both. The cost is what the type's reads at that level measured, the\ntenant's when the type has none yet, else a fixed guess (`basis` says which); null when no accurate read is\nmeasured yet, or the model has no price.",
         "properties": {
           "alias": {
             "title": "Alias",
@@ -5783,12 +5783,21 @@
             ],
             "title": "Maxcost"
           },
+          "readingTier": {
+            "enum": [
+              "fast",
+              "accurate"
+            ],
+            "title": "Readingtier",
+            "type": "string"
+          },
           "samples": {
             "title": "Samples",
             "type": "integer"
           }
         },
         "required": [
+          "readingTier",
           "samples",
           "calls",
           "maxCalls",
@@ -6199,7 +6208,7 @@
       },
       "TryEstimate": {
         "additionalProperties": false,
-        "description": "What a try spends, priced as a test of the type is (`basis`): one call a file, up to `maxCalls` with re-asks.",
+        "description": "What a try spends, counted and priced as a test of the type is (`TestEstimate`).",
         "properties": {
           "alias": {
             "title": "Alias",
@@ -6244,9 +6253,18 @@
               }
             ],
             "title": "Maxcost"
+          },
+          "readingTier": {
+            "enum": [
+              "fast",
+              "accurate"
+            ],
+            "title": "Readingtier",
+            "type": "string"
           }
         },
         "required": [
+          "readingTier",
           "calls",
           "maxCalls",
           "alias",
@@ -9280,7 +9298,7 @@
     },
     "/v1/document-types/{type_id}/try-estimate": {
       "get": {
-        "description": "What a try of the type on that many files spends, before it runs: the `estimate` its start answers with.\nRefused where the start would refuse the caller: 403 without the right to change the type, 400 when the team\nhides personal data from them.",
+        "description": "What a try of the type on that many files spends, before it runs: the `estimate` its start answers with\nfor a version with the same `many` and `readingTier` (the team's when left out).\nRefused where the start would refuse the caller: 403 without the right to change the type, 400 when the team\nhides personal data from them.",
         "operationId": "document_types_try_estimate",
         "parameters": [
           {
@@ -9301,6 +9319,36 @@
               "minimum": 1,
               "title": "Files",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "readingTier",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "fast",
+                    "accurate"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Readingtier"
+            }
+          },
+          {
+            "in": "query",
+            "name": "many",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Many",
+              "type": "boolean"
             }
           },
           {

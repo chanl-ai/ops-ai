@@ -42,6 +42,7 @@ import type {
 } from "@/lib/types/document-types";
 
 import { fieldLabel } from "./samples-panel";
+import { callsText } from "./type-draft";
 
 const accuracy = (n: number | null | undefined) => (n == null ? "—" : pct(n));
 const value = (v: string | number | null) =>
@@ -356,7 +357,7 @@ function RunTestDialog({
       onOpenChange={onOpenChange}
       size="md"
       title={`Test v${version}`}
-      description="Each sample is one model call, two when the model has to be asked again."
+      description="Reads every sample with this version. It takes more model calls when a value is checked or read again."
       footer={
         <>
           <Button
@@ -396,8 +397,7 @@ function RunTestDialog({
           <KeyValues
             rows={[
               ["Samples", plural(e.samples, "sample")],
-              ["Model calls", plural(e.calls, "call")],
-              ["Calls at most", plural(e.maxCalls, "call")],
+              ["Reads", callsText(e)],
               ["Estimated cost", cost(e.estimatedCost) ?? "Cost unknown"],
               [
                 "Cost at most",

@@ -15,6 +15,8 @@ failure mode:
 - one file that cannot be read ending the others;
 - a try kept past its 30 days, however its last worker ended;
 - a cost that is asked for and starts a try, or that differs from the one the try is started with;
+- a cost told before a try or a test of a version that is below what its readers and judge spend, or that prices
+  accurate at what fast reads spent;
 - a type's read files that name one the person may not read, or one read only in part, or miss the newest.
 
 The model is scripted by the invoice number each page prints, and is held or released by events; the job rows and the
@@ -26,6 +28,7 @@ import asyncio
 import json
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from decimal import Decimal
 from types import MethodType
 from typing import Any, cast
 
@@ -392,6 +395,63 @@ async def test_the_cost_of_a_try_is_told_before_it_and_starts_none(make: Make, e
         no_type = await c.get("/v1/document-types/none/try-estimate", params={"files": 1}, headers=OPS)
     assert told["estimatedCost"] is not None and (told, none_yet) == (started, ([], []))
     assert (too_many.status_code, no_type.status_code) == (400, 404), (too_many.text, no_type.text)
+
+
+class Disputed(Bills):
+    """Two readers that differ on every bill's number, so a judge is asked too; each call spends 2,000 tokens in and
+    2,400 out."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.calls = 0
+
+    async def structured(self, *args: Any, step: str, usage: Any = None, **kwargs: Any) -> Any:
+        self.calls += 1
+        usage.input_tokens += 2000
+        usage.output_tokens += 2400
+        number = {"value": f"INV-{self.calls:04}", "quote": None, "page": 1}
+        return {"invoice_no": number, "payer_ssn": {"value": SSN, "quote": None, "page": 1}}
+
+
+async def test_what_a_try_and_a_test_of_a_version_spend_lies_in_the_range_told_before(make: Make) -> None:
+    model = Disputed()
+    s = make(model, Floor(0.5), Prices(), second_opinion=True)
+    test = "/v1/document-types/bill/versions/1"
+    async with s.client as c:
+        [fid] = await bills(s, c, 1)
+        sample = {"fileId": fid, "expected": {"invoice_no": "INV-0001"}}
+        data(await c.post("/v1/document-types/bill/samples", json=sample, headers=OPS), 201)
+        told = [
+            data(await c.get(TRY_COST, params={"files": 1}, headers=OPS)),
+            data(await c.get(f"{test}/test-estimate", headers=OPS)),
+        ]
+        assert model.calls == 0, "the estimate spends nothing"
+        data(await start(c, [fid]), 202)
+        await s.extractor.drain()
+        spent = [model.calls]
+        data(await c.post(f"{test}/test-runs", headers=OPS), 202)
+        await s.types.drain()
+        spent.append(model.calls - spent[0])
+    for estimate, calls in zip(told, spent, strict=True):
+        # 2,000 in at $0.25 and 2,400 out at $2.00 per million.
+        cost = calls * Decimal("0.0053")
+        assert calls == 3 and estimate["calls"] <= calls <= estimate["maxCalls"], (estimate, calls)
+        assert Decimal(estimate["estimatedCost"]) <= cost <= Decimal(estimate["maxCost"]), (estimate, cost)
+
+
+async def test_a_type_read_only_fast_gives_no_price_for_accurate(make: Make) -> None:
+    s = make(Disputed(), Floor(0.5), Prices(), second_opinion=True)
+    s.extractor.page_image_policy = Allow()
+    async with s.client as c:
+        [fid] = await bills(s, c, 1)
+        await read_as_saved(c, fid, readingTier="fast")
+        fast, accurate = [
+            data(await c.get(TRY_COST, params={"files": 1, "readingTier": tier}, headers=OPS))
+            for tier in ("fast", "accurate")
+        ]
+    assert (fast["readingTier"], fast["basis"], fast["estimatedCost"]) == ("fast", "type", "0.0159"), fast
+    # Its pages are read by calls of their own, which a fast read never made.
+    assert (accurate["readingTier"], accurate["estimatedCost"]) == ("accurate", None), accurate
 
 
 async def test_the_files_a_type_has_read_are_listed_newest_first_without_one_the_person_may_not_read(

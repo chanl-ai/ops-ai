@@ -33,9 +33,10 @@ from ops_documents.store.jobs import (
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
 from ops_service_kit.http import Json, JsonValue, Out
 from ops_service_kit.listing import ListParams
-from ops_service_kit.narrow import a_list, an_object
+from ops_service_kit.narrow import a_list, an_object, json_object
 from ops_store import isolation
 from ops_store.audit import record as record_audit
+from ops_store.dialect import json_named_text
 from ops_store.listing import ListPage, list_page
 from ops_store.outbox import add, outbox_table
 from ops_store.rows import one, rows
@@ -110,7 +111,7 @@ READ_EVENT = "extraction.read"
 SUPERSEDED = "superseded by a newer correction"
 # Ids in one IN list: well under SQL Server's 2,100 parameters a statement, with room for the tenant and team.
 IN_CHUNK = 1000
-# Reads of one file whose requests `newest_reads` reads at a time.
+# Reads of one file whose requests `newest_reads` reads at a time, and the newest measured reads an estimate looks at.
 READS_LOOKED_AT = 100
 
 extraction_corrections = sa.Table(
@@ -570,24 +571,32 @@ class ExtractionsStore(Store):
                         key=extraction_id, payload=read, actor=row.asked_by,
                     )  # fmt: skip
 
-    async def tokens_per_call(self, type_id: str | None, *, last: int = 20) -> tuple[float, float] | None:
-        """The mean input and output tokens of the tenant's last `last` measured extractions, of one document type when
-        `type_id` is given; None when there are none yet."""
+    async def tokens_per_read(self, type_id: str | None, *, last: int = 20) -> dict[str | None, tuple[float, float]]:
+        """The mean input and output tokens of one read, every model call it made together, by the reading level it
+        used (None for a read that failed before its result named one): over the last `last` of each level among the
+        tenant's newest measured reads, of one document type when `type_id` is given."""
         tenant = isolation.tenant()
         where = [extractions.c.tenant_id == tenant, extractions.c.output_tokens.is_not(None)]
         if type_id is not None:
             where.append(extractions.c.type_id == type_id)
         recent = (
-            sa.select(extractions.c.input_tokens, extractions.c.output_tokens)
+            sa.select(extractions.c.input_tokens, extractions.c.output_tokens, extractions.c.result)
             .where(*where, team_visible(extractions))
             .order_by(extractions.c.finished_at.desc())
-            .limit(last)
+            .limit(READS_LOOKED_AT)
             .subquery()
         )
-        query = sa.select(sa.func.count(), sa.func.avg(recent.c.input_tokens), sa.func.avg(recent.c.output_tokens))
+        level = json_named_text(recent.c.result, "readingTier")
+        query = sa.select(recent.c.input_tokens, recent.c.output_tokens, level.label("level"))
+        reads: dict[str | None, list[tuple[int, int]]] = {}
         async with self.tx() as c:
-            count, tokens_in, tokens_out = (await c.execute(query)).one()
-        return (float(tokens_in), float(tokens_out)) if count else None
+            for r in await c.execute(query):
+                used = json_object(json.loads(r.level)).get("used") if r.level else None
+                reads.setdefault(None if used is None else str(used), []).append((r.input_tokens, r.output_tokens))
+        return {
+            used: (sum(t[0] for t in each) / len(each), sum(t[1] for t in each) / len(each))
+            for used, each in ((used, all_of[:last]) for used, all_of in reads.items())
+        }
 
     async def recent_reads(self, team: str, type_id: str, *, last: int) -> list[ExtractionRow]:
         """The team's last `last` finished reads of a document type, newest first (the template offers)."""

@@ -104,8 +104,9 @@ await withUiStack(
         if (!(await second.count())) await sheet.getByRole('button', { name: /Add file/ }).click();
         await second.click();
         await page.keyboard.press('Escape');
-        await page.getByTestId('try-cost').filter({ hasText: '2 model calls' }).waitFor();
-        return [started.length === 0, { cost: await text(page.getByTestId('try-cost')), started: started.length }];
+        await page.getByTestId('try-cost').filter({ hasText: '4 to 16 model calls' }).waitFor();
+        const cost = await text(page.getByTestId('try-cost'));
+        return [started.length === 0 && /about \$\d\S* to \$\d/.test(cost), { cost, started: started.length }];
       });
 
       await step('4 the result shows the value held now beside the value the change reads', async () => {

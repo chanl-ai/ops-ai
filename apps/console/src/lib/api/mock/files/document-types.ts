@@ -19,11 +19,23 @@ import { id, list, notFound, respond } from "../runtime";
 import { inTeam, teamOwner } from "../teams";
 import { daysAgo, type FileSeed } from "./seed";
 
-/** files-service tests at most this many samples per run, one model call each (two when a re-ask is needed). */
+/** documents-service tests at most this many samples per run. */
 const MAX_TEST_SAMPLES = 20;
 const ALIAS = "extract-default";
 /** The mock's price for one extraction call, in dollars, so the estimate shows a cost. */
 const PRICE_PER_CALL = 0.0042;
+/** What reading files takes, as documents-service counts it: two readers a file, or one for several records. */
+function callsOf(files: number, version: Pick<DocumentTypeVersionInput, 'readingTier' | 'many'>) {
+  const [least, most] = version.many ? [1, 4] : [2, 8];
+  const readingTier = version.readingTier ?? 'fast';
+  const dollars = (calls: number) => (PRICE_PER_CALL * calls * files).toFixed(4);
+  return {
+    readingTier,
+    calls: files * least,
+    maxCalls: files * most,
+    ...(readingTier === 'accurate' ? { estimatedCost: null } : { estimatedCost: dollars(least), maxCost: dollars(most) }),
+  };
+}
 /** A queued test starts running after this long and finishes after the second; read on each poll, as scans are. */
 const QUEUED_MS = 1500;
 const DONE_MS = 6000;
@@ -584,17 +596,13 @@ export function createDocumentTypesMock(
     estimate: (typeId, n) =>
       respond(() => {
         const t = find(typeId);
-        versionOf(t, n);
         const samples = Math.min(t.samples.length, MAX_TEST_SAMPLES);
         return {
           samples,
-          calls: samples,
-          maxCalls: samples * 2,
+          ...callsOf(samples, versionOf(t, n)),
           alias: ALIAS,
           basis: 'default' as const,
           capped: MAX_TEST_SAMPLES,
-          estimatedCost: (PRICE_PER_CALL * samples).toFixed(4),
-          maxCost: (PRICE_PER_CALL * samples * 2).toFixed(4),
         };
       }),
 
@@ -623,10 +631,10 @@ export function createDocumentTypesMock(
         return run;
       }),
 
-    tryEstimate: (typeId, files) =>
+    tryEstimate: (typeId, files, version) =>
       respond(() => {
         find(typeId);
-        return { calls: files, maxCalls: files * 2, alias: ALIAS, basis: "default" as const, estimatedCost: (PRICE_PER_CALL * files).toFixed(4), maxCost: (PRICE_PER_CALL * files * 2).toFixed(4) };
+        return { ...callsOf(files, version), alias: ALIAS, basis: "default" as const };
       }),
 
     readFiles: (typeId, limit) =>

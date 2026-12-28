@@ -259,8 +259,9 @@
     "calls": 1,
     "capped": 20,
     "estimatedCost": "0.0022",
-    "maxCalls": 2,
-    "maxCost": "0.0044",
+    "maxCalls": 5,
+    "maxCost": "0.0110",
+    "readingTier": "fast",
     "samples": 1
   },
   "examples": [

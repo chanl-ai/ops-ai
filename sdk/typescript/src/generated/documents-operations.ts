@@ -231,7 +231,9 @@ export const documentsOperations = {
       "type_id"
     ],
     "query": [
-      "files"
+      "files",
+      "readingTier",
+      "many"
     ],
     "stream": false
   },

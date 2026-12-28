@@ -40,7 +40,7 @@ export function createDocumentTypesHttp(get: Get, send: Send, qs: (p: ListParams
     estimate: (id, version) => get(`${one(id)}/versions/${version}/test-estimate`),
     startTest: (id, version) => send('POST', `${one(id)}/versions/${version}/test-runs`),
     test: (id, testId) => get(`${one(id)}/test-runs/${encodeURIComponent(testId)}`),
-    tryEstimate: (id, files) => get(`${one(id)}/try-estimate?files=${files}`),
+    tryEstimate: (id, files, { readingTier, many }) => get(`${one(id)}/try-estimate?files=${files}&many=${many ?? false}${readingTier ? `&readingTier=${readingTier}` : ''}`),
     readFiles: (id, limit) => get(`${one(id)}/read-files?limit=${limit}`),
     startTry: (id, input) => send('POST', `${one(id)}/tries`, input),
     getTry: (id, tryId) => get(`${one(id)}/tries/${encodeURIComponent(tryId)}`),

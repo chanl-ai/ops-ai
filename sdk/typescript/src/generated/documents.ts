@@ -316,7 +316,8 @@ export interface paths {
         };
         /**
          * Try Estimate
-         * @description What a try of the type on that many files spends, before it runs: the `estimate` its start answers with.
+         * @description What a try of the type on that many files spends, before it runs: the `estimate` its start answers with
+         *     for a version with the same `many` and `readingTier` (the team's when left out).
          *     Refused where the start would refuse the caller: 403 without the right to change the type, 400 when the team
          *     hides personal data from them.
          */
@@ -3056,8 +3057,10 @@ export interface components {
         };
         /**
          * TestEstimate
-         * @description What testing a version spends, before it runs: priced at the type's measured tokens per call, the
-         *     tenant's when the type has none yet, else a fixed guess; `basis` says which.
+         * @description What testing a version spends, before it runs. `calls` is a read whose readers agree, `maxCalls` the most a read
+         *     asks; `accurate` adds one call a page to both. The cost is what the type's reads at that level measured, the
+         *     tenant's when the type has none yet, else a fixed guess (`basis` says which); null when no accurate read is
+         *     measured yet, or the model has no price.
          */
         TestEstimate: {
             /** Alias */
@@ -3078,6 +3081,11 @@ export interface components {
             maxCalls: number;
             /** Maxcost */
             maxCost?: string | null;
+            /**
+             * Readingtier
+             * @enum {string}
+             */
+            readingTier: "fast" | "accurate";
             /** Samples */
             samples: number;
         };
@@ -3220,7 +3228,7 @@ export interface components {
         };
         /**
          * TryEstimate
-         * @description What a try spends, priced as a test of the type is (`basis`): one call a file, up to `maxCalls` with re-asks.
+         * @description What a try spends, counted and priced as a test of the type is (`TestEstimate`).
          */
         TryEstimate: {
             /** Alias */
@@ -3239,6 +3247,11 @@ export interface components {
             maxCalls: number;
             /** Maxcost */
             maxCost?: string | null;
+            /**
+             * Readingtier
+             * @enum {string}
+             */
+            readingTier: "fast" | "accurate";
         };
         /** TypedValue */
         TypedValue: {
@@ -4826,6 +4839,8 @@ export interface operations {
         parameters: {
             query: {
                 files: number;
+                readingTier?: ("fast" | "accurate") | null;
+                many?: boolean;
             };
             header?: never;
             path: {

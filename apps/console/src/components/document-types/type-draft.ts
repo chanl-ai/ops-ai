@@ -1,4 +1,4 @@
-import type { DocumentField, DocumentTypeVersion, DocumentTypeVersionInput, ReadingTier } from '@/lib/types/document-types';
+import type { DocumentField, DocumentTypeTryEstimate, DocumentTypeVersion, DocumentTypeVersionInput, ReadingTier } from '@/lib/types/document-types';
 
 /** How a date that can be read both ways is read, in the words of the edit page, the create dialog and the type's page. */
 export const DATE_ORDER_LABEL = { DMY: 'Day first: 03/04/2026 is 3 April', MDY: 'Month first: 03/04/2026 is March 4' } as const;
@@ -6,6 +6,9 @@ export type DateOrder = keyof typeof DATE_ORDER_LABEL;
 export const TIER_NAME: Record<ReadingTier, string> = { fast: 'Fast', accurate: 'Accurate' };
 export const TIER_LABEL: Record<ReadingTier, string> = { fast: 'Fast: reads the text', accurate: 'Accurate: also shows the model the pages' };
 export const INSTRUCTIONS_MAX = 4000;
+/** The model calls an estimate counts. Accurate reads each page with a call of its own, and how many pages is not known before. */
+export const callsText = (e: Pick<DocumentTypeTryEstimate, 'calls' | 'maxCalls' | 'readingTier'>) =>
+  `${e.calls} to ${e.maxCalls} model calls${e.readingTier === 'accurate' ? ' and 1 a page' : ''}`;
 
 /** A version being changed on the edit page. Percents stay text, so a half-typed one is kept. */
 export interface TypeDraft {

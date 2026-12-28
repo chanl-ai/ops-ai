@@ -635,7 +635,7 @@ def create_documents_app(
         """What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml. `teamDefault` is
         the tier the team's reads run at when nothing names one."""
         tiers = [{"tier": t, "perPage": cost, "label": "Estimate"} for t, cost in reading_cost_rows]
-        return ok({"tiers": tiers, "teamDefault": await extractor.team_tier(who)})
+        return ok({"tiers": tiers, "teamDefault": await extractor.used_tier(who, None)})
 
     @docs.post(
         "/splits",
@@ -965,12 +965,18 @@ def create_documents_app(
 
     @types.get("/{type_id}/try-estimate", response_model=Envelope[TryEstimate], dependencies=[service_scope("view")])
     async def try_estimate(  # pyright: ignore[reportUnusedFunction]
-        type_id: str, who: Caller, files: int = Query(ge=1, le=MAX_TRY_FILES)
+        type_id: str,
+        who: Caller,
+        files: int = Query(ge=1, le=MAX_TRY_FILES),
+        reading_tier: Literal["fast", "accurate"] | None = Query(None, alias="readingTier"),
+        many: bool = False,
     ) -> JSONResponse:
-        """What a try of the type on that many files spends, before it runs: the `estimate` its start answers with.
+        """What a try of the type on that many files spends, before it runs: the `estimate` its start answers with
+        for a version with the same `many` and `readingTier` (the team's when left out).
         Refused where the start would refuse the caller: 403 without the right to change the type, 400 when the team
         hides personal data from them."""
-        return ok(found(await tries.estimate(who, type_id, files), "Document type"))
+        told = await tries.estimate(who, type_id, files, many=many, tier=reading_tier)
+        return ok(found(told, "Document type"))
 
     @types.get("/{type_id}/read-files", response_model=Envelope[ReadFiles], dependencies=[service_scope("view")])
     async def read_files(  # pyright: ignore[reportUnusedFunction]

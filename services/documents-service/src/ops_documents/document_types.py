@@ -8,7 +8,7 @@ A type belongs to a team. Saving its fields makes an immutable version n+1; an e
 it should read, kept in Files by a `test_set` reference while the sample names it. Testing a version runs every sample
 (at most `MAX_TEST_SAMPLES`) through the extraction API, as a task with its status on its row, and compares each field
 with its expected value after the checks' own normalisation, so "3,250.00" read for an expected 3250 is a match. A
-test spends a model call per sample, so its estimate (calls and cost from the alias's price) is offered first."""
+test spends model calls on each sample, so its estimate (calls and cost from the alias's price) is offered first."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ from ops_documents import masking
 from ops_documents.errors import CreateNotAllowedError, DocumentTypeMissingError, InvalidRequestError, StateError
 from ops_documents.extraction import (
     ALIAS,
+    FAST,
     FIELD,
     PATH_FORM,
     PATH_TEMPLATE,
@@ -82,6 +83,10 @@ TEST_FAILED = "failed"
 TEST_FAILURES: dict[str, str] = {TEST_FAILED: "The test run did not finish. Try it again."}
 
 __all__ = ["MAX_TEST_SAMPLES", "DocumentTypes", "ModelsPrices", "NameTakenError", "Prices"]
+
+
+# What reads spent, by where it was measured (the type's own reads, the tenant's) and then by reading level.
+Measured = list[tuple[str, dict[str | None, tuple[float, float]]]]
 
 
 class Prices(Protocol):
@@ -827,43 +832,49 @@ class DocumentTypes:
     # ── tests ──
 
     async def estimate(self, who: Who, type_id: str, version: int) -> Json | None:
-        """What testing the version spends before it is run: one model call per sample (two when a re-ask is
-        needed), at most MAX_TEST_SAMPLES samples, priced at the extract alias's current price when it is known."""
-        # Every row it reads in one transaction, closed before models-service is asked for the price.
+        """What testing the version spends before it is run: a read per sample, at most MAX_TEST_SAMPLES samples."""
+        # Every row it reads in one transaction, closed before the policies and the price are asked for.
         async with isolation.request_transaction():
-            if await self._own(who, type_id) is None or await self.store.version(type_id, version) is None:
+            if await self._own(who, type_id) is None or (v := await self.store.version(type_id, version)) is None:
                 return None
             samples = min(len(await self.store.samples(type_id)), MAX_TEST_SAMPLES)
-            tokens, basis = await self._measured(type_id)
-        return {**await self._cost(who, samples, tokens, basis), "samples": samples, "capped": MAX_TEST_SAMPLES}
+            measured = await self._measured(type_id)
+        cost = await self._cost(who, samples, measured, many=v.many, tier=tier_of(v.page_images))
+        return {**cost, "samples": samples, "capped": MAX_TEST_SAMPLES}
 
-    async def spend(self, who: Who, type_id: str, files: int) -> Json | None:
+    async def spend(self, who: Who, type_id: str, files: int, *, many: bool, tier: str | None) -> Json | None:
         """What reading `files` files with a version of the type spends, by the estimate a test is given. None for a
         type the team does not have."""
         async with isolation.request_transaction():
             if await self._own(who, type_id) is None:
                 return None
-            tokens, basis = await self._measured(type_id)
-        return await self._cost(who, files, tokens, basis)
+            measured = await self._measured(type_id)
+        return await self._cost(who, files, measured, many=many, tier=tier)
 
-    async def _measured(self, type_id: str) -> tuple[tuple[float, float], str]:
-        """The input and output tokens of one call, and where they come from. A reasoning model's output dwarfs a
-        fixed guess (2,300 tokens a call against 600 on the baseline), so a type read before is priced at what reading
-        it measured, then the tenant's reads, then the guess."""
+    async def _measured(self, type_id: str) -> Measured:
+        """What the type's own reads spent, then the tenant's. A reasoning model's output dwarfs a fixed guess (2,300
+        tokens a call against 600 on the baseline), so what reading measured is priced before the guess."""
         store = self.extractor.store
-        if (measured := await store.tokens_per_call(type_id)) is not None:
-            return measured, "type"
-        if (measured := await store.tokens_per_call(None)) is not None:
-            return measured, "tenant"
-        return (float(TOKENS_IN_PER_CALL), float(TOKENS_OUT_PER_CALL)), "default"
+        return [("type", await store.tokens_per_read(type_id)), ("tenant", await store.tokens_per_read(None))]
 
-    async def _cost(self, who: Who, files: int, tokens: tuple[float, float], basis: str) -> Json:
-        price = await self.prices.price(ALIAS, tenant=who.tenant_id) if self.prices is not None else None
-        out: Json = {"calls": files, "maxCalls": files * 2, "alias": ALIAS, "estimatedCost": None, "basis": basis}
-        if price is not None:
-            per_call = (price[0] * Decimal(str(tokens[0])) + price[1] * Decimal(str(tokens[1]))) / Decimal(1_000_000)
-            out["estimatedCost"] = str((per_call * files).quantize(Decimal("0.0001")))
-            out["maxCost"] = str((per_call * files * 2).quantize(Decimal("0.0001")))
+    async def _cost(self, who: Who, files: int, measured: Measured, *, many: bool, tier: str | None) -> Json:
+        """The calls and dollars of reading `files` files, from a read whose readers agree to the most a read makes.
+        A guess is per call, and only of the calls whose number is known: the pages Accurate reads one by one are
+        not, so a type and a tenant with no accurate read have no accurate price."""
+        used = await self.extractor.used_tier(who, tier)
+        least, most = self.extractor.calls_of_a_read(many=many)
+        tokens, basis = next(((by[used], basis) for basis, by in measured if used in by), (None, "default"))
+        if tokens is None and used == FAST:
+            tokens = (float(TOKENS_IN_PER_CALL * least), float(TOKENS_OUT_PER_CALL * least))
+        out: Json = {
+            "calls": files * least, "maxCalls": files * most, "alias": ALIAS, "estimatedCost": None, "basis": basis,
+            "readingTier": used,
+        }  # fmt: skip
+        price = await self.prices.price(ALIAS, tenant=who.tenant_id) if self.prices is not None and tokens else None
+        if price is not None and tokens is not None:
+            a_read = (price[0] * Decimal(str(tokens[0])) + price[1] * Decimal(str(tokens[1]))) / Decimal(1_000_000)
+            out["estimatedCost"] = str((a_read * files).quantize(Decimal("0.0001")))
+            out["maxCost"] = str((a_read * files * most / least).quantize(Decimal("0.0001")))
         return out
 
     async def start_test(self, who: Who, type_id: str, version: int) -> Json | None:
