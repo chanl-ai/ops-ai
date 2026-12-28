@@ -38,7 +38,7 @@ The console steps run at 1440 wide as both people and at 390 wide as the owner, 
 | 2 | Choose collection Limits, ask `does a wire above 10,000 dollars cost more` | passages come back and none is of `fees.md`; the summary names the collection | api, ui |
 | 3 | Ask `what does an outgoing wire cost today`, raise the keyword floor to its highest, run again; then type `0.7` in the floor's box, then `0` and leave the field | fewer passages or none; the option is marked changed and the summary names both floors; `0.7` can be typed through `0`; a floor left below the saved one says the run uses the saved one and goes back to it | api, ui |
 | 4 | Choose the agent, run | its answer is in the second tab; the passages of the search stay in the first | ui |
-| 5 | Open Test on Empty | "Nothing to search yet" and a link to its Sources tab; the question and Run are off | api, ui |
+| 5 | Open Test on Empty | "Nothing to search yet" and a link to its Documents tab; the question and Run are off | api, ui |
 | 6 | On Fees: raise the meaning floor, keep the collection, Save as this base's settings | asked once; the base's settings have the new floor and no collection filter; closing and opening the panel shows both | api, ui |
 | 7 | Mode Keywords, limit 1, document `limits.md` | one passage, from that document; the base's settings are as before | waits |
 | 8 | Raise the floor again | Left out lists the passages with "below the lowest score" | waits |

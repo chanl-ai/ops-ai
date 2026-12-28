@@ -439,12 +439,12 @@ The console steps run in their own script, since a browser cannot run the code a
 |---|---|---|
 | 1 | Knowledge, Claims handbook, Add source, Typed text | Step 2 shows a title and a text field; Review shows no schedule |
 | 2 | Create and sync | The source is created and the page is written into it, indexed |
-| 3 | Sources tab | The typed source is listed with one item |
+| 3 | Documents tab | The page is listed as Uploaded, and the Sources tab counts 0 |
 | 4 | Search the base for the typed text | The passage holds it |
 
 ![The Add source dialog on a typed page, 1440 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-add-typed-text-1440.png)
 ![The same dialog, 390 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-add-typed-text-390.png)
-![The Sources tab after the sync, 1440 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-base-after-sync-1440.png)
+![The Documents tab after the sync, 1440 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-base-after-sync-1440.png)
 ![The same tab, 390 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-base-after-sync-390.png)
 ![Adding a typed page and syncing it](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-typed-text.gif)
 
