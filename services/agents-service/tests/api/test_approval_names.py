@@ -269,3 +269,19 @@ async def test_the_approval_route_takes_the_step_it_approves(chat: AsyncClient) 
     assert stale.json()["error"]["code"] == "approval_changed", stale.text
     named = await chat.post(url, json={"approvalId": card["approvalId"]}, headers=JAMES)
     assert named.status_code == 200, named.text
+
+
+async def test_the_cards_own_route_takes_the_step_the_caller_holds(chat: AsyncClient) -> None:  # noqa: F811
+    thread, card, _ = await _ask(chat, JAMES)
+    assert card is not None
+    first = str(card["approvalId"])
+    assert (await _decide(chat, JAMES, thread, first)).status_code == 200
+    _, second, message = await _ask(chat, JAMES, thread)
+    assert second is not None
+    url = f"/chat/threads/{thread}/messages/{message}/widgets/{second['id']}/actions"
+    unknown = await chat.post(url, json={"type": "approve", "approvalId": "0" * 32}, headers=JAMES)
+    assert unknown.status_code == 409, unknown.text
+    assert unknown.json()["error"]["code"] == "approval_changed", unknown.text
+    repeat = await chat.post(url, json={"type": "approve", "approvalId": first}, headers=JAMES)
+    assert repeat.status_code == 200, repeat.text
+    assert await _states(chat, JAMES, thread) == ["approved", "pending"]

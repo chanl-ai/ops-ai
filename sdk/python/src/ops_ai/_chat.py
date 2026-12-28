@@ -148,8 +148,11 @@ def _card(thread: dict[str, Any], widget: str) -> dict[str, Any]:
 
 
 def _named(thread: dict[str, Any], widget: str, action: dict[str, Any]) -> dict[str, Any]:
-    """`action` with the step the card `widget` stands for. A card that is gone names itself, which no step is
-    called, and the service refuses it; a service that gives cards no name is sent none."""
+    """`action` with the step it is for: the one it names, else the one the card `widget` stands for. A card that
+    is gone names itself, which no step is called, and the service refuses it; a service that gives cards no name is
+    sent none."""
+    if action.get("approvalId"):
+        return action
     card = _card(thread, widget)
     name = card.get("approvalId") if card else widget
     return {**action, "approvalId": name} if name else action

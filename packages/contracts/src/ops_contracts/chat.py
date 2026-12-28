@@ -179,11 +179,14 @@ class ApproveAction(WireModel):
     step_up_token: str | None = None
     # "Allow for this chat" on an app that asks before changes: later writes of that app in this chat run unasked.
     for_chat: bool | None = None
+    # The step the caller's card stands for; the card's own when left out.
+    approval_id: str | None = None
 
 
 class RejectAction(WireModel):
     type: Literal["reject"]
     reason: str
+    approval_id: str | None = None
 
 
 class SubmitAction(WireModel):

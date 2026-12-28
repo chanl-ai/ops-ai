@@ -36,3 +36,22 @@ test('a card is decided under its own name', async () => {
   for (const card of ['w_old', 'w_new', 'w_gone']) await ops.chat.act('th_1', 'm', card, { decision: 'approved' });
   assert.deepEqual(sent.map((b) => b.approvalId), ['step1', 'step2', 'w_gone']);
 });
+
+test('a decision keeps the approval the caller names', async () => {
+  const messages = [{ id: 'm1', widgets: [{ id: 'w_new', kind: 'approval', state: 'pending', approvalId: 'step2' }] }];
+  const sent = [];
+  const ops = new OpsAI({
+    apiKey: 'ok_t',
+    baseUrl: 'https://ops.test',
+    team: 'team_a',
+    fetch: async (url, init = {}) => {
+      if (init.method === 'POST') sent.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ success: true, data: { id: 'th_1', messages } }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  await ops.chat.act('th_1', 'm', 'w_new', { decision: 'approved', approvalId: 'step1' });
+  assert.deepEqual(sent.map((b) => b.approvalId), ['step1']);
+});

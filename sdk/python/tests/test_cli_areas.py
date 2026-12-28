@@ -361,6 +361,15 @@ def test_people_invite_sends_nothing_without_send(monkeypatch: pytest.MonkeyPatc
     assert json.loads(seen[-1].content) == {"emails": ["a@bank.example"], "role": "viewer"}
 
 
+def test_chat_act_keeps_the_approval_the_caller_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    card = {"id": "w_new", "kind": "approval", "state": "pending", "approvalId": "step2"}
+    seen: list[httpx.Request] = []
+    client = _client(seen, lambda r: _ok({"id": "th_1", "messages": [{"id": "m1", "widgets": [card]}]}))
+    client.chat.act("th_1", "", "w_new", {"decision": "approved", "approvalId": "step1"})
+    sent = json.loads([r for r in seen if r.method == "POST"][-1].content)
+    assert sent == {"decision": "approved", "approvalId": "step1"}
+
+
 def test_risk_lines_lists_and_adds_the_acting_teams_business_lines(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

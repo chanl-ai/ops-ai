@@ -1360,7 +1360,7 @@ async def widget_action(
         me,
         thread_id,
         decision="approved" if isinstance(action, ApproveAction) else "rejected",
-        approval_id=widget.approval_id,
+        approval_id=action.approval_id or widget.approval_id,
         # A Deny on an app that asks before changes needs no reason; the agent is told the person said no.
         reason=(action.reason.strip() or ("the person in the chat chose Deny" if widget.ask_first else ""))
         if isinstance(action, RejectAction)
