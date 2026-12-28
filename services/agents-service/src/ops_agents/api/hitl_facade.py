@@ -1511,7 +1511,9 @@ async def decide(
         approval = await record_approval(rt, approver, thread_id, step_up_token, call=call)
         if approval["approvalToken"] is None:
             approvers = cast(JsonValue, approval["approvers"])
-            return cast(Json, await get_review(rt, thread_id)) | {"status": "in_review", "approvals": approvers}
+            # Named by the step approved: the other approver may have completed it, and the turn stopped again, by now.
+            counted: Json = {"status": "in_review", "approvals": approvers, "approvalId": interrupt["id"]}
+            return cast(Json, await get_review(rt, thread_id)) | counted
         resume["approval_token"] = approval["approvalToken"]
     review = await review_view(rt, row, interrupt, datetime.now(UTC))
     # Recorded before the resume: the decision stands even if the resume fails, and a retry resumes once.

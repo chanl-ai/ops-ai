@@ -5,7 +5,7 @@
 - a step that declares no inputs takes none;
 - a bulk decision skips the row whose step has changed and decides the others;
 - a helper that stops a second time is decided under the step it waits on now;
-- a late decision, overtaken between its read and its write, is answered as already decided.
+- a late decision, overtaken between its read and its write, is answered as already decided;
 """
 
 from __future__ import annotations
