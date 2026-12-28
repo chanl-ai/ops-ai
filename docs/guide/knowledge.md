@@ -354,6 +354,16 @@ command line, run `opsai kb delete-document <id>` with the id `opsai kb document
 | Push | Items another system sends one at a time with `opsai kb push`, each with an optional link that search cites | built |
 | Website, SharePoint, Confluence, Zendesk | Pages read through an installed plugin, picked in **Add data source** | built, not yet run against a customer's own tenant |
 
+In the console, a base shows its documents and what feeds them on two tabs:
+
+| Tab | What it lists | How a document there changes |
+|---|---|---|
+| **Documents** | Every document, with its **Origin**: Uploaded or Synced. The **Origin** filter keeps one of them | Uploaded: choose **Upload again** in the row's menu, or write the page again with the same title. It never syncs. Synced: choose **Refresh**, which syncs its source |
+| **Sources** | The websites, apps and pushes that keep feeding the base, each with its schedule, last sync and health | On its schedule, or with **Sync now** |
+
+To take uploaded files out of a base all at once, choose **Detach** in the menu of any of them on **Documents**. From
+code, ask for one kind with `GET /v1/knowledge-bases/{id}/documents?feed=uploaded`, or `feed=synced`.
+
 ### Add files and folders
 
 `opsai kb add-file` uploads files from disk into a base and syncs them. A folder stands for every file in it:

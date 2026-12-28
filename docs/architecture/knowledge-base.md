@@ -39,8 +39,8 @@ and this page links to it instead of repeating them. Table layout is in [data](d
 | JavaScript pages rendered in a headless browser worker | Designed, not built yet | |
 | An answer with no cited passage withheld, on by default | Built | on in the Answers with sources and Fewer, safer answers presets, off in Passages only; applies whether or not the agent's own end check is on |
 | Test sheet: the base's own written answer with its citations, an agent's answer from a kernel turn, the passages used with scores, the search trace, one collection, the base's no-answer message | Built | `apps/console/src/components/knowledge/test-sheet.tsx`; `schemas.py` (`QueryIn.collection`, `PlaygroundAnswer.answer_skipped`); `service.py` (`query`, `_written`), `query_steps.py` (`ModelsQuery.answer`) |
-| Documents table filtered and faceted by source, status, collection, type, freshness, sensitivity and tag | Built | `service.py` (`documents`, `doc_type`, `DOCUMENT_FACETS`); each facet counts over the rows the other filters keep |
-| Refresh one document | Built as a sync of its source | no per-document route; the row's Refresh syncs the source it came from |
+| Documents table filtered and faceted by origin (uploaded or synced), source, status, collection, type, freshness, sensitivity and tag | Built | `store/document_list.py` (`document_page`, `feed_of`); each facet counts over the rows the other filters keep |
+| Refresh one document | Built as a sync of its source | no per-document route; a synced row's Refresh syncs the source it came from, and an uploaded file is uploaded again |
 | Retire one document | Designed, not built yet | no route; a source's items leave with the source |
 | Filters on collection, source, tags and metadata applied to search, each base its own, in both lanes; a per-request collection | Built | `retrieval.py` (`Scope`); `store/scope.py` (`in_scope`); `store/vectors.py` (`nearest`); `schemas.py` (`SearchIn.collection`) |
 | Filters from conversation variables; freshness and trust boosts | Designed, not built yet | |
@@ -328,7 +328,11 @@ Designed, not built yet.
 
 ## Adding data in the console
 
-A base opens on Documents. One Add data source menu, on Documents and on Sources, opens what exists for each kind
+A base opens on Documents, which lists every document as Uploaded or Synced. Sources lists what keeps feeding the
+base: websites, apps and pushes. kb-service decides which is which, by the kind of source (`feed_of` in
+`store/document_list.py`), and sends it as `feed` on each document and source.
+
+One Add data source menu, on Documents and on Sources, opens what exists for each kind
 (`apps/console/src/components/knowledge/add-data-source.tsx`):
 
 | Menu item | Opens |
