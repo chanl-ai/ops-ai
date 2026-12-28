@@ -14,7 +14,7 @@ import { AnotherAccountDialog, type AnotherAccount } from '@/components/connecti
 import { AskAnAdmin } from '@/components/connections/ask-an-admin';
 import { OwnCredentialsForm } from '@/components/connections/own-credentials-form';
 import { useSignInWindow } from '@/components/connections/sign-in';
-import { type MyConnector, useAddOwnAccount, useDisconnect, useRefreshMine, useStartSignIn } from '@/hooks/connections-queries';
+import { type MyConnector, useAddOwnAccount, useDisconnect, useStartSignIn } from '@/hooks/connections-queries';
 import { useTestAccount } from '@/hooks/systems-queries';
 import { appPageHref } from '@/lib/app-links';
 import { appStateFor } from '@/lib/app-state';
@@ -54,7 +54,6 @@ export interface MyAppControls {
 export function MyAppActions({ children, onDisconnected }: { children: (controls: MyAppControls) => React.ReactNode; onDisconnected?: () => void }) {
   const start = useStartSignIn();
   const addAccount = useAddOwnAccount();
-  const refresh = useRefreshMine();
   const remove = useDisconnect();
   const lastApp = React.useRef<string | null>(null);
   const [failed, setFailed] = React.useState<Record<string, string>>({});
@@ -68,7 +67,7 @@ export function MyAppActions({ children, onDisconnected }: { children: (controls
     toast.error('Couldn’t connect', { description: why });
   };
   const signIn = useSignInWindow({
-    onConnected: () => (lastApp.current && clear(lastApp.current), toast.success('Connected'), refresh()),
+    onConnected: () => (lastApp.current && clear(lastApp.current), toast.success('Connected')),
     onFailed: (why) => fail(why),
   });
 

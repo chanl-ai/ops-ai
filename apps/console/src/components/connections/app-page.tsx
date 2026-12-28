@@ -60,7 +60,6 @@ export function AppPageView({ appId }: { appId: string }) {
   const signInWindow = useSignInWindow({
     onConnected: (m) => {
       toast.success(m.account ? `Connected as ${m.account}` : `${m.connection} is connected`);
-      void app.refetch();
       // Connected once access is allowed; the first test runs after, and a failure shows on the account's row.
       const asked = signedInAs.current;
       if (asked === 'team') test.mutate({ appId, accountId: m.connectionId }, { onSettled: () => void app.refetch() });

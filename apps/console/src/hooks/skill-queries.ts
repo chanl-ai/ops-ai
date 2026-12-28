@@ -7,6 +7,7 @@ import type { OpsAI } from '@chanl-ai/ops-ai';
 import { usePagedQuery } from '@/hooks/paged-query';
 import { api } from '@/lib/api';
 import { sdk } from '@/lib/api/ops-sdk';
+import { PICK_LIST } from '@/lib/pick-lists';
 import type { ListParams } from '@/lib/types/query';
 import type {
   GeneratedSkill,
@@ -64,15 +65,16 @@ export const useChatMenuSkills = (agentId: string | undefined, enabled: boolean,
     queryKey: [...sk.chatMenu(agentId ?? ''), debounced],
     queryFn: () => sdk((ops) => ops.raw.agents.skills_list({ query: { view: 'published', usableBy: 'agent', agentId: agentId!, pageSize: CHAT_MENU_PAGE, search: debounced || undefined } })),
     enabled: enabled && !!agentId,
+    meta: PICK_LIST,
     staleTime: 30_000,
     retry: false,
   });
 };
-export const useSkillOptions = () => useTeamQuery({ queryKey: sk.options, queryFn: api.skills.options, staleTime: 60_000 });
-export const useSkillGenerateOptions = (enabled: boolean) => useTeamQuery({ queryKey: sk.generateOptions, queryFn: api.skills.generateOptions, enabled, staleTime: 30_000 });
+export const useSkillOptions = () => useTeamQuery({ queryKey: sk.options, queryFn: api.skills.options, meta: PICK_LIST, staleTime: 60_000 });
+export const useSkillGenerateOptions = (enabled: boolean) => useTeamQuery({ queryKey: sk.generateOptions, queryFn: api.skills.generateOptions, enabled, meta: PICK_LIST, staleTime: 30_000 });
 export const useSkillImportPreview = (fileId: string | undefined) => useTeamQuery({ queryKey: sk.importPreview(fileId ?? ''), queryFn: () => api.skills.previewImport(fileId!), enabled: !!fileId, retry: false });
 /** Skills a new agent could pin; `scope` is null until the wizard knows the owner, tools and knowledge bases. */
-export const useSkillCandidates = (scope: SkillCandidateScope | null) => usePagedQuery({ queryKey: sk.candidates(scope), queryFn: () => api.skills.candidates(scope!), enabled: !!scope });
+export const useSkillCandidates = (scope: SkillCandidateScope | null) => usePagedQuery({ queryKey: sk.candidates(scope), queryFn: () => api.skills.candidates(scope!), enabled: !!scope, meta: PICK_LIST });
 export const useAgentSkills = (agentId: string) => useTeamQuery({ queryKey: sk.agent(agentId), queryFn: () => api.skills.agents.get(agentId) });
 
 /** Skill writes can open reviews, change agents and always write the audit log, so those refresh too. */
