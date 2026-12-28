@@ -26,7 +26,8 @@ the action its Human Task carries, its linked records and its activity. The page
 | 7 | She clears the kind, chooses a status, then Show all. She does the same from a workflow's link that sets a kind and a status | The list keeps to the case while its kind and status change; Show all lists everything the team did, with no filter left, both times |
 | 8 | She approves the task where its link opens it and returns to the case | Nothing is left on the case; the drafted action reads Approved |
 | 9 | Nadia, who is in another team, opens the address of All runs | She gets the not-found answer the API gives; nothing on the page names the case or its customer |
-| 10 | Priya opens the page at 400px | Nothing scrolls sideways |
+| 10 | Priya closes one case, then follows the customer's name or All cases for this customer on three cases, and resets the list | Cases lists that customer's cases alone, the closed one too, and names the customer beside the filters; Reset shows every customer's open cases |
+| 11 | She opens the page at 400px | Nothing scrolls sideways |
 
 ## Acceptance layers
 

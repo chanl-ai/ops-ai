@@ -49,7 +49,8 @@ const AllLink = ({ href, label }: { href: string | null | undefined; label: stri
 
 /**
  * One case (GET /v1/cases/{id}): what it is about, what it waits on, what is drafted and
- * what is next. Every value, label and link comes from the response, so a new case type needs no console change.
+ * what is next. Every value and label comes from the response, and every link but the
+ * customer's, so a new case type needs no console change.
  */
 export default function CasePage() {
   const { id } = useParams<{ id: string }>();
@@ -77,6 +78,8 @@ export default function CasePage() {
   const may = c.permissions ?? { assign: true, changeStatus: true, close: true, note: true };
   const owner = c.owner?.name ?? c.assignee ?? 'Unassigned';
   const customer = c.customer?.name ?? c.customerName ?? c.customerId;
+  // Built here, so an id with a plus or an ampersand (a sender's address) arrives whole.
+  const customerCases = c.customerId ? `/work/cases?customer=${encodeURIComponent(c.customerId)}` : null;
   const paused = !!(c.sla?.pausedSince ?? c.pausedSince);
   const fields = c.typedFields ?? [];
   const left = c.whatsLeft;
@@ -224,7 +227,7 @@ export default function CasePage() {
                 <div className="flex flex-wrap gap-x-3 pt-2">
                   <AllLink href={links.runs.length ? links.allHrefs.runs : null} label="All runs" />
                   <AllLink href={links.emails.length ? links.allHrefs.emails : null} label="All emails" />
-                  <AllLink href={links.allHrefs.cases} label="All cases for this customer" />
+                  <AllLink href={customerCases} label="All cases for this customer" />
                 </div>
               </AttributeCard>
             )}
@@ -233,7 +236,7 @@ export default function CasePage() {
               <FieldRow label="Priority" value={CASE_PRIORITY[c.priority]} testId="case-priority" />
               <FieldRow label="Owner" value={owner} testId="case-owner" />
               {c.team && <FieldRow label="Team" value={c.team.name} />}
-              {customer && <FieldRow label="Customer" value={customer} href={c.customer?.href} />}
+              {customer && <FieldRow label="Customer" value={customer} href={customerCases ?? undefined} />}
               {c.caseType && <FieldRow label="Case type" value={`${c.caseType.name} · v${c.caseType.version}`} wrap />}
               {c.workflow && <FieldRow label="Workflow" value={c.workflow.name} href={c.workflow.href} wrap />}
               {/* Who opened it is the first line of the activity, by name; the record keeps only an actor id. */}

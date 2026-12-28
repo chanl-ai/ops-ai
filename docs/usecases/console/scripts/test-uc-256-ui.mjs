@@ -298,13 +298,39 @@ await withUiStack(
         check('9 a person of another team gets the answer the API gives, and no name', status === 404 && rows === 0 && !/Marcus Bell|Fee dispute/.test(text), { status, rows, text: text.slice(0, 300) });
       });
 
-      await step('10 opened at 400px nothing scrolls sideways', async () => {
+      await step("10 the customer's name and All cases for this customer list that customer's cases, a closed one too", async () => {
+        const closed = await fetch(`${agents}/v1/cases/${other.caseId}`, { method: 'PATCH', headers: { ...J, Authorization: `Bearer ${await tokenFor(PRIYA)}` }, body: JSON.stringify({ status: 'closed' }) });
+        const listed = () => page.locator('tbody tr').filter({ hasText: 'case_' }).evaluateAll((els) => els.map((e) => e.innerText.match(/case_\w+/)[0]));
+        const casesOf = async (id, link) => {
+          await openCase(id);
+          await link.click();
+          await page.getByTestId('table-pager').waitFor();
+          await page.waitForLoadState('networkidle');
+          return { cases: await listed(), chip: (await page.getByRole('link', { name: /^Customer / }).innerText()).replace(/\s+/g, ' ').trim() };
+        };
+        const all = page.getByRole('link', { name: 'All cases for this customer' });
+        const got = [await casesOf(other.caseId, all), await casesOf(caseId, page.getByTestId('case-details-card').getByRole('link', { name: 'Marcus Bell' })), await casesOf(otherMailed.caseId, all)];
+        const wanted = [other, { caseId }, otherMailed].map((c) => c.caseId);
+        const names = ['Customer Ana Ruiz', 'Customer Marcus Bell', 'Customer ana+fees@mail.example'];
+        await page.getByTestId('reset-all-filters').click();
+        await page.waitForURL((u) => u.search === '');
+        await page.getByTestId('table-pager').waitFor();
+        await page.waitForLoadState('networkidle');
+        const [open, chips] = [await listed(), await page.getByRole('link', { name: /^Customer / }).count()];
+        check(
+          "10 the customer's name and All cases for this customer list that customer's cases, a closed one too",
+          closed.ok && got.every((g, i) => g.cases.join() === wanted[i] && g.chip === names[i]) && open.length === 3 && chips === 0,
+          { closed: closed.status, got, wanted, open, chips },
+        );
+      });
+
+      await step('11 opened at 400px nothing scrolls sideways', async () => {
         await page.setViewportSize({ width: 400, height: 900 });
         await openCase();
         await page.getByTestId('case-whats-left').waitFor();
         await page.screenshot({ path: join(SHOTS, 'case-page-400.png'), fullPage: true });
         const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        check('10 opened at 400px nothing scrolls sideways', sideways <= 0, { sideways });
+        check('11 opened at 400px nothing scrolls sideways', sideways <= 0, { sideways });
       });
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
