@@ -122,12 +122,13 @@ class Kb:
     passages: list[Json] = field(default_factory=list[Json])
     answers: Json = field(default_factory=dict[str, Any])
 
-    # The team's bases as kb-service lists them now, beside People policies.
+    # The team's bases as kb-service lists them now: the seeded ones, and those a test adds.
+    seeded: list[Json] = field(default_factory=lambda: [{"id": "kb_people", "name": "People policies"}])
     others: list[Json] = field(default_factory=list[Json])
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/knowledge-bases/refs":
-            data: Any = [{"id": "kb_people", "name": "People policies"}, *self.others]
+            data: Any = [*self.seeded, *self.others]
         else:
             data = {"passages": self.passages, "answers": self.answers}
         return httpx.Response(200, json={"success": True, "data": data})
@@ -200,6 +201,7 @@ async def desk(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Desk]:
     ):
         rt = cast(Runtime, app.state.runtime)
         search_from_a_row(rt)
+        kb.seeded = [{"id": k.id, "name": k.name} for k in rt.catalog.knowledge_bases]
         yield Desk(client, rt, kb, model, engine)
 
 

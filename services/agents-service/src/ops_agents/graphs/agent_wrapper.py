@@ -36,6 +36,7 @@ from ops_agent_kernel.types import (
 from ops_agents.activities.attachments import ATTACHMENT_KB
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.gateway import LIVE, TEST, acting_as, current_run_context
+from ops_agents.activities.knowledge import KnowledgeBases, KnowledgeUnavailable
 from ops_agents.activities.overrides import limits_for
 from ops_agents.activities.tool_directory import CatalogTools, OperationRef
 from ops_agents.activities.tools import fill
@@ -74,10 +75,36 @@ def _carried_skills(source: Sequence[Mapping[str, JsonValue]]) -> list[Json]:
     return [c for c in carried if c.get("how") != "started"]
 
 
-def _said(source: Sequence[Json], held: set[str], bases: set[str] | None) -> list[TranscriptMessage]:
+async def _read_now(
+    deps: GraphDeps, source: Sequence[Json], given: set[str] | None
+) -> tuple[set[str] | None, set[str] | None]:
+    """The bases whose earlier passages the agent may be sent again, by id and by name: those it is given (None: every
+    base of the team) that kb-service lists for the team now, so nothing is sent of a base deleted or moved to another
+    team since. kb-service is asked only when the conversation holds something a search found, and no base is read
+    while it cannot answer. A knowledge port that lists no bases leaves the given ones, and the names unknown (None)."""
+    found = any(
+        m.get("knowledgeBaseIds") or any(c["name"] == SEARCH_KNOWLEDGE for c in cast(list[Json], m.get("calls") or []))
+        for m in source
+    )
+    knowledge = deps.ports.knowledge
+    if not found or not isinstance(knowledge, KnowledgeBases):
+        return given, None
+    try:
+        listed = await knowledge.bases()
+    except KnowledgeUnavailable:
+        return set(), set()
+    now = [b for b in listed if given is None or b.id in given]
+    return {b.id for b in now}, {b.name for b in now}
+
+
+def _said(
+    source: Sequence[Json], held: set[str], bases: set[str] | None, named: set[str] | None = None
+) -> list[TranscriptMessage]:
     """The earlier messages with the calls and the found passages this turn may be sent again: the calls of a tool in
     `held`, and what a knowledge search found, by a call or beside the question, only when the bases it ran on are
-    known and each is in `bases` (None: every base of the team)."""
+    known and each is in `bases` (None: every base of the team). A search of every base of the team names none it ran
+    on: it is sent when each passage it found names a base in `named`. A passage an earlier reply cited first is sent
+    with that reply only: a later reply that cites it again did not find it in its own bases."""
 
     def readable(ran_on: JsonValue) -> bool:
         return bases is None or (isinstance(ran_on, list) and bool(ran_on) and {str(b) for b in ran_on} <= bases)
@@ -85,10 +112,20 @@ def _said(source: Sequence[Json], held: set[str], bases: set[str] | None) -> lis
     def may(call: Json) -> bool:
         if call["name"] not in held:
             return False
-        return call["name"] != SEARCH_KNOWLEDGE or readable(cast(Json, call["input"]).get("collections"))
+        if call["name"] != SEARCH_KNOWLEDGE:
+            return True
+        ran_on = cast(Json, call["input"]).get("collections")
+        if ran_on or named is None or not isinstance(call["output"], dict):
+            return readable(ran_on)
+        passages = cast(list[Json], call["output"].get("passages") or [])
+        return all(str(p.get("knowledgeBase")) in named | (bases or set()) for p in passages)
+
+    cited_before: set[tuple[str, str]] = set()
 
     def cited(s: Json, sent: bool) -> PastSource:
         document, snippet = str(s["documentId"]), str(s["snippet"])
+        sent = sent and (document, snippet) not in cited_before
+        cited_before.add((document, snippet))
         found = Passage(
             document,
             str(s.get("title") or ""),
@@ -389,7 +426,9 @@ def build(
         # several, so all read the text only; what a mention moved comes without it (chat_history.history_for).
         shared = any(aid != a.id for aid in state.get("loop_states") or {})
         held = set[str]() if shared else {t.name for t in tools}
-        readable = set[str]() if shared else None if a.all_team_knowledge else set(bases)
+        readable, named = set[str](), set[str]()
+        if not shared:
+            readable, named = await _read_now(deps, source, None if a.all_team_knowledge else set(bases))
         attached = [
             Passage(
                 cast(str, p["documentId"]),
@@ -418,7 +457,7 @@ def build(
             loop=a.loop_settings(),
             asker=state.get("asker") or None,
             tools=tools,
-            transcript=_said(source, held, readable),
+            transcript=_said(source, held, readable, named),
             carried_skills=carried,
             carried_plan=open_plan,
             carried_run=_carried_run(source),
