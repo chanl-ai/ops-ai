@@ -110,22 +110,39 @@ NOT_ABOUT_THE_GRANT = {
 }
 
 
+@pytest.mark.parametrize("whose", ["person", "team"])
 @pytest.mark.parametrize("answer", list(NOT_ABOUT_THE_GRANT))
-async def test_the_pass_ends_a_persons_own_sign_in_only_on_an_error_about_the_grant(
-    engine: AsyncEngine, tenant: str, answer: str
+async def test_the_pass_ends_a_sign_in_only_on_an_error_about_the_grant(
+    engine: AsyncEngine, tenant: str, answer: str, whose: str
 ) -> None:
     system = System()
     system.handle = lambda request: NOT_ABOUT_THE_GRANT[answer]()
     store, tokens, keepalive = rig(engine, system)
     await _teams(engine, tenant, TEAM)
-    conn = await connection(store, tenant, "person")
-    await _held(engine, tokens, tenant, conn, "rt-james", idle=IDLE, person="usr_james")
+    conn = await connection(store, tenant, whose)
+    person = "usr_james" if whose == "person" else SHARED
+    await _held(engine, tokens, tenant, conn, "rt-held", idle=IDLE, person=person)
     assert await keepalive.once() == 0
-    james = await store.token(tenant, conn, "usr_james")
-    assert james is not None and james.refused_at is None, james
+    held, account = await store.token(tenant, conn, person), await store.get(tenant, conn)
+    assert held is not None and held.refused_at is None, held
+    assert account is not None and account.status == "healthy", account
     # The pass reads every tenant's sign-ins: leave none due for the next test.
     async with engine.begin() as c:
         await c.execute(connection_tokens.delete().where(connection_tokens.c.tenant_id == tenant))
+
+
+async def test_the_pass_ends_a_sign_in_the_system_calls_a_bad_refresh_token_with_200(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    system = System()
+    system.handle = lambda request: httpx.Response(200, json={"error": "bad_refresh_token"})
+    store, tokens, keepalive = rig(engine, system)
+    await _teams(engine, tenant, TEAM)
+    conn = await connection(store, tenant, "person")
+    await _held(engine, tokens, tenant, conn, "rt-held", idle=IDLE, person="usr_james")
+    assert await keepalive.once() == 0
+    held = await store.token(tenant, conn, "usr_james")
+    assert held is not None and held.refused_at is not None, held
 
 
 async def test_a_passing_fault_leaves_the_account_and_the_pass_goes_on(engine: AsyncEngine, tenant: str) -> None:
