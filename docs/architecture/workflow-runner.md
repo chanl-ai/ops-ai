@@ -103,7 +103,8 @@ database blip, so a long tool call is not reclaimed as lost (`ops_engine/worker.
 A write a person approved and that never reached its system is sent again under the same approval: the approval is found
 by the step, whichever try asks (`first_try`, `ops_engine/journal.py`), and still covers only the input approved. Past
 `approval_renewal_max_age_seconds` it is not sent again on that approval: the step waits as a review of the same call,
-decided by whom its review step lets decide ([approval expiry](durability-failure-and-audit.md#approval-expiry)).
+decided by whom its review step lets decide (the rule and what it leaves out:
+[approval expiry](durability-failure-and-audit.md#approval-expiry)).
 
 A step that waits takes one answer. `RunStore.answer` writes the approval, the answer's work row and the end of the wait in
 one transaction that holds the run's row, so of two different answers the first stands and the other gets
