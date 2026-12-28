@@ -24,6 +24,8 @@ import { cn } from '@/lib/utils';
 
 /** What stops when a team turns off or deletes an app that only loads knowledge. */
 const NO_LONGER_UPDATED = 'Knowledge loaded from it is no longer updated.';
+/** What stops with an app that loads knowledge: its syncs, and the steps of the workflows that call it. */
+const loadingStops = (workflows?: unknown[]) => (workflows?.length ? 'Knowledge loaded from it is no longer updated, and workflow steps that use it stop.' : NO_LONGER_UPDATED);
 
 /**
  * The app's Settings tab: who signs in (the team's login or each person's), how the app signs in, whether it is on for the
@@ -195,6 +197,7 @@ function ChangeKindDialog({ app, kinds, current, onClose, onChanged }: { app: Ap
 /** Delete app: names the accounts it takes and the tools it holds, and says why when a tool still uses it. */
 function DeleteAppDialog({ app, onClose, onDeleted }: { app: AppPage; onClose: () => void; onDeleted: () => void }) {
   const remove = useDeleteApp();
+  const users = useAppUsers(app.card.knowledgeOnly ? app.card.id : null);
   const accounts = (app.accounts ?? []).filter((a) => a.kind === 'team').map((a) => a.account ?? a.name);
   const [refused, setRefused] = React.useState<string | null>(null);
   return (
@@ -202,11 +205,12 @@ function DeleteAppDialog({ app, onClose, onDeleted }: { app: AppPage; onClose: (
       open
       onOpenChange={(o) => !o && onClose()}
       title={`Delete ${app.card.name}?`}
-      consequence={`${app.card.name} leaves this team with ${plural(accounts.length, 'account')} and their secrets. ${app.card.knowledgeOnly ? NO_LONGER_UPDATED : `Agents and workflows using its ${toolsWords(app.card)} stop.`}`}
+      consequence={`${app.card.name} leaves this team with ${plural(accounts.length, 'account')} and their secrets. ${app.card.knowledgeOnly ? loadingStops(users.data?.workflows) : `Agents and workflows using its ${toolsWords(app.card)} stop.`}`}
       details={[
         { label: 'Accounts', value: accounts.join(', ') || 'None' },
         { label: 'Tools', value: toolsWords(app.card) },
       ]}
+      confirmDisabled={app.card.knowledgeOnly && !users.isSuccess}
       runsNow
       note={refused ?? undefined}
       confirmLabel="Delete app"
@@ -221,7 +225,10 @@ function DeleteAppDialog({ app, onClose, onDeleted }: { app: AppPage; onClose: (
           (e: unknown) => setRefused(e instanceof Error ? e.message : String(e)),
         )
       }
-    />
+    >
+      {app.card.knowledgeOnly && users.isPending && <Skeleton className="h-10 w-full" />}
+      {app.card.knowledgeOnly && users.isError && <QueryError what={`what uses ${app.card.name}`} error={users.error} onRetry={() => users.refetch()} retrying={users.isFetching} />}
+    </ConfirmActionDialog>
   );
 }
 
@@ -290,7 +297,7 @@ function TurnOffDialog({ card, onClose }: { card: AppPage['card']; onClose: () =
       onOpenChange={(o) => !o && onClose()}
       size="sm"
       title={`Turn off ${name}?`}
-      description={card.knowledgeOnly ? NO_LONGER_UPDATED : 'These use its tools and stop working until it is turned on again.'}
+      description={card.knowledgeOnly ? loadingStops(users.data?.workflows) : 'These use its tools and stop working until it is turned on again.'}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
@@ -334,7 +341,7 @@ function TurnOffDialog({ card, onClose }: { card: AppPage['card']; onClose: () =
           </Rows>
         ) : (
           <p className="text-sm text-muted-foreground" data-testid="app-off-none">
-            {card.knowledgeOnly ? 'No agent or workflow is affected.' : 'No agent or workflow uses its tools.'}
+            {card.knowledgeOnly ? 'No workflow uses it.' : 'No agent or workflow uses its tools.'}
           </p>
         )}
       </div>
