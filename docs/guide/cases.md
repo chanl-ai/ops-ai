@@ -62,7 +62,7 @@ A case holds everything a colleague needs to pick the work up.
 
 | Action | Who | Where |
 |---|---|---|
-| Assign to yourself or someone else | People who may edit the team's cases | The case's header, or the Cases list |
+| Assign to yourself | People who may edit the team's cases | The case's header, or the Cases list |
 | Change status, priority or deadlines | The same. Closing or reopening needs the Cases manage permission and is always a person, never a run | The case's header |
 | Add a note | The same | The case, or `opsai cases note` |
 | Open a case | A workflow's **Open case** step, or another system through the API | Workflows, or the HTTP API |

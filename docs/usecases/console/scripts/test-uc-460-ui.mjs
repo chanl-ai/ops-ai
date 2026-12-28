@@ -171,19 +171,34 @@ await withUiStack(
         check('4 Priya’s option step shows each option with Decide named after the choice, and decides', label === optionName && label !== firstLabel && !!ended, { firstLabel, label, optionName, status: ended?.status });
       });
 
-      await step('5 reassigning Tom gives the task to someone else', async () => {
+      await step('5 no Reassign is offered', async () => {
         await page.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(ids.tom)}`, { waitUntil: 'domcontentloaded' });
-        // Reassign sits under More, offered because the server says Maya may reassign it.
         await page.getByTestId('task-more').click();
-        await page.getByTestId('reassign').click();
-        const to = page.locator('[data-testid^=reassign-to-]').first();
-        const who = (await to.innerText()).trim();
-        await to.click();
-        const r = await until(async () => {
-          const got = await json(await fetch(`${agents}/reviews/${encodeURIComponent(ids.tom)}`, { headers: maya }));
-          return got?.assignee === who ? got : null;
-        }, 120_000);
-        check('5 reassigning Tom gives the task to someone else', !!r, { who, assignee: r?.assignee });
+        await page.getByTestId('open-case').waitFor();
+        const items = (await page.getByRole('menuitem').allInnerTexts()).map((t) => t.trim());
+        await shot('more-menu');
+        await page.keyboard.press('Escape');
+        check('5 no Reassign is offered', items.includes('Assign to me') && !items.some((t) => /^(Assign to…|Reassign)/.test(t)), { items });
+        // A write approval has no case and no Return, so once it is Maya's nothing is left for the menu to hold.
+        const opened = await fetch(`${agents}/v1/tasks`, { method: 'POST', headers: james, body: JSON.stringify({ type: 'write_approval', params: { title: 'Hold CHQ-2219 for the levy notice', call: { tool: 'place_hold', input: { account_id: 'CHQ-2219', amount: 3250, currency: 'EUR', reason: 'NS-1' } } } }) });
+        const held = await json(opened);
+        if (opened.status !== 201) throw new Error(`setup: the write approval answered ${opened.status} ${JSON.stringify(held).slice(0, 300)}`);
+        const mine = await until(async () => {
+          const got = await json(await fetch(`${agents}/reviews/${encodeURIComponent(held.id)}`, { headers: maya }));
+          return got?.status === 'pending' ? got : null;
+        }, 60_000);
+        const taken = await json(await fetch(`${agents}/reviews/assign`, { method: 'POST', headers: maya, body: JSON.stringify({ ids: [mine.id] }) }));
+        await page.goto(`${consoleUrl}/work/tasks?review=${encodeURIComponent(mine.id)}`, { waitUntil: 'domcontentloaded' });
+        // The task's own decision is drawn before the menu is counted: it hands the menu its Return.
+        const assigned = await page.getByTestId('decision-panel').getByText(/^Assigned to /).waitFor({ timeout: 60_000 }).then(() => 1, () => 0);
+        await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => undefined);
+        const decides = await page.getByTestId('decision-panel').getByTestId('decide').count();
+        const menus = await page.getByTestId('task-more').count();
+        await shot('no-more-menu');
+        check('5 a task whose menu would be empty shows no menu', taken?.updated?.includes(mine.id) && assigned === 1 && decides === 1 && menus === 0, { updated: taken?.updated, assigned, decides, menus });
+        // Declined, so the steps below find the queue as step 4 left it.
+        const declined = await fetch(`${agents}/reviews/${encodeURIComponent(mine.id)}/decision`, { method: 'POST', headers: maya, body: JSON.stringify({ decision: 'rejected', reason: 'uc-460 is done with it' }) });
+        if (declined.status !== 200) throw new Error(`setup: declining the write approval answered ${declined.status} ${(await declined.text()).slice(0, 300)}`);
       });
 
       await step('6 the old task address and a decided task open here', async () => {

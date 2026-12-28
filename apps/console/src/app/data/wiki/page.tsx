@@ -8,6 +8,7 @@ import { toast } from 'sonner';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { PageLayout } from '@/components/page-layout';
+import { FlagGate } from '@/components/shared/flag-gate';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { countLabel, SavedViewTabs } from '@/components/shared/saved-view-tabs';
@@ -17,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { useVerifyWikiPage, useWikiCollections, useWikiPage, useWikiPages } from '@/hooks/wiki-queries';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { count, relativeTime } from '@/lib/format';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import type { WikiFilters, WikiPage, WikiView } from '@/lib/types/wiki';
 import { serverPagination } from '@/components/shared/server-pagination';
 
@@ -52,7 +54,7 @@ const columns: ColumnDef<Row>[] = [
 ];
 
 /** The Wiki: every page and document agents read, with where it came from, its version and whether a person verified it. */
-export default function WikiPage() {
+function WikiPages() {
   const [view, setView] = React.useState<WikiView>('all');
   const list = useListParams<WikiFilters>('title');
   const query = useWikiPages({ ...list.params, view });
@@ -138,5 +140,14 @@ export default function WikiPage() {
         }
       />
     </PageLayout>
+  );
+}
+
+// Still drawn from sample data, so offered only while the install turns the sample_settings flag on.
+export default function WikiPage() {
+  return (
+    <FlagGate flag={SAMPLE_SETTINGS}>
+      <WikiPages />
+    </FlagGate>
   );
 }
