@@ -15,6 +15,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ops_agents.api.agent_registry import registry
 from ops_agents.api.engine_lifecycle import definitions
 from ops_agents.store.tenancy import tenant_scope
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
@@ -348,6 +349,24 @@ async def test_a_request_of_another_team_is_not_found_like_an_id_no_request_has(
     # Someone of the owning team opens the request, so they are told what they lack.
     assert (await answer(theirs, VIEWER_A))[0] == 403
     await still_waiting(c, wid, theirs)
+
+
+async def test_a_stored_tool_access_request_of_another_team_is_not_found(reviewed: tuple[AsyncClient, Any]) -> None:
+    c, rt = reviewed
+    with tenant_scope("local"):
+        stored = await registry(rt).open_request(
+            "tool_access",
+            f"grant_{uuid4().hex[:8]}",
+            1,
+            note="",
+            by="alf",
+            body={"deciderTeam": "team_a"},
+            approved=False,
+        )
+    not_their_review(await decide(c, stored.id, "approved", ADMIN_B))
+    # Its own team is told where it is decided.
+    mine = await decide(c, stored.id, "approved")
+    assert (mine.status_code, mine.json()["error"]["code"]) == (409, "decided_in_workflow"), mine.text
 
 
 async def test_another_teams_admin_cannot_approve_a_workflows_first_publish(
