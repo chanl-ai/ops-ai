@@ -1096,7 +1096,8 @@ async def chat_row(rt: Runtime, thread_id: str, me: Principal | None) -> StoredT
 
 
 async def update_meta(rt: Runtime, thread_id: str, **patch: Any) -> None:
-    await graph_store(rt).merge_meta(thread_id, patch, updated_at=now_iso())
+    # Locked: the whole meta is written back, so a key another request saves meanwhile would be lost.
+    await graph_store(rt).merge_meta(thread_id, patch, updated_at=now_iso(), lock=True)
 
 
 def summary(messages: Sequence[ChatMessage]) -> Json:

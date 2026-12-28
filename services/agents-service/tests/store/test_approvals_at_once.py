@@ -8,6 +8,7 @@ import os
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import suppress
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -17,6 +18,7 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
+from ops_agents.api.chat_threads import update_meta
 from ops_agents.store.graphs import TOOLS_ALLOWED, GraphStore
 from ops_agents.store.reviews import ReviewStore, review_approvals
 from ops_agents.store.tenancy import tenant_scope
@@ -104,8 +106,9 @@ async def test_one_person_approving_twice_counts_once(
     assert found.count(second) == (1 if distinct else 2)
 
 
-async def test_two_tools_allowed_at_the_same_moment_are_both_kept(
-    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("other", ["allow", "chat_write"])
+async def test_two_writes_of_a_threads_meta_at_the_same_moment_are_both_kept(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, other: str
 ) -> None:
     store, thread = GraphStore(engine), f"th_{uuid4().hex[:12]}"
     execute = AsyncConnection.execute
@@ -128,7 +131,16 @@ async def test_two_tools_allowed_at_the_same_moment_are_both_kept(
         with monkeypatch.context() as m:
             m.setattr(AsyncConnection, "execute", read_then_wait)
             now = "2026-01-01T00:00:01Z"
-            await asyncio.gather(*(store.allow_tool(thread, t, now=now) for t in ("open_record", "close_record")))
+            rt: Any = SimpleNamespace(graph_store=store)
+            second = (
+                store.allow_tool(thread, "close_record", now=now)
+                if other == "allow"
+                else update_meta(rt, thread, lastMessageAt=now)
+            )
+            await asyncio.gather(store.allow_tool(thread, "open_record", now=now), second)
         row = await store.thread_row(thread)
     assert row is not None
-    assert sorted(row.meta_object()[TOOLS_ALLOWED]) == ["close_record", "open_record"]  # pyright: ignore[reportArgumentType, reportUnknownArgumentType]
+    meta: Any = row.meta_object()
+    kept = ["close_record", "open_record"] if other == "allow" else ["open_record"]
+    assert sorted(meta[TOOLS_ALLOWED]) == kept, meta
+    assert other == "allow" or meta["lastMessageAt"] == now, meta
