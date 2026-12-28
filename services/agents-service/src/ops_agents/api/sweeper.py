@@ -98,7 +98,8 @@ async def recover(
     log.info("recovery_started", thread=thread_id, crashed_run=dead_run_id, run=run_id, owner=leases.owner)
     async for _ in execute(rt, row, graph, graph_input=graph_input, run_id=run_id, kind="recovery"):
         pass
-    if asked is None:  # A stopped turn, or one that waits on a stopped helper, does not go on by itself.
+    # A turn a person stopped has ended. A stopped helper has too, and the turn that asked it goes on with that.
+    if asked is None or cast(Json, row["meta"]).get("calledBy"):
         await carry_on(rt, thread_id)
     log.info("recovery_finished", thread=thread_id, run=run_id)
     return run_id

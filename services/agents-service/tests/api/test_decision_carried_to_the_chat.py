@@ -2,8 +2,9 @@
 reviews, Overview, the review itself, the chat's card or Activity do not load or say something else than was decided,
 also for a decision kept in the short form that names only the helper's thread; the same decision again records or
 sends it twice, or a different one passes, or it lets the chat go on while its helper still works; a chat whose helper
-ended while its own turn was cut off waits for ever, also when the helper waited more than once, or goes on though it
-was stopped; and two people who decide at once leave two decisions. On PostgreSQL and SQL Server."""
+ended while its own turn was cut off waits for ever, also when the helper waited more than once or was stopped, or
+goes on though it was stopped itself; and two people who decide at once leave two decisions. On PostgreSQL and SQL
+Server."""
 
 from __future__ import annotations
 
@@ -159,7 +160,14 @@ async def test_a_decided_helpers_change_shows_as_decided_everywhere(
 
 
 @pytest.mark.parametrize(
-    "cut", ["as the helper goes on", "once the helper has ended", "as the chat goes on", "as a stopped chat goes on"]
+    "cut",
+    [
+        "as the helper goes on",
+        "as a stopped helper goes on",
+        "once the helper has ended",
+        "as the chat goes on",
+        "as a stopped chat goes on",
+    ],
 )
 async def test_a_chat_cut_off_after_its_helpers_decision_goes_on(
     office: Office,
@@ -191,7 +199,7 @@ async def test_a_chat_cut_off_after_its_helpers_decision_goes_on(
         thread = await _asked(c)
         [helper] = await children(app, thread)
         with monkeypatch.context() as dying:
-            if cut == "as the helper goes on":
+            if cut in ("as the helper goes on", "as a stopped helper goes on"):
                 dying.setattr(hitl_facade, "execute", dies_midway)
             elif cut != "once the helper has ended":
                 dying.setattr(ReviewStore, "record_decision", dies_after_the_copy)
@@ -216,6 +224,8 @@ async def test_a_chat_cut_off_after_its_helpers_decision_goes_on(
                 assert (await _card(c, thread))["state"] == "approved"
                 await say(c, thread, "Thank you.", ADMIN)
                 return
+            if cut == "as a stopped helper goes on":
+                await request_stop(graph_store(app.state.runtime), helper.id, dead, "priya")
             await sweep_once(app.state.runtime)
         else:
             # No run was cut off, so nothing takes the chat up by itself: it still asks, and the same answer moves it.
