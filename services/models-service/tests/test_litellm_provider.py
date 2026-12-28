@@ -350,25 +350,31 @@ async def test_a_model_the_provider_does_not_have_is_told_apart_from_a_request_i
 
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize(
-    ("held", "named"),
+    ("field", "held", "named"),
     [
-        ({"top_k": 5, "model": "gpt-other", "max_tokens": 90000}, "max_tokens, model, top_k"),
-        ({}, "extra_body"),
-        ("top_k=5", "extra_body"),
-        (None, "extra_body"),
+        ("extra_body", {"top_k": 5, "model": "gpt-other", "max_tokens": 90000}, "max_tokens, model, top_k"),
+        ("extra_body", {}, "extra_body"),
+        ("extra_body", "top_k=5", "extra_body"),
+        ("extra_body", None, "extra_body"),
+        ("extra_headers", {"X-Case-Desk": "zq-made-up"}, "extra_headers"),
+        ("extra_query", {"desk": "zq-made-up"}, "extra_query"),
+        ("timeout", 0.125, "timeout"),
     ],
 )
-async def test_a_request_that_carries_extra_body_is_refused_and_told_the_fields_it_held(
-    rig: Rig, held: object, named: str, stream: bool
+async def test_a_request_that_carries_an_argument_of_the_openai_client_is_refused_and_told_which(
+    rig: Rig, field: str, held: object, named: str, stream: bool
 ) -> None:
+    """`extra_body`, `extra_headers`, `extra_query` and `timeout` are arguments of the OpenAI client, which sends none
+    of them as a field of the request."""
     body = {"model": rig.alias, "stream": stream, "messages": [{"role": "user", "content": "Is case DSP-2210 open?"}]}
     sent = {"Authorization": f"Bearer {rig.secret}", "X-Tenant-Id": "local"}
-    r = await rig.models.client.post("/v1/models/chat/completions", json={**body, "extra_body": held}, headers=sent)
+    r = await rig.models.client.post("/v1/models/chat/completions", json={**body, field: held}, headers=sent)
     error = r.json()["error"]
     assert (r.status_code, error["code"], len(rig.upstream.hits)) == (400, "validation_failed", 0), r.text
     assert named in error["message"], error
     # The fields' names only, and nothing is held or logged for a call that was never opened.
     assert not {"gpt-other", "90000", "top_k=5"} & set(r.text.replace('"', " ").replace(",", " ").split()), r.text
+    assert "zq-made-up" not in r.text and "0.125" not in r.text, r.text
     assert await rows(rig.models, rig.key_id) == []
 
 
@@ -389,10 +395,14 @@ async def test_settings_an_openai_client_sends_as_extra_body_reach_the_provider(
         model=rig.alias,
         messages=[{"role": "user", "content": "Is case DSP-2210 open?"}],
         extra_body={"top_k": 5, "temperature": 0.2},
+        # Sent by the client as a header and as its own wait, never in the request's JSON.
+        extra_headers={"X-Step-Id": "step_1"},
+        timeout=30,
     )
     assert reply.choices[0].message.content
     arrived = rig.upstream.bodies[-1]
-    assert (arrived.get("top_k"), arrived.get("temperature"), "extra_body" in arrived) == (5, 0.2, False), arrived
+    assert (arrived.get("top_k"), arrived.get("temperature")) == (5, 0.2), arrived
+    assert not {"extra_body", "extra_headers", "timeout"} & set(arrived), arrived
 
 
 async def test_a_refused_key_is_not_retried_and_its_echo_never_leaves(
