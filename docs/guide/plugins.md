@@ -495,6 +495,15 @@ for an admin's approval under the account's new-hosts policy, as any new outside
 answer 409 `host_waiting`, and the schedule syncs it once the host is listed. The plugin SDK's test harness treats the
 source's hosts as listed.
 
+A tool that a knowledge source names and that takes the `source` input only loads knowledge, whether the input is
+required or not (`ops_plugin_sdk.knowledge.loads_knowledge`; no field in the manifest says so). It is made for a
+sync, a preview, a picker or a watched folder, and runs for those while the app is on. Nobody is offered it: not for an
+agent or the assistant, not in the workflow editor, not on the team's MCP address, and the app's page does not list or
+count it. A workflow step or an outside caller that names one still runs it, with the rights they have. An agent or a
+skill that names one can be saved, but the agent is not handed the tool. To let agents use the same system, give the
+plugin a tool that takes its own inputs: Salesforce's `list_articles` and `get_article`
+are named by a source, take no `source`, and stay tools for agents.
+
 A list item may carry `content` and `mime` when listing had to read it anyway (a crawl following links); kb-service then
 does not fetch it again. A listed item with `skipped: "<reason>"` is not taken in, and an indexed copy leaves search
 with the reason in the run's log. An item skipped for its size also carries `skipped_code: "TOO_LARGE"`: a watched
