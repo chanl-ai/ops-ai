@@ -181,14 +181,16 @@ async def test_the_roles_grid_decides_member_changes_not_the_member_row(platform
 
 async def test_invite_creates_invited_members_and_skips_existing_ones(platform: Platform) -> None:
     admin, h = await as_admin(platform)
-    body = {"emails": ["new.one@bank.test", "New.Two@bank.test", admin.email], "role": "approver"}
+    body = {"emails": ["zoe@bank.test", admin.email, "Al@bank.test"], "role": "approver"}
     r = await platform.public.post("/v1/settings/members/invite", headers=h, json=body)
     assert r.status_code == 200, r.text
     result = r.json()["data"]
-    assert len(result["updated"]) == 2 and [s["reason"] for s in result["skipped"]] == ["already_member"]
-    assert sorted(i["email"] for i in result["invites"]) == ["new.one@bank.test", "new.two@bank.test"]
+    assert [(s["email"], s["reason"]) for s in result["skipped"]] == [(admin.email, "already_member")]
+    # In the order asked, whatever order the rows were locked in.
+    assert [i["email"] for i in result["invites"]] == ["zoe@bank.test", "al@bank.test"]
+    assert [i["memberId"] for i in result["invites"]] == result["updated"]
     invited = await member_rows(platform, h, status="invited")
-    assert sorted(m["email"] for m in invited) == ["new.one@bank.test", "new.two@bank.test"]
+    assert sorted(m["email"] for m in invited) == ["al@bank.test", "zoe@bank.test"]
     assert all(m["role"] == "approver" for m in invited)
 
 

@@ -4306,6 +4306,7 @@
       },
       "InviteBulkOut": {
         "additionalProperties": false,
+        "description": "Each list in the order the emails were sent.",
         "properties": {
           "invites": {
             "items": {
@@ -4316,7 +4317,7 @@
           },
           "skipped": {
             "items": {
-              "$ref": "#/components/schemas/Skip"
+              "$ref": "#/components/schemas/InviteSkip"
             },
             "title": "Skipped",
             "type": "array"
@@ -4471,6 +4472,30 @@
           "state"
         ],
         "title": "InvitePreview",
+        "type": "object"
+      },
+      "InviteSkip": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "reason",
+          "email"
+        ],
+        "title": "InviteSkip",
         "type": "object"
       },
       "JitOut": {

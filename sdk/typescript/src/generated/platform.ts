@@ -4223,12 +4223,15 @@ export interface components {
             /** Version */
             version: string | null;
         };
-        /** InviteBulkOut */
+        /**
+         * InviteBulkOut
+         * @description Each list in the order the emails were sent.
+         */
         InviteBulkOut: {
             /** Invites */
             invites: components["schemas"]["InviteLink"][];
             /** Skipped */
-            skipped: components["schemas"]["Skip"][];
+            skipped: components["schemas"]["InviteSkip"][];
             /** Updated */
             updated: string[];
         };
@@ -4284,6 +4287,15 @@ export interface components {
             teamId: string;
             /** Token */
             token: string;
+        };
+        /** InviteSkip */
+        InviteSkip: {
+            /** Email */
+            email: string;
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
         };
         /** JitOut */
         JitOut: {

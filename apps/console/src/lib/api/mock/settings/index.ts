@@ -113,7 +113,8 @@ export function createSettingsMock({ log, me }: { log: AuditLog; me: string }): 
             members.unshift({ ...invited, inviteToken: token });
             log({ action: 'invited', target: { type: 'member', name: e, href: '/settings/members' }, summary: `Invited to ${t.name} as ${ROLE_LABEL[input.role]}`, diff: [{ field: 'Role', after: ROLE_LABEL[input.role] }] });
           });
-          return { ...res, invites: links };
+          // The sample data skips by the email asked for.
+          return { ...res, skipped: res.skipped.map((s) => ({ ...s, email: s.id.trim().toLowerCase() })), invites: links };
         }),
       // The current team's active people, searched like the service does; an id is an email.
       options: ({ search, ids }) =>

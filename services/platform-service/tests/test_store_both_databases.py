@@ -2,8 +2,8 @@
 address, count five and lock once (F3). The address count runs in install scope with no tenant, and both are an
 insert of the row at zero then one counting UPDATE, which each database must keep exact under concurrency. And
 `/v1/me`'s reads (outer joins, an embedded owner read, a null-ordered team list) answering the same on each. And an
-invite renewed while its link is opened, which each database must settle one way: the member row's lock and the hash
-the accept names decide it."""
+invite renewed, or its role changed, while its link is opened, which each database must settle one way: the member
+row's lock and what the accept names decide it."""
 
 from __future__ import annotations
 
@@ -37,8 +37,9 @@ from ops_platform.store.tenancy import SIGNIN_LOCKOUT, TenantDb
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
+from ops_store.testing import lock_awaited
 
-from .conftest import Platform, seed_tx
+from .conftest import Person, Platform, seed_tx
 from .test_members import accept, as_admin, invite_one, member_rows, renew, team_of
 
 WINDOW, UNTIL = "2000-01-01T00:00:00.000Z", "2999-01-01T00:00:00.000Z"
@@ -315,10 +316,75 @@ async def test_a_renewal_while_the_person_accepts_leaves_them_a_member(
     joining = asyncio.create_task(accept(platform, token))
     await asyncio.wait_for(accepting.wait(), 10)
     renewing = asyncio.create_task(renew(platform, h, "midway@bank.test"))
-    await asyncio.wait({renewing}, timeout=0.5)
+    await lock_awaited(platform.engine, "members", by=renewing)
     go.set()
     joined, r = await joining, await renewing
     assert joined.status_code == 200, joined.text
     assert [s["reason"] for s in r.json()["data"]["skipped"]] == ["already_member"], r.text
     [row] = [m for m in await member_rows(platform, h) if m["email"] == "midway@bank.test"]
     assert row["status"] == "active", row
+
+
+async def member_id_of(platform: Platform, h: dict[str, str], email: str) -> str:
+    return next(m["id"] for m in await member_rows(platform, h) if m["email"] == email)
+
+
+async def rights_of(platform: Platform, admin: Person, email: str) -> list[str]:
+    """The roles the person's rights come from in the admin's team, which the members list does not show."""
+    async with seed_tx(platform.engine, admin.tenant_id) as c:
+        person = sa.select(users.c.id).where(users.c.email == email).scalar_subquery()
+        given = sa.select(role_assignments.c.role_id).where(
+            role_assignments.c.subject_id == person, role_assignments.c.team_id == team_of(admin)
+        )
+        return [str(r).rsplit(":", 1)[-1] for r in (await c.execute(given)).scalars()]
+
+
+async def test_a_role_changed_while_the_link_is_opened_is_the_role_the_person_joins_with(
+    platform: Platform, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, h = await as_admin(platform)
+    email = "changed@bank.test"
+    token = await invite_one(platform, h, email, role="admin")
+    body = {"ids": [await member_id_of(platform, h, email)], "role": "viewer"}
+    real = TeamStore.accept
+
+    async def changed_first(self: TeamStore, *args: Any, **kwargs: Any) -> str | None:
+        # The invite was read with its first role; the admin's change lands before the accept writes.
+        changed = await platform.public.post("/v1/settings/members/role", headers=h, json=body)
+        assert changed.json()["data"]["updated"] == body["ids"], changed.text
+        return await real(self, *args, **kwargs)
+
+    monkeypatch.setattr(TeamStore, "accept", changed_first)
+    joined = await accept(platform, token)
+    assert joined.status_code == 200, joined.text
+    [row] = [m for m in await member_rows(platform, h) if m["email"] == email]
+    assert (row["status"], row["role"]) == ("active", "viewer"), row
+    assert await rights_of(platform, admin, email) == ["viewer"]
+
+
+@pytest.mark.parametrize(("route", "left"), [("role", ["viewer"]), ("delete", [])])
+async def test_a_role_change_or_removal_while_the_person_accepts_applies_to_the_member_they_become(
+    platform: Platform, monkeypatch: pytest.MonkeyPatch, route: str, left: list[str]
+) -> None:
+    admin, h = await as_admin(platform)
+    email = f"meanwhile.{route}@bank.test"
+    token = await invite_one(platform, h, email, role="admin")
+    body = {"ids": [await member_id_of(platform, h, email)]} | ({"role": "viewer"} if route == "role" else {})
+    accepting, go = asyncio.Event(), asyncio.Event()
+
+    async def held(*args: Any, **kwargs: Any) -> None:
+        if not accepting.is_set():
+            accepting.set()
+            await go.wait()
+        await mirror_membership(*args, **kwargs)
+
+    monkeypatch.setattr("ops_platform.store.members.mirror_membership", held)
+    joining = asyncio.create_task(accept(platform, token))
+    await asyncio.wait_for(accepting.wait(), 10)
+    changing = asyncio.create_task(platform.public.post(f"/v1/settings/members/{route}", headers=h, json=body))
+    await lock_awaited(platform.engine, "members", by=changing)
+    go.set()
+    await joining
+    changed = await changing
+    assert changed.json()["data"]["updated"] == body["ids"], changed.text
+    assert await rights_of(platform, admin, email) == left

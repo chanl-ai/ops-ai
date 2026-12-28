@@ -382,7 +382,15 @@ class InviteLink(Out):
     token: str
 
 
-class InviteBulkOut(BulkOut):
+class InviteSkip(Skip):
+    email: str
+
+
+class InviteBulkOut(Out):
+    """Each list in the order the emails were sent."""
+
+    updated: list[str]
+    skipped: list[InviteSkip]
     invites: list[InviteLink]
 
 

@@ -93,8 +93,8 @@ class Bulk:
     updated: list[str] = field(default_factory=list[str])
     skipped: list[dict[str, str]] = field(default_factory=list[dict[str, str]])
 
-    def skip(self, member_id: str, reason: str) -> None:
-        self.skipped.append({"id": member_id, "reason": reason})
+    def skip(self, member_id: str, reason: str, **more: str) -> None:
+        self.skipped.append({"id": member_id, "reason": reason, **more})
 
 
 @dataclass(frozen=True)
@@ -410,9 +410,9 @@ class TeamStore(TenantDb):
         self, actor: Actor, *, invites: dict[str, str], role: str, expires_at: str, at: str, renew: bool = False
     ) -> tuple[Bulk, list[dict[str, str]]]:
         """`invites` maps each lower-cased email to its token hash. Returns the bulk result and, per invite made, its
-        member id and email; the caller pairs those with the plain tokens it kept. An active member is skipped. A
-        person whose invite is pending or expired is skipped too, or with `renew` gets this one in its place: the new
-        role, token and expiry, so the link before it stops working."""
+        member id and email, each in the order asked; the caller pairs those with the plain tokens it kept. An active
+        member is skipped. A person whose invite is pending or expired is skipped too, or with `renew` gets this one
+        in its place: the new role, token and expiry, so the link before it stops working."""
         bulk, made = Bulk(), list[dict[str, str]]()
         async with self.tenant_tx(actor.tenant_id) as c:
             status = (await c.execute(sa.select(teams.c.status).where(teams.c.id == actor.team_id))).scalar()
@@ -426,11 +426,11 @@ class TeamStore(TenantDb):
                 )
                 existing = (await c.execute(locked(known, members))).first()
                 if existing is not None and existing[1] == "active":
-                    bulk.skip(existing[0], "already_member")
+                    bulk.skip(existing[0], "already_member", email=email)
                     continue
                 renewed = existing is not None and existing[1] == "invited"
                 if existing is not None and renewed and not renew:
-                    bulk.skip(existing[0], "already_invited")
+                    bulk.skip(existing[0], "already_invited", email=email)
                     continue
                 values = {
                     "role": role,
@@ -457,8 +457,11 @@ class TeamStore(TenantDb):
                     await c.execute(members.update().where(members.c.id == member_id).values(created_at=at, **values))
                 detail: dict[str, JsonValue] = {"email": email, "role": role}
                 await _audit(c, actor, "member.invite", member_id, detail | ({"renewed": True} if renewed else {}))
-                bulk.updated.append(member_id)
                 made.append({"memberId": member_id, "email": email})
+        place = {email: i for i, email in enumerate(invites)}
+        made.sort(key=lambda m: place[m["email"]])
+        bulk.skipped.sort(key=lambda s: place[s["email"]])
+        bulk.updated = [m["memberId"] for m in made]
         return bulk, made
 
     async def reinvite(
@@ -660,18 +663,30 @@ async def accept_invite_on(
     via: str | None = None,
 ) -> bool:
     """The one place a pending invite becomes a membership: the member row turns active for `actor.user_id` with the
-    invite's role, the role is mirrored and the accept audited, on the caller's transaction. `token_hash` is the hash
-    of the link that was opened, and `via` names the sign-in provider when an SSO sign-in accepted it. False when the
-    invite was accepted, withdrawn or renewed meanwhile."""
-    done = await c.execute(
-        members.update()
-        .where(members.c.id == member_id, members.c.status == "invited", members.c.invite_token_hash == token_hash)
-        # An active row keeps its token hash, so a used link still reads as accepted; a null expiry is what says no
-        # invite is pending on it (`reinvite` sets one again).
-        .values(status="active", user_id=actor.user_id, invite_expires_at=None, updated_at=at)
+    invite's role, the role is mirrored and the accept audited, on the caller's transaction. `role` is the one the
+    caller read; when an admin changed it since, the person gets the one the invite holds now. `token_hash` is the
+    hash of the link that was opened, and `via` names the sign-in provider when an SSO sign-in accepted it. False when
+    the invite was accepted, withdrawn or renewed meanwhile."""
+    pending = sa.and_(
+        members.c.id == member_id, members.c.status == "invited", members.c.invite_token_hash == token_hash
     )
-    if done.rowcount != 1:
-        return False
+
+    async def joined_as(role: str) -> bool:
+        done = await c.execute(
+            members.update()
+            .where(pending, members.c.role == role)
+            # An active row keeps its token hash, so a used link still reads as accepted; a null expiry is what says
+            # no invite is pending on it (`reinvite` sets one again).
+            .values(status="active", user_id=actor.user_id, invite_expires_at=None, updated_at=at)
+        )
+        return done.rowcount == 1
+
+    if not await joined_as(role):
+        # Locked, so the role read here is the one the write below finds.
+        now = (await c.execute(locked(sa.select(members.c.role).where(pending), members))).scalar()
+        if now is None or not await joined_as(str(now)):
+            return False
+        role = str(now)
     await mirror_membership(
         c,
         tenant_id=actor.tenant_id,
@@ -687,16 +702,18 @@ async def accept_invite_on(
 
 
 async def use_link_invite_on(
-    c: AsyncConnection, actor: Actor, member_id: str, email: str, *, at: str, via: str
+    c: AsyncConnection, actor: Actor, member_id: str, email: str, *, token_hash: str, at: str, via: str
 ) -> bool:
     """A link invite (`TeamStore.reinvite`) used once, on the person's own active membership: its expiry is cleared so
-    it cannot be used again, and no role or membership changes. False when it is not pending for `actor.user_id`."""
+    it cannot be used again, and no role or membership changes. `token_hash` is the hash of the link that was opened.
+    False when that link is not the one pending for `actor.user_id`."""
     done = await c.execute(
         members.update()
         .where(
             members.c.id == member_id,
             members.c.status == "active",
             members.c.user_id == actor.user_id,
+            members.c.invite_token_hash == token_hash,
             members.c.invite_expires_at > at,
         )
         .values(invite_expires_at=None, updated_at=at)
@@ -764,10 +781,11 @@ async def _lock_admins(c: AsyncConnection, team_id: str) -> set[str]:
 
 
 async def _member(c: AsyncConnection, team_id: str, member_id: str) -> _MemberState | None:
+    """The member to change, their row locked, so one who accepts at this moment is read as the member they become."""
     q = sa.select(members.c.role, members.c.status, members.c.user_id, members.c.email).where(
         members.c.id == member_id, members.c.team_id == team_id, members.c.status != "removed"
     )
-    return await one(c, q, _MemberState)
+    return await one(c, locked(q, members), _MemberState)
 
 
 async def _audit(

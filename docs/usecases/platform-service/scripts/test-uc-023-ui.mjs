@@ -116,7 +116,7 @@ await withUiStack(
         link = await priya.getByRole('textbox', { name: `Invitation link for ${NEWCOMER}` }).inputValue();
         await priya.getByRole('button', { name: 'Done' }).click();
         const old = await fetch(`${platform}/v1/invites/${first.split('/').pop()}`);
-        check('2c inviting again shows a fresh link, says so first, and ends the first link', link !== first && /fresh link/.test(said) && old.status === 404, { same: link === first, old: old.status });
+        check('2c inviting again shows a fresh link, says first that it has the role chosen now, and ends the first link', link !== first && /fresh link with the role you choose now/.test(said) && old.status === 404, { same: link === first, old: old.status });
       });
 
       // 3. The link in a fresh browser names Priya, the team and the role, asks only for a name, and signs the person in.

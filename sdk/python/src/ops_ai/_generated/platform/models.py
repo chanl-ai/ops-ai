@@ -469,6 +469,12 @@ class InvitePreview(TypedDict, closed=True):
     token: str
 
 
+class InviteSkip(TypedDict, closed=True):
+    email: str
+    id: str
+    reason: str
+
+
 class JitOut(TypedDict, closed=True):
     role: str
     team: str | None
@@ -1636,7 +1642,7 @@ class InventoryEntry(TypedDict, closed=True):
 
 class InviteBulkOut(TypedDict, closed=True):
     invites: list[InviteLink]
-    skipped: list[Skip]
+    skipped: list[InviteSkip]
     updated: list[str]
 
 

@@ -993,7 +993,9 @@ class SignInStore(TenantDb):
                 invite is None
                 or actor is None
                 or invite.user_id != user_id
-                or not await use_link_invite_on(c, actor, invite.member_id, email, at=at, via=p.id)
+                or not await use_link_invite_on(
+                    c, actor, invite.member_id, email, token_hash=invite.token_hash, at=at, via=p.id
+                )
             ):
                 raise LinkRequired
         elif invite is not None and invite.user_id is None and vouched:
