@@ -100,7 +100,7 @@ export default function HumanTasksPage() {
   const { data: lookups } = useLookups();
   const assign = useAssignReviews();
 
-  // After a decision, a reassign or a decision someone made first, the next task in the same case opens, then the next
+  // After a decision, or one someone made first, the next task in the same case opens, then the next
   // case, as the service orders them.
   const moveOn = React.useCallback(() => go({ review: place.data?.next ?? null }), [go, place.data?.next]);
   const decider = useReviewDecider({
@@ -110,18 +110,6 @@ export default function HumanTasksPage() {
     onDone: moveOn,
     action: (r) => (r.caseId ? { label: 'Open case', onClick: () => router.push(`/work/cases/${r.caseId}`) } : undefined),
   });
-  const reassign = async (to: string) => {
-    if (!active) return;
-    try {
-      await assign.mutateAsync({ ids: [active.id], assignee: to });
-    } catch (e) {
-      toast.error('Couldn’t reassign the task', { description: (e as Error).message });
-      return;
-    }
-    toast.success(`Reassigned to ${to}`, { description: `${active.title} is in ${to}’s Assigned to me.` });
-    moveOn();
-  };
-
   const assignToMe = async () => {
     if (!active) return;
     try {
@@ -185,9 +173,7 @@ export default function HumanTasksPage() {
             decider={decider}
             me={me}
             owners={lookups?.owners ?? []}
-            reviewers={(lookups?.reviewers ?? []).filter((p) => p !== active.assignee)}
             platformTeam={team?.scope === 'all'}
-            onReassign={(to) => void reassign(to)}
             onAssignToMe={() => void assignToMe()}
             place={place.data ? { ...place.data, onGo: (id) => go({ review: id }) } : undefined}
             className={cn(twoPanes && pane !== 'decide' ? 'hidden' : 'flex', '2xl:flex')}

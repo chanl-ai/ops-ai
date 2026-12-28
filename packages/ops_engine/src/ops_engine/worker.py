@@ -31,7 +31,7 @@ from ops_contracts.errors import CODES, ModelUsed, RunError, code_of, run_error
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_store import background
-from ops_store.retry import jittered
+from ops_store.retry import jittered, try_again
 
 from .compiler import (
     CHANNEL,
@@ -429,7 +429,11 @@ class Worker:
         except* Exception as group_failed:
             e = group_failed.exceptions[0]
             log.error("engine_turn_failed", work=work.id, thread=work.run_id, error=type(e).__name__)
-            ended = technical(e)
+            if try_again(e):
+                # Another save went first, before the turn went on or as it was recorded: taken again, until its limit.
+                again = pass_wait(work.attempts, None)
+            else:
+                ended = technical(e)
         if ended == "late":
             await self._end_turn(work)
         elif ended is not None:

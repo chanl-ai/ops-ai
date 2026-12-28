@@ -431,8 +431,24 @@ def error_body(status: int, code: str, message: str, *, row: Code | None = None)
     return {"success": False, "error": error}
 
 
+# How a package turns an error of its own into the answer a request gets, beside the ApiErrors a handler takes
+# (ops_store: a save that waited too long for another). None for an error it does not know.
+REFUSALS: set[Callable[[BaseException], ApiError | None]] = set()
+
+
+def _unhandled(e: Exception) -> JSONResponse:
+    """The answer for an exception no handler took: a refusal some package knows, else the 500 envelope, logged."""
+    for known in REFUSALS:
+        if (said := known(e)) is not None:
+            log.warning("request_refused", code=said.code, error=type(e).__name__)
+            return JSONResponse(error_body(said.status, said.code, said.message, row=said.row), said.status)
+    # Not always inside an except block, so the exception is passed, not read from sys.exc_info().
+    log.error("unhandled_error", error=type(e).__name__, exc_info=e)
+    return JSONResponse(error_body(500, "internal", "Something went wrong on the server."), status_code=500)
+
+
 class _UnhandledAsEnvelope:
-    """Turns an exception no handler took into the 500 envelope, innermost of the user middleware. Starlette runs the
+    """Answers an exception no handler took (`_unhandled`), innermost of the user middleware. Starlette runs the
     `Exception` handler in ServerErrorMiddleware, outside every user middleware, so its response would skip CORS and the
     browser would report a CORS failure instead of the 500. A response already started is left to fail as it is."""
 
@@ -456,9 +472,7 @@ class _UnhandledAsEnvelope:
         except Exception as e:
             if started:
                 raise
-            log.exception("unhandled_error", error=type(e).__name__)
-            response = JSONResponse(error_body(500, "internal", "Something went wrong on the server."), status_code=500)
-            await response(scope, receive, send)
+            await _unhandled(e)(scope, receive, send)
 
 
 def install_error_handlers(app: FastAPI) -> None:
@@ -502,6 +516,4 @@ def install_error_handlers(app: FastAPI) -> None:
     # Still needed for an exception raised in a user middleware outside _UnhandledAsEnvelope.
     @app.exception_handler(Exception)
     async def unexpected(_: Request, e: Exception) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        # An exception handler is not an except block, so the exception is passed, not read from sys.exc_info().
-        log.error("unhandled_error", error=type(e).__name__, exc_info=e)
-        return JSONResponse(error_body(500, "internal", "Something went wrong on the server."), status_code=500)
+        return _unhandled(e)

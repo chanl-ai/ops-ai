@@ -26,6 +26,7 @@ from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import an_object, entries, json_list, json_object
 from ops_store.documents import stored
+from ops_store.retry import try_again
 
 from ..store.cases import CaseNotFound, CaseStore
 from ..store.engine import AsyncConnection, DatabaseError, EngineTransactions
@@ -1259,6 +1260,8 @@ async def read_rows(rt: Runtime) -> RowReads | None:
     try:
         runs = await team_runs(rt)
     except DatabaseError as e:  # A database not yet migrated to the runner's tables lists v1 reviews alone.
+        if try_again(e):
+            raise
         log.warning("engine_reviews_unavailable", error=type(e).__name__)
         return None
     on_case = await CaseStore(rt.db).cases_of_runs([str(r["id"]) for r in runs])
@@ -1351,6 +1354,8 @@ async def all_places(rt: Runtime) -> list[dict[str, Any]]:
     try:
         runs = await team_runs(rt)
     except DatabaseError as e:
+        if try_again(e):
+            raise
         log.warning("engine_reviews_unavailable", error=type(e).__name__)
         return []
     decisions = await _runs(rt).resumes([str(r["id"]) for r in runs])
