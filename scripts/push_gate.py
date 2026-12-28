@@ -26,7 +26,7 @@ made only when a note or an approver has to be named). A `review-changes` whose 
 review's: the gate does not drop a verdict it cannot place.
 A branch with an open pull request created before GATE_FROM is exempt (OPS_GH names another gh program, tests only).
 A branch whose own commits (against the merge base with origin/develop) change only documents, or that only merges
-origin/develop, needs no card; agent guides (CLAUDE.md, TRAPS.md), skills, workflow prompts, use-case pages keep it.
+origin/develop, needs no card; guides (CLAUDE.md, TRAPS.md), skills, workflow prompts, use-case pages keep the check.
 Housekeeping, a diff inside .github/, scripts/, make/, Makefile and docs/ only, needs no card either, except the gate's
 own files, hooks, workflows, owner list, agent guides and use-case pages (LOCKED).
 With a card, a diff under SMALL_LINES changed lines that touches no console route or page, OpenAPI document, migration

@@ -47,7 +47,7 @@ function prose(text) {
   let fence = '';
   let item = false;
   for (const line of text.split('\n')) {
-    const mark = /^\s*(?:(```)[^`]*|(~~~).*)$/.exec(line);
+    const mark = /^\s*(?:(`{3,})[^`]*|(~{3,}).*)$/.exec(line);
     const kind = mark?.[1] ?? mark?.[2];
     if (kind && (!fence || fence === kind)) fence = fence ? '' : kind;
     else if (fence) continue;
@@ -106,7 +106,7 @@ function selfTest() {
     ['a trap section in a guide fails', folder(file([trap(1)]), `${guide}\n## Known traps\n`), 'a trap section'],
     ['a trap line in a guide fails', folder(file([trap(1)]), `${guide}\n## Gotchas\n\n${trap(2)}\n`), 'a trap line'],
     ['a trap line wrapped over two lines in a guide fails', folder(file([trap(1)]), `${guide}\n- A trigger\n  goes on => its fix\n`), 'a trap line'],
-    ['an arrow in a sentence, in backticks or in a code block passes', alone('# Guide\n\nA leads to => B.\n\n- Write `(a) => b` or `sdk((a) =>\n  b)`.\n\n```\n- a => b\n```\n'), ''],
+    ['an arrow in a sentence, in backticks or in a code block passes', alone('# Guide\n\nA leads to => B.\n\n- Write `(a) => b` or `sdk((a) =>\n  b)`.\n\n```\n- a => b\n```\n\n````md\n- a => b\n```\n- c => d\n````\n'), ''],
     ['a TRAPS.md its guide does not link fails', folder(file([trap(1)]), '# Guide\n\nSee `TRAPS.md` and [up](../TRAPS.md).\n'), 'does not link'],
     ['a TRAPS.md with no guide beside it fails', new Map([['x/TRAPS.md', file([trap(1)])]]), 'beside it'],
   ];
