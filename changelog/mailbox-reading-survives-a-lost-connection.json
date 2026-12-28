@@ -1,1 +1,1 @@
-{"date": "2026-12-28", "title": "Mailboxes keep reading after a lost connection", "description": "A dropped connection or a busy mail server no longer stops a mailbox. Only a refused sign-in does.", "tag": "fix"}
+{"date": "2026-12-28", "title": "Mailboxes keep reading after a lost connection", "description": "A dropped connection or a busy mail server no longer stops a mailbox. After a refused sign-in, it is tried again every 15 minutes.", "tag": "fix"}
