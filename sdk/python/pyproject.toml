@@ -10,7 +10,7 @@ dependencies = ["httpx>=0.27,<1", "pyyaml>=6", "typing-extensions>=4.12"]
 
 [project.optional-dependencies]
 # `opsai plugin validate|test` for operators who build or install plugins; a developer calling the API needs none of it.
-plugin = ["ops-plugin-sdk"]
+plugin = ["ops-plugin-sdk; python_version < '3.14'"]
 
 [project.scripts]
 # The one command; `opsai plugin` needs the plugin extra. `ops` stays for one release and prints a note: it is a common

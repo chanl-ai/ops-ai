@@ -7,6 +7,7 @@ Guides: [Python](../docs/sdk/python.md), [TypeScript](../docs/sdk/typescript.md)
 |---|---|
 | `make sdk` | Regenerates both SDKs' generated layer from the services' OpenAPI documents (`generate.py`) |
 | `make sdk-verify` | The generated layer matches the documents, and both SDKs' tests pass; part of `make verify` |
+| `make sdk-install-check` | `ops-ai` and the plugin library built, installed and used outside the repository, on each supported Python this machine has |
 | `make sdk-check` | `sdk-verify`, the packages installed in an empty folder, and the examples on `make up` |
 
 Only operations marked `x-ops-public: sdk` or `both` are generated (`docs/architecture/api.md`). Publishing is

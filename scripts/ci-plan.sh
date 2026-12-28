@@ -142,9 +142,10 @@ fi
 # of deploy/fly/staging/apps.py alone merged with the script tests skipped and broke develop. They also drive the hooks,
 # the actions, the make files and the SQL Server runners (deploy/database/mssql_), and read the install files (install.sh,
 # deploy/install, deploy/compose, deploy/release and the image names in docs/deploy/security-scanning.md) and the config
-# files named here from the repository itself.
+# files named here from the repository itself, and they build, install and use the Python SDK with the plugin library
+# (test_python_packages_check.py).
 read='quarantine\.json|review-levels\.txt|docs-public-paths\.txt|ci-cache-settings\.json'
-scripts=$(flag "^(scripts/|\.github/|\.githooks/|make/|Makefile\$|docs/usecases/lib/|deploy/(fly|images|install|compose|release)/|deploy/database/mssql_|install\.sh\$|docs/deploy/security-scanning\.md\$|config/($read)\$)")
+scripts=$(flag "^(scripts/|sdk/|packages/ops_plugin_sdk/|\.github/|\.githooks/|make/|Makefile\$|docs/usecases/lib/|deploy/(fly|images|install|compose|release)/|deploy/database/mssql_|install\.sh\$|docs/deploy/security-scanning\.md\$|config/($read)\$)")
 echo "scripts=$scripts"
 # code=false for a change of documents only (markdown or docs/): the code jobs skip, while the checks job (checklist
 # below), the leak scan and the docs job still run. A use-case script or the harness under docs/usecases is code: the checks job lints

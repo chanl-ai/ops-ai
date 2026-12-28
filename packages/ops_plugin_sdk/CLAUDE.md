@@ -30,7 +30,8 @@ rules and test commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules: [../../C
   (`ops_tools.plugins.host`, `ops_tools.plugins.executor`, `ops_tools.apps`) runs the same functions.
 - No settings are read here; tools-service passes the merged settings in `Context.settings`.
 
-Depends on nothing in the workspace. Depended on by tools-service and by `sdk/python`'s `plugin` extra.
+Depends on `ops-ai` (`sdk/python`), which holds the one `@tool` mark, and on nothing else in the workspace. Runs on Python
+3.11 to 3.13, the versions `make sdk-install-check` runs its tests on; raise both together. Depended on by tools-service and by `sdk/python`'s `plugin` extra.
 
 ## Run and test
 

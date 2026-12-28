@@ -28,6 +28,8 @@ dev = [
     "openapi-spec-validator>=0.7",
     "types-lxml>=2026.2",
     "pytest-xdist>=3.6",
+    # The script tests build the SDK's packages with it from an index of what is installed here, so with no network.
+    "hatchling>=1.25",
 ]
 
 [tool.uv]
@@ -89,6 +91,8 @@ ops-mono = { workspace = true }
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+# Outside developers install these two on Python 3.11 as well, so syntax 3.11 cannot read is refused here.
+per-file-target-version = { "sdk/python/**" = "py311", "packages/ops_plugin_sdk/**" = "py311" }
 src = ["packages/*/src", "services/*/src", "services/agents-service"]
 # builtin-plugins holds plugins copied byte for byte at a pinned commit and sha256; their own repository lints them.
 # experiments/risk-team/generators holds prototypes kept as their own checks proved them; the lab beside them is linted.

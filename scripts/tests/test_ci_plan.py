@@ -552,6 +552,10 @@ def test_a_pull_request_that_changes_what_a_script_test_reads_runs_the_script_te
         "install.sh",
         "deploy/install/install_api.py",
         "deploy/compose/compose.yaml",
+        # Built, installed and used by test_python_packages_check.py.
+        "sdk/python/src/ops_ai/cli.py",
+        "sdk/python/pyproject.toml",
+        "packages/ops_plugin_sdk/src/ops_plugin_sdk/validate.py",
         # Read by test_install_images.py.
         "deploy/release/images.sh",
         "docs/deploy/security-scanning.md",

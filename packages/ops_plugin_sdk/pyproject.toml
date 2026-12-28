@@ -3,7 +3,8 @@ name = "ops-plugin-sdk"
 version = "0.1.0"
 description = "What an Ops AI plugin is built with: the plugin.yaml manifest, @tool and Context, the loader the services share, and the `opsai plugin` verbs the opsai command (in the ops-ai SDK) forwards to"
 license = "Apache-2.0"
-requires-python = ">=3.12,<3.13"
+# The Pythons `make sdk-install-check` runs this package on; the `plugin` extra of ops-ai allows the same.
+requires-python = ">=3.11,<3.14"
 # ops-ai holds the one `@tool` decorator, so a plugin tool and an uploaded code tool share it.
 dependencies = ["ops-ai", "pydantic>=2.9", "pyyaml>=6", "httpx>=0.27", "jinja2>=3.1"]
 

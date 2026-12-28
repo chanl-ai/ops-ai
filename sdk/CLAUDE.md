@@ -34,6 +34,7 @@ Run from the repo root.
 | Python tests | `uv run --isolated --quiet --with pytest --with-editable sdk/python pytest -q sdk/python/tests` |
 | TypeScript build and tests (rewrites the TypeScript `dist` folder, which the console type-checks against) | `pnpm --filter @chanl-ai/ops-ai test` |
 | All three, as `make verify` runs them | `make sdk-verify` (`SDK_REF=HEAD` reads the documents as committed) |
+| `ops-ai` and the plugin library built, installed and used outside the repository | `make sdk-install-check` (`PYTHONS='3.11 3.12 3.13'` demands each; without it, those on this machine) |
 | The packages installed in an empty folder, then the examples on the live stack | `make sdk-check` (`SDK_LIVE=0` skips the stack part) |
 | One call as a seeded person on the stack | `make sdk-call CALL='ops.raw.platform.me_get()' AS=builder` ([Calling the API as a person](../CLAUDE.md#calling-the-api-as-a-person)) |
 | The command line from this checkout | `uv run opsai --help` |
