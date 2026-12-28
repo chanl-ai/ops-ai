@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Retry a stuck run and keep its waiting step",
+  "description": "A retried run goes on waiting for the same person, event or time, with the same time limit. An answer already given is used.",
+  "tag": "fix"
+}

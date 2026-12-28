@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import sqlalchemy as sa
 
@@ -19,23 +19,39 @@ from ops_store.team_scope import acting_team, team_visible
 
 from ..journal import FAILING_PORTS, definitely_not_done, error_of
 from .clock import now_iso
-from .tables import engine_definitions, engine_runs, engine_steps, engine_waits, engine_work
+from .tables import ENGINE_BUILD, engine_definitions, engine_runs, engine_steps, engine_waits, engine_work
 from .tx import Transactions
 from .work import WorkQueue
+
+if TYPE_CHECKING:  # definition.py reaches this module through node_types.py
+    from ..definition import WorkflowDefinition
 
 TERMINAL = ("succeeded", "failed", "cancelled")
 # The statuses Redrive takes a run back from.
 REDRIVABLE = ("failed", "stuck")
+# Work queued for the step a run waits at: an answer to it, its time limit and its reminder.
+PAUSE_KINDS = ("resume", "timeout", "remind")
+# What Retry sends the one kind of step it wakes: one that waits for the runs it started reads them all on every wake
+# and takes nothing from the value. To any other step a value is an answer, which only whoever it asked may give.
+WOKEN: Json = {"retry": True}
+# On the row of a redrive onto another version: when it was made. A checkpoint from before then holds what the old
+# version's steps gave, so the pass drops it and starts the graph over.
+STARTS_OVER = "startsOver"
 
 
 @dataclass(frozen=True)
 class Repin:
-    """A redrive onto another version of the run's workflow: the version and digest the run pins from now on, and the
-    nodes whose recorded steps run again (definition.changed_since)."""
+    """A redrive onto another version of the run's workflow: the version and digest the run pins from now on, the
+    nodes whose recorded steps run again (definition.changed_since), and that version's definition."""
 
     version: int
     digest: str
     rerun: frozenset[str]
+    live: WorkflowDefinition
+
+
+class StepsChangedError(RuntimeError):
+    """The version a redrive would move a run onto changed a step the run cannot do again; the run stays as it is."""
 
 
 # The most run ids one statement names: under the 2100 parameters SQL Server lets a statement carry.
@@ -122,6 +138,7 @@ class NotLiveError(PermissionError):
 
 # The node type of a step that calls one tool (node_types.py), whose journalled input names it as `operation`.
 TOOL_NODE = "ops.action.tool"
+AGENT_NODE = "ops.ai.agent"
 
 
 class RunStore:
@@ -591,11 +608,14 @@ class RunStore:
         failed_step: bool = False,
         onto: Repin | None = None,
     ) -> tuple[RunRow | None, bool]:
-        """Queues a Stuck run again: its set-aside work rows are closed and one new row goes on under the
-        current engine build. A run paused at a step is resumed at that step, which reads its state again; any other
-        continues from its last checkpoint, where recorded steps return their record and a write reconciles by its
-        last attempt's key, so nothing is sent twice. Returns (run, changed); changed is False for a run whose status
-        is not in `statuses`."""
+        """Queues a Stuck run again under the current engine build. What was queued for the step it waits at goes back
+        as it was: the answer a person or a system gave, the step's time limit and its reminder, each due when it was.
+        One new row goes on after them. It finds a step with no answer still waiting and leaves it so; only a step that
+        waits for the runs it started is woken. A run that waits at no step continues from its last checkpoint, where
+        recorded steps return their record and a write reconciles by its last attempt's key, so nothing is sent twice.
+        With `onto`, a run that waits at no step starts over on that version, where each step still recorded returns
+        its record; StepsChangedError when that version changed a step the run cannot do again.
+        Returns (run, changed); changed is False for a run whose status is not in `statuses`."""
         at = now_iso()
         r, w = engine_runs, engine_work
         async with self.tx.tenant_tx() as c:
@@ -608,7 +628,9 @@ class RunStore:
             if failed_step and found.status == "failed":
                 await self._set_aside_failed_step(c, found)
             moved: dict[str, int | str] = {}
+            starts_over = False
             if onto is not None:
+                starts_over = await self._starts_over(c, found, onto)
                 await self._set_aside_nodes(c, run_id, onto.rerun)
                 moved = {"version": onto.version, "digest": onto.digest}
             await c.execute(
@@ -618,18 +640,36 @@ class RunStore:
                     status="queued", error=None, failure=None, outcome=None, finished_at=None, updated_at=at, **moved
                 )
             )
+            mine_too = sa.and_(w.c.run_id == run_id, w.c.tenant_id == self.tx.tenant())
+            if onto is not None:
+                await self._forget_pauses(c, mine_too, run_id, onto.rerun)
+            still_open = sa.and_(mine_too, w.c.status.in_(("stuck", "queued")))
+            found_work = (await c.execute(sa.select(w.c.id, w.c.kind, w.c.payload).where(still_open))).all()
+            wakes = [cast(Json, x.payload) for x in found_work if cast(Json, x.payload or {}).get("resume") == WOKEN]
+            # A run that starts over asks again under new interrupts, so nothing queued for the old ones fits.
+            back = [x.id for x in found_work if x.kind in PAUSE_KINDS and x.payload not in wakes and not starts_over]
+            # Only the rows read above: an answer may arrive while this runs, and a pause takes one answer.
+            replaced = [x.id for x in found_work if x.id not in back]
+            again = {"status": "queued", "error": None, "attempts": 0, "lapses": 0, "build": ENGINE_BUILD}
             await c.execute(
                 w.update()
-                .where(w.c.run_id == run_id, w.c.tenant_id == self.tx.tenant(), w.c.status.in_(("stuck", "queued")))
+                .where(mine_too, w.c.id.in_(replaced))
                 .values(status="done", error="replaced by Retry", lease_expires_at=None)
             )
-        waiting = cast(dict[str, Any] | None, found.waiting)
+            await c.execute(w.update().where(mine_too, w.c.id.in_(back)).values(**again, lease_expires_at=None))
+        waiting = cast(Json, found.waiting or {})
         queue = WorkQueue(self.tx, owner="retry", ttl=0)
-        if waiting:
-            payload = {"resume": {"retry": True}, "node": waiting.get("node"), "iteration": waiting.get("iteration")}
-            await queue.enqueue(run_id, "resume", f"retry:{run_id}:{at}", payload)
+        # The run names no step after a failure in the pass that woke it; the wake it was given still does.
+        wake = next((x for x in wakes if x.get("kind") == "children"), None)
+        if cast(Json, waiting.get("payload") or {}).get("kind") == "children":
+            wake = {"resume": WOKEN, "kind": "children"} | {k: waiting.get(k) for k in ("node", "iteration")}
+        if wake is not None and not starts_over:
+            await queue.enqueue(run_id, "resume", f"retry:{run_id}:{at}", wake)
         else:
-            await queue.enqueue(run_id, "retry", f"retry:{run_id}:{at}")
+            # A redrive whose own row never ran hands its start over to the Retry that replaces it.
+            before = [cast(Json, x.payload or {}).get(STARTS_OVER) for x in found_work]
+            since = at if starts_over else next((b for b in before if b), None)
+            await queue.enqueue(run_id, "retry", f"retry:{run_id}:{at}", {STARTS_OVER: since} if since else None)
         return await self.row(run_id), True
 
     async def redrive(self, run_id: str, *, onto: Repin | None = None) -> tuple[RunRow | None, bool]:
@@ -639,6 +679,39 @@ class RunStore:
         record instead of running, the failed step takes its next attempt, and a write whose outcome was unknown
         reconciles by its last key before any second send."""
         return await self.retry(run_id, statuses=REDRIVABLE, failed_step=True, onto=onto)
+
+    async def _starts_over(self, c: Any, run: Any, onto: Repin) -> bool:
+        """Whether the run goes through its steps again on `onto`: every run that waits at no step does. One that
+        waits goes on from there, so there `onto` may differ only in what comes after. A step that asked a person
+        must be the same in either case: its answer, and what an agent step sent before it asked, belong to what was
+        asked. So must an agent step a Stuck run has finished: on its own version the run never does that step again,
+        and the step may have sent something that needed no approval. StepsChangedError when `onto` changed one of
+        these, gave it another id or removed it."""
+        s, w = engine_steps, engine_work
+        cols = (s.c.node_id, s.c.node_type, s.c.status, s.c.port, s.c.effects)
+        of_run = sa.and_(s.c.run_id == run.id, s.c.tenant_id == self.tx.tenant())
+        steps = (await c.execute(sa.select(*cols).where(of_run))).all()
+        answers = sa.select(w.c.kind, w.c.payload, w.c.dedupe_key).where(
+            w.c.run_id == run.id, w.c.tenant_id == self.tx.tenant(), w.c.kind == "resume"
+        )
+        asked = {
+            str(x.node_id)
+            for x in steps
+            if (x.effects == "human" and x.port) or (x.status == "waiting" and _asks_a_person(x))
+        }
+        for x in (await c.execute(answers)).all():
+            if cast(Json, cast(Json, x.payload or {}).get("payload") or {}).get("kind") == "review":
+                asked.add(str(_pause_node(run.id, x)))
+        stuck = run.status == "stuck"
+        waits = stuck and any(x.status == "waiting" for x in steps)
+        acted = {str(x.node_id) for x in steps if x.node_type == AGENT_NODE and x.port and x.status != "redriven"}
+        stays = asked | (acted if stuck else set[str]()) | {str(x.node_id) for x in steps if waits}
+        # The way out a finished step took is behind a waiting run: a step put there would never run.
+        taken = {(x.node_id, x.port) for x in steps if waits and x.port and x.status != "redriven"}
+        passed = {n.target.node for n in onto.live.connections if (n.source.node, n.source.port) in taken}
+        if passed & onto.rerun or any(n in onto.rerun or onto.live.node(n) is None for n in stays):
+            raise StepsChangedError(f"version {onto.version} changed a step run {run.id} cannot do again")
+        return not waits
 
     async def _set_aside_nodes(self, c: Any, run_id: str, node_ids: frozenset[str]) -> None:
         """Every recorded attempt of these nodes stops standing, so each runs again on the new version. A write is
@@ -651,6 +724,22 @@ class RunStore:
         standing = sa.and_(mine, s.c.port.is_not(None), s.c.status.in_(("ok", "error")))
         await c.execute(s.update().where(standing, s.c.effects == "write").values(status="error", port=None))
         await c.execute(s.update().where(standing, s.c.effects != "write").values(status="redriven"))
+
+    async def _forget_pauses(self, c: Any, mine: Any, run_id: str, node_ids: frozenset[str]) -> None:
+        """Drops what is still queued for the pauses of these nodes and frees the keys of all of it, decided pauses
+        included: each node pauses again under the same key, and takes a new answer, time limit and reminder. A
+        dropped answer decided nothing, so it is listed as no decision (WorkQueue.withdraw does the same)."""
+        w = engine_work
+        cols = (w.c.id, w.c.kind, w.c.status, w.c.payload, w.c.dedupe_key)
+        found = (await c.execute(sa.select(*cols).where(mine, w.c.kind.in_(PAUSE_KINDS)))).all()
+        for x in found:
+            if _pause_node(run_id, x) not in node_ids:
+                continue
+            values: dict[str, Any] = {"dedupe_key": f"replaced:{x.id}"}
+            if x.status in ("stuck", "queued"):
+                values |= {"status": "done", "error": "replaced by Redrive", "lease_expires_at": None}
+                values |= {"kind": "refused"} if x.kind == "resume" else {}
+            await c.execute(w.update().where(mine, w.c.id == x.id).values(**values))
 
     async def _set_aside_failed_step(self, c: Any, run: Any) -> None:
         """Sets the failed step's recorded failing attempt aside, in the redrive's own transaction. Every recorded port
@@ -791,6 +880,21 @@ class RunStore:
             for run_id, payload in (await c.execute(q)).all():
                 out.setdefault(str(run_id), []).append(dict(payload or {}))
         return out
+
+
+def _asks_a_person(step: Any) -> bool:
+    """Whether a waiting step waits for a person: an agent step pauses only for a review."""
+    return step.effects == "human" or step.node_type == AGENT_NODE
+
+
+def _pause_node(run_id: str, work: Any) -> str | None:
+    """The node whose pause a queued answer, time limit or reminder is for: named in its payload, or for a review's
+    time limit in its key, `timeout:{run}:{node}:{iteration}`."""
+    payload = cast(Json, work.payload or {})
+    node = payload.get("node") or cast(Json, payload.get("payload") or {}).get("node")
+    if node is None and work.kind == "timeout":
+        node = str(work.dedupe_key).removeprefix(f"timeout:{run_id}:").rpartition(":")[0]
+    return str(node) if node else None
 
 
 def _workflow_names(tenant: str) -> sa.Select[str, str]:

@@ -269,6 +269,19 @@ class WorkQueue:
                 return True
         return False
 
+    async def answer(self, run_id: str, interrupt_id: str) -> str | None:
+        """The status of an accepted answer to the run's pause that has not been used: `queued`, `claimed`, or
+        `stuck` when the run went Stuck with it; None when there is none. One is accepted only before the pause's
+        time limit falls due (`leaving`), so it goes before that limit whichever is claimed first."""
+        w = engine_work
+        async with self.tx.tenant_tx() as c:
+            q = sa.select(w.c.status, w.c.payload).where(
+                w.c.run_id == run_id, w.c.kind == "resume", w.c.status.in_(("queued", "claimed", "stuck"))
+            )
+            found = (await c.execute(q)).all()
+        mine = (r.status for r in found if cast(Json, r.payload or {}).get("interruptId") == interrupt_id)
+        return next(mine, None)
+
     async def renew(self, work: Work) -> bool:
         """Extends this worker's claim; False when it has lapsed and another worker took the row."""
         w = engine_work

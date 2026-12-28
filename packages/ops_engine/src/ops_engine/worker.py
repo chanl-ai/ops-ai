@@ -22,7 +22,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from langgraph.types import Command
 
@@ -52,6 +52,7 @@ from .node_types import TypeRegistry
 from .ports import EnginePorts, EventPort, LeaseBusyError, LeasePort
 from .store import TERMINAL, DefinitionStore, RunRow, RunStore, SqlJournal, Transactions, Work, WorkQueue
 from .store.clock import now_iso
+from .store.runs import STARTS_OVER, WOKEN
 from .store.work import TURN
 
 __all__ = ["MAX_PASSES", "TURN", "Worker", "WorkerHost"]
@@ -109,6 +110,10 @@ def pass_wait(attempts: int, retry_after: float | None) -> float:
 
 # The review deadline when the host gives none: the workspace setting's own default.
 DEFAULT_REVIEW_HOURS = 8.0
+# How long a time limit waits before it is looked at again while an answer to the same pause is queued.
+ANSWER_FIRST_S = 5.0
+# A time limit that fell due after an answer the run went Stuck with.
+SetAside = Literal["stuck"]
 
 # What a turn that ran out of time says: on its row, and through the host on the reply.
 TURN_TOO_LONG = "The reply took too long, so it was stopped."
@@ -167,6 +172,13 @@ def config(run: RunRow, generation: int | None) -> Json:
     if generation is not None:
         configurable["lease_generation"] = generation
     return {"configurable": configurable, "recursion_limit": RECURSION_LIMIT}
+
+
+def _of_the_old_version(snap: Any, asked: Json) -> bool:
+    """Whether this checkpoint was written before the redrive onto another version that `asked` (RunStore.retry's
+    row) goes on from."""
+    since = asked.get(STARTS_OVER)
+    return since is not None and datetime.fromisoformat(snap.created_at) < datetime.fromisoformat(str(since))
 
 
 def ending(values: Json) -> Json | None:
@@ -330,8 +342,13 @@ class Worker:
                 with suppress(asyncio.CancelledError, Exception):
                     await passing
                 raise ClaimLostError("the lease or the work claim was taken over mid-pass")
-            passing.result()
-            await self.queue.done(work)
+            again = passing.result()
+            if again is None:
+                await self.queue.done(work)
+            elif isinstance(again, str):
+                await self.queue.done(work, status=again)
+            else:
+                await self.queue.give_back(work, again)
         except asyncio.CancelledError:
             # The worker is stopping (a shutdown or a deploy): the claim goes back now, without using an attempt, and
             # the next worker continues from the last checkpoint.
@@ -491,7 +508,9 @@ class Worker:
         except Exception as e:
             log.exception("engine_checkpoints_not_deleted", run=run_id, error=type(e).__name__)
 
-    async def _pass(self, work: Work, run: RunRow, generation: int) -> None:
+    async def _pass(self, work: Work, run: RunRow, generation: int) -> float | SetAside | None:
+        """One pass over the run. The seconds after which its row is claimed again, `stuck` when the row waits for
+        the run's Retry, or None when it is done."""
         stored = await self.definitions.row(run.workflow_id, run.version)
         if stored is None or stored.digest != run.digest:
             raise RuntimeError(f"{run.workflow_id} version {run.version} is missing or changed under its digest")
@@ -503,6 +522,10 @@ class Worker:
             # Before the first read: a stalled previous owner's checkpoint writes are refused from here on.
             await saver.araise_fence(run.id, generation)
         snap = await graph.aget_state(cfg)
+        if snap.created_at and _of_the_old_version(snap, cast(Json, work.payload or {})):
+            # Without it the graph starts over on this version, and every step still recorded returns its record.
+            await saver.adelete_thread(run.id)
+            snap = await graph.aget_state(cfg)
         graph_input: Any
         if not snap.created_at:
             graph_input = {"input": run.input}
@@ -511,11 +534,11 @@ class Worker:
             if work.kind == "remind":
                 # Never a resume: the review keeps waiting, so the graph does not run and the run stays as it is.
                 await self._remind(run, generation, work, waiting)
-                return
+                return None
             if work.kind not in ("resume", "timeout"):
-                await self._opened(run, waiting, asked_at=str(snap.created_at))
-                await self._waiting(run, generation, waiting, definition)  # a crash left this start at its review
-                return
+                # A crash left this start at its review, or a Retry found the step still waiting.
+                await self._still_waiting(run, generation, waiting, definition, str(snap.created_at))
+                return None
             meant = cast(Json, work.payload or {}).get("interruptId")
             asked = cast(Json, work.payload or {})
             here = cast(Json, waiting.value or {})
@@ -525,7 +548,14 @@ class Worker:
                 # Meant for a review the run has left (decided, or timed out first), or for a step it no longer waits
                 # at: resuming would decide the next pause.
                 log.info("engine_resume_stale", run=run.id, kind=work.kind)
-                return
+                return None
+            if asked.get("resume") == WOKEN and here.get("kind") != "children":
+                # A row queued by an engine of another version may carry this for any step, and it answers none.
+                await self._still_waiting(run, generation, waiting, definition, str(snap.created_at))
+                return None
+            if work.kind == "timeout" and (answer := await self.queue.answer(run.id, waiting.id)):
+                # Retry puts a set-aside answer back, and this time limit with it.
+                return "stuck" if answer == "stuck" else ANSWER_FIRST_S
             if here.get("kind") == "external":
                 # Every way a parked step wakes (event, callback, time limit) clears its wait row here too, so the
                 # time limit's resume leaves none behind.
@@ -545,12 +575,12 @@ class Worker:
                 resume = {**cast(Json, resume), "plan": here["plan"]}
             graph_input = Command(resume=resume)
         elif work.kind in ("timeout", "remind"):
-            return  # the review was decided before its deadline or its reminder
+            return None  # the review was decided before its deadline or its reminder
         elif snap.next:
             graph_input = None  # continue from the last checkpoint
         else:
             await self._finished(run, generation, graph, cfg)
-            return
+            return None
         await self.runs.update(run.id, generation=generation, status="running", waiting=None)
         await self.runs.settle_parents(run.id, run.created_by)
         await self._event(
@@ -570,12 +600,28 @@ class Worker:
             await self._waiting(run, generation, snap.interrupts[0], definition)
         else:
             await self._finished(run, generation, graph, cfg)
+        return None
 
     async def _opened(self, run: RunRow, interrupt: Any, *, asked_at: str | None) -> None:
         if self.host.review_opened is not None:
             await self.host.review_opened(run, cast(Json, interrupt.value or {}), asked_at)
 
-    async def _waiting(self, run: RunRow, generation: int, interrupt: Any, definition: WorkflowDefinition) -> None:
+    async def _still_waiting(
+        self, run: RunRow, generation: int, interrupt: Any, definition: WorkflowDefinition, asked_at: str
+    ) -> None:
+        await self._opened(run, interrupt, asked_at=asked_at)
+        await self._waiting(run, generation, interrupt, definition, asked_at=asked_at)
+
+    async def _waiting(
+        self,
+        run: RunRow,
+        generation: int,
+        interrupt: Any,
+        definition: WorkflowDefinition,
+        *,
+        asked_at: str | None = None,
+    ) -> None:
+        """Records the run as waiting at `interrupt`. `asked_at`: when the step was asked, for one found again."""
         payload = cast(Json, interrupt.value)
         node = str(payload.get("node"))
         iteration = int(cast("str | int | float", payload.get("iteration") or 1))
@@ -586,10 +632,11 @@ class Worker:
             seconds = float(cast("str | int | float", payload.get("timeoutSeconds") or 0))
             if self.host.resume_link is not None and Finisher.LINK in definition.finished_by(node, payload):
                 waiting["payload"] = payload | {LINK: self.host.resume_link(run, waiting, seconds)}
+            opened = datetime.fromisoformat(asked_at).timestamp() if asked_at else time.time()
             wait = {
                 "event": payload.get("event"),
                 "key": payload.get("key"),
-                "dueAt": (time.time() + seconds) if seconds else None,
+                "dueAt": (opened + seconds) if seconds else None,
             }
             await self.runs.park(run.id, generation=generation, waiting=waiting, wait=wait)
             await self.runs.settle_parents(run.id, run.created_by)

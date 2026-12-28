@@ -20,6 +20,7 @@ from .runs import (
     RunRow,
     RunStep,
     RunStore,
+    StepsChangedError,
 )
 from .steps import SqlJournal
 from .tables import ENGINE_BUILD, RUN_PREFIX, metadata
@@ -48,6 +49,7 @@ __all__ = [
     "RunStore",
     "SqlJournal",
     "StaleWorkingCopy",
+    "StepsChangedError",
     "Transactions",
     "Work",
     "WorkQueue",
