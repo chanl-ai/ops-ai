@@ -119,7 +119,7 @@ class ApiKeys:
     async def list(self, actor: Actor, params: ListParams) -> ListPage:
         """The team's keys on the shared list contract; `targetKind` and `targetId` keep the keys made for one target
         (an MCP link's Keys tab)."""
-        await self.members.require_admin(actor)
+        await self.members.require_admin(actor, doing="see this team's API keys")
         page = await self.store.page(actor.tenant_id, actor.team_id, params)
         page["data"] = [dict(shown(KeyRow.model_validate(r))) for r in page["data"]]
         return page
@@ -132,7 +132,7 @@ class ApiKeys:
         expires_in_days: int | None,
         target: Json | None = None,
     ) -> KeyCreated:
-        await self.members.require_admin(actor, "access", "create")
+        await self.members.require_admin(actor, "access", "create", doing="make API keys for this team")
         if target is not None and target["kind"] == "mcp_link" and ("write" in scopes or target.get("version")):
             # A key opens an MCP link for a system with no person behind it, so it reads only (decision D11).
             raise ValidationFailed("A key for an MCP link reads only; leave the write scope off.")
@@ -156,7 +156,7 @@ class ApiKeys:
         return {"key": shown(row), "secret": f"ok_{key_id}.{secret}"}
 
     async def revoke(self, actor: Actor, key_id: str) -> KeyView:
-        await self.members.require_admin(actor, "access", "delete")
+        await self.members.require_admin(actor, "access", "delete", doing="revoke this team's API keys")
         row = await self.store.revoke(actor, key_id, at=_iso(datetime.now(UTC)))
         if row is None:
             raise NotFound("This team has no such key.")
