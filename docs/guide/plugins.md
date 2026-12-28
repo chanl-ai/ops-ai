@@ -313,7 +313,7 @@ address never sends a person or a token outside the system. `GET /v1/apps/{id}` 
 in one of `other.test_account_hosts`, starts the window's Test account switch on; the person can change it.
 
 When the system refuses a sign-in, on the redirect back (`error`, `error_description`) or at the token exchange (the
-token answer's `error`), `POST .../sign-in/complete` answers 422 `sign_in_refused` with `details: {message, who,
+token answer's `error`), `POST /v1/sign-ins/complete` answers 422 `sign_in_refused` with `details: {message, who,
 providerCode}` and records the refusal on the account, which then reads refused. `message` is the first
 `sign_in_errors` entry whose `error` is the code and whose `description_contains`, when given, is in the description
 (any case); `{app}` and `{credential}` in `say` are the app's title and the name of the app credential the account
