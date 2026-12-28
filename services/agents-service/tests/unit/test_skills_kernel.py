@@ -193,12 +193,14 @@ class Script:
     def __init__(self, actions: list[tuple[str, str]], classify: Callable[[str], str] = lambda m: "none") -> None:
         self.actions, self.classify = list(actions), classify
         self.answered = 0
+        self.instructions: list[str] = []
 
     def respond(self, messages: list[Json], tools: list[Json]) -> Answer:
         prompt = last_user_text(messages)
         if prompt.startswith("Blocked topics:"):
             return Structured({"topic": self.classify(prompt.split("Message:\n", 1)[1])})
         self.answered += 1
+        self.instructions.append(system_text(messages))
         kind, value = self.actions.pop(0)
         if kind == "load":
             return Reply(tool_calls=[ToolCall("load_skill", {"slug": value, "matched": "cannot pay"})])
@@ -244,6 +246,24 @@ async def test_a_skill_loaded_before_an_approval_still_guards_the_answer_after_i
     assert "deferral" not in after.text
     assert [s["skillId"] for s in after.skills] == ["sk_1"], "the resumed turn still lists the skill it loaded"
     assert not any(isinstance(e, SkillLoaded) for e in events), "a load is journalled once, before the pause"
+
+
+async def test_a_skill_from_an_earlier_reply_is_still_in_the_instructions_after_an_approval() -> None:
+    settings = AgentSettings("ag_advisor", 1, [PromptFragment("You help bankers.")], "m", skills=[HARDSHIP])
+    earlier: Json = {"skillId": "sk_1", "version": 1, "name": HARDSHIP.name, "matched": "cannot pay"}
+    asks, goes_on = Script([("call", "place_hold")]), Script([("say", "Done.")])
+    ask = TurnRequest(
+        "t1", "th1", settings, [HOLD], user_turn="Hold it.", carried_skills=[earlier], loop=LoopSettings("single")
+    )
+    first, _ = await _run(ask, asks, Recording())
+    assert first.interrupt is not None, first
+    resume = Resume(first.interrupt, "approved", approval_token="tok")
+    after, _ = await _run(
+        TurnRequest("t2", "th1", settings, [HOLD], resume=resume, loop=LoopSettings("single")), goes_on, Recording()
+    )
+    assert HARDSHIP.instructions in asks.instructions[0], asks.instructions
+    assert goes_on.instructions == asks.instructions, goes_on.instructions
+    assert after.skills == [earlier], after.skills
 
 
 async def test_an_always_on_skills_guardrail_refuses_the_question() -> None:

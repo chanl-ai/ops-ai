@@ -7,7 +7,8 @@ search needs; a search stored without its bases is sent after the agent lost the
 once as still waiting; a result stays in the conversation after the agent lost the tool; a call that never ran, or one
 answered by an earlier copy, is sent as a call with no result; every result of a long chat is sent whole; a masked
 value is sent to a system as if it were real; an agent the conversation comes back to reads what another looked up; a
-reply that goes on after a review is written under other instructions than the one that paused."""
+reply that goes on after a review is written under other instructions than the one that paused, or an instruction
+that cannot be filled any more drops the approved change."""
 
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ from ops_agent_kernel.context import PLATFORM_RULES
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, last_user_text, system_text
 from ops_agents.activities.catalog import Fragment, SpecLoop, ToolDefinition
 from ops_agents.api.app import create_app
+from ops_agents.api.child_runs import ChildRuns
 from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
 from ops_agents.store.events import thread_events
@@ -67,6 +69,9 @@ CARDS: Json = {
 }
 SEARCH = ToolCall("search_knowledge", {"query": "wire"})
 PRIYA = ToolCall("lookup_customer", {"query": "CUS-4471"})
+ASKS_FOR_PROOF = ToolCall(
+    "request_document", {"customerId": "CUS-4471", "document": "proof of address", "reason": "Moved"}
+)
 # On the customer's record and in nothing a person or an agent says in these tests.
 ON_RECORD = "Harbourline Electronics"
 
@@ -412,16 +417,39 @@ async def test_an_agent_the_conversation_comes_back_to_is_not_sent_the_other_age
     assert ON_RECORD not in json.dumps(desk.model.requests), desk.model.requests
 
 
-async def test_a_reply_that_goes_on_after_a_review_has_the_instructions_it_paused_with(desk: Desk) -> None:
+async def test_a_reply_that_goes_on_after_a_review_has_the_instructions_it_paused_with(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def not_theirs(_runs: ChildRuns, _granted: list[str]) -> list[str]:
+        return ["The workflow Dispute email: this person may not run it."]
+
+    # Who may run a workflow is test_workflow_withheld_from_the_person's; here one is withheld throughout.
+    monkeypatch.setattr(ChildRuns, "withheld", not_theirs)
     own, added = Fragment(text="You help the branch."), Fragment(text="Answer in two sentences.", stable=False)
-    desk.change(BRANCH, instructions=[own, added])
+    held = [t for a in desk.rt.catalog.agents if a.id == BRANCH for t in a.tools]
+    desk.change(BRANCH, instructions=[own, added], tools=[*held, "workflow:dispute_email"])
     thread = await desk.chat(BRANCH)
-    asks = ToolCall("request_document", {"customerId": "CUS-4471", "document": "proof of address", "reason": "Moved"})
-    await desk.say(thread, "Ask for proof of address", [asks])
+    await desk.say(thread, "Ask for proof of address", [ASKS_FOR_PROOF])
     paused = system_text(desk.model.requests[-1])
     desk.model.then("It is sent.")
     await decide(desk.client, thread, "approved")
     [request] = desk.model.requests
     first = "\n\n".join([own.text, PLATFORM_RULES, added.text])
-    assert paused.startswith(first), paused
+    assert paused.startswith(first) and "Dispute email" in paused, paused
     assert system_text(request).startswith(first), system_text(request)
+    assert "Dispute email" in system_text(request), system_text(request)
+
+
+async def test_an_approved_change_is_made_when_an_instruction_cannot_be_filled_any_more(desk: Desk) -> None:
+    thread = await desk.chat(BRANCH)
+    await desk.say(thread, "Ask for proof of address", [ASKS_FOR_PROOF])
+    own = Fragment(text="You help the branch.")
+    desk.change(BRANCH, instructions=[own, Fragment(text="You are at {branch_name}.", stable=False)])
+    desk.model.then("It is sent.")
+    await decide(desk.client, thread, "approved")
+    [request] = desk.model.requests
+    assert "branch_name" not in system_text(request), system_text(request)
+    assert returned(request), "the change was made and the model reads its result"
+    reply = (await desk.client.get(f"/chat/threads/{thread}")).json()["data"]["messages"][-1]
+    made = [c["status"] for c in reply["toolCalls"] if c["name"] == "request_document"]
+    assert (made[-1:], reply["content"]) == (["success"], "It is sent."), reply
