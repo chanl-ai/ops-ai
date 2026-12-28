@@ -444,6 +444,9 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/run-on-the-canvas.md` | uc-115: a run opens on its workflow's canvas with each step marked passed, failed or skipped, and a step's input and output one click away |
 | `usecases/console/workflow-canvas.md` | uc-121: the workflow editor's canvas fills the page with the sidebar collapsed, at a readable zoom, with floating controls, checks and minimap |
 | `usecases/console/workflow-drafts-and-versions.md` | uc-761: the workflow editor saves a working copy with no version, publishes past listed problems, and compares and restores versions |
+| `usecases/console/workflow-editor-saves-only-changes.md` | uc-1404: the workflow editor saves only what a person changed and stores each undo |
+| `usecases/console/paused-agent-stops-a-publish.md` | uc-1405: Publish names a paused agent a workflow runs, and clears once it is resumed |
+| `usecases/console/skill-editor-saves-by-itself.md` | uc-1406: the skill editor saves a field when it is left and a change after 3 seconds |
 | `usecases/console/edit-steps-in-a-sheet.md` | uc-122: a workflow step and the trigger open in a sheet beside the canvas, and steps are added from a panel with a tab per group and a search |
 | `usecases/console/start-run-form.md` | uc-445: Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file |
 | `usecases/console/start-from-the-trigger.md` | uc-466: Start run draws the trigger's start form; a test email runs as a mailbox email does; Files starts a workflow with a file |

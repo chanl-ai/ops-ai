@@ -22,6 +22,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { DOCUMENTS_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, uiTarget, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { aiSteps } from '../../lib/workflow_editor.mjs';
 import { readStepSheet, until } from '../../lib/workflow_ui.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -99,17 +100,6 @@ const api = async (path, init = {}) => {
   return { status: res.status, data: (await res.json().catch(() => ({}))).data };
 };
 
-/** Turns AI steps on for the acting team, as a builder may, and returns what the team had; the Split step needs them. */
-async function aiSteps(on) {
-  const listed = (await (await fetch(`${T.platform}/v1/policies/aiSteps`, { headers: await T.headers() })).json()).data?.value;
-  const was = listed && typeof listed === 'object' ? Boolean(listed[T.team]) : Boolean(listed);
-  if (was !== on) {
-    const put = await fetch(`${T.platform}/v1/policies/aiSteps`, { method: 'PUT', headers: await T.headers(), body: JSON.stringify({ value: on }) });
-    if (!put.ok) throw new Error(`setup: turning AI steps ${on ? 'on' : 'off'} answered ${put.status}`);
-  }
-  return was;
-}
-
 const childRowsOn = (on) => on.locator('[data-testid^="run-children-"][data-state]').evaluateAll((els) =>
   els.map((e) => ({ id: e.getAttribute('data-testid') ?? '', state: e.getAttribute('data-state') ?? '', href: e.querySelector('[data-testid$="-run"]')?.getAttribute('href') ?? '' })).filter((r) => /^run-children-\d+$/.test(r.id)),
 );
@@ -118,7 +108,7 @@ const stepsOf = (on) => on.getByTestId('run-step').evaluateAll((els) => els.map(
 const runIdOf = (row) => decodeURIComponent(row.href.split('/').pop() ?? '');
 
 async function body(consoleUrl, stack) {
-  const was = await aiSteps(true);
+  const was = await aiSteps(T, true);
   const worker = await stack.startWorker();
   const browser = await chromium.launch();
   const errors = [];
@@ -369,7 +359,7 @@ async function body(consoleUrl, stack) {
   } finally {
     await browser.close();
     await worker.stop();
-    await aiSteps(was).catch(() => undefined);
+    await aiSteps(T, was).catch(() => undefined);
   }
 }
 
