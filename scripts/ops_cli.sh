@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the `opsai` command for the make/cli.mk targets. The CLI needs only httpx and typing-extensions, so it must not
-# depend on the contributor workspace being synced: `uv run --project sdk/python ops` syncs the whole workspace, which
+# Runs the `opsai` command for the make/cli.mk targets. The CLI needs only httpx, pyyaml and typing-extensions, so it must
+# not depend on the contributor workspace being synced: `uv run --project sdk/python ops` syncs the whole workspace, which
 # fails behind a mirror that lacks a dev-only package and, with UV_NO_SYNC=1, leaves no command at all.
 #
 #   scripts/ops_cli.sh <ops arguments>

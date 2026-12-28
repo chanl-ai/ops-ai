@@ -3,7 +3,9 @@ the question is listed as an approval; two questions of one run share one id, so
 question that was already waiting, or already answered, keeps the run's id; its deadline is the workspace's review
 deadline instead of the step's own time limit; the store returns another team's time limits; another team reads the
 question; a decision sent with the question's own id is refused; a review step whose deadline is past any calendar date
-fails the list; a question assigned under its run's id loses its assignee."""
+fails the list; a question assigned under its run's id loses its assignee; who may finish a waiting step differs
+between Reviews and its link; an answer sent again runs the workflow on twice, or a different one passes for the
+first; a late answer to a step that timed out is not refused."""
 
 from __future__ import annotations
 
@@ -22,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from ops_agents.api import engine_reviews
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
+from ops_agents.api.engine_resume import resume_link
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.review_assignments import ReviewAssignments
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
@@ -33,6 +36,7 @@ from ops_service_kit.settings import Settings
 from ops_store.team_scope import acting_as
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model, signed_in, with_sign_in
 from tests.engine.test_lifecycle import NoTools, data, drain, worker
+from tests.engine.test_review_deadline import SLA_HOURS, deadline_passes
 from tests.run_rows import write_run
 
 Stack = tuple[httpx.AsyncClient, Worker, Runtime, AsyncEngine]
@@ -435,3 +439,230 @@ async def test_a_decision_sent_with_a_questions_full_id_resumes_the_run(
     assert (sent.json()["data"]["id"], sent.json()["data"]["status"]) == (full, status), sent.text
     assert (run.get("status"), run.get("outcome")) == ("succeeded", "answered"), run
     assert still_open == [] and decided == [(full, status)], (still_open, decided)
+
+
+def _waits(kind: str, went: str, **parameters: Any) -> WorkflowDefinition:
+    """A workflow of one step that waits for something other than a person, going on by its port `went`."""
+    return parse(
+        {
+            "schemaVersion": 2,
+            "id": f"wait_{uuid4().hex[:8]}",
+            "nodes": [
+                _node("start", "ops.trigger.request", "Start"),
+                _node("wait", kind, "Core banking confirms", **parameters),
+                _node("done", "ops.flow.end", "Done", outcome="answered", output="$.nodes.wait.out"),
+            ],
+            "connections": [_wire("start", "payload", "wait"), _wire("wait", went, "done")],
+        }
+    )
+
+
+OUTSIDE = _waits("ops.flow.waitFor", "ok", timeoutSeconds=TWO_HOURS)
+# A builder names the event freely, so the name says nothing about who may finish the step.
+LIKE_A_QUESTION = _waits("ops.flow.waitFor", "ok", event="ask.replied", key="case-7", timeoutSeconds=TWO_HOURS)
+LIKE_A_SIGN_IN = _waits("ops.flow.waitFor", "ok", event="app_account.connected", key="k", timeoutSeconds=TWO_HOURS)
+A_TIME = _waits("ops.flow.wait", "out", seconds=TWO_HOURS)
+
+
+async def _link(stack: Stack, team: str, run_id: str) -> dict[str, str]:
+    """The link an outside system answers the run's waiting step with."""
+    _, _, rt, engine = stack
+    waiting = (await _stored(engine, run_id))["waiting"]
+    key = rt.settings.session_token_key.get_secret_value()
+    return resume_link(key, tenant=LOCAL_TENANT, team=team, run_id=run_id, waiting=waiting, seconds=600)
+
+
+async def _answer(c: httpx.AsyncClient, link: dict[str, str], body: dict[str, Any]) -> httpx.Response:
+    return await c.post(link["url"], json=body, headers={"Authorization": f"Bearer {link['token']}"})
+
+
+@pytest.mark.parametrize(
+    ("flow", "who_can"),
+    [
+        (OUTSIDE, "outside system"),
+        (LIKE_A_QUESTION, "outside system"),
+        (LIKE_A_SIGN_IN, "outside system"),
+        (A_TIME, "its time"),
+    ],
+    ids=["outside", "named-like-a-question", "named-like-a-sign-in", "time"],
+)
+async def test_reviews_refuses_a_step_no_person_decides_and_says_who_can_finish_it(
+    stack: Stack, flow: WorkflowDefinition, who_can: str
+) -> None:
+    """Reviews decides the steps a person decides; any other is refused, alone and in a bulk decision, naming who
+    finishes it, and its task offers no decision."""
+    c, w, _, engine = stack
+    team = _team()
+    who = _reviewer(team)
+    run_id = await _waiting(stack, team, flow, "wait")
+
+    shown = await _task(c, who, run_id)
+    sent = await c.post(f"/reviews/{run_id}/decision", json={"decision": "approved", "reason": "Yes"}, headers=who)
+    bulk = data(await c.post("/reviews/bulk-decision", json={"ids": [run_id], "decision": "approved"}, headers=who))
+    await drain(w)
+    run = await _stored(engine, run_id)
+
+    assert sent.status_code == 409 and sent.json()["error"]["code"] == "not_decided_in_reviews", sent.text
+    assert who_can in sent.json()["error"]["message"], sent.text
+    assert bulk == {"updated": [], "skipped": [{"id": run_id, "reason": sent.json()["error"]["message"]}]}, bulk
+    assert (shown["canDecide"], shown["finishedBy"]) == (False, sent.json()["error"]["message"]), shown
+    assert (run["status"], run["waiting"]["node"]) == ("waiting", "wait"), run
+
+
+async def test_after_a_restart_a_waiting_step_is_finished_by_the_same_callers(stack: Stack, database_url: str) -> None:
+    """Failure mode: who may finish a step is kept in the process, so a step parked before a restart follows another
+    rule after it."""
+    _, _, _, engine = stack
+    team = _team()
+    who = _reviewer(team)
+    outside = await _waiting(stack, team, OUTSIDE, "wait")
+    asked = await _waiting(stack, team, _asks(("ask", ACCOUNT, None)), "ask")
+    link = await _link(stack, team, outside)
+    settings = Settings(database_url=database_url, seed_dir=SEED)
+    restarted = create_app(
+        settings, model=scripted_model(), engine=engine, checkpointer=InMemorySaver(), graph_models=FakeGraphModels(),
+        knowledge=fixture_knowledge(), auth=with_sign_in(settings),
+    )  # fmt: skip
+    async with (
+        restarted.router.lifespan_context(restarted),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=restarted), base_url="http://runtime") as after,
+    ):
+        refused = await after.post(f"/reviews/{outside}/decision", json={"decision": "approved"}, headers=who)
+        answered = await _answer(after, link, {"approved": True})
+        decided = await after.post(f"/reviews/{asked}/decision", json={"decision": "approved"}, headers=who)
+
+    assert (refused.status_code, answered.status_code, decided.status_code) == (409, 202, 200), refused.text
+
+
+async def test_an_answer_sent_again_is_the_first_one_and_a_different_one_is_refused(stack: Stack) -> None:
+    """Failure mode: a caller whose reply got lost sends the same answer again and is refused, or the run goes on
+    twice, or other words for a question pass for the answer it went on with."""
+    c, w, _, engine = stack
+    team = _team()
+    who = _reviewer(team)
+    outside = await _waiting(stack, team, OUTSIDE, "wait")
+    asked = await _waiting(stack, team, _asks(("ask", ACCOUNT, None)), "ask")
+    link = await _link(stack, team, outside)
+    question = f"/reviews/{asked}:ask:1/decision"
+    said = {"decision": "approved", "reason": "Account 4471"}
+
+    first = await _answer(c, link, {"approved": True})
+    queued = await _answer(c, link, {"approved": True})
+    one = await c.post(question, json=said, headers=who)
+    two = await c.post(question, json=said, headers=who)
+    await drain(w)
+    ended = await _answer(c, link, {"approved": True})
+    other = await _answer(c, link, {"approved": False})
+    three = await c.post(question, json=said, headers=who)
+    changed = await c.post(question, json=said | {"reason": "Account 9920"}, headers=who)
+    await drain(w)
+
+    assert (first.status_code, queued.status_code, ended.status_code) == (202, 202, 202), (queued.text, ended.text)
+    assert first.json()["data"] == queued.json()["data"] == ended.json()["data"], ended.text
+    assert (other.status_code, other.json()["error"]["code"]) == (409, "already_resumed"), other.text
+    assert (one.status_code, two.status_code, three.status_code) == (200, 200, 200), three.text
+    assert three.json()["data"]["decisionReason"] == "Account 4471", three.text
+    assert (changed.status_code, changed.json()["error"]["code"]) == (409, "already_decided"), changed.text
+    for run_id, out in ((outside, {"approved": True}), (asked, None)):
+        run = await _stored(engine, run_id)
+        with tenant_scope(LOCAL_TENANT):
+            work = await RunStore(EngineTransactions(engine)).work(run_id)
+        assert (run["status"], run["outcome"]) == ("succeeded", "answered"), run
+        assert out is None or run["output"] == out, run
+        assert [x["kind"] for x in work].count("resume") == 1, work
+
+
+async def test_the_same_answer_to_an_earlier_question_is_read_from_that_question(stack: Stack) -> None:
+    """Failure mode: an answer sent again is compared with the run's latest answer, so repeating the first question's
+    answer after the second was given is refused, or shows the second question; or the run's own id, which names no
+    question, stops meaning the latest answer."""
+    c, w, _, _ = stack
+    team = _team()
+    who = _reviewer(team)
+    run_id = await _waiting(stack, team, _asks(("first", ACCOUNT, None), ("second", AMOUNT, None)), "first")
+    answers = {"first": "Account 4471", "second": "250"}
+    for step, reason in answers.items():
+        sent = {"decision": "approved", "reason": reason}
+        data(await c.post(f"/reviews/{run_id}:{step}:1/decision", json=sent, headers=who))
+        await drain(w)
+
+    again = await c.post(
+        f"/reviews/{run_id}:first:1/decision", json={"decision": "approved", "reason": answers["first"]}, headers=who
+    )
+
+    by_run = await c.post(
+        f"/reviews/{run_id}/decision", json={"decision": "approved", "reason": answers["second"]}, headers=who
+    )
+
+    assert again.status_code == 200, again.text
+    assert (again.json()["data"]["title"], again.json()["data"]["decisionReason"]) == (ACCOUNT, "Account 4471")
+    assert by_run.status_code == 200, by_run.text
+    assert (by_run.json()["data"]["title"], by_run.json()["data"]["decisionReason"]) == (AMOUNT, "250")
+
+
+def _second_after_first_times_out(kind: str, went: str, late: str, **parameters: Any) -> WorkflowDefinition:
+    """A workflow of two steps a person decides: the second opens when the first times out, by its port `late`, and
+    ends the run by its port `went`."""
+    return parse(
+        {
+            "schemaVersion": 2,
+            "id": f"late_{uuid4().hex[:8]}",
+            "nodes": [
+                _node("start", "ops.trigger.request", "Start"),
+                _node("first", kind, "First", **parameters),
+                _node("second", kind, "Second", **parameters),
+                _node("done", "ops.flow.end", "Done", outcome="answered"),
+                _node("other", "ops.flow.end", "Other", outcome="other"),
+            ],
+            "connections": [
+                _wire("start", "payload", "first"),
+                _wire("first", late, "second"),
+                _wire("first", went, "other"),
+                _wire("second", went, "done"),
+                _wire("second", late, "other"),
+            ],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ("flow", "late_reason"),
+    [
+        (
+            _second_after_first_times_out(
+                "ops.flow.ask", "replied", "timedOut", prompt=ACCOUNT, timeoutSeconds=SLA_HOURS * 3600
+            ),
+            "Account 4471",
+        ),
+        (
+            _second_after_first_times_out(
+                "ops.flow.humanReview", "approve", "timeout", title="Check", slaHours=SLA_HOURS, onTimeout="expire"
+            ),
+            None,
+        ),
+    ],
+    ids=["question", "review"],
+)
+async def test_a_late_decision_on_a_step_that_timed_out_is_refused_as_not_waiting(
+    stack: Stack, flow: WorkflowDefinition, late_reason: str | None
+) -> None:
+    """Failure mode: a late decision sent with the id of a step that timed out is not refused as a run that no longer
+    waits there."""
+    c, w, _, engine = stack
+    team = _team()
+    who = _reviewer(team)
+    run_id = await _waiting(stack, team, flow, "first")
+    await deadline_passes(engine, LOCAL_TENANT, run_id)
+    await drain(w)
+    second = {"decision": "approved", "reason": "250"}
+    data(await c.post(f"/reviews/{run_id}:second:1/decision", json=second, headers=who))
+    await drain(w)
+    run = await _stored(engine, run_id)
+    assert (run["status"], run["outcome"]) == ("succeeded", "answered"), run
+
+    late = await c.post(
+        f"/reviews/{run_id}:first:1/decision", json={"decision": "approved", "reason": late_reason}, headers=who
+    )
+
+    assert late.status_code == 409, late.text
+    assert late.json()["error"]["code"] == "run_not_waiting", late.text

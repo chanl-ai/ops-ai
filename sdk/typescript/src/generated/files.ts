@@ -121,7 +121,8 @@ export interface paths {
         };
         /**
          * Upload Limits
-         * @description The purpose limits uploads are checked against; readable by everyone who can upload.
+         * @description The purpose limits uploads are checked against; readable by everyone who can upload, and by a service
+         *     holding files:view.
          */
         get: operations["files_upload_limits"];
         put?: never;

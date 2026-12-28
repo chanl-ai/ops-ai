@@ -21,7 +21,6 @@ from langgraph.types import Command
 from pydantic import Field
 from sse_starlette import EventSourceResponse
 
-from ops_agents.graphs.common import sent_now
 from ops_agents.graphs.definition import InvalidDefinitionError, WorkflowDefinition, validate
 from ops_agents.graphs.metering import budget_from
 from ops_contracts.chat import BudgetAnswer, ChatThread, ChatThreadInput, SendInput, ThreadList
@@ -45,12 +44,14 @@ from ...store.leases import LeaseHeldError
 from ...store.thread_list import threads_page
 from .. import hitl_facade
 from ..agent_calls import agent_team
+from ..agent_input import check_input, is_agent_graph, turn_input
 from ..agent_registry import live_agent, refuse_new_turns, registry
 from ..auth import (
     Principal,
     graph_target,
     person_email,
     principal,
+    require_agent_reach,
     require_agent_turn,
     require_builder,
     require_chat_use,
@@ -373,7 +374,7 @@ async def thread_state(rt: Rt, me: Me, thread_id: str) -> JSONResponse:
         async with isolation.request_transaction():
             interrupt = await hitl_facade.interrupt_view(rt, row, pending[0])
     # What the paused step holds is a task's data: real only to who may decide it, as its task page shows it.
-    team, asker = row.get("team_id"), hitl_facade.asker_of(pending[0].get("payload")) if pending else None
+    team, asker = row.get("team_id"), hitl_facade.asker_of(row, pending[0].get("payload")) if pending else None
     # Masked once encoded: a checkpoint can hold values that are not JSON, which the walk passes through as they are.
     shown_values = hitl_facade.as_seen_in(me, team, jsonable_encoder(await _worded_failure(rt, values)), asker=asker)
     interrupt = hitl_facade.as_seen_in(me, team, jsonable_encoder(interrupt), asker=asker)
@@ -435,12 +436,11 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
         if existing.thread_id != thread_id or existing.status == "running":
             raise Conflict("That run id is already in use.", code="run_active")
         replay = existing.events
-        team = str(row["team_id"] or "") or None
 
         async def replayed() -> AsyncIterator[dict[str, str]]:
             # A waiting step's payload in a replayed frame is a task's data, as the run's events show it.
             for e in replay:
-                yield _frame(seen_by(me, hitl_facade.event_as_seen_in(me, team, e)))
+                yield _frame(seen_by(me, hitl_facade.event_as_seen_in(me, row, e)))
 
         return event_stream(replayed())
 
@@ -498,23 +498,25 @@ async def stream_run(rt: Rt, me: Me, thread_id: str, body: RunInput) -> EventSou
         if waiting:
             raise Conflict("This thread is waiting for a decision; resume it instead.", code="run_waiting")
         await _require_turn(rt, me, row)
-        # A paused agent takes no new turn on its own graph or the shared wrapper; a turn already under way finishes.
-        agent_id = None
-        if row["graph"].startswith("agent:"):
-            agent_id = row["graph"].removeprefix("agent:")
-        elif row["graph"] == "agent_wrapper" and isinstance(body.input, dict) and body.input.get("agent_id"):
-            agent_id = str(body.input["agent_id"])
-            # The caller names the agent: another tenant's id is NotFound, since the catalogue holds every tenant's.
-            await agent_team(rt, agent_id)
-        if agent_id is not None:
-            await refuse_new_turns(rt, agent_id)
-            # The thread's budget is the agent's caps, or the caller's where lower, from its first turn on.
-            if (agent := await live_agent(rt, agent_id)) is not None:
-                await cap_at_agent(rt, thread_id, agent)
         graph_input = body.input
-        if isinstance(body.input, dict) and (row["graph"] == "agent_wrapper" or row["graph"].startswith("agent:")):
-            # The server's clock, never the caller's or the time an earlier message left on the thread.
-            graph_input = {**json_object(cast(object, body.input)), "sent_at": sent_now()}
+        graph_name = str(row["graph"])
+        if is_agent_graph(graph_name):
+            given = json_object(cast(object, body.input))
+            check_input(graph_name, given)
+            if graph_name.startswith("agent:"):
+                agent_id = graph_name.removeprefix("agent:")
+            else:
+                # The caller names the agent; a later message that names none goes to the one the thread has.
+                agent_id = str(given.get("agent_id") or cast(Json, snap.values or {}).get("agent_id") or "")
+            if agent_id:
+                # Another tenant's id is NotFound, since the catalogue holds every tenant's agents.
+                require_agent_reach(me, agent_team_id=await agent_team(rt, agent_id), what=f"agent {agent_id}")
+                # A paused agent takes no new turn; a turn already under way finishes.
+                await refuse_new_turns(rt, agent_id)
+                # The thread's budget is the agent's caps, or the caller's where lower, from its first turn on.
+                if (agent := await live_agent(rt, agent_id)) is not None:
+                    await cap_at_agent(rt, thread_id, agent)
+            graph_input = turn_input(graph_name, given, person=person_email(me))
         journal_input = {"input": graph_input}
     require_graphs(rt)
     assert rt.leases is not None

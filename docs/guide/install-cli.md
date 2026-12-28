@@ -5,7 +5,7 @@ Status: current.
 If you manage many agent definitions, apply the same change to staging and production, or let a pipeline publish after a review, the Ops AI command line lets you script your team's agents, workflows, knowledge, apps and tasks from a terminal and keep them in version control. The console is the place to look at a run.
 
 The `opsai` command line works against an Ops AI install that someone else runs. It installs on its own, without the
-platform. It needs only Python 3.11 or newer and two small packages, so you can also install it through a company
+platform. It needs only Python 3.11 or newer and three small packages, so you can also install it through a company
 package mirror, or with no network at all. The steps below install it, sign you in and check that it works.
 
 ## Install
@@ -13,12 +13,14 @@ package mirror, or with no network at all. The steps below install it, sign you 
 The package is not on the public Python index yet, so you install it from a clone or from the wheel your operator gives
 you. Publishing it is planned.
 
-From a clone of the repository, with uv or pip:
+From a clone of the repository, with uv:
 
 ```bash
-uv tool install ./sdk/python             # or: python -m pip install --user ./sdk/python
+uv tool install ./sdk/python
 opsai --help                             # prints "usage: opsai ..." and the areas
 ```
+
+With pip, give `python -m pip install --user` the same folder.
 
 From a wheel your operator built, or a company index that holds it:
 
@@ -87,6 +89,7 @@ If a firewall policy on the mirror blocks packages, allow the ones below, which 
 |---|---|---|
 | httpx | 0.27 up to, not including, 1.0 | 0.28.1 |
 | typing-extensions | 4.12 or newer | 4.16.0 |
+| pyyaml | 6.0 or newer | 6.0.3 |
 | httpcore | any that httpx accepts (1.x) | 1.0.9 |
 | h11 | any that httpcore accepts | 0.16.0 |
 | anyio | any that httpx accepts (4.x) | 4.16.0 |
@@ -102,7 +105,7 @@ On a machine with internet, put the wheel and its dependencies in one folder:
 
 ```bash
 python -m pip wheel --no-deps --wheel-dir wheelhouse ./sdk/python
-python -m pip download --dest wheelhouse httpx typing-extensions
+python -m pip download --dest wheelhouse httpx pyyaml typing-extensions
 ```
 
 Copy the folder to the target machine and install from it alone:
@@ -112,8 +115,14 @@ uv tool install --no-index --find-links wheelhouse ops-ai     # or: python -m pi
 opsai --help
 ```
 
-To build the folder for other operating systems or Python versions than the one you are on, or to upload it to a Nexus
-hosted repository, see [Install from a company registry](../deploy/install.md#install-from-a-company-registry).
+The `pyyaml` file fits one operating system and Python version, so run these lines on a machine like the target. To build
+one folder for macOS, Linux and Windows with Python 3.11 to 3.14, run this in a clone and copy `dist/wheelhouse`:
+
+```bash
+make wheelhouse
+```
+
+You can upload the same folder to a hosted repository in your company index, with `twine upload` for example.
 
 ## Expected result
 

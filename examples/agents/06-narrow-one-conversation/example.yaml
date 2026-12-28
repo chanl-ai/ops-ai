@@ -29,6 +29,5 @@ teaches:
 - A narrow override of model, knowledge and tools applies and is recorded
 - Effective settings appear on the thread and the turn
 gaps:
-- opsai chat send
-- agent.eval
+- opsai chat say with overrides
 - high-level ops.agents.chat overrides

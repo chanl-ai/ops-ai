@@ -530,6 +530,8 @@ export interface Review {
   place?: ReviewPlace;
   /** Whether the signed-in person may decide it now, by the decision route's own checks (agents-service); absent from the mock. */
   canDecide?: boolean;
+  /** Who finishes a waiting step nobody decides here (an outside system, a time), in words; null on one a person decides. */
+  finishedBy?: string | null;
   /** What the signed-in person may do with it now, each by its route's own check (hitl_facade.with_rights). */
   canAssign?: boolean;
   canReassign?: boolean;

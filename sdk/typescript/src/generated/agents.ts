@@ -2803,7 +2803,8 @@ export interface paths {
         put?: never;
         /**
          * Resume Step
-         * @description Resumes the step parked on outside work with the posted result, which the step goes on with. No request
+         * @description Resumes the step parked on outside work with the posted result, which the step goes on with. The same result
+         *     posted again gets the first reply, so a caller whose reply got lost sends it again. No request
          *     transaction: resuming queues the run for the worker, and folding that commit into the request's would change when
          *     the worker sees it.
          */
@@ -10152,6 +10153,8 @@ export interface components {
         };
         /** FormFields */
         FormFields: {
+            /** Filesscanned */
+            filesScanned?: boolean | null;
             /** Schema */
             schema: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -16613,6 +16616,8 @@ export interface components {
             } | null;
             /** Evidence */
             evidence: components["schemas"]["Evidence"][];
+            /** Finishedby */
+            finishedBy?: string | null;
             /** Id */
             id: string;
             /**

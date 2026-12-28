@@ -129,7 +129,12 @@ async def test_a_decision_on_a_workflows_human_task_is_listed_with_who_decided(s
     # Decisions are read back from what the decide route writes; a reader of another shape listed none (shared).
     c, rt = stack
     run = await started_run(c, BUILDER, "ops_check")
-    waiting = {"node": "review", "iteration": 1, "interruptId": "i1", "payload": {"node": "review", "iteration": 1}}
+    waiting = {
+        "node": "review",
+        "iteration": 1,
+        "interruptId": "i1",
+        "payload": {"kind": "review", "node": "review", "iteration": 1},
+    }
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
     decided = await c.post(f"/reviews/{run}/decision", json={"decision": "approved", "reason": "ok"}, headers=REVIEWER)
@@ -253,7 +258,12 @@ async def test_a_cases_activity_is_its_own_entries_and_what_its_linked_run_did(s
     for body in ({"kind": "run", "ref": linked}, {"kind": "note", "text": "Called the court"}):
         added = await c.post(f"/v1/cases/{case['id']}/events", json=body, headers=BUILDER)
         assert added.status_code == 201, added.text
-    waiting = {"node": "review", "iteration": 1, "interruptId": "i1", "payload": {"node": "review", "iteration": 1}}
+    waiting = {
+        "node": "review",
+        "iteration": 1,
+        "interruptId": "i1",
+        "payload": {"kind": "review", "node": "review", "iteration": 1},
+    }
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(linked, status="waiting", waiting=waiting)
     decided = await c.post(f"/reviews/{linked}/decision", json={"decision": "approved"}, headers=REVIEWER)

@@ -1,5 +1,5 @@
 """Workflow facade: validate/apply/run use the generated operations, and a failed check names its path. A command that
-fails on an error with no text prints a blank line."""
+fails on an error with no text prints a blank line, or one that says a live workflow still waits for a review."""
 
 from __future__ import annotations
 
@@ -153,6 +153,37 @@ def test_cli_run_prints_the_schema_path_or_the_name_of_an_error_with_no_text(
     # An invalid input is kind `input`, which exits 2 (ops_ai.errors.EXIT_CODES); so does an error that has no kind.
     assert main(["workflows", "run", "normalize_support_request", "--input", "{}", "--test"]) == 2
     assert capsys.readouterr().err == f"{said}\n"
+
+
+@pytest.mark.parametrize(
+    ("status", "paused", "stage"),
+    [
+        ("approved", False, "live"),
+        ("approved", True, "published and still paused"),
+        ("approved", None, "published"),
+        ("pending", False, "waiting for review"),
+    ],
+)
+def test_cli_publish_says_whether_the_workflow_is_live(
+    monkeypatch: Any, capsys: Any, status: str, paused: bool | None, stage: str
+) -> None:
+    reads: list[str] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        if r.method == "GET":
+            reads.append(r.url.path)
+            if paused is None:
+                return httpx.Response(403, json={"success": False, "error": {"code": "forbidden", "message": "No."}})
+            return ok({"workflowId": "normalize_support_request", "paused": paused})
+        return ok({"id": "rev_1", "status": status, "workflowId": "normalize_support_request"}, 201)
+
+    ops = client(handler)
+    monkeypatch.setattr("ops_ai._cli.workflows.client", lambda _ns: ops)
+    assert main(["workflows", "publish", "normalize_support_request"]) == 0
+    assert capsys.readouterr().out == f"normalize_support_request {stage}\n"
+    reads.clear()
+    assert main(["workflows", "publish", "normalize_support_request", "--json"]) == 0
+    assert (json.loads(capsys.readouterr().out)["status"], reads) == (status, [])
 
 
 def test_cli_convert_writes_json_from_yaml(tmp_path: Any) -> None:

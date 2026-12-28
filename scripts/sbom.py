@@ -125,7 +125,11 @@ NOTES: dict[str, tuple[str, str]] = {
     "tenacity": ("No", "Retry helper langchain-core imports"),
     "jsonpatch": ("No", "JSON patch support langchain-core imports"),
     "jsonschema": ("No", "Validates tool input schemas and workflow node configuration"),
-    "pyyaml": ("No", "Reads OpenAPI documents (tools-service) and workflow definitions (ops-engine)"),
+    "pyyaml": (
+        "No",
+        "Reads OpenAPI documents (tools-service), workflow definitions (ops-engine) and definition files"
+        " (the Python client)",
+    ),
     "cryptography": ("No", "Ed25519 tokens and AES-GCM for tool secrets"),
     "jinja2": ("No", "Renders tool-call URL and body templates in tools-service (sandboxed environment)"),
     "pdfplumber": ("No", "Reads text and page numbers out of PDFs for knowledge ingest"),

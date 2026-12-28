@@ -1,11 +1,13 @@
 """The Ops tools: the team's default agent finds the turn's person's cases, Human Tasks, runs and the workflows
 they may start, and answers with cards the console draws from the record itself.
 
-Every tool reads through the facade its route uses, as the turn's person (`TURN_PERSON`), so team scoping and `can()`
-decide exactly what the person would see on the page. The person and the team never come from a tool argument: the
-tools take none, and whatever else the model passes is dropped. Each answer is `{"cards": [{type, id}], "summary"}`:
-references only, never a record's field values, so a card cannot be misstated by the model. Nothing here writes;
-deciding a task and starting a run are the person's own presses on the card.
+Every tool reads through the facade its route uses, as the turn's person (`TURN_PERSON`), and asks the view cell its
+record's page asks (`PAGE_OF`), when it is offered, when it is called and when a card is filled, so a person reads
+here what they would see on the page and nothing else. A visitor of an embedded page is offered none. The person and
+the team never come from a tool argument: the tools take none, and whatever else the model passes is dropped. Each
+answer is `{"cards": [{type, id}], "summary"}`: references only, never a record's field values, so a card cannot be
+misstated by the model. Nothing here writes; deciding a task and starting a run are the person's own presses on the
+card.
 """
 
 from __future__ import annotations
@@ -20,11 +22,13 @@ from langgraph.config import get_config
 
 from ops_access import can
 from ops_access.platform_events import POLICY_CHANGED, TEAM_CREATED, Handler
+from ops_access.reads import require_view
 from ops_agent_kernel.ports import ToolOutcome
 from ops_agent_kernel.types import ToolGrant
 from ops_contracts.chat import ToolCall
+from ops_engine.compiler import LINK
 from ops_engine.node_types import start_form
-from ops_service_kit.errors import ApiError
+from ops_service_kit.errors import ApiError, Forbidden
 from ops_service_kit.http import Json, JsonList
 from ops_service_kit.logging import get_logger
 from ops_store import isolation
@@ -263,6 +267,28 @@ TOOLS: dict[str, tuple[str, Json]] = {
     ),
 }
 
+# The area whose view cell opens the page a tool reads (`reader_of` on its route), and the page behind each kind of
+# card. request_app reads no record, so it has none.
+PAGE_OF: dict[str, str] = {
+    "find_cases": "cases",
+    "get_case": "cases",
+    "my_human_tasks": "reviews",
+    "get_human_task": "reviews",
+    "list_startable_workflows": "workflows",
+    "start_workflow_form": "workflows",
+    "get_run": "workflows",
+}
+PAGE_OF_CARD: dict[str, str] = {"case": "cases", "task": "reviews", "run": "workflows", "start": "workflows"}
+
+
+def _opens(person: Principal, tool: str) -> bool:
+    try:
+        if area := PAGE_OF.get(tool):
+            require_view(caller_of(person), area)
+    except Forbidden:
+        return False
+    return True
+
 
 def declared_args(tool: str, arguments: Json) -> Json:
     """Only the arguments the tool declares: a person, email or team the model adds is dropped here."""
@@ -312,7 +338,7 @@ class OpsReads:
 
     async def offers(self, agent_id: str) -> list[ToolGrant]:
         """The Ops tools when `agent_id` is its team's default agent (the Ops Assistant while the team has set none) and
-        the turn has a person; none otherwise."""
+        the turn has a person who is no visitor of an embedded page; none otherwise."""
         try:
             thread_id = str((get_config().get("configurable") or {}).get("thread_id") or "")
         except RuntimeError:
@@ -320,17 +346,20 @@ class OpsReads:
         return await self.offers_in(agent_id, thread_id)
 
     async def offers_in(self, agent_id: str, thread_id: str) -> list[ToolGrant]:
-        """The Ops tools for `agent_id` on a turn of `thread_id`, for the turn's person."""
-        if TURN_PERSON.get() is None:
+        """The Ops tools for `agent_id` on a turn of `thread_id`: those whose page the turn's person may open."""
+        person = TURN_PERSON.get()
+        if person is None:
             return []
         thread = await graph_store(self.rt).thread_row(thread_id) if thread_id else None
         if thread is None or await TeamDefaults(self.rt.db).agent(thread.team_id) != agent_id:
             return []
-        offered = (
-            TOOLS if await self._off_apps(thread.team_id) else {k: v for k, v in TOOLS.items() if k != REQUEST_APP}
-        )
+        if await ChildRuns(self.rt).on_a_page(thread_id):
+            return []
+        off = await self._off_apps(thread.team_id)
         return [
-            ToolGrant(name, OPS_SERVER, description, "read", schema) for name, (description, schema) in offered.items()
+            ToolGrant(name, OPS_SERVER, description, "read", schema)
+            for name, (description, schema) in TOOLS.items()
+            if (name != REQUEST_APP or off) and _opens(person, name)
         ]
 
     async def _off_apps(self, team: str) -> list[Json]:
@@ -357,6 +386,9 @@ class OpsReads:
             return _refused("This conversation's person is not known to this turn; ask again.")
         if tool not in TOOLS:
             return _refused(f"There is no Ops tool named {tool}.")
+        # Asked again here, not only when offered: a turn resumed after a wait runs with the rights held now.
+        if not _opens(person, tool) or await ChildRuns(self.rt).on_a_page():
+            return _refused(f"{tool} is not open to the person in this conversation.")
         args = declared_args(tool, arguments)
         required = cast(list[str], TOOLS[tool][1].get("required") or [])
         if missing := [k for k in required if not args.get(k)]:
@@ -485,7 +517,7 @@ class OpsReads:
         from .routers.engine import visible_run  # noqa: PLC0415 - the router imports this module's neighbours
 
         run_id = str(args["runId"])
-        run = await visible_run(self.rt, run_id)
+        run = await visible_run(self.rt, run_id, person)
         return _answer([{"type": "run", "id": run_id}], f"Run {run_id} of {run.workflow_id}: {run.status}")
 
 
@@ -502,12 +534,18 @@ async def _filled(rt: Runtime, me: Principal, card: Json) -> Json:
     kind, ref = str(card.get("type") or ""), str(card.get("id") or "")
     view: Json
     try:
+        if area := PAGE_OF_CARD.get(kind):
+            # The routes are called here as functions, so the view check their dependency makes is made here.
+            require_view(caller_of(me), area)
         if kind == "case":
             view = _data(await case_records.get_case(rt=rt, me=me, case_id=ref))
         elif kind == "task":
             view = _data(await reviews.get_review(rt=rt, me=me, thread_id=ref))
         elif kind == "run":
             view = _data(await engine_routes.get_engine_run(rt=rt, me=me, run_id=ref))
+            # A card is drawn into a conversation; the link that answers the step is read on the run's own page.
+            held = cast(Json, view.get("waiting") or {})
+            cast(Json, held.get("payload") or {}).pop(LINK, None)
         elif kind == "start":
             definition = await engine_routes.definition_view(rt, me, ref)
             can(caller_of(me), "workflows", "run", team=definition.get("teamId"), what=f"workflow {ref}")

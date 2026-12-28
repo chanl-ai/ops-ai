@@ -10,6 +10,6 @@ uv run python examples/agents/11-eval-a-known-customer/setup.py
 uv run pytest examples/agents/11-eval-a-known-customer/test_example.py
 ```
 
-Python uses `ops.agents.eval`. The CLI verb `opsai agents eval` and a TypeScript method are **Planned**. The console eval-cases surface stays **Planned**.
+Python uses `ops.agents.eval`. From the command line, run `opsai agents eval <id> --cases fixtures/cases.json`. TypeScript has `ops.agents.eval`, and the console has the agent's Evals tab.
 
 The full lesson is in [../../../docs/guide/agents.md](../../../docs/guide/agents.md).

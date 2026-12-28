@@ -62,7 +62,7 @@ async def _held(s: Stack, *, title: str = "Hold the account") -> tuple[str, str]
     run = await _linked_run(s, case_id, "inbox_hold")
     call = {"tool": "place_hold", "input": {"account_id": "CHQ-2219", "amount": 3250, "reason": "NS-1"},
             "step": f"{run}:hold:1:1"}  # fmt: skip
-    payload = {"node": "review", "iteration": 1, "title": title, "call": call,
+    payload = {"kind": "review", "node": "review", "iteration": 1, "title": title, "call": call,
                "draft": {"customer": {"name": "Marcus Bell"}}}  # fmt: skip
     waiting = {"node": "review", "iteration": 1, "interruptId": "i1", "payload": payload}
     with tenant_scope(TENANT):

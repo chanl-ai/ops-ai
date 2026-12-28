@@ -16,7 +16,7 @@ expected:
 - expected/passage.json
 surfaces:
   ui: built
-  cli: planned
+  cli: built
   python: built
   typescript: planned
 setupSeconds: 30
