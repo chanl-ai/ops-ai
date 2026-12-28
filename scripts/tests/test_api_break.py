@@ -161,8 +161,9 @@ def test_a_break_passes_only_with_its_line_naming_the_release_and_a_reason() -> 
 
     assert api_break.problems(found, "", "v1.3.0") == [f"new break, not in the list: {found[0]}"]
     assert api_break.problems(found, f"{found[0]} | v1.3.0 | the route had no callers", "v1.3.0") == []
-    said = api_break.problems(found, f"{found[0]} | v1.2.0 | the route had no callers", "v1.3.0")
-    assert said == [f"listed against v1.2.0, compared with v1.3.0: {found[0]}"]
+    for later in ("v1.4.0", "next"):
+        said = api_break.problems(found, f"{found[0]} | {later} | the route had no callers", "v1.3.0")
+        assert said == [f"listed against {later}, which is not a release up to v1.3.0: {found[0]}"]
     for line in (found[0], f"{found[0]} | v1.3.0 |", f"{found[0]} |  | gone"):
         assert any("release and a reason" in p for p in api_break.problems(found, line, "v1.3.0")), line
 
@@ -227,9 +228,12 @@ def test_a_named_shape_that_may_now_be_null_loses_nothing(kind: Doc) -> None:
     assert len(breaks) == 1 and "nullable" in breaks[0], breaks
 
 
-def test_the_lines_of_an_older_release_do_not_fail_once_a_newer_one_is_tagged() -> None:
+def test_an_older_releases_lines_keep_excusing_and_the_gone_ones_do_not_fail() -> None:
+    """A hotfix tag holds none of the newer changes: the run after it must not turn red with nothing changed."""
     line = "thing-service GET /old api-path-removed | v1.3.0 | gone"
+    what = "thing-service GET /old api-path-removed"
 
+    assert api_break.problems([what], line, "v1.3.1") == []
     assert api_break.problems([], line, "v1.10.0") == []
-    assert api_break.spent(line, "v1.10.0") == ["thing-service GET /old api-path-removed"]
+    assert api_break.spent(line, "v1.10.0") == [what]
     assert api_break.problems([], line, "v1.3.0") != []

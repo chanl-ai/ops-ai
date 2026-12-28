@@ -8,7 +8,8 @@ now be null or another type are breaks. An added optional property, route or all
 may hold are printed, for the release notes. Operations marked `x-ops-public: internal` are not compared.
 
 A break passes only with its line in config/api-breaks.txt: `<break> | <release compared with> | <reason>`. A line that
-is no longer true fails too; once a newer release is tagged, the older lines are only named, to be deleted. The
+is no longer true fails too. A line written against an older release still excuses its break, and once that break is
+gone the line is only named, to be deleted: tagging a release or a hotfix must not turn the next run red. The
 comparison is oasdiff's (scripts/install-oasdiff.sh); it uses no network.
 """
 
@@ -192,9 +193,9 @@ def problems(found: list[str], listed: str, release: str) -> list[str]:
     older = set(spent(listed, release))
     out += [f"no longer a break, delete the line: {what}" for what in lines if what not in found and what not in older]
     out += [
-        f"listed against {against}, compared with {release}: {what}"
+        f"listed against {against}, which is not a release up to {release}: {what}"
         for what, against in lines.items()
-        if what in found and against != release
+        if what in found and not () < _number(against) <= _number(release)
     ]
     return out
 
