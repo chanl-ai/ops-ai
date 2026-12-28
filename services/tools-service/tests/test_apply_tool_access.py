@@ -23,10 +23,11 @@ from ops_tools.modules.directory import Directory
 from ops_tools.modules.policy import OwnRequests
 from ops_tools.modules.service import ModuleService
 from ops_tools.store import CallLog
+from ops_tools.store.connections import connections
 from ops_tools.store.modules import ModuleStore
 
-from .conftest import REVIEW_KEY, service_headers
-from .test_calls import Gateway, gateway  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from .conftest import REVIEW_KEY, service_headers, setup_tx
+from .test_calls import MODULE, Gateway, gateway  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from .test_module_roles import ACCESS, MODULES
 
 TOOL = "apply_tool_access"
@@ -228,3 +229,36 @@ async def test_an_asker_without_the_cell_is_refused_whatever_her_acting_for_toke
         gateway.tenant, "mod_core_banking", **kw
     )
     assert applied["status"] == "approved", applied
+
+
+async def test_a_granted_team_is_told_whose_account_the_tool_signs_in_with(
+    gateway: Gateway,  # noqa: F811
+    engine: AsyncEngine,
+) -> None:
+    g = gateway
+    asked = {**ACCESS, "operations": [g.tool("get_account")], "workflowId": "wf_dispute"}
+    r = await g.client.post(f"{MODULES}/{MODULE}/approvals", json=asked)
+    assert r.status_code == 201, r.text
+    assert (await apply_access(g.client, g.tenant, {"id": r.json()["data"]["id"], "moduleId": MODULE})).is_success
+    store = ModuleStore(engine)
+    m = await store.get_any(g.tenant, MODULE)
+    assert m is not None
+    [team] = {a["workflow_team_id"] for a in m["approvals"] if a["workflow_id"] == "wf_dispute"}
+    assert team != m["team_id"]
+    # A name of the account's own, so the refusal cannot pass by naming the tool alone.
+    named = "Harbor core login"
+    rename = connections.update().where(connections.c.tenant_id == g.tenant, connections.c.id == m["connection_id"])
+    async with setup_tx(engine, g.tenant, str(m["team_id"])) as c:
+        assert (await c.execute(rename.values(name=named))).rowcount == 1
+    step = f"wfrun_{uuid4().hex[:12]}:read:1:1"
+    body = {
+        "tool": g.tool("get_account"),
+        "input": {"accountId": "A"},
+        "key": step,
+        "runContext": {"thread": step, "step": step, "act": "workflow:wf_dispute"},
+    }
+    out = (await g.client.post("/v1/calls", json=body, headers=service_headers(g.tenant, team=team))).json()["data"]
+    error = out["output"]["error"]
+    assert error["code"] == "CONNECTION_NOT_SET", error
+    for said in (m["display_name"], named, "another team", "its own account", "Connected apps"):
+        assert said in error["message"], (said, error["message"])

@@ -7,7 +7,7 @@
 import * as React from 'react';
 import Link from 'next/link';
 import type { ColumnDef } from '@tanstack/react-table';
-import { ArrowDownRight, ArrowUpRight, BookOpen, CalendarClock, Check, CircleDashed, CircleX, Copy, ExternalLink, FileText, Loader2, Mail, MapPin, Phone, Search, Star } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, BookOpen, CalendarClock, Check, CircleDashed, CircleX, Clock, Copy, ExternalLink, FileText, Loader2, Mail, MapPin, Phone, Search, Star } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, XAxis, YAxis } from 'recharts';
 
 import { Artifact, ArtifactAction, ArtifactActions, ArtifactContent, ArtifactDescription, ArtifactHeader, ArtifactTitle } from '@/components/ai-elements/artifact';
@@ -99,11 +99,12 @@ function ActionButtons({ actions, onReply, primaryLast = true }: { actions?: Kin
 }
 
 /** The words StepIcon already gives as its labels, shown beside it so a state is not told by an icon alone. */
-const STEP_WORD: Record<StepStateKind, string> = { done: 'Done', active: 'In progress', failed: 'Failed', pending: 'Not started', unknown: 'State unknown' };
+const STEP_WORD: Record<StepStateKind, string> = { done: 'Done', active: 'In progress', waiting: 'Waiting', failed: 'Failed', pending: 'Not started', unknown: 'State unknown' };
 
 function StepIcon({ state }: { state: StepStateKind | 'done' | 'active' | 'pending' }) {
   if (state === 'done') return <Check className="size-4 shrink-0 text-success-text" aria-label="Done" />;
   if (state === 'active') return <Loader2 className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-label="In progress" />;
+  if (state === 'waiting') return <Clock className="size-4 shrink-0 text-warning-text" aria-label="Waiting" />;
   if (state === 'failed') return <CircleX className="size-4 shrink-0 text-destructive-text" aria-label="Failed" />;
   return <CircleDashed className="size-4 shrink-0 text-muted-foreground" aria-label={STEP_WORD[state]} />;
 }
@@ -310,7 +311,7 @@ function TimelineKind({ node }: { node: Extract<KindNode, { type: 'timeline' }> 
 
 function TrackerKind({ node }: { node: Extract<KindNode, { type: 'tracker' }> }) {
   const done = node.steps.filter((s) => s.state === 'done').length;
-  const current = node.steps.find((s) => s.state === 'active' || s.state === 'failed');
+  const current = node.steps.find((s) => s.state === 'active' || s.state === 'waiting' || s.state === 'failed');
   return (
     <Card className={ENTER} data-kind="tracker">
       <CardHeader>

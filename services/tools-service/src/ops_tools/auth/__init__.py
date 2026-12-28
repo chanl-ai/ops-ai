@@ -35,7 +35,7 @@ from ..store.modules import Module, ModuleRef
 from .assertion import SigningError, read_certificate
 from .kinds import Kind, kind_of, origin
 from .sigv4 import Signer, signer_for
-from .tokens import AuthFailed, ClientProof, Tokens, scope_list
+from .tokens import GRANT_ERRORS, AuthFailed, ClientProof, Tokens, ends_sign_in, scope_list
 
 # Why a call is refused CONNECTION_NOT_LINKED: never connected, a scope missing, an operation that needs a person
 # while the team backs the rest, a call with nobody behind it, or the system refused the person's own key or sign-in.
@@ -245,6 +245,20 @@ class Authenticator:
         settings = conn.settings if conn else {}
         return {**module, "endpoint": str(settings.get("baseUrl") or "")}
 
+    async def other_teams_account(self, module: Module) -> str | None:
+        """Why a module reaches no address when its account is another team's, which a team granted the tool cannot
+        read or use: whose it is, and where the calling team adds its own."""
+        connection_id = module.get("connection_id")
+        tenant_id = str(module["tenant_id"])
+        if not connection_id or await self.connections.get(tenant_id, str(connection_id)) is not None:
+            return None
+        if (name := await self.connections.name_anywhere(tenant_id, str(connection_id))) is None:
+            return None
+        return (
+            f"{module.get('display_name')} signs in with {name}, an account of another team, which your team cannot "
+            "use. Your team needs its own account, added under Connected apps, and a tool of its own on it."
+        )
+
     async def prepare(
         self,
         module: ModuleRef,
@@ -355,7 +369,7 @@ class Authenticator:
                 raise await self._not_linked(conn, acting_for, settings, scopes=list(scopes), reason=reason) from e
             if person == SHARED and (stopped := await self._team_account_stopped(conn, e, actor)) is not None:
                 raise stopped from e
-            if e.side == "upstream":
+            if ends_sign_in(e, own=person != SHARED):
                 # The system refused a person's own sign-in: only theirs is spent, everyone else's keeps working. Kept
                 # and marked, so Your connections says the sign-in expired and offers Reconnect.
                 at = datetime.now(UTC)
@@ -387,9 +401,9 @@ class Authenticator:
 
     async def keep_alive(self, tenant_id: str, connection_id: str, person: str, rotation: int, *, actor: str) -> bool:
         """Refreshes one held sign-in now, whether or not its access token is still fresh, so a system that ends a
-        sign-in left unused (Salesforce, after 30 days) keeps it. True when it was refreshed. A refresh the system
-        refuses with invalid_grant (the grant ended) marks the sign-in as a call's refusal would: the team's account
-        needs reconnecting, or the person's own sign-in is refused. Any other failure leaves it for the next pass."""
+        sign-in left unused (Salesforce, after 30 days) keeps it. True when it was refreshed. A refresh refused with an
+        error about the grant (GRANT_ERRORS) marks the sign-in as a call's refusal would: the team's account needs
+        reconnecting, or the person's own sign-in is refused. Any other failure leaves it for the next pass."""
         conn = await self.connections.get(tenant_id, connection_id)
         if conn is None or conn.status == "revoked" or not kind_of(str(conn.auth_kind)).holds_token:
             return False
@@ -407,7 +421,7 @@ class Authenticator:
                 tenant_id, connection_id, settings, proof, grant="none", stale_rotation=rotation, person=person
             )
         except AuthFailed as e:
-            if e.provider_error != "invalid_grant":
+            if e.provider_error not in GRANT_ERRORS or not ends_sign_in(e, own=person != SHARED):
                 raise
             if person == SHARED:
                 await self._team_account_stopped(conn, e, actor)
@@ -430,7 +444,7 @@ class Authenticator:
         held = await self.connections.token(tenant_id, connection_id, SHARED)
         at = datetime.now(UTC)
         ended = held.expires_at if held is not None else None
-        if e.side == "upstream":
+        if ends_sign_in(e):
             state, why, since = REFUSED, str(e), (held.refreshed_at if held is not None else None)
         elif e.code == "NOT_SIGNED_IN" and ended is not None and ended <= at:
             state, why, since = EXPIRED, f"the team login's sign-in ended on {ended.day} {ended:%b %Y}.", ended
@@ -452,7 +466,11 @@ class Authenticator:
             # `after`: a sign-in from before this refusal leaves the run waiting (engine_resume.wake_parked).
             "connectedEvent": {"name": CONNECTED, "key": connected_key(connection_id, SHARED), "after": now_iso()},
         }  # fmt: skip
-        return AuthFailed(e.code, message, side=e.side, status=e.status, details=details)
+        stopped = AuthFailed(e.code, message, side=e.side, status=e.status, details=details)
+        # Test connection judges this copy too (ends_sign_in), so it keeps what the system answered.
+        stopped.provider_error, stopped.provider_description = e.provider_error, e.provider_description
+        stopped.answered_object = e.answered_object
+        return stopped
 
     @staticmethod
     def _backed(conn: Account) -> bool:

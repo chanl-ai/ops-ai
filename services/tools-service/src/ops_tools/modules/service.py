@@ -29,7 +29,7 @@ import httpx
 import yaml
 from pydantic import JsonValue
 
-from ops_access import ANY_TEAM, Access, EffectiveAnswer, require_provisioner
+from ops_access import ANY_TEAM, Access, EffectiveAnswer, require_person, require_provisioner
 from ops_identity import Principal
 from ops_service_kit import narrow
 from ops_service_kit.errors import (
@@ -1616,6 +1616,11 @@ class ModuleService:
         traffic = await self._traffic(who.tenant_id, teams, mods)
         have = await self._secret_names(who.tenant_id, mods)
         conns = await self._connections_of(who.tenant_id, mods)
+        # A plugin binding may still name a deleted account: the list reads it as no account, as PluginBindings does.
+        named = {str(m["connection_id"]) for m in mods if m["connection_id"]}
+        unseen = named - conns.keys()
+        gone = unseen - (await self.connections.names_anywhere(who.tenant_id, unseen)).keys()
+        mods = [cast(Aggregate, {**m, "connection_id": None}) if m["connection_id"] in gone else m for m in mods]
         calls, errors = totals["calls"], totals["errors"]
         return {
             **page,
@@ -3400,9 +3405,9 @@ class ModuleService:
         approval is needed and a bound field takes the value typed. A workflow's context needs that
         workflow's approval and, for a write that asks for one, an approval token, which a test run never makes up
         (ADR-0005)."""
-        if who.principal is not None and who.principal.kind == "api_key":
+        if who.principal is not None:
             # A key's tools.run is for the gateway's call path over MCP; the test console is a person's page.
-            raise Forbidden("An API key runs tools over MCP, not the test console.", code="role_required")
+            require_person(who.principal, "An API key runs tools over MCP, not the test console.")
         _can(who, "tools", "run", what="tools")
         # Trying a tool is its owners' authoring page: a team holding only a workflow's grant calls it through the
         # gateway's /v1/calls, never through the owner context here.
