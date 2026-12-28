@@ -194,7 +194,7 @@ def _merge(
     keys: Sequence[str],
     changed: Sequence[str],
     returning: Sequence[str],
-) -> sa.TextClause:
+) -> sa.Executable:
     prep = mssql.dialect().identifier_preparer
     q = prep.quote
     cols = list(values)
@@ -213,9 +213,9 @@ def _merge(
         parts.append("OUTPUT " + ", ".join(f"inserted.{q(c)}" for c in returning))
     params = [sa.bindparam(f"v_{i}", values[c], type_=table.c[c].type) for i, c in enumerate(cols)]
     text = sa.text(" ".join(parts) + ";").bindparams(*params)
-    if returning:
-        return text.columns(*[table.c[c] for c in returning])  # pyright: ignore[reportReturnType]
-    return text
+    # `columns`, even with none: SQLAlchemy gives the driver no parameter types for a bare text, and the driver then
+    # sends a long string as NTEXT, which a database with a UTF-8 collation refuses.
+    return text.columns(*[table.c[c] for c in returning])  # pyright: ignore[reportReturnType]
 
 
 # The database's clock ---------------------------------------------------------------------------------------------
