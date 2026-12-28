@@ -92,6 +92,9 @@ operation `threads_messages_retry`, which is `POST /v1/threads/{thread_id}/messa
 - The assistant is given what it looked up earlier in the same chat, with the results, so it can explain or build on an
   answer it gave. In a long chat the older results are shortened and then left out. Records may have changed since, so
   ask it to look again when that matters.
+- Earlier results are not given to an agent the chat moves to, by a mention or a handover: it reads only what was said.
+  They are also left out once the agent no longer has the tool or the knowledge base they came from. Ask it to look the
+  data up again.
 - For 5 minutes, a chat also reuses what it has already read from an app with your own sign-in, so follow-up questions are
   answered faster. A new lookup on the team's account always reads the app again, because the team's account may see
   different records from the ones you can see. The reply tells you when it used an earlier read. Saving a change to that app
