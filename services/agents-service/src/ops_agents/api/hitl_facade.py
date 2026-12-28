@@ -1683,7 +1683,7 @@ async def _resume(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
         raise Conflict(
             "A run is active on this thread; the decision is recorded and resumes after it.", code="run_active"
         ) from e
-    # The lease is the lock: the decision goes to the step it was made for, or to none.
+    # Under the lease: resume only while the decided step is the one that waits.
     row, graph = await resolve(rt, thread_id)
     waiting = pending(await graph.aget_state(config(thread_id)))
     if not waiting or waiting[0]["id"] != recorded.decision_id:

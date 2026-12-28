@@ -227,7 +227,9 @@ class Chat:
 
     def act(self, thread: str, message: str, widget: str, action: dict[str, Any]) -> dict[str, Any]:
         """Decides an approval card (`action_body`) as the task it holds; answers the card in its new state. The
-        resumed reply streams on `resume` with the run the card's task names. 409 when the card was already decided."""
+        resumed reply streams on `resume` with the run the card's task names. 409 `approval_changed` when the card's
+        approval is no longer the latest, 409 `already_decided` when the latest was decided otherwise; the same
+        decision again answers 200."""
         del message  # the card's task is the conversation's waiting task
         self._call("decide", {"thread_id": thread}, _named(self.get(thread), widget, action))
         return _card(self.get(thread), widget)

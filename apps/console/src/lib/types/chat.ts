@@ -78,7 +78,7 @@ export interface ApprovalWidget extends WidgetBase {
   consequence?: string;
   /** True when the operation being approved needs two approvers; the console asks for a step-up first. Set by the server. */
   stepUp?: boolean;
-  /** The paused step the card is for; a decision names it, so it cannot reach another one. */
+  /** The paused step the card is for; a decision names it. */
   approvalId?: string;
   state: ApprovalState;
   decidedBy?: string;

@@ -168,10 +168,14 @@ export class Chat {
     return events;
   }
 
-  /** Decides an approval card (`actionBody`) as the task it holds; answers the card in its new state. 409 when the card was already decided. */
+  /**
+   * Decides an approval card (`actionBody`) as the task it holds; answers the card in its new state. 409
+   * `approval_changed` when the card's approval is no longer the latest, 409 `already_decided` when the latest was
+   * decided otherwise; the same decision again answers 200.
+   */
   async act(thread: string, _message: string, widget: string, action: Obj): Promise<Obj> {
-    // The name the caller gives is kept. Else the card names its step: a card that is gone names itself, which no step is called, and the service refuses it;
-    // a service that gives cards no name is sent none.
+    // The name the caller gives is kept. Else the card names its step. A card that is gone names itself, which no
+    // step is called, and the service refuses it; a service that gives cards no name is sent none.
     const card = cardOf(await this.get(thread), widget);
     const name = action.approvalId ?? (card ? card.approvalId : widget);
     await this.call('decide', { path: { thread_id: thread }, body: name ? { ...action, approvalId: name } : action });

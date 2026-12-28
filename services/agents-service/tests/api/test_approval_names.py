@@ -192,7 +192,7 @@ async def test_a_late_decision_is_answered_as_already_decided(
 
     assert late.status_code == (409 if overtaken == "record" else 200), late.text
     assert await _named(chat, JAMES, thread) == second
-    assert (await _calls(chat, JAMES, thread))[-1] == "waiting", "the second write has not run"
+    assert (await _calls(chat, JAMES, thread))[-1] == "waiting", "the second write waits for its own approval"
 
 
 async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_now(

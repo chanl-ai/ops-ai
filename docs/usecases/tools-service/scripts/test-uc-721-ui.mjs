@@ -7,8 +7,9 @@ import { AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, check, chromium, consoleSignIn,
 import { JAMES, MAYA, PASSWORD, PRIYA, as, openHeldChatWrite, until } from '../../lib/workflow_ui.mjs';
 import { specBody } from '../../lib/agent_save.mjs';
 
-// UC721_OLD_CARDS=1: step 9 alone (the old cards), without the walk of steps 2 to 8. UC721_OLD_CARDS=answer: only the
-// question card whose answer the service refuses, as the member at 1440; it holds no approval.
+// The full walk runs step 9 as the member at 1440 and the admin at 390, to stay under eight minutes.
+// UC721_OLD_CARDS=1: step 9 alone, each of them at both widths. UC721_OLD_CARDS=answer: only the question card whose
+// answer the service refuses, as the member at 1440; it holds no approval.
 const ONLY_OLD = !!process.env.UC721_OLD_CARDS;
 const ONLY_ANSWER = process.env.UC721_OLD_CARDS === 'answer';
 const SHOTS = evidenceDir('721', 'screens');
@@ -119,7 +120,7 @@ await withUiStack(
       await post(headers, `/reviews/${thread}/decision`, { decision, approvalId, reason: 'decided in another window' });
       if (decision === 'approved') expectedRuns += 1;
     };
-    /** A card newer than the one the page held still waits. The writes run are counted once, after every pass. */
+    /** A card newer than the one the page held is open. The writes run are counted once, after every pass. */
     const newerWaits = async (headers, thread, before) => {
       const card = await waitingCard(headers, thread);
       return { ok: !!card && card.approvalId !== before, card: card?.approvalId, before };
@@ -175,7 +176,7 @@ await withUiStack(
       await sendAnswer(page, QUESTION);
       let said = await told(page, 'This question was already answered.');
       let state = await newerWaits(H, thread, question.approvalId);
-      check(`9 ${tag}: Send answer on an old question card says it was already answered, and the approval still waits`, said.shown && state.ok, { toasts: said.toasts, ...state });
+      check(`9 ${tag}: Send answer on an old question card says it was already answered, and the approval card is open`, said.shown && state.ok, { toasts: said.toasts, ...state });
       // A page that was not told does not read the conversation again: the next press needs the card that waits.
       if (!said.shown) await page.reload({ waitUntil: 'domcontentloaded' });
       await toastsGone(page);
@@ -189,7 +190,7 @@ await withUiStack(
         said = await told(page, 'This approval was already decided.');
         if (label === 'Allow') await shot(page, `old-card-${tag}`);
         state = await newerWaits(H, thread, held);
-        check(`9 ${tag}: ${label} on an old card says it was already decided, and the newer one still waits`, said.shown && state.ok, { toasts: said.toasts, ...state });
+        check(`9 ${tag}: ${label} on an old card says it was already decided, and shows the newer one`, said.shown && state.ok, { toasts: said.toasts, ...state });
         held = state.card ?? held;
         if (!said.shown) await page.reload({ waitUntil: 'domcontentloaded' });
         await toastsGone(page);
@@ -227,7 +228,7 @@ await withUiStack(
         }
         const said = await told(page, /already decided|decided this task first/);
         const state = await newerWaits(H, thread, held);
-        check(`9 ${tag}: ${label} on an old task says it was already decided, and the newer one still waits`, said.shown && state.ok, { toasts: said.toasts, ...state });
+        check(`9 ${tag}: ${label} on an old task says it was already decided, and the newer one is open`, said.shown && state.ok, { toasts: said.toasts, ...state });
         await toastsGone(page);
       }
       await page.context().close();
@@ -253,7 +254,7 @@ await withUiStack(
         await dialog.getByRole('button', { name: /^Reject/ }).click();
         const said = await told(page, /already decided/);
         const state = await newerWaits(H, thread, held);
-        check(`9 ${tag}: a bulk Reject on an old list skips the row as already decided, and the newer one still waits`, said.shown && state.ok, { toasts: said.toasts, ...state });
+        check(`9 ${tag}: a bulk Reject on an old list lists the row as skipped, already decided, and the newer one is open`, said.shown && state.ok, { toasts: said.toasts, ...state });
       await page.context().close();
     }
 
@@ -327,11 +328,13 @@ await withUiStack(
       }
 
       expectedRuns = (await ran()).length;
-      // A member and an admin side by side, one width after the other.
+      // A member and an admin side by side: one width each in the full walk, both widths when step 9 runs alone.
+      const PEOPLE = [[JAMES, 'member'], [PRIYA, 'admin']];
+      const passes = ONLY_OLD ? SIZES.map((size) => [size, size]) : [SIZES];
       if (ONLY_ANSWER) await oldAnswer();
-      else for (const size of SIZES) await Promise.all([[JAMES, 'member'], [PRIYA, 'admin']].map(([email, who]) => oldChatCards(email, who, size)));
+      else for (const sizes of passes) await Promise.all(PEOPLE.map(([email, who], i) => oldChatCards(email, who, sizes[i])));
       await until(async () => (await ran()).length >= expectedRuns, 60);
-      check('9 no write ran from any old chat card: only those the other window approved', (await ran()).length === expectedRuns, { runs: (await ran()).length, expectedRuns });
+      check('9 the writes that ran are those the other window approved, after the old chat cards', (await ran()).length === expectedRuns, { runs: (await ran()).length, expectedRuns });
 
       if (!ONLY_ANSWER) {
         // Ask a reviewer: the asker gets no decision; the reviewer decides in Human Tasks.
@@ -344,9 +347,9 @@ await withUiStack(
         expectedRuns = (await ran()).length;
         // The list is walked at 1440 only, while this walk's task is the one it holds.
         await oldList(await oldTasks(SIZES[0]), SIZES[0]);
-        await oldTasks(SIZES[1]);
+        if (ONLY_OLD) await oldTasks(SIZES[1]);
         await until(async () => (await ran()).length >= expectedRuns, 60);
-        check('9 no write ran from any old task or list: only those the other window approved', (await ran()).length === expectedRuns, { runs: (await ran()).length, expectedRuns });
+        check('9 the writes that ran are those the other window approved, after the old tasks and list', (await ran()).length === expectedRuns, { runs: (await ran()).length, expectedRuns });
         check('9 no page errors on the old pages but the refusals', oldErrors.every((e) => /status of 409/.test(e)), oldErrors.filter((e) => !/status of 409/.test(e)));
         expected = (await ran()).length;
         for (const size of ONLY_OLD ? [] : SIZES) {

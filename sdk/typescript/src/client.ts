@@ -272,7 +272,8 @@ export class Tasks extends Resource {
    * Approves a task, such as a write an agent's chat held (`decision` is the action the task offers; a task that
    * declares none is approved with 'approved'). A write asks the approver to confirm it is them first;
    * given the approver's `password`, the step-up is made and the approval retried. `approvalId` (the task's) names
-   * the approval meant: 409 when that one was already decided.
+   * the approval meant: 409 `approval_changed` when it is no longer the task's latest, 409 `already_decided` when
+   * the latest was decided otherwise; the same decision again answers 200.
    */
   async approve(
     taskId: string,
