@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "Mailboxes keep reading after a lost connection", "description": "A dropped connection or a busy mail server no longer stops a mailbox. Only a refused sign-in does.", "tag": "fix"}

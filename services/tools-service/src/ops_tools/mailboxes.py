@@ -243,6 +243,36 @@ class MailboxSenders:
         return GraphSender(http, self.tokens.token(http, tenant, ms_tenant, client_id, values[secret]), address)
 
 
+class SignInRefused(imaplib.IMAP4.error):
+    """The mail server refused the user name or password."""
+
+
+# RFC 5530 codes of a refusal that passes by itself, and Gmail's words for its connection limit, which has no code.
+_PASSING = ("[UNAVAILABLE]", "[INUSE]", "[LIMIT]", "[SERVERBUG]", "TOO MANY")
+
+
+def sign_in(c: imaplib.IMAP4, user: str, password: str) -> None:
+    """Raises SignInRefused only when the server turned the password down; a connection that broke off or a busy
+    server raises as imaplib does."""
+    try:
+        c.login(user, password)
+    except imaplib.IMAP4.abort:
+        raise
+    except imaplib.IMAP4.error as e:
+        if any(word in str(e).upper() for word in _PASSING):
+            raise
+        raise SignInRefused(*e.args) from e
+
+
+def refused_sign_in(e: Exception, login_url: str) -> bool:
+    """Whether a failed read is a refused sign-in: an IMAP password, or the app's credentials at Microsoft's token
+    endpoint. Anything else, a connection that broke off included, may pass by itself."""
+    if isinstance(e, httpx.HTTPStatusError):
+        at_login = e.request.url.host == httpx.URL(login_url).host
+        return at_login and e.response.status_code in (400, 401)
+    return isinstance(e, SignInRefused)
+
+
 def mailboxes_router(
     settings: Settings,
     resolver: SecretResolver | None,
@@ -312,14 +342,16 @@ def mailboxes_router(
 
         def connect() -> imaplib.IMAP4:
             c: imaplib.IMAP4 = _PinnedSSL(host, address, dial, timeout) if tls else _PinnedPlain(address, dial, timeout)
-            c.login(user, password)
+            sign_in(c, user, password)
             return c
 
         return ImapMailSource(connect, folder)
 
     def failed(mailbox: str, e: Exception) -> Exception:
         log.warning("mailbox_read_failed", mailbox=mailbox, error=type(e).__name__)
-        return Unprocessable(f"Reading {mailbox} failed: {e}", code="mailbox_unreachable")
+        # The mail listener stops reading a mailbox whose sign-in is refused, and tries every other failure again.
+        code = "mailbox_sign_in_refused" if refused_sign_in(e, settings.graph_login_url) else "mailbox_unreachable"
+        return Unprocessable(f"Reading {mailbox} failed: {e}", code=code)
 
     @r.post("/read", response_model=Envelope[PageOut])
     async def read(body: Annotated[ReadIn, Body()], caller: CurrentService) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
