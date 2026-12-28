@@ -1684,23 +1684,24 @@ async def _resume(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
             "A run is active on this thread; the decision is recorded and resumes after it.", code="run_active"
         ) from e
     # Under the lease: resume only while the decided step is the one that waits.
-    row, graph = await resolve(rt, thread_id)
-    waiting = pending(await graph.aget_state(config(thread_id)))
-    if not waiting or waiting[0]["id"] != recorded.decision_id:
+    try:
+        row, graph = await resolve(rt, thread_id)
+        waiting = pending(await graph.aget_state(config(thread_id)))
+        if not waiting or waiting[0]["id"] != recorded.decision_id:
+            await leases.release(thread_id, run_id)
+            return
+        reviews = ReviewStore(store.engine)
+        await reviews.update_decision(thread_id, recorded.decision_id, attempts=attempt, run_id=run_id)
+        if not await store.start_run(run_id, thread_id, "resume", now_iso(), {"resume": resume}, generation=generation):
+            raise Conflict("That resume is already running.", code="run_active")
+    except BaseException:
         await leases.release(thread_id, run_id)
-        return
-    reviews = ReviewStore(store.engine)
-    await reviews.update_decision(thread_id, recorded.decision_id, attempts=attempt, run_id=run_id)
-    if not await store.start_run(run_id, thread_id, "resume", now_iso(), {"resume": resume}, generation=generation):
-        await leases.release(thread_id, run_id)
-        raise Conflict("That resume is already running.", code="run_active")
+        raise
     await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
     status = "error"
     from . import chat_frames  # noqa: PLC0415 - chat_frames draws cards through this module
 
-    events = execute(
-        rt, row, graph, graph_input=Command(resume={recorded.decision_id: resume}), run_id=run_id, kind="resume"
-    )
+    events = execute(rt, row, graph, graph_input=Command(resume=resume), run_id=run_id, kind="resume")
     if chat_frames.is_conversation(row):
         # The reply the decision lets go on is logged as chat frames, so a reader reattached to this run sees it.
         events = chat_frames.resume_frames(rt, thread_id, run_id, events)

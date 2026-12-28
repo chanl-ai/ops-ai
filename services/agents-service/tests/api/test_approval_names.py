@@ -7,21 +7,27 @@
 - a helper that stops a second time is decided under the step it waits on now;
 - a late decision, overtaken between its read and its write, is answered as already decided;
 - the approval route and the card's own route take the name too;
-- "Allow for this chat" is kept when the approval it came with is a repeat.
+- "Allow for this chat" is kept when the approval it came with is a repeat;
+- a process that stops between a decision and its step leaves the step to be run, once, by the recovery;
+- a resume that fails or is cancelled before its run starts leaves the thread free for the next one.
 """
 
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from typing import Any, cast
 
 import pytest
 from httpx import AsyncClient
 
 from ops_agent_kernel import types
-from ops_agents.api import hitl_facade
+from ops_agents.api import hitl_facade, sweeper
+from ops_agents.api.deps import Runtime
 from ops_agents.api.runs import config, pending, resolve
+from ops_agents.graphs import agent_wrapper
 from ops_agents.store.reviews import ReviewStore
+from ops_agents.store.tenancy import tenant_scope
 from tests import conftest
 from tests.api.test_action_roles import ADMIN, REVIEWER, VIEWER
 from tests.api.test_ask_first_chat import (
@@ -301,3 +307,86 @@ async def test_allow_for_this_chat_is_kept_on_a_repeated_approval(chat: AsyncCli
     _, again, _ = await _ask(chat, JAMES, thread)
     assert again is None, again
     assert (await _calls(chat, JAMES, thread)).count("success") == 2
+
+
+@pytest.mark.parametrize(("decision", "ran"), [("approved", "sent to C-1042"), ("rejected", "rejected this action")])
+async def test_a_process_that_stops_before_the_decided_step_leaves_it_to_run_once(
+    chat: AsyncClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    decision: str,
+    ran: str,
+) -> None:
+    thread, card, _ = await _ask(chat, JAMES)
+    assert card is not None
+    name = str(card["approvalId"])
+    rt = cast(Runtime, cast(Any, chat)._transport.app.state.runtime)
+    _, graph = await resolve(rt, thread)
+    saver = cast("type[Any]", type(graph.checkpointer))
+
+    class Stopped(BaseException):
+        pass
+
+    with monkeypatch.context() as m:
+        ask: Any = vars(agent_wrapper)["interrupt"]
+        saved: Any = saver.aput_writes
+        stopped: list[bool] = []
+
+        def stops(value: Any) -> Any:
+            ask(value)
+            stopped.append(True)
+            raise Stopped
+
+        async def writes(self: Any, *args: Any, **kwargs: Any) -> None:
+            if not stopped:  # A stopped process saves nothing more.
+                await saved(self, *args, **kwargs)
+
+        m.setattr(agent_wrapper, "interrupt", stops)
+        m.setattr(saver, "aput_writes", writes)
+        with pytest.raises(BaseException):  # noqa: B017 - however the stop surfaces through the app
+            await _decide(chat, JAMES, thread, name, decision=decision)
+        assert stopped
+
+    with tenant_scope("local"):
+        assert await sweeper.recover(rt, thread, "run_stopped")
+
+    async def results() -> list[str]:
+        values = cast("dict[str, Any]", (await graph.aget_state(config(thread))).values)
+        done = cast("list[dict[str, Any]]", values.get("tool_results") or [])
+        return [str(r["output"]) for r in done if r["tool"] == "request_document"]
+
+    first = await results()
+    assert len(first) == 1 and ran in first[0], first
+    assert set(await _states(chat, JAMES, thread)) == {decision}
+    again = await _decide(chat, JAMES, thread, name, decision=decision)
+    assert again.status_code == 200, again.text
+    assert await results() == first
+
+
+@pytest.mark.parametrize("error", [RuntimeError, asyncio.CancelledError])
+async def test_a_resume_that_ends_before_its_run_frees_the_thread(
+    chat: AsyncClient,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    error: type[BaseException],
+) -> None:
+    thread, card, _ = await _ask(chat, JAMES)
+    assert card is not None
+    rt = cast(Runtime, cast(Any, chat)._transport.app.state.runtime)
+
+    failed: list[None] = []
+
+    async def fails(*_: Any, **__: Any) -> None:
+        failed.append(None)
+        raise error
+
+    with monkeypatch.context() as m:
+        m.setattr(ReviewStore, "update_decision", fails)
+        # An error is answered and a cancel is raised: either way the thread is read after.
+        with suppress(asyncio.CancelledError):
+            await _decide(chat, JAMES, thread, str(card["approvalId"]))
+    assert failed
+    assert rt.leases is not None
+    with tenant_scope("local"):
+        assert await rt.leases.held(thread) is None
+    again = await _decide(chat, JAMES, thread, str(card["approvalId"]))
+    assert again.status_code == 200, again.text
+    assert await _states(chat, JAMES, thread) == ["approved"]
