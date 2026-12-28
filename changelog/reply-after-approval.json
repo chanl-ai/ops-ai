@@ -1,6 +1,6 @@
 {
   "date": "2026-12-28",
   "title": "Agents finish a reply the same way after an approval",
-  "description": "When a reply waits for an approval and then goes on, the agent follows the same instructions as before the wait.",
+  "description": "After an approval, the agent keeps its instructions and skills. An instruction it can no longer fill does not stop the approved change.",
   "tag": "fix"
 }

@@ -793,6 +793,10 @@ def _with_skills(system_prompt: str, pinned: list[Skill]) -> str:
     return f"{system_prompt}\n\n{added}" if added else system_prompt
 
 
+# How a skill whose text stands in the instructions came into the turn (`_with_earlier`).
+CARRIED_AS = ("carried", "picked")
+
+
 def _with_earlier(
     system_prompt: str,
     carried: list[Skill],
@@ -1592,7 +1596,11 @@ def _paused(
         else f"Approval to run {rec.tool}" + (f": {why}" if why else ""),
         pending_call=pending,
         history=history,
-        loaded_skills=[e for s, e in zip(state.loaded, state.loads, strict=True) if s.loading == "on_match"],
+        loaded_skills=[
+            {**e, "how": how}
+            for s, e, how in zip(state.loaded, state.loads, state.hows, strict=True)
+            if s.loading == "on_match"
+        ],
         plan=state.plan,
         run=state.run.model_copy(deep=True) if state.tracks else None,
         held={k: list(v) for k, v in state.held.items()},
@@ -1934,8 +1942,10 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     # A plan the turn goes on with: kept at its pause (an approval), or left open by an earlier turn (a Connect card).
     carried_plan = req.carried_plan if planner.stored(req.carried_plan) else None
     state.plan = (req.resume.interrupt.plan if req.resume else None) or carried_plan
-    # A skill an earlier turn loaded is carried in whole (below): it is neither listed to load nor loadable again.
-    loadable = [s for s in req.settings.skills if not any(skillset.same(s, e) for e in req.carried_skills)]
+    # A skill an earlier turn loaded is carried in whole (below): it is neither listed to load nor loadable again, also
+    # once a turn that had it goes on after a review.
+    kept = [e for e in req.resume.interrupt.loaded_skills if e.get("how") in CARRIED_AS] if req.resume else []
+    loadable = [s for s in req.settings.skills if not any(skillset.same(s, e) for e in [*req.carried_skills, *kept])]
     if (load_grant := skillset.grant(loadable, state.stepped)) is not None:
         state.grants[skillset.NAME] = load_grant
         tools.append(_load_skill(state, load_grant))
@@ -1944,20 +1954,26 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             state.loaded.append(s)
             state.loads.append(skillset.loaded_entry(s, skillset.ALWAYS))
             state.hows.append("always")
+    carried: list[Skill] = []
+    picked: list[Skill] = []
     # A resumed turn keeps the on-match skills it loaded before the pause (already journalled, so not loaded again).
     for entry in req.resume.interrupt.loaded_skills if req.resume else []:
         skill = next(
             (s for s in req.settings.skills if skillset.same(s, entry) and s.version == entry["version"]), None
         )
         if skill is not None and skill.program is None and skill not in state.loaded:
+            how = str(entry.get("how") or "loaded")
+            restored = entry.copy()
+            restored.pop("how", None)
             state.loaded.append(skill)
-            state.loads.append(entry)
-            state.hows.append(str(entry.get("how") or "loaded"))
+            state.loads.append(restored)
+            state.hows.append(how)
             state.restored += 1
+            # The text of one loaded in this turn is in the messages the pause kept; the text of these is not.
+            if how in CARRIED_AS:
+                (picked if how == "picked" else carried).append(skill)
     # Skills an earlier turn loaded stay loaded (pinned at their current version), outside this turn's load caps. A
     # part the person picked for this reply arrives the same way but counts against the caps (it is not carried).
-    carried: list[Skill] = []
-    picked: list[Skill] = []
     for entry in req.carried_skills:
         skill = next((s for s in req.settings.skills if skillset.same(s, entry)), None)
         if skill is not None and skill.program is not None:
@@ -2104,7 +2120,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     before = 0
     try:
         if req.resume:
-            system_prompt = instructions_for(req.settings, req.variables, req.today)
+            system_prompt = instructions_for(req.settings, req.variables, req.today, decided=True)
         else:
             # Attached files' pages come first: they are what the person asked about, numbered before knowledge.
             passages = list(req.attached)

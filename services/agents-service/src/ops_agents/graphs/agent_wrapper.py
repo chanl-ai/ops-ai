@@ -528,6 +528,7 @@ def build(
             earlier_runs=await _chat_runs(
                 deps, state.get("sent_at"), interrupt_from_state(state.get("pending") or {}).plan
             ),
+            withheld=await _withheld(deps, a),
             today=today(state.get("time_zone"), at),
         )
         with (
