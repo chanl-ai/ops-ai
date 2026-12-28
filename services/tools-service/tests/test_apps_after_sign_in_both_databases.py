@@ -1,18 +1,20 @@
 """The apps list as a person reads it after signing in to an app's account, on both databases, by failure mode: a
-sign-in with no test result yet reads as connected, a new sign-in drops the last one's failed test or refusal, and a
-card with no account keeps its own state."""
+sign-in with no test result yet reads as connected, also one stored with the JSON word null; a new sign-in stores an
+empty test result and drops the last one's failed test or refusal; and a card with no account keeps its own state."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 
 import pytest
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_service_kit.listing import ListParams
 from ops_store import isolation
 from ops_tools.store.app_cards import AppCards, CardRow
-from ops_tools.store.connections import ConnectionStore, NewAccount, TokenWrite
+from ops_tools.store.connections import ConnectionStore, NewAccount, TokenWrite, connection_tokens
+from ops_tools.store.tenancy import ROLE
 
 TEAM, PERSON, OTHER = "team_cards", "usr_priya", "usr_sam"
 ACCOUNT = "ca_desk"
@@ -125,3 +127,32 @@ async def test_signing_in_again_after_a_refusal_reads_connected(engine: AsyncEng
     assert (await _states(engine, tenant, PERSON))[DESK] == "needs_sign_in"
     await _sign_in(store, tenant)
     assert (await _states(engine, tenant, PERSON))[DESK] == "connected"
+
+
+async def _stored(engine: AsyncEngine, tenant: str) -> str | None:
+    """The person's test result as text, as the row holds it."""
+    t = connection_tokens.c
+    q = sa.select(sa.cast(t.test, sa.Unicode())).where(t.tenant_id == tenant, t.person_id == PERSON)
+    with isolation.scope(tenant, TEAM):
+        async with isolation.isolated_tx(engine, role=ROLE) as c:
+            return (await c.execute(q)).scalar_one()
+
+
+async def test_a_test_result_stored_as_the_word_null_reads_as_none_yet(engine: AsyncEngine, tenant: str) -> None:
+    store = await _cards(engine, tenant)
+    await _sign_in(store, tenant)
+    t = connection_tokens
+    older = t.update().where(t.c.tenant_id == tenant, t.c.person_id == PERSON).values(test=sa.JSON.NULL)
+    with isolation.scope(tenant, TEAM):
+        async with isolation.isolated_tx(engine, role=ROLE) as c:
+            assert (await c.execute(older)).rowcount == 1
+    assert await _stored(engine, tenant) == "null"
+    assert await _states(engine, tenant, PERSON) == {DESK: "connected", WIKI: "not_connected"}
+    assert await _stored(engine, tenant) == "null", "the list changes no row"
+
+
+async def test_a_sign_in_stores_an_empty_test_result(engine: AsyncEngine, tenant: str) -> None:
+    store = await _cards(engine, tenant)
+    for _ in range(2):
+        await _sign_in(store, tenant)
+        assert await _stored(engine, tenant) is None
