@@ -168,14 +168,16 @@ async def test_a_message_with_files_is_refused_where_files_is_not_run(
     assert res.status_code == 503 and "Files" in res.json()["error"]["message"], res.text
 
 
-@pytest.mark.parametrize("number", [None, 50], ids=["no_number_set", "set_to_the_number_shown_without_one"])
+@pytest.mark.parametrize(
+    "number", [None, 50, 2], ids=["no_number_set", "set_to_the_number_shown_without_one", "set_to_another_number"]
+)
 async def test_a_message_with_more_files_than_the_set_number_is_refused_and_nothing_is_saved(
     stack: tuple[AsyncClient, Runtime],  # noqa: F811
     rig: Rig,
     number: int | None,
 ) -> None:
     client, rt = stack
-    most = 50
+    most = number or 50
     if number is not None:
         rt.settings = rt.settings.model_copy(update={"chat_files_per_message": number})
     # The console offers this many either way; the service refuses more only when the installation set the number.

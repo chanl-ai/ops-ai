@@ -29,7 +29,7 @@ const folder = (name, files) => {
   }
   return root;
 };
-// Not the setting's default, so a console that counts by a number of its own is caught.
+// Not the number the console is told where none is set, so a console that counts by a number of its own is caught.
 const MAX = 40;
 const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 
