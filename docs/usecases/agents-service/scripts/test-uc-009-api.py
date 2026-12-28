@@ -295,7 +295,7 @@ with ExitStack() as stack:
         return tid, api.post(f"/v1/threads/{tid}/runs/stream", json={"input": given}, headers=who)
 
     def decides(tid: str, who: dict[str, str]) -> httpx.Response:
-        token = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"]
+        token = data(people.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"]
         body = {"decision": "approved", "stepUpToken": token}
         return api.post(f"/reviews/{tid}/decision", json=body, headers=who)
 
