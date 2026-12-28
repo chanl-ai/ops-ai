@@ -33,6 +33,8 @@ export function createDocumentTypesHttp(get: Get, send: Send, qs: (p: ListParams
     get: (id) => get(one(id)),
     create: (i) => send('POST', base, i),
     addVersion: (id, i) => send('POST', `${one(id)}/versions`, i),
+    versionPrompt: (id, version) => get(`${one(id)}/versions/${version}/prompt`),
+    readingCost: () => get('/documents/reading-cost'),
     addSample: (id, i) => send('POST', `${one(id)}/samples`, i),
     removeSample: (id, sampleId) => send('DELETE', `${one(id)}/samples/${encodeURIComponent(sampleId)}`),
     estimate: (id, version) => get(`${one(id)}/versions/${version}/test-estimate`),

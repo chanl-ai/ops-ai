@@ -108,6 +108,8 @@ interface DataTableWithViewsProps<TData, TValue> {
   hideViewSwitcher?: boolean;
   /** Leaves out the paging bar when every row fits on one page (a short result in chat). */
   hidePaginationOnOnePage?: boolean;
+  /** Every row on one page and no paging bar: for a record's own short list (a type's fields), which is read whole. */
+  allRows?: boolean;
   /** No search, filter or View row, and no space around the table: for a small table inside a card. */
   hideToolbar?: boolean;
   /** What the list holds, for the pager's count ("2 connectors"); rows by default. */
@@ -238,6 +240,7 @@ export function DataTableWithViews<TData, TValue>({
   defaultView = 'table',
   hideViewSwitcher = false,
   hidePaginationOnOnePage = false,
+  allRows = false,
   hideToolbar = false,
   rowNoun,
   onSelectionChange,
@@ -311,7 +314,7 @@ export function DataTableWithViews<TData, TValue>({
       columnVisibility,
       rowSelection,
       columnFilters,
-      pagination: clientPagination,
+      pagination: allRows ? { pageIndex: 0, pageSize: Math.max(shownData.rows.length, 1) } : clientPagination,
     },
     // Server-side pagination configuration
     manualPagination: serverPagination?.enabled ?? false,
@@ -673,7 +676,7 @@ export function DataTableWithViews<TData, TValue>({
         </div>
       )}
 
-      {!(hidePaginationOnOnePage && !serverPagination && table.getPageCount() <= 1) && (
+      {!allRows && !(hidePaginationOnOnePage && !serverPagination && table.getPageCount() <= 1) && (
         <DataTablePagination table={table} serverPagination={serverPaginationProps} noun={rowNoun} />
       )}
     </div>

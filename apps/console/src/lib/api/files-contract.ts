@@ -27,12 +27,14 @@ import type {
   DocumentType,
   DocumentTypeInput,
   DocumentTypeList,
+  DocumentTypePrompt,
   DocumentTypeSample,
   DocumentTypeSampleInput,
   DocumentTypeTestEstimate,
   DocumentTypeTestRun,
   DocumentTypeVersion,
   DocumentTypeVersionInput,
+  ReadingCost,
 } from '@/lib/types/document-types';
 import type { DocumentLayout, Extraction, ExtractionInput } from '@/lib/types/extractions';
 import type { ListParams, ListResult, OptionsPage, OptionsParams } from '@/lib/types/query';
@@ -99,6 +101,9 @@ export interface FilesApi {
     create(input: DocumentTypeInput): Promise<DocumentType>;
     /** Saves version n+1; earlier versions never change. */
     addVersion(id: string, input: DocumentTypeVersionInput): Promise<DocumentTypeVersion>;
+    /** What the version sends the model, without any document. A correction made on a file the caller may not open is counted, not shown. */
+    versionPrompt(id: string, version: number): Promise<DocumentTypePrompt>;
+    readingCost(): Promise<ReadingCost>;
     /** `expected` names fields of the newest version; a list of records when that version reads several. */
     addSample(id: string, input: DocumentTypeSampleInput): Promise<DocumentTypeSample>;
     removeSample(id: string, sampleId: string): Promise<void>;

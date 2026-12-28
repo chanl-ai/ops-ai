@@ -17,7 +17,7 @@ import {
   versionInput,
   type VersionDraft,
   type VersionDraftErrors,
-} from "@/components/document-types/field-editor-dialog";
+} from "@/components/document-types/version-fields-editor";
 import { PageLayout } from "@/components/page-layout";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { FormField, StopRowClick } from "@/components/shared/form-field";

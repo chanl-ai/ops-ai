@@ -55,6 +55,12 @@ export type DocumentTypeVersionInput = Omit<VersionBody, 'fields' | 'many' | 'da
 export type DocumentTypeInput = DocumentTypeVersionInput & Pick<Body<'document_types_create'>, 'id' | 'name' | 'description' | 'sampleFileId'>;
 export type DocumentTypeSampleInput = { fileId: string; expected: ExpectedRecord | ExpectedRecord[] };
 
+/** What a version sends the model for a document, with a marker where the document goes. */
+export type DocumentTypePrompt = Reply<'document_types_get_prompt'>;
+/** The estimate a page at each reading level, and the level the team reads at when nothing names one. */
+export type ReadingCost = Reply<'documents_reading_cost'>;
+export type ReadingTier = ReadingCost['teamDefault'];
+
 /** What testing a version spends, before it runs. */
 export type DocumentTypeTestEstimate = Reply<'document_types_test_estimate'>;
 export interface FieldComparison {

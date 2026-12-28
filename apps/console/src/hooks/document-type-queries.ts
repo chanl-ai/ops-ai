@@ -19,6 +19,9 @@ export const dtk = {
   one: (id: string) => ["document-types", "one", id] as const,
   estimate: (id: string, version: number) =>
     ["document-types", "estimate", id, version] as const,
+  prompt: (id: string, version: number) =>
+    ["document-types", "prompt", id, version] as const,
+  readingCost: ["document-types", "reading-cost"] as const,
   test: (id: string, testId: string) =>
     ["document-types", "test", id, testId] as const,
   /** Tests started in this session, by version: the service lists no past runs, so the page remembers its own. */
@@ -54,6 +57,19 @@ export const useDocumentType = (id: string) =>
     queryKey: dtk.one(id),
     queryFn: () => api.files.documentTypes.get(id),
     enabled: !!id,
+  });
+
+/** A saved version's prompt. Corrections people make change it, so it is read again on each visit. */
+export const useDocumentTypePrompt = (id: string, version: number) =>
+  useTeamQuery({
+    queryKey: dtk.prompt(id, version),
+    queryFn: () => api.files.documentTypes.versionPrompt(id, version),
+  });
+
+export const useReadingCost = () =>
+  useTeamQuery({
+    queryKey: dtk.readingCost,
+    queryFn: () => api.files.documentTypes.readingCost(),
   });
 
 /** Writes change the type's page and the list; samples also change what references their files. */

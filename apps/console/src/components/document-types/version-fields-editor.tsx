@@ -3,9 +3,8 @@
 import * as React from "react";
 import { Plus, Trash2 } from "lucide-react";
 
-import { DialogShell } from "@/components/shared/dialog-shell";
+import { DATE_ORDER_LABEL, type DateOrder } from "@/components/document-types/type-draft";
 import { FormField } from "@/components/shared/form-field";
-import { LoadingButton } from "@/components/shared/loading-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -29,7 +28,6 @@ import {
 import type {
   DocumentField,
   DocumentFieldType,
-  DocumentTypeVersion,
   DocumentTypeVersionInput,
 } from "@/lib/types/document-types";
 
@@ -44,9 +42,9 @@ export const FIELD_TYPE_LABELS: Record<DocumentFieldType, string> = {
   group: "Group",
   list: "List",
 };
-/** A group or a list holds fields of its own, which this editor keeps and cannot change. */
-const nested = (t: DocumentFieldType) => t === "group" || t === "list";
-const TYPES = (Object.keys(FIELD_TYPE_LABELS) as DocumentFieldType[]).filter(
+/** A group or a list holds fields of its own. */
+export const nested = (t: DocumentFieldType) => t === "group" || t === "list";
+export const PLAIN_TYPES = (Object.keys(FIELD_TYPE_LABELS) as DocumentFieldType[]).filter(
   (t) => !nested(t),
 );
 const KEY = /^[a-z0-9_]+$/;
@@ -59,8 +57,6 @@ export interface FieldDraft {
   required: boolean;
   options: string;
   reviewBelow: string;
-  /** The field as the version the draft started from holds it, so what is not edited here is saved again. */
-  saved?: DocumentField;
 }
 
 /** The fields, the several-records switch and the type-wide review threshold of one version, as typed. */
@@ -68,11 +64,14 @@ export interface VersionDraft {
   fields: FieldDraft[];
   many: boolean;
   reviewBelow: string;
+  /** Asked once a field is a date. */
+  dateOrder?: DateOrder;
 }
 
 export interface VersionDraftErrors {
   fields?: string;
   rows?: Record<number, string>;
+  dateOrder?: string;
   reviewBelow?: string;
 }
 
@@ -91,20 +90,6 @@ export const emptyVersionDraft = (): VersionDraft => ({
   reviewBelow: "",
 });
 
-export const versionDraft = (v: DocumentTypeVersion): VersionDraft => ({
-  fields: v.fields.map((f) => ({
-    key: f.key,
-    label: f.label ?? "",
-    type: f.type,
-    required: !!f.required,
-    options: (f.options ?? []).join(", "),
-    reviewBelow: f.reviewBelow == null ? "" : String(f.reviewBelow),
-    saved: f,
-  })),
-  many: v.many,
-  reviewBelow: v.reviewBelow == null ? "" : String(v.reviewBelow),
-});
-
 const confidence = (text: string) => {
   const t = text.trim();
   if (!t) return { value: undefined, ok: true };
@@ -116,6 +101,8 @@ const optionsOf = (text: string) =>
     .split(",")
     .map((o) => o.trim())
     .filter(Boolean);
+
+const hasDate = (d: VersionDraft) => d.fields.some((f) => f.type === "date");
 
 export function versionErrors(d: VersionDraft): VersionDraftErrors {
   const rows: Record<number, string> = {};
@@ -135,6 +122,10 @@ export function versionErrors(d: VersionDraft): VersionDraftErrors {
   return {
     fields: d.fields.length ? undefined : "Add at least one field.",
     rows: Object.keys(rows).length ? rows : undefined,
+    dateOrder:
+      hasDate(d) && !d.dateOrder
+        ? "Choose how 03/04/2026 reads on these documents."
+        : undefined,
     reviewBelow: confidence(d.reviewBelow).ok
       ? undefined
       : "Enter a confidence between 0 and 1.",
@@ -142,30 +133,21 @@ export function versionErrors(d: VersionDraft): VersionDraftErrors {
 }
 
 export const hasVersionErrors = (e: VersionDraftErrors) =>
-  !!(e.fields || e.rows || e.reviewBelow);
+  !!(e.fields || e.rows || e.reviewBelow || e.dateOrder);
 
 export function versionInput(d: VersionDraft): DocumentTypeVersionInput {
-  const fields: DocumentField[] = d.fields.map((f) => {
-    const below = confidence(f.reviewBelow).value;
-    const { description, alwaysReview, keyField } = f.saved ?? {};
-    // A field's rules (its pattern and clean-up) are written for its type, so another type starts without them.
-    const kept =
-      f.saved?.type === f.type
-        ? f.saved
-        : { description, alwaysReview, keyField };
-    return {
-      ...kept,
-      key: f.key.trim(),
-      type: f.type,
-      label: f.label.trim() || undefined,
-      required: f.required || undefined,
-      options: f.type === "enum" ? optionsOf(f.options) : undefined,
-      reviewBelow: below,
-    };
-  });
+  const fields: DocumentField[] = d.fields.map((f) => ({
+    key: f.key.trim(),
+    type: f.type,
+    label: f.label.trim() || undefined,
+    required: f.required || undefined,
+    options: f.type === "enum" ? optionsOf(f.options) : undefined,
+    reviewBelow: confidence(f.reviewBelow).value,
+  }));
   return {
     fields,
     many: d.many,
+    ...(hasDate(d) ? { dateOrder: d.dateOrder } : {}),
     reviewBelow: confidence(d.reviewBelow).value ?? null,
   };
 }
@@ -231,7 +213,6 @@ export function VersionFieldsEditor({
                   <TableCell className="min-w-32 align-top">
                     <Select
                       value={f.type}
-                      disabled={nested(f.type)}
                       onValueChange={(v) =>
                         set(i, { type: v as DocumentFieldType })
                       }
@@ -243,7 +224,7 @@ export function VersionFieldsEditor({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        {(nested(f.type) ? [f.type] : TYPES).map((t) => (
+                        {PLAIN_TYPES.map((t) => (
                           <SelectItem key={t} value={t}>
                             {FIELD_TYPE_LABELS[t]}
                           </SelectItem>
@@ -326,6 +307,29 @@ export function VersionFieldsEditor({
         )}
       </div>
       <div className="grid gap-4">
+        {hasDate(value) && (
+          <FormField id="field-editor-dates" label="Dates" error={errors?.dateOrder}>
+            <Select
+              value={value.dateOrder ?? ""}
+              onValueChange={(v) => onChange({ ...value, dateOrder: v as DateOrder })}
+            >
+              <SelectTrigger
+                id="field-editor-dates"
+                className="w-full"
+                aria-invalid={!!errors?.dateOrder}
+              >
+                <SelectValue placeholder="Choose one" />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(DATE_ORDER_LABEL) as DateOrder[]).map((o) => (
+                  <SelectItem key={o} value={o}>
+                    {DATE_ORDER_LABEL[o]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </FormField>
+        )}
         <div className="flex items-start justify-between gap-3 rounded-lg border px-4 py-3">
           <div className="flex flex-col gap-0.5">
             <Label htmlFor="field-editor-many">Several records</Label>
@@ -361,108 +365,5 @@ export function VersionFieldsEditor({
         </FormField>
       </div>
     </div>
-  );
-}
-
-/** Save a new version of a type's fields, starting from the version on screen. Earlier versions never change. */
-export function FieldEditorDialog({
-  open,
-  onOpenChange,
-  typeName,
-  from,
-  nextVersion,
-  saving,
-  onSave,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  typeName: string;
-  /** The version the form starts from. */
-  from: DocumentTypeVersion;
-  nextVersion: number;
-  saving: boolean;
-  /** Resolves when saved; a thrown error shows in the dialog. */
-  onSave: (input: DocumentTypeVersionInput) => Promise<void>;
-}) {
-  const [draft, setDraft] = React.useState<VersionDraft>(() =>
-    versionDraft(from),
-  );
-  const [note, setNote] = React.useState("");
-  const [errors, setErrors] = React.useState<
-    VersionDraftErrors & { submit?: string }
-  >({});
-  React.useEffect(() => {
-    if (!open) return;
-    setDraft(versionDraft(from));
-    setNote("");
-    setErrors({});
-    // Reset when the dialog opens or the starting version changes, not when a refetch hands over an equal object.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, from.version]);
-  const submit = async () => {
-    const e = versionErrors(draft);
-    setErrors(e);
-    if (hasVersionErrors(e)) return;
-    try {
-      await onSave({
-        ...versionInput(draft),
-        ...(note.trim() ? { note: note.trim() } : {}),
-      });
-    } catch (err) {
-      setErrors({ submit: (err as Error).message });
-    }
-  };
-  return (
-    <DialogShell
-      open={open}
-      onOpenChange={onOpenChange}
-      size="xl"
-      title={`New version of ${typeName}`}
-      description={`Starts from v${from.version}. Saving makes v${nextVersion}; extractions that name an earlier version keep reading with it.`}
-      onSubmit={submit}
-      footer={
-        <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-destructive-text">{errors.submit}</p>
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
-              Cancel
-            </Button>
-            <LoadingButton
-              type="submit"
-              isLoading={saving}
-              loadingText="Saving…"
-              data-testid="save-version"
-            >
-              Save v{nextVersion}
-            </LoadingButton>
-          </div>
-        </div>
-      }
-    >
-      <div className="flex flex-col gap-4">
-        <VersionFieldsEditor
-          value={draft}
-          onChange={(d) => (setDraft(d), setErrors({}))}
-          errors={errors}
-        />
-        <FormField
-          id="field-editor-note"
-          label="What changed"
-          optional
-          hint="Shown beside the version in the picker."
-        >
-          <Input
-            id="field-editor-note"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="e.g. Added the currency"
-          />
-        </FormField>
-      </div>
-    </DialogShell>
   );
 }

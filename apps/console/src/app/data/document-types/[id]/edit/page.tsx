@@ -1,0 +1,196 @@
+'use client';
+
+import * as React from 'react';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { FileText, Plus } from 'lucide-react';
+import { toast } from 'sonner';
+
+import { FieldDialog, placed } from '@/components/document-types/field-dialog';
+import { FieldsTable } from '@/components/document-types/fields-table';
+import { changesOf, DATE_ORDER_LABEL, type DateOrder, draftError, draftOf, INSTRUCTIONS_MAX, inputOf, TIER_LABEL, TIER_NAME, type TypeDraft } from '@/components/document-types/type-draft';
+import { TypeNotShown } from '@/components/document-types/type-not-shown';
+import { PageLayout } from '@/components/page-layout';
+import { FormField } from '@/components/shared/form-field';
+import { LeaveGuard } from '@/components/shared/leave-guard';
+import { LockNote } from '@/components/shared/locked-reason';
+import { PageSaveActions } from '@/components/shared/page-save-actions';
+import { PageSkeleton } from '@/components/shared/page-skeleton';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { useAddDocumentTypeVersion, useDocumentType, useReadingCost } from '@/hooks/document-type-queries';
+import { count, plural } from '@/lib/format';
+import type { DocumentType, DocumentTypeVersion, ReadingTier } from '@/lib/types/document-types';
+
+/** Changing a document type: a page that starts from one saved version and saves the next. */
+export default function EditDocumentTypePage() {
+  const { id } = useParams<{ id: string }>();
+  const asked = Number(useSearchParams().get('version'));
+  const query = useDocumentType(id);
+  const back = `/data/document-types/${id}`;
+  if (query.isPending)
+    return (
+      <PageLayout icon={FileText} title="Edit document type" backHref={back}>
+        <PageSkeleton statCards={0} showToolbar={false} tableRows={6} />
+      </PageLayout>
+    );
+  if (query.isError) return <TypeNotShown query={query} />;
+  const type = query.data;
+  const from = type.versions.find((v) => v.version === asked) ?? type.versions[0];
+  if (!type.canEdit)
+    return (
+      <PageLayout icon={FileText} title={type.name} description={type.description ?? undefined} backHref={back}>
+        <LockNote area="documents" action="edit" />
+      </PageLayout>
+    );
+  return <EditForm key={from.version} type={type} from={from} back={back} />;
+}
+
+const Changed = ({ on }: { on: boolean }) => (on ? <Badge variant="secondary">Changed</Badge> : null);
+
+function EditForm({ type, from, back }: { type: DocumentType; from: DocumentTypeVersion; back: string }) {
+  const router = useRouter();
+  const save = useAddDocumentTypeVersion();
+  const cost = useReadingCost();
+  const [draft, setDraft] = React.useState<TypeDraft>(() => draftOf(from));
+  // The field open in the dialog: its place, null for a new one.
+  const [field, setField] = React.useState<{ index: number | null } | null>(null);
+  const changes = changesOf(draft, from);
+  const errors = draftError(draft);
+  const dirty = changes.size > 0;
+  const next = type.latestVersion + 1;
+  const set = (p: Partial<TypeDraft>) => {
+    setDraft((d) => ({ ...d, ...p }));
+    save.reset();
+  };
+  const standard = cost.data?.teamDefault;
+  const prices = cost.data?.tiers.map((t) => `about $${t.perPage} a page with ${TIER_NAME[t.tier]}`).join(', ');
+
+  const submit = async () => {
+    try {
+      const saved = await save.mutateAsync({ id: type.id, input: inputOf(draft) });
+      toast.success(`Saved ${type.name} v${saved.version}`, { description: 'Reads that name no version use it now.' });
+      router.push(back);
+    } catch {
+      // Shown above the form from the mutation's own error; the draft stays.
+    }
+  };
+
+  return (
+    <PageLayout icon={FileText} title={`Edit ${type.name}`} description={`Starts from v${from.version}. Saving makes v${next}; earlier versions stay as they are.`} backHref={back}>
+      <LeaveGuard unsaved={dirty && !save.isSuccess} />
+      <PageSaveActions
+        dirty={dirty}
+        saving={save.isPending}
+        invalid={!!errors.reviewBelow || !!errors.instructions}
+        onSave={submit}
+        onDiscard={() => {
+          setDraft(draftOf(from));
+          save.reset();
+        }}
+        label={`Save v${next}`}
+        testId="save-version"
+        extra={
+          <span className="text-sm text-muted-foreground tabular-nums max-sm:hidden" role="status" data-testid="unsaved-changes">
+            {dirty ? `${plural(changes.size, 'change')} not saved` : 'No changes yet'}
+          </span>
+        }
+      />
+      <div className="flex flex-col gap-6 pb-4" data-testid="type-editor">
+        {save.isError && (
+          <Alert variant="destructive" data-testid="save-refused">
+            <AlertTitle>v{next} was not saved</AlertTitle>
+            <AlertDescription>{save.error.message}</AlertDescription>
+          </Alert>
+        )}
+        <section className="flex max-w-3xl flex-col gap-4">
+          <h2 className="text-base font-medium">Instructions</h2>
+          <FormField id="type-instructions" label="What every read is told" optional action={<Changed on={changes.has('instructions')} />} error={errors.instructions} hint={`Up to ${count(INSTRUCTIONS_MAX)} characters. They go into every read of this type.`}>
+            <Textarea id="type-instructions" rows={5} value={draft.instructions} aria-invalid={!!errors.instructions} onChange={(e) => set({ instructions: e.target.value })} placeholder="e.g. The insurer is the name in the letterhead." />
+          </FormField>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField id="type-dates" label="Dates" action={<Changed on={changes.has('dateOrder')} />} hint="Used when a date can be read both ways.">
+              <Select value={draft.dateOrder} onValueChange={(v) => set({ dateOrder: v as DateOrder })}>
+                <SelectTrigger id="type-dates" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(DATE_ORDER_LABEL) as DateOrder[]).map((o) => (
+                    <SelectItem key={o} value={o}>
+                      {DATE_ORDER_LABEL[o]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+            <FormField id="type-reading" label="Reading" action={<Changed on={changes.has('readingTier')} />} hint={prices && `${prices.charAt(0).toUpperCase()}${prices.slice(1)}.`}>
+              <Select value={draft.readingTier} onValueChange={(v) => set({ readingTier: v as TypeDraft['readingTier'] })}>
+                <SelectTrigger id="type-reading" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="team">Team default{standard ? ` (${TIER_NAME[standard]})` : ''}</SelectItem>
+                  {(Object.keys(TIER_LABEL) as ReadingTier[]).map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {TIER_LABEL[t]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+          </div>
+        </section>
+        <section className="flex flex-col gap-3 border-t pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-medium">Fields</h2>
+            <Button type="button" variant="outline" size="sm" onClick={() => setField({ index: null })} data-testid="add-field">
+              <Plus className="size-4" /> Add field
+            </Button>
+          </div>
+          <FieldsTable
+            fields={draft.fields}
+            changed={(key) => changes.has(`field:${key}`)}
+            onOpen={(index) => setField({ index })}
+            onRemove={(index) => set({ fields: draft.fields.filter((_, i) => i !== index) })}
+          />
+        </section>
+        <section className="flex max-w-3xl flex-col gap-4 border-t pt-4">
+          <h2 className="text-base font-medium">Whole document</h2>
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex flex-col gap-0.5">
+              <Label htmlFor="type-many">
+                Several records <Changed on={changes.has('many')} />
+              </Label>
+              <p className="text-xs text-muted-foreground">One document can name several people or accounts, each read as its own record.</p>
+            </div>
+            <Switch id="type-many" checked={draft.many} onCheckedChange={(many) => set({ many })} />
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField id="type-review" label="Review below" optional action={<Changed on={changes.has('reviewBelow')} />} error={errors.reviewBelow} hint="Percent, for every field without its own limit.">
+              <Input id="type-review" value={draft.reviewBelow} aria-invalid={!!errors.reviewBelow} onChange={(e) => set({ reviewBelow: e.target.value })} inputMode="decimal" placeholder="e.g. 80" />
+            </FormField>
+            <FormField id="type-note" label="What changed" optional hint="Shown beside the version in the picker.">
+              <Input id="type-note" value={draft.note} maxLength={500} onChange={(e) => set({ note: e.target.value })} placeholder="e.g. Added the currency" />
+            </FormField>
+          </div>
+        </section>
+      </div>
+      {field && (
+        <FieldDialog
+          fields={draft.fields}
+          index={field.index}
+          onClose={() => setField(null)}
+          onDone={(f) => {
+            set({ fields: placed(draft.fields, field.index, f) });
+            setField(null);
+          }}
+        />
+      )}
+    </PageLayout>
+  );
+}

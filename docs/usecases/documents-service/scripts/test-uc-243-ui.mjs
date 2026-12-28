@@ -12,6 +12,7 @@ const JAMES = 'j.richardson@harborpine.example';
 const TYPE = 'restraining_notice';
 const FIXTURES = join(ROOT, 'services/documents-service/tests/fixtures/restraining');
 const SAMPLE = 'TEST003.pdf';
+const TOLD = 'The case number is printed under the court’s name.';
 const SHOTS = evidenceDir('243', 'screens');
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 const data = async (r) => {
@@ -102,27 +103,41 @@ await withUiStack(
         check("2 the type page loads with its own skeleton, not the record skeleton's rail", own === 1 && rail === 0, { pageSkeleton: own, recordSkeleton: rail });
       });
 
-      await step('3 New version is prefilled from the shown version and saves n+1, leaving n as it was', async () => {
+      await step('3 Edit starts from the shown version, with its instructions and fields, and saves n+1, leaving n as it was', async () => {
         const before = await typeNow();
         const n = before.latestVersion;
         const shown = await versionOf(n);
-        await page.getByTestId('new-version-button').click();
-        await page.getByTestId('field-editor').waitFor();
+        const first = shown.fields[0].key;
+        await page.getByTestId('edit-type').click();
+        await page.getByTestId('type-editor').waitFor();
         const rows = await page.locator('[data-testid^="field-row-"]').count();
-        await page.getByLabel('Field 1 review below').fill('0.9');
+        await page.getByLabel('What every read is told').fill(TOLD);
+        await page.getByTestId(`field-row-${first}`).click();
+        await page.getByTestId('field-dialog').getByLabel('Review below').fill('90');
+        await page.getByTestId('field-done').click();
+        await shots(page, 'edit');
         await page.getByTestId('save-version').click();
         await page.getByTestId('version-picker').filter({ hasText: `v${n + 1}` }).waitFor({ timeout: 60_000 });
         const after = await typeNow();
         const added = await versionOf(n + 1);
         const kept = await versionOf(n);
         check(
-          '3 New version is prefilled from the shown version and saves n+1, leaving n as it was',
-          rows === shown.fields.length && after.latestVersion === n + 1 && Number(added.fields[0].reviewBelow) === 0.9 && JSON.stringify(kept.fields) === JSON.stringify(shown.fields),
-          { rows, fields: shown.fields.length, latest: after.latestVersion, added: added.fields[0].reviewBelow, keptFirst: kept.fields[0].reviewBelow },
+          '3 Edit starts from the shown version, with its instructions and fields, and saves n+1, leaving n as it was',
+          rows === shown.fields.length && after.latestVersion === n + 1 && Number(added.fields[0].reviewBelow) === 0.9 && added.instructions === TOLD && added.dateOrder === shown.dateOrder && JSON.stringify(added.fields.slice(1)) === JSON.stringify(shown.fields.slice(1)) && JSON.stringify(kept) === JSON.stringify(shown),
+          { rows, fields: shown.fields.length, latest: after.latestVersion, added: added.fields[0].reviewBelow, told: added.instructions, keptFirst: kept.fields[0].reviewBelow },
         );
+        await page.getByTestId('instructions-tab').click();
+        await page.getByTestId('type-instructions').filter({ hasText: TOLD }).waitFor();
+        await page.getByTestId('view-prompt').click();
+        const prompt = page.getByTestId('prompt-sheet');
+        await prompt.getByTestId('prompt-corrections').waitFor();
+        const held = await prompt.innerText();
+        await shots(page, 'prompt');
+        check('4 View prompt shows the new instructions inside what the model gets', held.includes(TOLD) && held.includes(first), { prompt: held.slice(0, 300) });
+        await page.keyboard.press('Escape');
       });
 
-      await step('4 a sample is added from the team files with the value it should read', async () => {
+      await step('5 a sample is added from the team files with the value it should read', async () => {
         const type = await typeNow();
         const before = type.samples.length;
         const caseField = (await versionOf(type.latestVersion)).fields.find((f) => f.key === 'case_no');
@@ -137,10 +152,10 @@ await withUiStack(
         await page.getByText(`Samples · ${before + 1}`).waitFor({ timeout: 60_000 });
         const after = await typeNow();
         const mine = after.samples.find((s) => s.fileId === notice.id);
-        check('4 a sample is added from the team files with the value it should read', after.samples.length === before + 1 && mine?.expected?.case_no === expected.case_no, { before, after: after.samples.length, sample: mine });
+        check('5 a sample is added from the team files with the value it should read', after.samples.length === before + 1 && mine?.expected?.case_no === expected.case_no, { before, after: after.samples.length, sample: mine });
       });
 
-      await step('5 Run test shows the estimate before anything runs, then per-field results', async () => {
+      await step('6 Run test shows the estimate before anything runs, then per-field results', async () => {
         const started = [];
         page.on('request', (r) => {
           if (r.method() === 'POST' && /\/test-runs$/.test(r.url())) started.push(Date.now());
@@ -156,7 +171,7 @@ await withUiStack(
         const result = (await page.getByTestId('test-result').innerText()).replace(/\s+/g, ' ');
         await shots(page, 'result');
         check(
-          '5 Run test shows the estimate before anything runs, then per-field results',
+          '6 Run test shows the estimate before anything runs, then per-field results',
           beforeRun === 0 && started.length === 1 && /20 samples/.test(estimate) && /Accuracy/.test(result) && /By field/.test(result),
           { beforeRun, started: started.length, estimate: estimate.slice(0, 240), result: result.slice(0, 240) },
         );

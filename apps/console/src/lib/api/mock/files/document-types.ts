@@ -423,7 +423,8 @@ export function createDocumentTypesMock(
               version: 1,
               fields: input.fields,
               many: !!input.many,
-              dateOrder: 'MDY', pageImages: false, offerAt: 20, checks: [], templates: [],
+              dateOrder: input.dateOrder ?? 'MDY', pageImages: input.readingTier === 'accurate', offerAt: 20, checks: [], templates: [],
+              readingTier: input.readingTier ?? null, instructions: input.instructions?.trim() || null,
               reviewBelow: input.reviewBelow ?? null,
               note: input.note?.trim() || null,
               createdBy: me,
@@ -444,7 +445,9 @@ export function createDocumentTypesMock(
           version: t.versions[0].version + 1,
           fields: input.fields,
           many: !!input.many,
-          dateOrder: 'MDY', pageImages: false, offerAt: 20, checks: [], templates: [],
+          dateOrder: input.dateOrder ?? t.versions[0].dateOrder, pageImages: input.readingTier === 'accurate', offerAt: 20, checks: [], templates: [],
+          readingTier: input.readingTier === undefined ? t.versions[0].readingTier : input.readingTier,
+          instructions: input.instructions === undefined ? t.versions[0].instructions : input.instructions?.trim() || null,
           reviewBelow: input.reviewBelow ?? null,
           note: input.note?.trim() || null,
           createdBy: me,
@@ -453,6 +456,30 @@ export function createDocumentTypesMock(
         t.versions.unshift(v);
         return v;
       }),
+
+    versionPrompt: (typeId, n) =>
+      respond(() => {
+        const v = versionOf(find(typeId), n);
+        const lines = v.fields.map((f) => `${f.key} (${f.type}${f.required ? ", required" : ""})${f.description ? `: ${f.description}` : ""}`);
+        return {
+          typeId,
+          version: n,
+          system: "You read one document and answer with the values asked for. Quote the words each value comes from.",
+          user: [v.instructions, lines.join("\n"), "[The document’s pages go here]"].filter(Boolean).join("\n\n"),
+          answerSchema: { type: "object", properties: Object.fromEntries(v.fields.map((f) => [f.key, { type: "object" }])) },
+          examples: 0,
+          hiddenExamples: 0,
+        };
+      }),
+
+    readingCost: () =>
+      respond(() => ({
+        tiers: [
+          { tier: "fast" as const, perPage: "0.0120", label: "Estimate" as const },
+          { tier: "accurate" as const, perPage: "0.0128", label: "Estimate" as const },
+        ],
+        teamDefault: "fast" as const,
+      })),
 
     addSample: (typeId, input) =>
       respond(() => {
