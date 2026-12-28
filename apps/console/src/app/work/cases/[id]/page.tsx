@@ -117,7 +117,7 @@ export default function CasePage() {
           <Badge variant="outline" className="font-normal" data-testid="case-priority-badge">
             {CASE_PRIORITY[c.priority]}
           </Badge>
-          {/* One timer: the case type's deadline field, else the resolution clock; first response stays in Details. */}
+          {/* One timer: the case type's deadline field, else the resolution clock. The Cases list shows first response too. */}
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="case-timer">
             {c.timer?.label ?? 'Resolution'}{' '}
             <ClockState

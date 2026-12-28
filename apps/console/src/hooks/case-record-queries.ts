@@ -21,7 +21,8 @@ export const useCaseRecords = (p: { page: number; pageSize: number } & Pick<List
         }),
       ),
   });
-export const useCaseRecord = (id: string) => useTeamQuery({ queryKey: [...root, 'one', id], queryFn: () => api.caseRecords.get(id) });
+/** `enabled` false while no case is named, so nothing is asked. */
+export const useCaseRecord = (id: string, enabled = true) => useTeamQuery({ queryKey: [...root, 'one', id], queryFn: () => api.caseRecords.get(id), enabled });
 
 function useCaseWrite<A>(fn: (a: A) => Promise<unknown>) {
   const qc = useQueryClient();
