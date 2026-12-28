@@ -77,10 +77,11 @@ def release_tag(repo: Path) -> str:
     if not found:
         raise SystemExit(
             "api-breaks: no release tag (vX.Y.Z) here, so there is nothing to compare with. Run `git fetch --tags` "
-            "(`git fetch --tags --unshallow` in a shallow clone)."
+            "(`git fetch --tags --unshallow` in a shallow clone). A fork may not have them: "
+            "`git fetch https://github.com/chanl-ai/ops-ai.git 'refs/tags/v*:refs/tags/v*'`."
         )
     version = repo / VERSION_FILE
-    line = _number(f"v{version.read_text().strip()}")[:2] if version.is_file() else ()
+    line: tuple[int, ...] = _number(f"v{version.read_text().strip()}")[:2] if version.is_file() else ()
     ours = [(number, tag) for number, tag in found if not line or number[:2] <= line]
     if not ours:
         raise SystemExit(f"api-breaks: no release tag up to {line[0]}.{line[1]}, the line {VERSION_FILE} names")
@@ -203,7 +204,12 @@ def problems(found: list[str], listed: str, release: str) -> list[str]:
         if what in lines:
             out.append(f"line {number} of the list repeats a break: {what}")
         lines[what] = against
-    out += [f"new break, not in the list: {what}" for what in found if what not in lines]
+    out += [
+        f"new break, not in the list: {what}. Bring the old shape back, or add the line "
+        f"`{what} | {release} | <reason>` to config/api-breaks.txt"
+        for what in found
+        if what not in lines
+    ]
     older = set(spent(listed, release))
     out += [f"no longer a break, delete the line: {what}" for what in lines if what not in found and what not in older]
     out += [

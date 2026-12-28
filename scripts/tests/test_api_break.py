@@ -159,7 +159,10 @@ def test_a_route_no_customer_calls_is_not_compared() -> None:
 def test_a_break_passes_only_with_its_line_naming_the_release_and_a_reason() -> None:
     found = _changed(lambda d: d["paths"].pop("/others"))
 
-    assert api_break.problems(found, "", "v1.3.0") == [f"new break, not in the list: {found[0]}"]
+    assert api_break.problems(found, "", "v1.3.0") == [
+        f"new break, not in the list: {found[0]}. Bring the old shape back, or add the line "
+        f"`{found[0]} | v1.3.0 | <reason>` to config/api-breaks.txt"
+    ]
     assert api_break.problems(found, f"{found[0]} | v1.3.0 | the route had no callers", "v1.3.0") == []
     for later in ("v1.4.0", "next"):
         said = api_break.problems(found, f"{found[0]} | {later} | the route had no callers", "v1.3.0")
@@ -190,7 +193,8 @@ def test_the_newest_final_release_is_compared_with_and_none_at_all_fails(tmp_pat
 
     with pytest.raises(SystemExit) as none:
         api_break.release_tag(tmp_path)
-    assert "git fetch" in str(none.value)
+    # A fork may not have the tags at all, so the line names where they are.
+    assert "git fetch" in str(none.value) and "https://github.com/chanl-ai/ops-ai.git" in str(none.value)
 
     for tag in ("v1.3.0", "v1.10.0", "v1.9.2"):
         _git(tmp_path, "tag", tag)
