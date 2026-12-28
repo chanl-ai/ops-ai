@@ -26,7 +26,7 @@ Fraud Investigator for `http://127.0.0.1:4621` with a mint key, and serves the b
 | # | Step | Expected |
 |---|---|---|
 | 1 | Open the bank page and the chat | The greeting and a footer naming the signed-in person; the loader's `ready` event; no thread created |
-| 2 | Ask it to hold wire W-1 | One thread created; the approval card waits for the approving team, with no Approve or Reject |
+| 2 | Ask it to hold wire W-1 | One thread created; the approval card waits for the approving team, with no Approve or Reject; the plan's step is Waiting and ends "waiting for a reviewer to approve", at 1440 and at 390 wide |
 | 3 | An approver approves it in Human Tasks; reopen the chat | 200; the conversation shows the hold placed |
 | 4 | A frame from another origin posts a sign-out to every frame | Ignored: the composer stays and no `signed-out` event |
 | 5 | The host page reads the frame and the loader | No document, no shadow root, no message text in page text or events |

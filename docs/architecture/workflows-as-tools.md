@@ -85,7 +85,7 @@ holds one.
 
 | The runs of the step being worked, when the turn begins | The plan step | The skill step |
 |---|---|---|
-| One still goes | Stays being worked (drawn running; with "waiting for your approval" when the reply stops for one); an answer closes nothing | Stays the current step |
+| One still goes | Stays being worked (drawn running, with who is asked to approve when the reply stops for an approval); an answer closes nothing | Stays the current step |
 | All finished, or waiting for a person | Done, the next step being worked; an answer that reads nothing leaves the rest open | Passes on the run's result, as its call's result would have (rule and judge checks included), once |
 | One failed or was cancelled | Failed with "its run failed" or "its run was cancelled", and it stays so for that reply; the plan stays open | Fails as a failed call does (one attempt used), once |
 | One can no longer be read (deleted, another team's) | As a run that failed | Not waited on |

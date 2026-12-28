@@ -270,6 +270,7 @@ ignore_imports =
     ops_service_kit.opa_server -> httpx
     ops_service_kit.public_address -> httpx
     # ops_email: emptied by the agents lane, which owns mail in and out.
+    ops_email.failures -> httpx
     ops_email.graph -> httpx
     ops_email.outbound -> httpx
     ops_email.providers -> httpx

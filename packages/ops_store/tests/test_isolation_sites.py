@@ -120,6 +120,7 @@ WIDENINGS: dict[str, set[str]] = {
     "HANDOFF_SETTLE": {"services/tools-service/src/ops_tools/store/review_handoffs.py"},
     "BINDING_BY_CONNECTION": {"services/tools-service/src/ops_tools/store/plugin_bindings.py"},
     "STAMP_VERSIONS": {"services/tools-service/src/ops_tools/store/plugin_bindings.py"},
+    "ACCOUNT_OWNER": {"services/tools-service/src/ops_tools/store/plugin_bindings.py"},
     "ALLOW_LIST": {"services/tools-service/src/ops_tools/store/egress.py"},
     "HEADER_KEYS": {"services/tools-service/src/ops_tools/store/modules.py"},
     # The MCP links list of a caller who may see channels in several teams names each team in its query.

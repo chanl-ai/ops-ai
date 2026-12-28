@@ -45,8 +45,8 @@ def private_address() -> str:
     return address
 
 
-def reply(team: str, step: str) -> httpx.Response:
-    doc = {"to": "ana@example.com", "subject": SUBJECT, "body": "We have placed the hold.", "mailbox": ADDRESS}
+def reply(team: str, step: str, mailbox: str = ADDRESS) -> httpx.Response:
+    doc = {"to": "ana@example.com", "subject": SUBJECT, "body": "We have placed the hold.", "mailbox": mailbox}
     token = mint(
         Binding(THREAD, step, "send_reply", input_hash(doc), ["m.okafor@harborpine.example"]), REVIEW_KEY, ttl_s=300
     )
@@ -128,6 +128,19 @@ check(
     and "not a mailbox of team_fraud" in str(out.get("output"))
     and len(delivered()) == 1,
     other.text[:300],
+)
+
+silent = f"down-{ADDRESS}"
+# The inbound mail server takes no SMTP on this port: allowed to dial, and nothing answers.
+tools.post("/v1/egress/hosts", json={"value": IMAP_HOST, "note": "uc-200 nothing listens"}, headers=sam)
+nowhere = {**form, "address": silent, "smtpHost": IMAP_HOST, "smtpPort": 2}
+second = api.post("/v1/channels/mailboxes", json=nowhere, headers=james)
+unsent = reply("team_ops", f"{THREAD}:reply:3", silent)
+error = (unsent.json().get("data", {}).get("output") or {}).get("error") or {}
+check(
+    "5 a mail server that cannot be reached answers that the reply was not sent, in a reason a run sends again on",
+    second.status_code == 201 and error.get("code") == "CONNECT_FAILED" and "not sent" in error.get("message", ""),
+    (second.text[:200], unsent.text[:300]),
 )
 
 finish()

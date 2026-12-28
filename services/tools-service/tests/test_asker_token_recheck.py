@@ -128,3 +128,9 @@ async def test_when_the_team_asks_the_person_their_allow_runs_the_write(gateway:
     logged = await gateway.client.get("/v1/executions", params={"tool": gateway.tool("place_hold")})
     [row] = logged.json()["data"]["data"]
     assert row["status"] == "ok", row
+    # Nobody else's recorded approval mints a token for it.
+    binding = {"threadId": gateway.thread, "step": "s9", "tool": gateway.tool("place_hold")}
+    body = {"binding": {**binding, "inputHash": input_hash(ARGS)}, "input": ARGS, "approvers": ["m.okafor@bank.test"]}
+    headers = acting_for_asker(gateway.tenant, scopes=["tools:view", "tools:approve"])
+    other = await gateway.client.post("/v1/approvals", json=body, headers=headers)
+    assert (other.status_code, other.json()["error"]["code"]) == (403, "not_the_asker"), other.text

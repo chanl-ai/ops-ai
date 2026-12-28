@@ -110,6 +110,7 @@ follow each route.
 - `PATCH /v1/documents/extractions/{extraction_id}/fields/{key}`, `POST /v1/documents/extractions/{extraction_id}/corrections`, `/confirm`, `/rows`, `/rows/remove`: behaviour: a change to a read whose answer shows its caller no fields. Offer no change on a read whose `valuesHidden` is true. Old form works: no, for such a person.
 - `POST /v1/document-types/{type_id}/samples`: behaviour: a placeholder as an expected value. Send the value itself as the expected value. Old form works: no, for a person.
 - `POST /v1/documents/extractions/{extraction_id}/confirm`, `POST /v1/documents/extractions/{extraction_id}/corrections` (`checked`): behaviour: confirming a value, for a person in a team that masks personal data. Offer confirm only for values the caller is shown, and show the sentence otherwise. Old form works: no, for such a person.
+- `POST /v1/tool-modules/tries`: behaviour: an API key trying a tool. Run the tool over MCP with a key, or try it signed in. Follow: none. Old form works: no, for an api key: 403 `role_required`.
 
 ### agents-service
 
@@ -144,6 +145,7 @@ follow each route.
 - `GET /v1/runs/{run_id}`, `POST /v1/runs/{run_id}/steps/{step}/resume`: behaviour: the link of a waiting step. Read the link as the run's starter. Old form works: no.
 - `POST /v1/agents/{agent_id}/eval-runs`: body. Send only `cases`; another field answers 400 `validation_failed`. Old form works: no.
 - `POST /v1/workflows/definitions/validate`: body `definition`. Send the fields the definition declares. Old form works: partly.
+- `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: an API key answering an "Ask the person" step. Answer as the signed-in person who asked. Follow: none. Old form works: no, for an api key: 403 `not_the_asker`.
 <!-- breaking:end -->
 
 Every list route now answers the shared page (`data`, `pagination`, `facets`): the default page is 20 rows and the largest

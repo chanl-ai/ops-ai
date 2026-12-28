@@ -157,6 +157,14 @@ await withUiStack(
         if (!shown) throw new Error(`no approval card; the chat reads: ${(await chat.locator('body').innerText()).slice(-600)}; console: ${consoleErrors.join(' | ').slice(0, 600)}; calls: ${widgetCalls.join(', ')}`);
         const buttons = await chat.getByRole('button', { name: /^(Approve|Reject)/ }).count();
         const attach = await chat.getByTestId('chat-attach').count();
+        // A visitor may not read the task, so the step does not name the team that decides.
+        const steps = await chat.locator('[data-testid="widget"][data-shape="steps"] li').evaluateAll((rows) => rows.map((li) => `${li.querySelector('svg[aria-label]')?.getAttribute('aria-label') ?? ''} | ${li.textContent.trim()}`));
+        for (const [width, height] of [[1440, 1000], [390, 844]]) {
+          await page.setViewportSize({ width, height });
+          await page.screenshot({ path: join(evidenceDir('119'), `waiting-step-${width}.png`) });
+        }
+        await page.setViewportSize({ width: 1280, height: 720 });
+        check('2b the plan step waits for a reviewer, drawn waiting as the console draws it', steps.some((s) => /^Waiting \| .*: waiting for a reviewer to approve$/.test(s)) && !steps.some((s) => s.startsWith('Failed')), steps);
         check('2 a drafted hold shows the approval card waiting, with no buttons', threadPosts.length === 1 && buttons === 0 && attach === 0, { threadPosts: threadPosts.length, buttons, attach });
       });
 
