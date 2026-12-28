@@ -89,9 +89,12 @@ operation `threads_messages_retry`, which is `POST /v1/threads/{thread_id}/messa
 
 ### Follow-up questions
 
-- For 5 minutes, a chat reuses what it has already read from an app with your own sign-in, so follow-up questions are
-  answered faster. It does not reuse a read made on the team's account, because the team's account may see different
-  records from the ones you can see. The reply tells you when it used an earlier read. Saving a change to that app
+- The assistant is given what it looked up earlier in the same chat, with the results, so it can explain or build on an
+  answer it gave. In a long chat the older results are shortened and then left out. Records may have changed since, so
+  ask it to look again when that matters.
+- For 5 minutes, a chat also reuses what it has already read from an app with your own sign-in, so follow-up questions are
+  answered faster. A new lookup on the team's account always reads the app again, because the team's account may see
+  different records from the ones you can see. The reply tells you when it used an earlier read. Saving a change to that app
   clears the reused reads, so the next lookup reads the app afresh.
 - Under a reply, short suggestion chips offer likely next questions. Press one to ask it.
 - The assistant may suggest things to remember, but it asks you first. It does not store a memory without asking.
