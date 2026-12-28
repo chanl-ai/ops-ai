@@ -527,7 +527,8 @@ async def test_a_message_the_fault_names_fails_to_start_and_the_fault_is_refused
 
 async def test_a_mailbox_tools_service_refuses_is_not_read_again_until_it_changes(env: Env) -> None:
     """A mailbox whose secret tools-service refused was read again every poll and every IDLE wait, hundreds of 403s an
-    hour. Through the real gateway source: one refused read, then nothing until the mailbox record changes."""
+    hour. Through the real gateway source: one refused read, whichever of its workflows asks, then nothing until the
+    mailbox record changes."""
     asked: list[str] = []
 
     def tools(request: httpx.Request) -> httpx.Response:
@@ -539,9 +540,10 @@ async def test_a_mailbox_tools_service_refuses_is_not_read_again_until_it_change
     mail = ServiceClient(http, dev_service_signer(), "agents", "tools", tenant=lambda: TENANT)
     listener = env.listener(sources=lambda m, folder: GatewayMailSource(mail, m, folder))
     await env.publish()
+    await env.publish("levy_appeals")
     for _ in range(3):
         assert await listener.poll_all() == []
-    assert asked == ["/v1/mailboxes/read"], "asked once, not on every pass"
+    assert asked == ["/v1/mailboxes/read"], "asked once, not on every pass or by every workflow"
     with tenant_scope(TENANT):
         await MailboxStore(env.db).update(f"mbx_{MAILBOX.split('@', maxsplit=1)[0]}", {"updated_at": "later"})
     await listener.poll_all()

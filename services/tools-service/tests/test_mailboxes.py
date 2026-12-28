@@ -213,11 +213,12 @@ class ImapDoorSession(socketserver.StreamRequestHandler):
     [
         (b"NO [AUTHENTICATIONFAILED] Invalid credentials", "mailbox_sign_in_refused"),
         (b"NO LOGIN failed", "mailbox_sign_in_refused"),
+        (b"NO Too many failed login attempts", "mailbox_sign_in_refused"),
         (b"NO [UNAVAILABLE] Try again later", "mailbox_unreachable"),
         (b"NO [ALERT] Too many simultaneous connections. (Failure)", "mailbox_unreachable"),
         (None, "mailbox_unreachable"),
     ],
-    ids=["wrong password", "no reason given", "server busy", "too many connections", "hung up"],
+    ids=["wrong password", "no reason given", "too many attempts", "server busy", "too many connections", "hung up"],
 )
 async def test_only_a_refused_password_reads_as_a_refused_sign_in(
     engine: AsyncEngine, tenant: str, answer: bytes | None, code: str
