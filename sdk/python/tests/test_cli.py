@@ -147,7 +147,9 @@ def test_tasks_approve_asks_for_the_password_each_time_and_ignores_ops_password(
     def handler(r: httpx.Request) -> httpx.Response:
         seen.append(r)
         if r.method == "GET":
-            return httpx.Response(200, json={"success": True, "data": {"id": "thr_1"}})
+            # Another approval waits on the task once the password is asked for.
+            name = "step2" if any(x.url.path.endswith("/step-up") for x in seen) else "step1"
+            return httpx.Response(200, json={"success": True, "data": {"id": "thr_1", "approvalId": name}})
         if r.url.path.endswith("/step-up"):
             return httpx.Response(200, json={"success": True, "data": {"token": "su_1"}})
         if "stepUpToken" in json.loads(r.content or b"{}"):
@@ -163,28 +165,7 @@ def test_tasks_approve_asks_for_the_password_each_time_and_ignores_ops_password(
     step_up = next(r for r in seen if r.url.path.endswith("/step-up"))
     assert json.loads(step_up.content) == {"password": "typed-pw"}
     assert "approve" in capsys.readouterr().out
-
-
-def test_tasks_approve_names_the_approval_it_read_first_on_both_calls(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[httpx.Request] = []
-
-    def handler(r: httpx.Request) -> httpx.Response:
-        seen.append(r)
-        if r.method == "GET":
-            # Another approval waits on the task once the password is asked for.
-            name = "step2" if any(x.url.path.endswith("/step-up") for x in seen) else "step1"
-            return httpx.Response(200, json={"success": True, "data": {"id": "thr_1", "approvalId": name}})
-        if r.url.path.endswith("/step-up"):
-            return httpx.Response(200, json={"success": True, "data": {"token": "su_1"}})
-        if "stepUpToken" in json.loads(r.content or b"{}"):
-            return httpx.Response(200, json={"success": True, "data": {"decided": "approve"}})
-        return httpx.Response(400, json={"success": False, "error": {"code": "step_up_required", "message": "confirm"}})
-
-    monkeypatch.setattr("ops_ai._cli.common.OpsAI", _answering(handler))
-    monkeypatch.setenv("OPS_API_KEY", "ok_test")
-    monkeypatch.setenv("OPS_BASE_URL", "https://ops.test")
-    monkeypatch.setattr("getpass.getpass", lambda prompt="": "typed-pw")
-    assert main(["tasks", "approve", "thr_1"]) == 0
+    # Both calls name the approval read first, from one read.
     decided = [json.loads(r.content) for r in seen if r.url.path.endswith("/decision")]
     assert decided and {b.get("approvalId") for b in decided} == {"step1"}, decided
     assert len([r for r in seen if r.method == "GET"]) == 1

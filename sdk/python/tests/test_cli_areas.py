@@ -202,6 +202,10 @@ def test_chat_approve_decides_the_newest_open_card_as_its_task(monkeypatch: pyte
     _client(seen, answer).chat.act("th_1", "", "w_gone", {"decision": "approved"})
     sent = json.loads([r for r in seen if r.method == "POST"][-1].content)
     assert sent == {"decision": "approved", "approvalId": "w_gone"}
+    # The name a caller gives is kept.
+    _client(seen, answer).chat.act("th_1", "", "w_new", {"decision": "approved", "approvalId": "step1"})
+    sent = json.loads([r for r in seen if r.method == "POST"][-1].content)
+    assert sent == {"decision": "approved", "approvalId": "step1"}
 
 
 def test_chat_script_fails_a_turn_whose_card_was_not_shown(
@@ -359,15 +363,6 @@ def test_people_invite_sends_nothing_without_send(monkeypatch: pytest.MonkeyPatc
     assert main(["people", "invite", "a@bank.example", "--role", "viewer", "--send", "--json"]) == 0
     assert seen[-1].url.path == "/api/platform/v1/settings/members/invite"
     assert json.loads(seen[-1].content) == {"emails": ["a@bank.example"], "role": "viewer"}
-
-
-def test_chat_act_keeps_the_approval_the_caller_names(monkeypatch: pytest.MonkeyPatch) -> None:
-    card = {"id": "w_new", "kind": "approval", "state": "pending", "approvalId": "step2"}
-    seen: list[httpx.Request] = []
-    client = _client(seen, lambda r: _ok({"id": "th_1", "messages": [{"id": "m1", "widgets": [card]}]}))
-    client.chat.act("th_1", "", "w_new", {"decision": "approved", "approvalId": "step1"})
-    sent = json.loads([r for r in seen if r.method == "POST"][-1].content)
-    assert sent == {"decision": "approved", "approvalId": "step1"}
 
 
 def test_risk_lines_lists_and_adds_the_acting_teams_business_lines(

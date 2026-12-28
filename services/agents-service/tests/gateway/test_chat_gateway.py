@@ -65,7 +65,7 @@ async def test_a_chat_two_approver_action_runs_on_two_approvals_through_the_gate
     assert "hold is in place" in reply["content"]
 
 
-@pytest.mark.parametrize("route", ["decision", "bulk"])
+@pytest.mark.parametrize("route", ["decision", "bulk", "rejected"])
 async def test_two_people_approving_at_the_same_moment_both_count(
     apps: tuple[httpx.AsyncClient, FastAPI],  # noqa: F811
     gateway: Gateway,
@@ -75,7 +75,8 @@ async def test_two_people_approving_at_the_same_moment_both_count(
     """The first approval is held once it is recorded; the second completes the step, and the turn stops again before
     the first is answered."""
     runtime = apps[0]
-    _twice(monkeypatch, "place_wire_hold", "reason")
+    if route != "rejected":
+        _twice(monkeypatch, "place_wire_hold", "reason")
     thread = str((await new_thread(runtime))["id"])
     await send(runtime, thread, {"content": HOLD})
     name = str((await runtime.get(f"/reviews/{thread}")).json()["data"]["approvalId"])
@@ -103,6 +104,14 @@ async def test_two_people_approving_at_the_same_moment_both_count(
 
     first = asyncio.create_task(give(tokens[0], {}))
     await asyncio.wait_for(held.wait(), 30)
+    if route == "rejected":
+        no = {"decision": "rejected", "reason": "not this payee", "approvalId": name}
+        other = await runtime.post(f"/reviews/{thread}/decision", json=no, headers={"X-Dev-User": LEE})
+        assert other.status_code == 200, other.text
+        go.set()
+        early = await asyncio.wait_for(first, 30)
+        assert (early.status_code, early.json()["error"]["code"]) == (409, "already_decided"), early.text
+        return
     second = await asyncio.wait_for(give(tokens[1], {"X-Dev-User": LEE}), 30)
     go.set()
     early = await asyncio.wait_for(first, 30)
@@ -117,36 +126,13 @@ async def test_two_people_approving_at_the_same_moment_both_count(
         assert (answered["approvalId"], answered["status"]) == (name, "approved"), "the answer is about that step"
     now = str((await runtime.get(f"/reviews/{thread}")).json()["data"]["approvalId"])
     assert now != name, "the turn stopped again"
-
-
-async def test_a_first_approval_answered_after_the_step_was_rejected_says_it_was_decided(
-    apps: tuple[httpx.AsyncClient, FastAPI],  # noqa: F811
-    gateway: Gateway,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    runtime = apps[0]
-    thread = str((await new_thread(runtime))["id"])
-    await send(runtime, thread, {"content": HOLD})
-    name = str((await runtime.get(f"/reviews/{thread}")).json()["data"]["approvalId"])
-    token = await step_up(runtime)
-    held, go = asyncio.Event(), asyncio.Event()
-    approve = ReviewStore.approve
-
-    async def recording(self: Any, *args: Any, **kwargs: Any) -> list[str] | None:
-        found = await approve(self, *args, **kwargs)
-        held.set()
-        await go.wait()
-        return found
-
-    monkeypatch.setattr(ReviewStore, "approve", recording)
-    url = f"/reviews/{thread}/decision"
-    body = {"decision": "approved", "stepUpToken": token, "approvalId": name}
-    first = asyncio.create_task(runtime.post(url, json=body))
-    await asyncio.wait_for(held.wait(), 30)
-    no = {"decision": "rejected", "reason": "not this payee", "approvalId": name}
-    other = await asyncio.wait_for(runtime.post(url, json=no, headers={"X-Dev-User": LEE}), 30)
-    assert other.status_code == 200, other.text
-    go.set()
-    early = await asyncio.wait_for(first, 30)
-    assert early.status_code == 409, early.text
-    assert early.json()["error"]["code"] == "already_decided", early.text
+    # The second change of the turn is its own asking, approved by two people of its own.
+    monkeypatch.setattr(ReviewStore, "approve", approve)
+    url, body = f"/reviews/{thread}/decision", {"decision": "approved", "approvalId": now}
+    one = await runtime.post(url, json={**body, "stepUpToken": await step_up(runtime)})
+    assert one.status_code == 200, one.text
+    assert (one.json()["data"]["status"], len(one.json()["data"]["approvals"])) == ("in_review", 1), one.text
+    lee = {**body, "stepUpToken": await step_up(runtime, LEE)}
+    two = await runtime.post(url, json=lee, headers={"X-Dev-User": LEE})
+    assert two.status_code == 200, two.text
+    assert two.json()["data"]["status"] != "in_review", two.text

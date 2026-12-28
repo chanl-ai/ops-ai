@@ -103,9 +103,7 @@ async def test_a_decision_naming_a_decided_step_is_refused(chat: AsyncClient) ->
     nadia = person("usr_nadia", ["team_ops"], role="approver")
     assert (await _decide(chat, nadia, thread, "0" * 32)).status_code == 409
 
-
-async def test_a_decision_without_a_name_decides_the_step_that_waits(chat: AsyncClient) -> None:  # noqa: F811
-    thread, card, _ = await _ask(chat, JAMES)
+    thread, card, _ = await _ask(chat, JAMES)  # A caller that names no step.
     assert card is not None
     assert (await _decide(chat, JAMES, thread, None)).status_code == 200
     _, second, _ = await _ask(chat, JAMES, thread)
@@ -224,6 +222,29 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
     token = up.json()["data"]["token"]
     first = await _named(c, REVIEWER, thread)
     assert first == str((await waits(helper))[0]["id"])
+    # The card is read with no model set up.
+    graphs, error = rt.graphs, rt.model_error
+    rt.graphs, rt.model_error = {}, "No model is configured."
+    read = await c.get(f"/chat/threads/{thread}", headers=VIEWER)
+    assert read.status_code == 200, read.text
+    messages = cast(list[dict[str, Any]], read.json()["data"]["messages"])
+    drawn = [w for m in messages for w in cast(list[dict[str, Any]], m.get("widgets") or [])]
+    assert [w["approvalId"] for w in drawn if w["kind"] == "approval"] == [first], drawn
+    rt.graphs, rt.model_error = graphs, error
+    # The approval route counts the helper's step on the helper.
+    counted: list[str] = []
+    approve = ReviewStore.approve
+
+    async def recording(self: Any, thread_id: str, *args: Any, **kwargs: Any) -> list[str] | None:
+        counted.append(thread_id)
+        return await approve(self, thread_id, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(ReviewStore, "approve", recording)
+        body = {"approvalId": first, "stepUpToken": token}
+        sent = await c.post(f"/v1/threads/{thread}/approvals", json=body, headers=REVIEWER)
+    assert sent.status_code == 200, sent.text
+    assert counted == [helper] and len(sent.json()["data"]["approvers"]) == 1, (counted, sent.text)
     ran = await _decide(c, REVIEWER, thread, first, stepUpToken=token)
     assert ran.status_code == 200, ran.text
     second = str((await waits(helper))[0]["id"])
@@ -244,24 +265,7 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
     assert [w["action"] for w in decided] == [sentence], decided
 
 
-async def test_a_chat_with_a_helper_card_is_read_with_no_model_set_up(
-    stack: Stack,  # noqa: F811
-) -> None:
-    c, rt = stack
-    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
-    thread = str((await start(c, VIEWER))["id"])
-    await say(c, thread, ask("ag_fraud", HOLD), VIEWER)
-    named = [w["approvalId"] for w in await _parts(c, VIEWER, thread, "widgets") if w["kind"] == "approval"]
-    rt.graphs, rt.model_error = {}, "No model is configured."
-    read = await c.get(f"/chat/threads/{thread}", headers=VIEWER)
-    assert read.status_code == 200, read.text
-    messages = cast(list[dict[str, Any]], read.json()["data"]["messages"])
-    drawn = [w for m in messages for w in cast(list[dict[str, Any]], m.get("widgets") or [])]
-    cards = [w for w in drawn if w["kind"] == "approval"]
-    assert [w["approvalId"] for w in cards] == named, cards
-
-
-async def test_the_approval_route_takes_the_step_it_approves(chat: AsyncClient) -> None:  # noqa: F811
+async def test_the_approval_and_card_routes_take_the_step_the_caller_holds(chat: AsyncClient) -> None:  # noqa: F811
     thread, card, _ = await _ask(chat, JAMES)
     assert card is not None
     url = f"/v1/threads/{thread}/approvals"
@@ -271,9 +275,7 @@ async def test_the_approval_route_takes_the_step_it_approves(chat: AsyncClient) 
     named = await chat.post(url, json={"approvalId": card["approvalId"]}, headers=JAMES)
     assert named.status_code == 200, named.text
 
-
-async def test_the_cards_own_route_takes_the_step_the_caller_holds(chat: AsyncClient) -> None:  # noqa: F811
-    thread, card, _ = await _ask(chat, JAMES)
+    thread, card, _ = await _ask(chat, JAMES)  # The card's own route.
     assert card is not None
     first = str(card["approvalId"])
     assert (await _decide(chat, JAMES, thread, first)).status_code == 200
@@ -299,31 +301,3 @@ async def test_allow_for_this_chat_is_kept_on_a_repeated_approval(chat: AsyncCli
     _, again, _ = await _ask(chat, JAMES, thread)
     assert again is None, again
     assert (await _calls(chat, JAMES, thread)).count("success") == 2
-
-
-async def test_the_approval_route_counts_a_helpers_step_on_the_helper(
-    stack: Stack,  # noqa: F811
-) -> None:
-    c, rt = stack
-    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
-    thread = str((await start(c, VIEWER))["id"])
-    await say(c, thread, ask("ag_fraud", HOLD), VIEWER)
-    _, graph = await resolve(rt, thread)
-    asking = pending(await graph.aget_state(config(thread)))[0]
-    helper = str(cast(dict[str, Any], asking["payload"])["nested"]["threadId"])
-    name = await _named(c, REVIEWER, thread)
-    up = await c.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=REVIEWER)
-    body = {"approvalId": name, "stepUpToken": up.json()["data"]["token"]}
-    counted: list[str] = []
-    approve = ReviewStore.approve
-
-    async def recording(self: Any, thread_id: str, *args: Any, **kwargs: Any) -> list[str] | None:
-        counted.append(thread_id)
-        return await approve(self, thread_id, *args, **kwargs)
-
-    with pytest.MonkeyPatch.context() as m:
-        m.setattr(ReviewStore, "approve", recording)
-        sent = await c.post(f"/v1/threads/{thread}/approvals", json=body, headers=REVIEWER)
-    assert sent.status_code == 200, sent.text
-    assert counted == [helper], counted
-    assert len(sent.json()["data"]["approvers"]) == 1, sent.text
