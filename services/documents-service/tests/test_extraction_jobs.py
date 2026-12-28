@@ -11,8 +11,9 @@ import asyncio
 from typing import Any
 
 import pytest
+from sqlalchemy.exc import DBAPIError
 
-from ops_documents import extraction
+from ops_documents import extraction, job_runner
 
 from .conftest import OPS, Make
 from .test_extractions import NOTICE, Floor, Models, extract
@@ -47,11 +48,15 @@ class Holding(Models):
 
 
 class Down(Models):
-    """A model that is out of reach on every call."""
+    """A model that is out of reach on every call, or whose call ends in `error`."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
 
     async def structured(self, *args: Any, **kwargs: Any) -> Any:
         self.calls.append((kwargs["step"], kwargs["tenant"]))
-        raise RuntimeError("model down")
+        raise self.error
 
 
 @pytest.mark.lifespan_supervisor
@@ -75,11 +80,21 @@ async def test_thirty_files_asked_at_once_are_read_two_at_a_time_and_all_finish(
 
 
 @pytest.mark.lifespan_supervisor
+@pytest.mark.parametrize(
+    ("error", "unasked"),
+    [
+        (RuntimeError("model down"), 1),
+        # The job takes the read again by itself after another save went first.
+        (DBAPIError("UPDATE", {}, Exception("42000", "Lock request time out. (1222) (SQLExecDirectW)")), SETTLED),
+    ],
+    ids=["model_down", "another_save_went_first"],
+)
 async def test_a_file_that_cannot_be_read_is_tried_no_more_than_the_job_limit_however_often_it_is_asked_for(
-    make: Make, monkeypatch: pytest.MonkeyPatch
+    make: Make, monkeypatch: pytest.MonkeyPatch, error: Exception, unasked: int
 ) -> None:
+    monkeypatch.setattr(job_runner, "RETRY_S", 0.0)
     monkeypatch.setattr(extraction, "SYNC_BYTES", 10)  # read by the job loop, as a workflow's large files are
-    model = Down()
+    model = Down(error)
     s = make(model, Floor())
     key = {**OPS, "Idempotency-Key": "run_1:read:invoice"}
     async with s.client as c, s.app.router.lifespan_context(s.app):
@@ -92,6 +107,7 @@ async def test_a_file_that_cannot_be_read_is_tried_no_more_than_the_job_limit_ho
             await extract(c, fid, headers=key)
         await s.extractor.drain()
         last = (await c.get(f"/v1/documents/extractions/{asked}", headers=OPS)).json()["data"]
+    assert reads[0] == unasked, reads
     assert len(model.calls) == reads[SETTLED - 1], (
         f"model calls after each ask: {reads}; still growing past ask {SETTLED}"
     )
