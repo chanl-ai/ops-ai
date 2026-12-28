@@ -67,3 +67,8 @@ def held_calls(payload: Json) -> list[Json]:
         return [call]
     options = [o for o in cast(JsonList, payload.get("options") or []) if isinstance(o, dict)]
     return [c for o in options if isinstance(c := o.get("call"), dict) and c.get("tool")]
+
+
+def held_steps(payload: Json) -> list[str]:
+    """The step names of the writes a review holds, which its approvals are recorded under."""
+    return [str(c["step"]) for c in held_calls(payload) if c.get("step")]

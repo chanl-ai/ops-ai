@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Send an approval again when it did not go through",
+  "description": "When the last approval is saved but the step does not start, an approver can approve again and the step goes on.",
+  "tag": "fix"
+}

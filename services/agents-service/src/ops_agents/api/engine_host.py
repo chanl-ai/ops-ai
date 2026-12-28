@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+from collections.abc import Awaitable, Callable
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from typing import Any, cast
@@ -42,7 +43,7 @@ from ops_engine.ports import (
     WriteClass,
     outside_call,
 )
-from ops_engine.store import DefinitionStore, RunStore
+from ops_engine.store import DefinitionStore, RunRow, RunStore
 from ops_identity import ServiceCallError
 from ops_policy import input_hash
 from ops_service_kit.http import Json, JsonList
@@ -56,6 +57,7 @@ from ..store.reviews import ReviewStore
 from .acting_for import thread_person
 from .engine_agents import KernelAgents
 from .event_workflows import EVENT_WORKFLOWS, handlers
+from .option_inputs import held_steps
 from .platform_policies import PolicySource
 from .task_assist import TaskAssist, kernel_assist
 
@@ -339,3 +341,13 @@ class KillAfterNode:
         if node_id == self.node and status == "ok":
             log.warning("engine_fault_kill", run=run_id, node=node_id)
             os.kill(os.getpid(), signal.SIGKILL)
+
+
+def rounds(db: AsyncEngine) -> Callable[[RunRow, Json, str | None], Awaitable[None]]:
+    """WorkerHost.review_opened: each asking of a held write starts with no approvals."""
+
+    async def opened(run: RunRow, payload: Json, asked_at: str | None) -> None:
+        if steps := held_steps(payload):
+            await ReviewStore(db).start_over(run.id, steps, asked_at=asked_at)
+
+    return opened
