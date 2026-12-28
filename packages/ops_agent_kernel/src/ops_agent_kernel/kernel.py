@@ -11,7 +11,7 @@ import asyncio
 import hashlib
 import json
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
@@ -98,6 +98,8 @@ from .types import (
 SEARCH_KNOWLEDGE = "search_knowledge"
 # The search_knowledge argument that asks for every base of the team; set by the kernel only (_own_knowledge).
 ALL_TEAM = "allTeamKnowledgeBases"
+# What a search that names no base is noted under (_TurnState.searched).
+EVERY_BASE = "*"
 NO_OWN_KNOWLEDGE = "This agent has no knowledge bases to search; answer from the other tools, or say it is not known."
 # Added to search_knowledge's description: the knowledge block was already searched with the person's message, which on
 # a follow-up ("The second one.") names no topic, so the tool is only worth calling with the topic's own words.
@@ -226,9 +228,9 @@ class _TurnState:
     refused_searches: set[str] = field(default_factory=set[str])
     # Each searched base's answer settings by id, in search order, from the knowledge block and search_knowledge.
     kb_answers: dict[str, BaseAnswer] = field(default_factory=dict[str, BaseAnswer])
-    # The model step whose knowledge search last failed or ran in part, 0 for the search before the first step; None
-    # when no search did or a later step's search ran whole (TurnResult.search_unfinished).
-    unfinished_at: int | None = None
+    # By base, the model step whose knowledge search of it last failed or ran in part, 0 for the search before the
+    # first step; without those a later step's search read whole (TurnResult.search_unfinished).
+    unfinished: dict[str, int] = field(default_factory=dict[str, int])
     # Calls being made now, by (tool, input hash): the same call made twice in one step waits for the first.
     inflight: dict[tuple[str, str], asyncio.Event] = field(default_factory=dict[tuple[str, str], asyncio.Event])
     # How many of `loads` were journalled before this turn's own loads (kept at a pause, or carried from a reply).
@@ -267,13 +269,16 @@ class _TurnState:
     # Calls refused for want of a plan: kept off the record and the stream; only the model is told.
     unplanned: set[str] = field(default_factory=set[str])
 
-    def searched(self, *, whole: bool) -> None:
-        """Notes how a knowledge search ended. One that ran whole makes up for those of earlier steps, never for one
-        asked beside it in the same step, which was for something else."""
+    def searched(self, bases: Sequence[str], *, whole: bool) -> None:
+        """Notes how a knowledge search of `bases` ended; one that names none is of every base of the team. One that
+        ran whole makes up for those of earlier steps on the same bases, never for one asked beside it in the same
+        step, which was for something else."""
         if not whole:
-            self.unfinished_at = self.step
-        elif self.unfinished_at is not None and self.unfinished_at < self.step:
-            self.unfinished_at = None
+            self.unfinished.update(dict.fromkeys(bases or [EVERY_BASE], self.step))
+            return
+        for base in bases or list(self.unfinished):
+            if self.unfinished.get(base, self.step) < self.step:
+                del self.unfinished[base]
 
     def mode(self, name: ModeName, reason: str) -> None:
         """Names `name` at its first use this turn; its event goes out with the call's result."""
@@ -1277,7 +1282,8 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             if outcome.refused_as_asked and rec.tool_call_id in state.sent_searches:
                 state.refused_searches.add(rec.tool_call_id)
             elif rec.tool_call_id in state.sent_searches:
-                state.searched(whole=outcome.ok and not _ran_in_part(outcome.output))
+                named = [str(c) for c in cast(list[Any], arguments.get("collections") or [])]
+                state.searched(named, whole=outcome.ok and not _ran_in_part(outcome.output))
             if outcome.asks_person:
                 state.asks_app, state.asked_at = grant.server, state.step
             elif grant.server == state.asks_app and state.asked_at != state.step:
@@ -1417,7 +1423,7 @@ async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> 
     found = await ports.knowledge.search(query, req.kb_ids)
     if isinstance(found, KnowledgeFound):
         state.kb_answers.update(found.answers)
-        state.searched(whole=not found.cut_short)
+        state.searched(req.kb_ids, whole=not found.cut_short)
     return list(found)
 
 
@@ -2015,7 +2021,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 run=state.run.model_copy(deep=True) if state.tracks else None,
                 modes=list(state.modes.steps),
                 plan_required=state.plan_required,
-                search_unfinished=state.unfinished_at is not None,
+                search_unfinished=bool(state.unfinished),
                 discovery_cap_reached=req.settings.max_builtin_calls if state.builtins_refused is not None else None,
                 **extra,
             )
@@ -2023,7 +2029,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
 
     if req.knowledge_withdrawn and not req.resume:
         state.text = KNOWLEDGE_WITHDRAWN
-        state.searched(whole=False)
+        state.searched(req.kb_ids, whole=False)
         yield TextDelta(KNOWLEDGE_WITHDRAWN)
         yield finish("completed", "final", no_answer=True)
         return
@@ -2086,7 +2092,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                     passages = [*req.attached, *await _retrieve(req, ports, state)]
                     state.passages = list(passages)
                 except KnowledgeUnavailableError:
-                    state.searched(whole=False)
+                    state.searched(req.kb_ids, whole=False)
                     # Asked for knowledge, the turn says it is unavailable; otherwise it goes on without passages
                     # (a tool call or a plain answer needs none).
                     if req.knowledge_asked is not False:

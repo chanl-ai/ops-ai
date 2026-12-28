@@ -284,24 +284,38 @@ def searched(*skipped: dict[str, str]) -> dict[str, Any]:
 
 
 FAILED: dict[str, Any] = {"ok": False, "output": {"error": SEARCH_DOWN}}
+# The two bases ag_fraud holds; a search that names none is one of both.
+BOTH: list[str] = []
+PEOPLE, ENG = ["kb_people"], ["kb_eng"]
 
 
 @pytest.mark.parametrize(
     ("answers", "events"),
     [
-        ([searched()], 1),
-        ([searched(DOWN)], 0),
-        ([FAILED], 0),
-        ([searched(NO_KEY)], 1),
-        ([FAILED, searched()], 1),
-        ([searched(), searched(DOWN)], 0),
+        ([(BOTH, searched())], 1),
+        ([(BOTH, searched(DOWN))], 0),
+        ([(BOTH, FAILED)], 0),
+        ([(BOTH, searched(NO_KEY))], 1),
+        ([(BOTH, FAILED), (BOTH, searched())], 1),
+        ([(BOTH, searched()), (BOTH, searched(DOWN))], 0),
+        ([(PEOPLE, FAILED), (ENG, searched())], 0),
+        ([(BOTH, FAILED), (ENG, searched()), (PEOPLE, searched())], 1),
     ],
-    ids=["whole", "ran_in_part", "not_reached", "a_part_an_admin_must_set_up", "whole_on_the_retry", "in_part_last"],
+    ids=[
+        "whole",
+        "ran_in_part",
+        "not_reached",
+        "a_part_an_admin_must_set_up",
+        "whole_on_the_retry",
+        "in_part_last",
+        "whole_in_another_base_only",
+        "whole_on_the_retry_of_each_base",
+    ],
 )
 async def test_only_a_tool_search_that_finished_sends_its_question_as_unanswered(
     desk: tuple[AsyncClient, Tools, Runtime],
     monkeypatch: pytest.MonkeyPatch,
-    answers: list[dict[str, Any]],
+    answers: list[tuple[list[str], dict[str, Any]]],
     events: int,
 ) -> None:
     client, tools, rt = desk
@@ -311,8 +325,9 @@ async def test_only_a_tool_search_that_finished_sends_its_question_as_unanswered
         """The scripted model, which searches once for each answer the gateway has left."""
         if not left or not offered:
             return scripted(messages, offered)
-        tools.answer = left.pop(0)
-        return Reply(tool_calls=[ToolCall("search_knowledge", {"query": f"staff canteen menu {len(left)}"})])
+        bases, tools.answer = left.pop(0)
+        asked: dict[str, Any] = {"query": f"staff canteen menu {len(left)}", "collections": bases}
+        return Reply(tool_calls=[ToolCall("search_knowledge", asked)])
 
     monkeypatch.setattr(conftest, "scripted", searches_again)
     reply, _ = await search_turn(client, "ag_fraud")
