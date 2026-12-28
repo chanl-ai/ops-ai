@@ -1,5 +1,5 @@
 {
-  "date": "2026-12-28",
+  "date": "2026-12-27",
   "title": "New chats open while your chat list loads",
   "description": "Starting a chat now works while your chat list is loading, for example in a second tab.",
   "tag": "fix"
