@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_service_kit.http import Json, JsonValue, Out
 from ops_service_kit.listing import ListParams
@@ -21,7 +22,7 @@ from ..journal import FAILING_PORTS, definitely_not_done, error_of
 from .clock import now_iso
 from .tables import engine_definitions, engine_runs, engine_steps, engine_waits, engine_work
 from .tx import Transactions
-from .work import WorkQueue
+from .work import ANSWERED, WorkQueue, answer_key
 
 TERMINAL = ("succeeded", "failed", "cancelled")
 # The statuses Redrive takes a run back from.
@@ -36,6 +37,16 @@ class Repin:
     version: int
     digest: str
     rerun: frozenset[str]
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What became of an answer to a pause (`RunStore.answer`): the pause's one answer row, and whether this answer
+    wrote it. No row: the run no longer waits there, or, when `held`, the answer needs another person first."""
+
+    row: dict[str, Any] | None
+    created: bool = False
+    held: bool = False
 
 
 # The most run ids one statement names: under the 2100 parameters SQL Server lets a statement carry.
@@ -318,21 +329,32 @@ class RunStore:
             )
 
     async def park(
-        self, run_id: str, *, generation: int | None, waiting: dict[str, Any], wait: dict[str, Any] | None = None
-    ) -> None:
+        self,
+        run_id: str,
+        *,
+        generation: int | None,
+        waiting: dict[str, Any],
+        wait: dict[str, Any] | None = None,
+        by: int | None = None,
+    ) -> bool:
         """The run waits at a step: its waiting state and, for a step another service finishes, the row a service
         event or a callback finds it by (`wait`: event, key, dueAt), in one transaction, so an event that arrives at
-        once already finds the step. A cancelled run is never written again."""
+        once already finds the step. False, with nothing written, for a cancelled run, and for a pause whose answer is
+        already queued: a pass that finds the same pause again never asks twice. `by`: the pass's own work row, which
+        may hold the answer to an earlier review of the same step."""
         async with self.tx.tenant_tx() as c:
             await self.tx.check_fence(c, run_id, generation)
             r = engine_runs
+            await self._hold(c, run_id)
+            if await self._answered(c, run_id, waiting["interruptId"], but=by):
+                return False
             changed = await c.execute(
                 r.update()
                 .where(r.c.id == run_id, r.c.tenant_id == self.tx.tenant(), team_visible(r), r.c.status != "cancelled")
                 .values(status="waiting", waiting=waiting, updated_at=now_iso())
             )
             if wait is None or not changed.rowcount:
-                return
+                return bool(changed.rowcount)
             team = (await c.execute(sa.select(r.c.team_id).where(r.c.id == run_id, team_visible(r)))).scalar_one()
             w = engine_waits
             mine = sa.and_(
@@ -357,6 +379,88 @@ class RunStore:
                     created_at=now_iso(),
                 )
             )
+        return True
+
+    async def _hold(self, c: AsyncConnection, run_id: str) -> Any:
+        """The run's row, locked until the caller's transaction ends: an answer and a time limit that meet on one pause
+        take it in turn. None for a run the acting team cannot see."""
+        r = engine_runs
+        mine = sa.and_(r.c.id == run_id, r.c.tenant_id == self.tx.tenant(), team_visible(r))
+        return (await c.execute(locked(sa.select(r).where(mine), r))).first()
+
+    async def _answered(self, c: AsyncConnection, run_id: str, interrupt_id: object, *, but: int | None = None) -> bool:
+        """Whether an accepted answer to the pause `interrupt_id` waits for a worker, in a row other than `but`."""
+        w = engine_work
+        q = sa.select(w.c.id, w.c.payload).where(
+            w.c.run_id == run_id,
+            w.c.tenant_id == self.tx.tenant(),
+            w.c.kind == "resume",
+            w.c.dedupe_key.startswith(ANSWERED),
+            w.c.status.in_(("queued", "claimed", "stuck")),
+        )
+        found = (await c.execute(q)).all()
+        return any(x.id != but and cast(Json, x.payload or {}).get("interruptId") == interrupt_id for x in found)
+
+    async def answer(
+        self,
+        run_id: str,
+        waiting: Json,
+        payload: Json,
+        *,
+        confirm: Callable[[AsyncConnection], Awaitable[Json | None]] | None = None,
+    ) -> Answer:
+        """Takes one answer for the pause `waiting` describes, as its caller read it: writes the pause's one resume row,
+        clears the wait and queues the run, in one transaction holding the run's row. So the first of two answers wins,
+        an answer accepted is the one the run goes on with, and a slow caller never clears the wait of a later step.
+        `confirm` finishes the payload inside that transaction, once the pause is known to be open; None from it holds
+        the answer back, keeping what it wrote (an approval that needs a second person)."""
+        r, w = engine_runs, engine_waits
+        queue = WorkQueue(self.tx, owner="answer", ttl=0)
+        key = answer_key(run_id, waiting)
+        async with self.tx.tenant_tx() as c:
+            run = await self._hold(c, run_id)
+            if (row := await queue.under(c, key)) is not None:
+                return Answer(row)
+            paused = cast(Json, (run.waiting if run is not None else None) or {})
+            if run is None or run.status in TERMINAL or not paused or not _same_pause(paused, waiting):
+                return Answer(None)
+            if confirm is not None:
+                confirmed = await confirm(c)
+                if confirmed is None:
+                    return Answer(None, held=True)
+                payload = confirmed
+            await queue.insert(c, run_id, "resume", key, payload)
+            await c.execute(
+                w.delete().where(
+                    w.c.tenant_id == self.tx.tenant(),
+                    w.c.run_id == run_id,
+                    w.c.node_id == str(waiting["node"]),
+                    w.c.iteration == int(cast(int, waiting["iteration"])),
+                    team_visible(w),
+                )
+            )
+            await c.execute(
+                r.update()
+                .where(r.c.id == run_id, r.c.tenant_id == self.tx.tenant(), team_visible(r))
+                .values(status="queued", waiting=None, updated_at=now_iso())
+            )
+            return Answer(await queue.under(c, key), created=True)
+
+    async def take_pause(self, run_id: str, interrupt_id: str, work_id: int, *, generation: int | None) -> bool:
+        """The pass of row `work_id` leaves the pause: the run runs again and takes no more answers to it. False when an
+        accepted answer waits in another row, which then carries the run on instead."""
+        r = engine_runs
+        async with self.tx.tenant_tx() as c:
+            await self.tx.check_fence(c, run_id, generation)
+            await self._hold(c, run_id)
+            if await self._answered(c, run_id, interrupt_id, but=work_id):
+                return False
+            await c.execute(
+                r.update()
+                .where(r.c.id == run_id, r.c.tenant_id == self.tx.tenant(), team_visible(r), r.c.status != "cancelled")
+                .values(status="running", waiting=None, updated_at=now_iso())
+            )
+        return True
 
     async def waits_for(self, event: str, key: str) -> list[dict[str, Any]]:
         """The steps of the acting team parked on `event` with correlation key `key`."""
@@ -790,6 +894,16 @@ class RunStore:
             for run_id, payload in (await c.execute(q)).all():
                 out.setdefault(str(run_id), []).append(dict(payload or {}))
         return out
+
+
+def _same_pause(paused: Json, meant: Json) -> bool:
+    """Whether a run's wait is the one a caller read: the interrupt, and which review of its pass it is."""
+
+    def named(waiting: Json) -> tuple[object, object]:
+        payload = waiting.get("payload")
+        return waiting.get("interruptId"), cast(Json, payload).get("pause") if isinstance(payload, dict) else None
+
+    return named(paused) == named(meant)
 
 
 def _workflow_names(tenant: str) -> sa.Select[str, str]:

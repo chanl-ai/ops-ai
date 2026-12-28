@@ -1,7 +1,7 @@
 """Workflow runner reviews in the Reviews facade (hitl_facade), beside v1 thread reviews and publish requests.
 
 A v2 run waiting on a human review step is listed as a `Review` whose id is the run id; deciding it writes a resume
-work row (deduplicated per run, node and iteration) that a worker picks up. Nothing here touches graph_threads or a
+work row (one per pause) that a worker picks up. Nothing here touches graph_threads or a
 v1 graph: v1 reviews are listed exactly as before, and with no engine run waiting this adds nothing to the list.
 """
 
@@ -28,7 +28,7 @@ from ops_service_kit.narrow import an_object, entries, json_list, json_object
 from ops_store.documents import stored
 
 from ..store.cases import CaseNotFound, CaseStore
-from ..store.engine import DatabaseError, EngineTransactions
+from ..store.engine import AsyncConnection, DatabaseError, EngineTransactions
 from ..store.events import EventLog
 from ..store.reviews import ReviewStore
 from ..store.tenancy import NoTenantError, current_team
@@ -1550,10 +1550,106 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
 QUESTION_ANSWERED = "This question already has its answer, and the run went on with it."
 
 
-def _same_words(by: frozenset[Finisher], was: Decision, reason: str | None) -> bool:
-    """Whether a repeated decision gives the same answer: a question's answer is its reason, so other words are
-    another answer. A review's reason explains its decision and does not change it."""
-    return Finisher.LINK not in by or was.get("reason") == reason
+def _same_answer(by: frozenset[Finisher], was: Decision, given: Decision) -> bool:
+    """Whether a decision gives the answer already recorded: the same choice with the same corrected values, inputs and
+    call. A question's answer is its reason, so other words are another answer. A review's reason explains its decision
+    and does not change it."""
+    if any(was.get(k) != given.get(k) for k in ("decision", "option", "edited", "inputs")):
+        return False
+    sent, asked = json_object(was).get("call"), json_object(given).get("call")
+    if isinstance(sent, dict) and isinstance(asked, dict) and sent.get("input") != asked.get("input"):
+        return False
+    return Finisher.LINK not in by or was.get("reason") == given.get("reason")
+
+
+@dataclass(frozen=True)
+class Given:
+    """A decision as its request gives it, read against the step it decides: what the run goes on with, and the write it
+    approves."""
+
+    resume: Decision
+    call: Json | None
+
+
+async def _read_decision(
+    rt: Runtime,
+    run: Json,
+    paused: ReviewPayload,
+    *,
+    decision: str,
+    reason: str | None,
+    inputs: Json | None,
+    amount: float | None,
+    repeat: bool = False,
+) -> Given:
+    """What `decision` says about the step `paused`, refused when the step does not take it. `repeat`: the step was
+    decided already, so what an approval requires is not asked for again."""
+    edited, inputs = correction(paused, inputs)
+    options = _options(paused)
+    call: Json | None = None
+    if options:
+        if decision not in options:
+            raise ValidationFailed(f"This review is decided with one of: {', '.join(options)}.")
+        # The reject option rejects, as Reject does on a step without options; every other option approves its call.
+        resume: Decision = {"decision": "rejected" if decision == "reject" else "approved", "option": decision}
+        chosen = next((o for o in _listed_options(paused) if o.get("name") == decision), None)
+        if chosen is not None and chosen.get("call"):
+            from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
+
+            call = option_call(json_object(chosen), inputs, amount, reason)
+    else:
+        if decision not in DEFAULT_DECISIONS:
+            raise ValidationFailed("This review is approved or rejected.")
+        resume = {"decision": "approved" if DEFAULT_DECISIONS[decision] == "approve" else "rejected"}
+        if resume.get("decision") == "approved" and (proposed := paused.get("call")):
+            call = dict(an_object(proposed, "the step's call"))
+    if not repeat:
+        await _check_required_fields(rt, run, paused, edited, resume)
+    if paused.get("taskType"):
+        rest = dict(inputs or {})
+        confirmed = rest.pop("confirmed", None)
+        action = await _typed_action(rt, run, paused, str(resume.get("option") or DEFAULT_DECISIONS[decision]))
+        if action.get("requires"):
+            if not repeat:
+                _check_requirement(str(action["requires"]), paused, confirmed, edited)
+            resume["confirmed"] = confirmed
+        if call is None and rest:
+            # A typed action's own inputs (a Reject's assignee) travel to the workflow with the decision.
+            resume["inputs"] = _action_inputs(action, rest)
+    resume["reason"] = reason
+    if not isinstance(edited, Nothing) and resume.get("decision") == "approved":
+        resume["edited"] = edited
+    if call is not None:
+        resume["call"] = call
+    return Given(resume, call)
+
+
+async def _repeats(
+    rt: Runtime,
+    run: Json,
+    decided: ReviewPayload,
+    by: frozenset[Finisher],
+    was: Decision,
+    *,
+    decision: str,
+    reason: str | None,
+    inputs: Json | None,
+    amount: float | None,
+) -> bool:
+    """Whether a decision on a step already decided is the recorded one sent again, and not another answer to it."""
+    if decision not in (was.get("decision"), was.get("option")):
+        return False
+    options = _options(decided)
+    if options and decision not in options:
+        # "approved" on a step with options names the outcome alone, as older callers send it.
+        return Finisher.LINK not in by or was.get("reason") == reason
+    try:
+        given = await _read_decision(
+            rt, run, decided, decision=decision, reason=reason, inputs=inputs, amount=amount, repeat=True
+        )
+    except ValidationFailed:
+        return False
+    return _same_answer(by, was, given.resume)
 
 
 def _refuse_revoked(run: Json) -> None:
@@ -1583,8 +1679,11 @@ async def decide(
     v1 levy rule (hitl_facade.decide): the reviewer's inputs are validated against the option's declaration, the
     operation's approving team and step-up are checked, and once its policy's number of people have approved, one
     token is minted bound to that call's thread, step, operation and input hash. The tool node sends exactly that
-    call with that token; without it the gateway refuses the write."""
-    runs = _runs(rt)
+    call with that token; without it the gateway refuses the write.
+
+    The approval, the decision and the end of the wait are one transaction (RunStore.answer), so of two different
+    decisions at one moment the first stands and the other is refused, and a decision that is taken is the one the run
+    goes on with, also past the step's deadline while no worker has acted on it."""
     review_id, run_id = run_id, run_of(run_id)
     run = await _visible(rt, run_id)
     _refuse_revoked(run)
@@ -1601,7 +1700,9 @@ async def decide(
             if _elsewhere(by) is not None:
                 raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
             was = DECISION(RESUME_ROW(earlier).get("resume") or {})
-            if decision in (was.get("decision"), was.get("option")) and _same_words(by, was, reason):
+            if await _repeats(
+                rt, run, decided, by, was, decision=decision, reason=reason, inputs=inputs, amount=amount
+            ):
                 return await view(rt, run, earlier)
             if Finisher.LINK in by:
                 raise Conflict(QUESTION_ANSWERED, code="already_decided")
@@ -1612,73 +1713,42 @@ async def decide(
     paused = PAYLOAD(waiting.get("payload") or {})
     by = await _finishers(rt, run, paused)
     _require_decidable(by)
-    edited, inputs = correction(paused, inputs)
-    options = _options(paused)
-    call: Json | None = None
-    if options:
-        if decision not in options:
-            raise ValidationFailed(f"This review is decided with one of: {', '.join(options)}.")
-        # The reject option rejects, as Reject does on a step without options; every other option approves its call.
-        resume: Decision = {"decision": "rejected" if decision == "reject" else "approved", "option": decision}
-        chosen = next((o for o in _listed_options(paused) if o.get("name") == decision), None)
-        if chosen is not None and chosen.get("call"):
-            from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
-
-            call = option_call(json_object(chosen), inputs, amount, reason)
-    else:
-        if decision not in DEFAULT_DECISIONS:
-            raise ValidationFailed("This review is approved or rejected.")
-        resume = {"decision": "approved" if DEFAULT_DECISIONS[decision] == "approve" else "rejected"}
-        if resume.get("decision") == "approved" and (proposed := paused.get("call")):
-            call = dict(an_object(proposed, "the step's call"))
-    await _check_required_fields(rt, run, paused, edited, resume)
-    if paused.get("taskType"):
-        rest = dict(inputs or {})
-        confirmed = rest.pop("confirmed", None)
-        action = await _typed_action(rt, run, paused, str(resume.get("option") or DEFAULT_DECISIONS[decision]))
-        if action.get("requires"):
-            _check_requirement(str(action["requires"]), paused, confirmed, edited)
-            resume["confirmed"] = confirmed
-        if call is None and rest:
-            # A typed action's own inputs (a Reject's assignee) travel to the workflow with the decision.
-            resume["inputs"] = _action_inputs(action, rest)
+    given = await _read_decision(rt, run, paused, decision=decision, reason=reason, inputs=inputs, amount=amount)
+    resume, call = given.resume, given.call
     # An approval is checked against the call it sends; a rejection against every write the step holds.
     await _check_decider(rt, approver, run, [call] if call is not None else held_calls(json_object(paused)))
-    resume["reason"] = reason
     resume["by"] = approver.email
-    if not isinstance(edited, Nothing) and resume.get("decision") == "approved":
-        resume["edited"] = edited
-    if call is not None:
-        approval = await _approve_call(
-            rt, approver, run_id, call, step_up_token=step_up_token, team_id=str(run["team_id"])
-        )
-        if approval is None:
-            waiting_on_more = await view(rt, run)
-            waiting_on_more["status"] = "in_review"
-            return waiting_on_more
+    policy = await _approval_policy(rt, approver, call, step_up_token) if call is not None else None
+
+    async def confirm(c: AsyncConnection) -> Json | None:
+        if call is None or policy is None:
+            return json_object(resume)
+        approval = await _approve_call(c, rt, run, call, policy, by=approver.email)
         # A reference to the recorded approvals, never the token: the worker mints the token from them when it calls
         # the gateway, so no token is stored in the queue, the journal or a run's detail.
-        resume["call"] = call
-        resume["approval"] = approval
-    row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
-    if created:
-        await runs.update(run_id, status="queued", waiting=None)
+        return None if approval is None else json_object({**resume, "approval": approval})
+
+    answer = await enqueue_resume(rt.db, run_id, json_object(waiting), json_object(resume), confirm)
+    if answer.held:
+        waiting_on_more = await view(rt, run)
+        waiting_on_more["status"] = "in_review"
+        return waiting_on_more
     # A revoke that landed since the run was read, whoever queued the decision: a cancelled run is never written
     # again, so nothing follows, and a row already taken back holds no decision to answer with.
     after = await _visible(rt, run_id)
-    if after.get("outcome") == REQUEST_REVOKED:
-        if created:
-            await withdraw_resume(rt.db, str(row["dedupe_key"]))
+    if answer.created and answer.row is not None and after.get("outcome") == REQUEST_REVOKED:
+        await withdraw_resume(rt.db, str(answer.row["dedupe_key"]))
         if call is not None:
             await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
     _refuse_revoked(after)
-    if not created:
-        was = DECISION(RESUME_ROW(row["payload"]).get("resume") or {})
-        if was.get("decision") != resume.get("decision") or was.get("option") != resume.get("option"):
-            raise Conflict("This review was already decided.", code="already_decided")
-        if not _same_words(by, was, reason):
-            raise Conflict(QUESTION_ANSWERED, code="already_decided")
-        return await view(rt, run, row["payload"])
+    if answer.row is None:
+        raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
+    row = answer.row
+    if not answer.created:
+        if _same_answer(by, DECISION(RESUME_ROW(row["payload"]).get("resume") or {}), resume):
+            return await view(rt, run, row["payload"])
+        said = QUESTION_ANSWERED if Finisher.LINK in by else "This review was already decided."
+        raise Conflict(said, code="already_decided")
     await EventLog(rt.db).append(
         thread_id=run_id,
         team_id=cast(str, run["team_id"]),
@@ -1697,32 +1767,30 @@ async def decide(
     return await view(rt, run, row["payload"], case_id=case_id or "")
 
 
-async def _approve_call(
-    rt: Runtime,
-    approver: Principal,
-    run_id: str,
-    call: Json,
-    *,
-    step_up_token: str | None,
-    team_id: str,
-) -> Approval | None:
-    """Records `approver`'s approval of `call` in the run's team (`team_id`) and returns the approval reference
-    ({step, inputHash, approvers}) once as many distinct people as its policy names have approved this exact input;
-    None while more are needed."""
-    # Indexed as before: a call missing its tool, input or step fails here rather than approving.
-    tool = str(call["tool"])
-    policy = await policy_of(rt, tool)  # its approving team was checked with the decider (_check_decider)
+async def _approval_policy(rt: Runtime, approver: Principal, call: Json, step_up_token: str | None) -> WritePolicy:
+    """The write policy `call` is approved under, once the approver has stepped up if it or their workspace asks for it.
+    Its approving team was checked with the decider (_check_decider)."""
+    policy = await policy_of(rt, str(call["tool"]))
     if policy.step_up or workspace_step_up(approver):
         require_step_up(rt, approver.email, step_up_token)
+    return policy
+
+
+async def _approve_call(
+    c: AsyncConnection, rt: Runtime, run: Json, call: Json, policy: WritePolicy, *, by: str
+) -> Approval | None:
+    """Records the approval of `call` `by` a person in the run's team, in the decision's own transaction, and
+    returns the approval reference ({step, inputHash, approvers}) once as many distinct people as its policy names have
+    approved this exact input; None while more are needed."""
     digest = input_hash(call["input"])
-    found = await ReviewStore(rt.db).approve(
-        run_id, str(call["step"]), approver.email, digest, distinct=policy.approvers > 1, team_id=team_id
+    found = await ReviewStore(rt.db).approve_in(
+        c, str(run["id"]), str(call["step"]), by, digest, distinct=policy.approvers > 1, team_id=str(run["team_id"])
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")
     if len(found) < policy.approvers:
         return None
-    return {"step": str(call["step"]), "tool": tool, "inputHash": digest, "approvers": found}
+    return {"step": str(call["step"]), "tool": str(call["tool"]), "inputHash": digest, "approvers": found}
 
 
 async def _typed_action(rt: Runtime, run: Json, paused: ReviewPayload, port: str) -> Json:
@@ -1889,7 +1957,8 @@ async def run_as_team_account(rt: Runtime, me: Principal, review_id: str) -> Eng
             f"{app} has no team login to run as; its person signs in with their own.", code="no_team_account"
         )
     resume: Decision = {"teamAccount": {"by": me.email}}
-    await resumed(
-        rt.db, str(run["id"]), str(run["team_id"]), json_object(dict(waiting)), dict(resume), source="team_account"
-    )
+    if not await resumed(
+        rt.db, str(run["id"]), str(run["team_id"]), json_object(waiting), json_object(resume), source="team_account"
+    ):
+        raise Conflict("This run is not waiting for an account.", code="run_not_waiting")
     return await view(rt, await _visible(rt, str(run["id"])))

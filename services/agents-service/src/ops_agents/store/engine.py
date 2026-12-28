@@ -19,7 +19,7 @@ from .graphs import graph_threads
 from .leases import check_fence
 from .tenancy import RuntimeStore, current_tenant
 
-__all__ = ["AsyncEngine", "DatabaseError", "DatabaseUnreachable", "EngineTransactions", "connect"]
+__all__ = ["AsyncConnection", "AsyncEngine", "DatabaseError", "DatabaseUnreachable", "EngineTransactions", "connect"]
 
 # What a statement on the runner's tables raises on a database not yet migrated to them (or any driver error).
 DatabaseError = DBAPIError

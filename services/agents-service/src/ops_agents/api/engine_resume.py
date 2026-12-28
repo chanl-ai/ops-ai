@@ -1,8 +1,9 @@
 """How a waiting workflow step is resumed: one deduped resume row per pause, written by a review decision, a
 signed callback or a service event, whichever comes first; and the callback's token.
 
-A resume row is keyed `resume:{run}:{node}:{iteration}`, so a second resume of the same pause finds the first and
-changes nothing; the worker drops a row meant for a pause the run has already left (its interrupt id). The callback
+A resume row is keyed by its pause (ops_engine `answer_key`: run, step and pass) and written in the one
+transaction that clears the wait (`RunStore.answer`), so a second resume of the same pause finds the first and changes
+nothing; the worker drops a row meant for a pause the run has already left (its interrupt id). The callback
 token is derived when the step parks and derived again to check, never stored, like the approval token minted at the
 call: an HMAC over the run, step, pass, interrupt, tenant, team and expiry with a key derived from the session-token
 key.
@@ -15,19 +16,20 @@ import binascii
 import hashlib
 import json
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
 
 from ops_engine.compiler import shown
 from ops_engine.definition import FINISHED_BY_KIND, Finisher, finished_by, parse
-from ops_engine.store import DefinitionStore, RunRow, RunStore, WorkQueue
+from ops_engine.store import Answer, DefinitionStore, RunRow, RunStore, WorkQueue
 from ops_engine.store.clock import now_iso
 from ops_policy.tokens import HmacSigner
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 
-from ..store.engine import AsyncEngine, EngineTransactions
+from ..store.engine import AsyncConnection, AsyncEngine, EngineTransactions
 from ..store.events import EventLog
 
 RESUME_PURPOSE = "workflow-resume"
@@ -35,32 +37,34 @@ RESUME_PURPOSE = "workflow-resume"
 _log = get_logger("ops_agents.engine_resume")
 
 
-def resume_key(run_id: str, waiting: Json) -> str:
-    # An agent step that stops for a second review in one pass names which one, so its decision is a new row.
-    payload = waiting.get("payload")
-    pause = cast(Json, payload).get("pause") if isinstance(payload, dict) else None
-    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}" + (f":{pause}" if pause else "")
-
-
 # The cancel reason of a run whose request was taken back: a decision on it is refused with why.
 REQUEST_REVOKED = "request_revoked"
 
 
 async def enqueue_resume(
-    db: AsyncEngine, run_id: str, waiting: dict[str, Any], resume: dict[str, Any]
-) -> tuple[dict[str, Any], bool]:
-    """The pause's one resume row, and whether this call wrote it (False: something resumed it first)."""
+    db: AsyncEngine,
+    run_id: str,
+    waiting: Json,
+    resume: dict[str, Any],
+    confirm: Callable[[AsyncConnection], Awaitable[Json | None]] | None = None,
+) -> Answer:
+    """Answers the pause with `resume` (RunStore.answer): its one resume row and whether this call wrote it, or no row
+    when the run no longer waits there. `confirm` answers the finished resume inside that transaction, or None to hold
+    it for another person."""
     # The row and the decided review keep no record of writes sent before the pause; the worker reads those from
     # the run's own wait when it resumes.
-    payload = {
+    payload: Json = {
         "resume": shown(resume),
         "payload": shown(waiting.get("payload")),
         "at": now_iso(),
         "interruptId": waiting.get("interruptId"),
     }
-    # Writing a row claims nothing, so the lease length the queue is built with plays no part here.
-    queue = WorkQueue(EngineTransactions(db), owner="api", ttl=60.0)
-    return await queue.enqueue(run_id, "resume", resume_key(run_id, waiting), payload)
+
+    async def confirmed(c: AsyncConnection) -> Json | None:
+        given = await confirm(c) if confirm is not None else resume
+        return cast(Json, {**payload, "resume": shown(given)}) if given is not None else None
+
+    return await RunStore(EngineTransactions(db)).answer(run_id, waiting, payload, confirm=confirmed)
 
 
 async def withdraw_resume(db: AsyncEngine, dedupe_key: str) -> None:
@@ -167,17 +171,14 @@ async def resumed(
     """Resumes a step parked on outside work (`source`: event or callback): writes the resume row, clears the wait,
     queues the run and records how it resumed; False when something resumed this pause first, which is recorded as
     ignored. A callback is recorded by the hash of its body, which tells two answers apart without keeping one."""
-    runs = RunStore(EngineTransactions(db))
-    _, created = await enqueue_resume(db, run_id, waiting, resume)
+    answer = await enqueue_resume(db, run_id, waiting, resume)
     log = EventLog(db)
-    if not created:
+    if not answer.created:
         await log.append(
             thread_id=run_id, team_id=team_id, run_id=run_id, type_="resume_ignored",
             node=str(waiting["node"]), data={"source": source},
         )  # fmt: skip
         return False
-    await runs.unpark(run_id, str(waiting["node"]), int(cast(int, waiting["iteration"])))
-    await runs.update(run_id, status="queued", waiting=None)
     data: Json = {}
     if "callback" in resume:
         body = json.dumps(resume["callback"], sort_keys=True, separators=(",", ":"))
