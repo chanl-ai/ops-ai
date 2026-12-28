@@ -481,6 +481,10 @@ class Settings(ScopedSettings):
     # `true` here turns them on as the default for every source.
     kb_table_rows_default: bool = False
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
+    # The most files one chat message, or a chat started with files, takes. Only agents-service reads it: it refuses a
+    # message with more and tells the console the number (GET /v1/chat-targets/limits). A turn reads its files one by
+    # one before the reply starts, and gives the model 24,000 characters of them in all.
+    chat_files_per_message: int = Field(default=50, ge=1)
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.
     # tools-service calls it at runner_url; unset, a code operation fails runner_unavailable. The CPython WASI build is
     # fetched by `make -C services/runner-service wasm` from runner_wasm_url into runner_cache_dir, and the runner

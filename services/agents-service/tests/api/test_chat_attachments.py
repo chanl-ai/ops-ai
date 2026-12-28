@@ -2,7 +2,8 @@
 text never reaching the model; the model not told the file's name and id; a file with no text answered as if read;
 another team's file read by id; an earlier file gone from Files stopping the conversation; a file cut for length
 without saying so; a file attached in chat kept from being deleted in Files; a message with files answered without
-them where Files is not run. files-service and documents-service are their clients' fakes."""
+them where Files is not run; a message with more files than it takes answered or half saved. files-service and
+documents-service are their clients' fakes."""
 
 from __future__ import annotations
 
@@ -165,6 +166,34 @@ async def test_a_message_with_files_is_refused_where_files_is_not_run(
     rt.chat_attachments = None
     res = await client.post(f"/chat/threads/{tid}/messages", json={"content": ASK, "attachments": [file]})
     assert res.status_code == 503 and "Files" in res.json()["error"]["message"], res.text
+
+
+async def test_a_message_with_more_files_than_it_takes_is_refused_and_nothing_is_saved(
+    stack: tuple[AsyncClient, Runtime],  # noqa: F811
+    rig: Rig,
+) -> None:
+    client, rt = stack
+    most = 2
+    rt.settings = rt.settings.model_copy(update={"chat_files_per_message": most})
+    # What the console counts by is what the service refuses by.
+    assert (await client.get("/v1/chat-targets/limits")).json()["data"] == {"filesPerMessage": most}
+    tid, file = await thread_and_file(client, rig, "fees.pdf", FEES)
+    files = [file, *[await rig.put(await rig.team(tid), f"page-{n}.pdf", FEES) for n in range(most)]]
+    threads = (await client.get("/v1/threads")).json()["data"]["pagination"]["total"]
+    for path, body in {
+        "/v1/threads": {"chat": {"agentId": "ag_fraud", "kbIds": [], "attachments": files}},
+        f"/chat/threads/{tid}/messages": {"content": ASK, "attachments": files},
+        f"/v1/threads/{tid}/runs/stream": {"message": {"content": ASK, "attachments": files}},
+    }.items():
+        res = await client.post(path, json=body)
+        assert res.status_code == 422, (path, res.text[:300])
+        error = res.json()["error"]
+        assert (error["code"], error["details"]) == ("too_many_files", {"limit": most, "sent": most + 1}), path
+    assert (await client.get("/v1/threads")).json()["data"]["pagination"]["total"] == threads
+    assert (await client.get(f"/v1/threads/{tid}")).json()["data"]["messages"] == []
+    assert (await client.get(f"/v1/threads/{tid}/runs")).json()["data"] == []
+    text, _ = await send(client, tid, {"content": ASK, "attachments": files[:most]})
+    assert "fees.pdf" in text
 
 
 async def test_a_long_attached_file_reaches_the_model_whole_and_is_read_with_ocr(

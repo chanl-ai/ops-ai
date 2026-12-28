@@ -11,6 +11,7 @@ it is no longer in Files."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ops_agent_kernel.types import AttachedFile
@@ -19,7 +20,7 @@ from ops_contracts.chat import ChatAttachment
 from ops_documents_client import READING_PENDING, DocumentsClient, DocumentsRefused
 from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused, readable_by
 from ops_identity import Principal, ServiceUnreachable
-from ops_service_kit.errors import Forbidden, NotFound, ServiceUnavailable
+from ops_service_kit.errors import Forbidden, NotFound, ServiceUnavailable, Unprocessable
 from ops_service_kit.http import Json
 from ops_service_kit.narrow import json_object
 
@@ -34,6 +35,18 @@ SCAN = {
 }
 NO_TEXT = "it has no text to read, even by OCR"
 STILL_READING = "it is still being read; ask again in a moment"
+
+
+def require_room(attachments: Sequence[ChatAttachment] | None, most: int) -> None:
+    """Refuses a message, or a chat started with files, that names more files than one message takes
+    (settings.chat_files_per_message). Every way a chat takes files in asks it before anything is saved."""
+    sent = len(attachments or [])
+    if sent > most:
+        raise Unprocessable(
+            f"A message takes up to {most} files, and this one has {sent}. Send the rest with another message.",
+            code="too_many_files",
+            details={"limit": most, "sent": sent},
+        )
 
 
 @dataclass

@@ -517,6 +517,9 @@ queries = 1
 ["GET /v1/chat-targets/connectors"]
 queries = 2
 
+["GET /v1/chat-targets/limits"]
+queries = 0
+
 ["GET /v1/chat-targets/options"]
 queries = 1
 
