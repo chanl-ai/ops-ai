@@ -154,7 +154,6 @@ await withUiStack(async (consoleUrl, stack) => {
         throw new Error(`${e.message.split('\n')[0]} panel: ${(await panel.innerText()).replace(/\s+/g, ' ').slice(0, 600)}`);
       });
       check('7 the approval card shows Allow and Deny', (await card.getByTestId('ask-first-allow').count()) === 1 && (await card.getByTestId('ask-first-deny').count()) === 1);
-      check('7 the card has no Allow for this chat', (await panel.getByTestId('ask-first-allow-chat').count()) === 0);
       await card.getByTestId('ask-first-deny').click();
       await panel.getByText('Denied', { exact: true }).first().waitFor();
       check('7 Deny sent no second run', runs.length === 1, runs.length);

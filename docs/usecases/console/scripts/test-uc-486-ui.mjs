@@ -15,8 +15,7 @@ const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const EDITOR_SHOTS = evidenceDir('486', 'editor');
 const SHOTS = evidenceDir('486', 'timings');
 const SETTLED_WITHIN_MS = 60_000;
-// A dropped step's lines came to rest after 1 to 1.5 s when measured. A slower machine gets as long as it took to
-// open the same workflow, when that is more.
+// A dropped step's lines came to rest after 1 to 1.5 s when measured; the rest is for a slower machine.
 const REST_WITHIN_MS = 10_000;
 
 const signIn = async (browser, consoleUrl, width = 1440, height = 1000, who = JAMES) => {
@@ -328,7 +327,7 @@ await withUiStack(
       const untouched = fifty.lines.filter((l) => !own(l) && !l.corners.some((c, i) => i > 0 && around.some((s) => crosses(l.corners[i - 1], c, s))));
       const shifted = untouched.filter((l) => redrawn.some((r) => r.id === l.id)).map((l) => l.id);
       check('uc486_fifty: a line the drop does not touch keeps its path', untouched.length > fifty.lines.length / 2 && shifted.length === 0, { lines: fifty.lines.length, untouched: untouched.length, shifted });
-      check(`uc486_fifty: the lines are at rest within ${REST_WITHIN_MS / 1000} s of the drop, or as soon as the whole workflow was when it opened`, rerouted < Math.max(REST_WITHIN_MS, opened), { rerouted, opened });
+      check(`uc486_fifty: the lines are at rest within ${REST_WITHIN_MS / 1000} s of the drop`, rerouted < REST_WITHIN_MS, { rerouted });
       await james.screenshot({ path: join(EDITOR_SHOTS, 'uc486_fifty-after-drop-1280.png') });
 
       // Drag a step of levy_case 200 px down: its lines are routed again; then Tidy up, Undo, Tidy up and save.
@@ -336,7 +335,7 @@ await withUiStack(
       const moved = start.steps.find((s) => s.id === 'match') ?? start.steps[1];
       await dragDown(moved);
       await james.mouse.up();
-      const afterDrag = await settled(james, ROOT_SEL);
+      const afterDrag = await settled(james, ROOT_SEL, (g) => loose(g, moved.id).length === 0);
       editorClean('levy_case after a drag', afterDrag);
       // A step's place relative to the trigger in canvas pixels, so a refit between readings does not matter.
       const rel = (g, id) => {
