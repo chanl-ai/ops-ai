@@ -2,8 +2,8 @@
 reviews, Overview, the review itself, the chat's card or Activity do not load or say something else than was decided,
 also for a decision kept in the short form that names only the helper's thread; the same decision again records or
 sends it twice, or a different one passes, or it lets the chat go on while its helper still works; a chat whose helper
-ended while its own turn was cut off waits for ever, or goes on though it was stopped; and two people who decide at
-once leave two decisions. On PostgreSQL and SQL Server."""
+ended while its own turn was cut off waits for ever, also when the helper waited more than once, or goes on though it
+was stopped; and two people who decide at once leave two decisions. On PostgreSQL and SQL Server."""
 
 from __future__ import annotations
 
@@ -20,13 +20,16 @@ from fastapi import FastAPI
 from httpx import AsyncClient, Request, Response
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from ops_agent_kernel.testing import Reply, ToolCall, last_user_text, tool_names
 from ops_agents.api import hitl_facade
 from ops_agents.api.runs import config, execute, graph_store, pending, resolve
 from ops_agents.api.sweeper import sweep_once
 from ops_agents.api.turn_stop import request_stop
 from ops_agents.store.leases import db_now, thread_leases
 from ops_agents.store.reviews import ReviewStore, review_decisions
+from ops_service_kit.http import Json
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
+from tests import conftest
 from tests.api.test_action_roles import REVIEWER
 from tests.api.test_handed_on_kind import (
     HELPER,
@@ -37,9 +40,10 @@ from tests.api.test_handed_on_kind import (
 )
 from tests.api.test_team_default_agent import ask, say
 from tests.api.test_whom_a_tool_call_acts_for import ANA, CALLS, SECOND_REVIEWER, WRITE
-from tests.conftest import emptied
+from tests.conftest import emptied, plan_first_refused
 from tests.engine.test_lifecycle_rights import ADMIN, VIEWER
 
+TWO_PAPERS = "Please ask for both papers of C-1042."
 WHY = "The customer sent it last week. " * 20
 MAYA = "maya@harborpine.example"
 
@@ -77,7 +81,10 @@ async def _asked(c: AsyncClient) -> str:
 async def _decide(
     c: AsyncClient, thread: str, who: dict[str, str], decision: str, reason: str | None = None
 ) -> Response:
-    return await c.post(f"/reviews/{thread}/decision", json={"decision": decision, "reason": reason}, headers=who)
+    """Decides the step the review's page shows, named as the page names it."""
+    shown = (await _data(c, f"/reviews/{thread}"))["approvalId"]
+    body = {"decision": decision, "reason": reason, "approvalId": shown}
+    return await c.post(f"/reviews/{thread}/decision", json=body, headers=who)
 
 
 async def _data(c: AsyncClient, path: str, who: dict[str, str] = REVIEWER, **params: Any) -> Any:
@@ -224,6 +231,41 @@ async def test_a_chat_cut_off_after_its_helpers_decision_goes_on(
     for run in left:
         with suppress(Exception):
             await run.aclose()
+
+
+async def test_a_chat_whose_helper_waited_twice_goes_on_with_the_last_decision_sent_again(
+    office: Office, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    papers = iter(["proof of address", "proof of income"])
+    scripted = conftest.scripted
+
+    def asks_for_two(messages: list[Json], tools: list[Json]) -> Any:
+        """The helper asks for one paper, and for the next once the first is approved."""
+        changes = "request_document" in tool_names(tools) and last_user_text(messages) == TWO_PAPERS
+        if not changes or plan_first_refused(messages) or (paper := next(papers, None)) is None:
+            return scripted(messages, tools)
+        return Reply(tool_calls=[ToolCall("request_document", {"customerId": "C-1042", "document": paper})])
+
+    async def not_reached(*_: Any) -> None:
+        return None
+
+    monkeypatch.setattr(conftest, "scripted", asks_for_two)
+    async with office.open() as (app, c):
+        thread = await live_or_test_chat(c, "live")
+        await say(c, thread, ask(HELPER, TWO_PAPERS), ADMIN)
+        assert (await _decide(c, thread, REVIEWER, "approved")).status_code == 200
+        assert [w for w, _ in office.tools.kinds].count(WRITTEN) == 1 and await _open(app, thread)
+        with monkeypatch.context() as dying:
+            dying.setattr(hitl_facade, "_carry_up", not_reached)
+            await _decide(c, thread, REVIEWER, "approved")
+        assert await _open(app, thread), "the asking turn was cut off"
+    async with office.open() as (app, c):
+        card = await _card(c, thread)
+        assert card["approvalId"] == (await _data(c, f"/reviews/{thread}"))["approvalId"]
+        again = await _decide(c, thread, REVIEWER, "approved")
+        assert again.status_code == 200, again.text
+        assert not await _open(app, thread), "the asking turn still waits for a helper that has ended"
+        assert [w for w, _ in office.tools.kinds].count(WRITTEN) == 2, office.tools.kinds
 
 
 async def test_two_people_who_decide_a_helpers_change_at_once_leave_one_decision(

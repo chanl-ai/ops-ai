@@ -1350,8 +1350,8 @@ ALREADY_DECIDED = "This approval was already decided."
 
 async def drawn_step(rt: Runtime, interrupt: Json) -> Json:
     """The paused step as a card or a task draws it. A turn that waits on a helper agent stored the helper's step as it
-    first paused; the helper may have stopped again, so its step of now is read: `nested.interruptId` names it, and the
-    sentence that quotes it says what it asks."""
+    first paused; the helper may have stopped again, so its step of now, or the one decided last when it waits on none,
+    is read: `nested.interruptId` names it, and the sentence that quotes it says what it asks."""
     helper = nested_thread(interrupt)
     if helper is None:
         return interrupt
@@ -1360,9 +1360,27 @@ async def drawn_step(rt: Runtime, interrupt: Json) -> Json:
         waiting = pending(await graph.aget_state(config(helper)))
     except (NotFound, Conflict, GraphsUnavailable):
         waiting = []
-    if not waiting:
+    if waiting:
+        return asking(interrupt, await drawn_step(rt, waiting[0]))
+    d = (await _decisions(rt, [helper])).get(helper)
+    return interrupt if d is None else await decided_step(rt, interrupt, _named(d))
+
+
+def _named(d: DecisionOut) -> str:
+    """The name of the step `d` decided, as a card drew it: a helper's, where the thread waited on one."""
+    return str(d.review.get(HELPER_APPROVAL) or d.decision_id)
+
+
+async def decided_step(rt: Runtime, interrupt: Json, name: str) -> Json:
+    """`interrupt`, a turn's pause on its helper, brought up to the helper's step `name`, which is decided."""
+    payload = cast(Json, interrupt["payload"])
+    nested = cast(Json, payload["nested"])
+    if name == str(nested.get("interruptId")):
         return interrupt
-    return asking(interrupt, await drawn_step(rt, waiting[0]))
+    for e in await EventLog(graph_store(rt).engine).for_threads([str(nested.get("threadId"))]):
+        if e.type == "waiting_review" and str(cast(Json, e.data).get("id")) == name:
+            return asking(interrupt, cast(Json, e.data))
+    return {**interrupt, "payload": {**payload, "nested": {**nested, "interruptId": name}}}
 
 
 def asking(interrupt: Json, step: Json) -> Json:
@@ -1811,7 +1829,7 @@ async def _carry_up(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
     own: Json = {
         HELPER: thread_id,
         # The name the card drew: the step of the deepest helper.
-        HELPER_APPROVAL: recorded.review.get(HELPER_APPROVAL) or recorded.decision_id,
+        HELPER_APPROVAL: _named(recorded),
         DECIDED_STEP: recorded.review.get(DECIDED_STEP) or {},
     }
     carried = earlier or recorded.model_copy(
