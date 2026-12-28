@@ -15,6 +15,7 @@ import base64
 import hashlib
 import json
 import smtplib
+import socket
 import ssl
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -80,6 +81,36 @@ def mime_message(message: OutboundMessage, sender: str) -> EmailMessage:
     return m
 
 
+def implicit_tls(port: int) -> bool:
+    """Whether a mail server's port speaks TLS from the first byte (465, submissions) instead of offering STARTTLS."""
+    return port == 465
+
+
+def tls_context(cafile: str | None = None) -> ssl.SSLContext:
+    """How a mail server is spoken to: TLS 1.2 or newer, whatever the installed Python allows by default, and a
+    certificate checked against `cafile` or the machine's own list."""
+    context = ssl.create_default_context(cafile=cafile)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
+class _TlsFromTheFirstByte(smtplib.SMTP):
+    """smtplib's own `SMTP_SSL` checks the certificate against the address it dials; this one against `host`."""
+
+    def __init__(self, host: str, timeout: float) -> None:
+        super().__init__(timeout=timeout)
+        self.verified_host = host
+
+    def _get_socket(self, host: str, port: int, timeout: float) -> ssl.SSLSocket:
+        context = tls_context()
+        plain = socket.create_connection((host, port), timeout)
+        try:
+            return context.wrap_socket(plain, server_hostname=self.verified_host)
+        except BaseException:
+            plain.close()
+            raise
+
+
 @dataclass
 class SmtpSender:
     host: str
@@ -88,6 +119,9 @@ class SmtpSender:
     username: str | None = None
     password: str | None = None
     starttls: bool = True
+    # TLS from the first byte, with no STARTTLS. The caller asks `implicit_tls` with the port the mailbox or the
+    # settings name: on a dev stack the port dialled is another one.
+    implicit_tls: bool = False
     timeout: float = 30.0
     # Read at each send instead of `password` (a Secrets-page secret in tools-service), so a rotation applies at once.
     password_source: Callable[[], Awaitable[str]] | None = None
@@ -96,7 +130,7 @@ class SmtpSender:
     address_source: Callable[[], Awaitable[str]] | None = None
 
     def _send(self, m: EmailMessage, password: str | None, address: str | None) -> None:
-        s = smtplib.SMTP(timeout=self.timeout)
+        s = self._client()
         try:
             try:
                 code, greeting = s.connect(address or self.host, self.port)
@@ -104,8 +138,8 @@ class SmtpSender:
                     raise smtplib.SMTPConnectError(code, greeting)
                 # starttls verifies the certificate against `_host`, which connect set to the address dialled.
                 s._host = self.host  # pyright: ignore[reportAttributeAccessIssue]
-                if self.starttls:
-                    s.starttls(context=ssl.create_default_context())
+                if self.starttls and not self.implicit_tls:
+                    s.starttls(context=tls_context())
                 if self.username:
                     s.login(self.username, password or "")
                 s.ehlo_or_helo_if_needed()
@@ -117,6 +151,11 @@ class SmtpSender:
                 s.quit()
         finally:
             s.close()
+
+    def _client(self) -> smtplib.SMTP:
+        if self.implicit_tls:
+            return _TlsFromTheFirstByte(self.host, self.timeout)
+        return smtplib.SMTP(timeout=self.timeout)
 
     async def send(self, message: OutboundMessage) -> str:
         m = mime_message(message, self.sender)

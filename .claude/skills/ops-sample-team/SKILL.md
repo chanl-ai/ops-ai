@@ -27,6 +27,8 @@ end.
 3. `make demo` runs both. The people's password is `OPS_DEMO_PASSWORD` in `.run/dev-admin.env`; the approver is
    riley.chen@harborpine.example.
 
+To show only the emailed court order: `make court-order-demo` (`docs/console/mailbox-demo.md`).
+
 To start clean: `make reset-db CONFIRM=yes && make up DEMO_MODEL=fake && make sample-team`.
 
 ## Proof
