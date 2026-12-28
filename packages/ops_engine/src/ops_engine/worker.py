@@ -36,6 +36,7 @@ from ops_store.retry import jittered
 from .compiler import (
     CHANNEL,
     LINK,
+    PASSES_LEFT,
     SENT,
     CompiledCache,
     NodeFailedError,
@@ -166,8 +167,13 @@ class WorkerHost:
         return self._cache
 
 
-def config(run: RunRow, generation: int | None) -> Json:
-    configurable: Json = {"thread_id": run.id, "run_id": run.id, "engine_mode": run.mode}
+def config(run: RunRow, generation: int | None, passes_left: int = 0) -> Json:
+    configurable: Json = {
+        "thread_id": run.id,
+        "run_id": run.id,
+        "engine_mode": run.mode,
+        PASSES_LEFT: passes_left,
+    }
     if generation is not None:
         configurable["lease_generation"] = generation
     return {"configurable": configurable, "recursion_limit": RECURSION_LIMIT}
@@ -501,7 +507,7 @@ class Worker:
             raise RuntimeError(f"{run.workflow_id} version {run.version} is missing or changed under its digest")
         definition = parse(stored.definition)
         graph = self.host.cache().get(definition)
-        cfg = config(run, generation)
+        cfg = config(run, generation, max(0, MAX_PASSES - work.attempts))
         saver = self.host.checkpointer
         if hasattr(saver, "araise_fence"):
             # Before the first read: a stalled previous owner's checkpoint writes are refused from here on.

@@ -77,6 +77,9 @@ sleep = asyncio.sleep
 # The clock a step's total duration is read by; tests replace it to move time on without waiting.
 monotonic = time.monotonic
 
+# The run config's count of the passes the worker still gives a run after this one; absent, there is no later pass.
+PASSES_LEFT = "passes_left"
+
 
 def channel(node_id: str) -> str:
     return f"{CHANNEL}{node_id}"
@@ -165,6 +168,12 @@ def failure_code(e: BaseException) -> str:
         return "tool_failed"
     # A connection refused or reset (the gateway or the database restarting) is an outage a later try rides out.
     return "unavailable" if isinstance(e, OSError) or connection_lost(e) else "internal_error"
+
+
+# The failures that say a service, the model gateway or the database was away, and nothing about the step's work.
+OUTAGES = frozenset(
+    {"unavailable", "model_unavailable", "guardrail_unavailable", "provider_unreachable", "provider_timeout"}
+)
 
 
 def retry_after_of(e: BaseException) -> float | None:
@@ -1993,7 +2002,10 @@ class Wrapper:
                     attempt += 1
                     await sleep(wait)
                     continue
-                if "error" in self.type.output_ports(self.node.parameters):
+                # An outage is no answer: the run tries the step again in a later pass while it has one, and only then
+                # goes down the step's error path.
+                waits_out = failure_code(e) in OUTAGES and bool(cfg.get(PASSES_LEFT))
+                if not waits_out and "error" in self.type.output_ports(self.node.parameters):
                     return await self.record(r, Outcome("error", {"error": message}), error=message)
                 await self.journal.finish(r, status="error", port=None, output=None, error=message)
                 await self.ports.hooks.after_step(run_id, nid, "error")

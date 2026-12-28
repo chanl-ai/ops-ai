@@ -555,6 +555,8 @@ class TurnResult:
     # HTTP status and code, so the caller answers with the same refusal instead of a generic failure.
     error_status: int | None = None
     error_code: str | None = None
+    # The model endpoint could not be reached, or dropped the connection: an outage, not an answer.
+    unreached: bool = False
     # The model that produced the final response; differs from the alias when a fallback answered.
     model_name: str | None = None
     context_digest: dict[str, str] = field(default_factory=dict[str, str])

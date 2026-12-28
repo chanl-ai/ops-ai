@@ -68,7 +68,7 @@ from .ports import (
     searching,
     stepping,
 )
-from .structured import BUDGET_CODES, refusal_code
+from .structured import BUDGET_CODES, refusal_code, unreached
 from .types import (
     TOOL_SEARCH_ABOVE,
     ApprovedCall,
@@ -2321,7 +2321,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     except Exception as e:  # The turn fails with its partial text kept; the caller reports it (spec 15 4.7).
         for left in _cut_short(state, guarded):
             yield left
-        yield finish("failed", "error", error=f"The model call failed: {type(e).__name__}: {e}")
+        said = f"The model call failed: {type(e).__name__}: {e}"
+        yield finish("failed", "error", error=said, unreached=unreached(e))
         return
 
     if isinstance(output, contract.LoopPaused):
