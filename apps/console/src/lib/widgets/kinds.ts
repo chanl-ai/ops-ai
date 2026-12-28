@@ -1,13 +1,13 @@
 // Shaped tool results as widget kinds: agents-service shapes a tool's output as rows, a series, a record, a
 // metric, a form, a decision or steps, the registry picks how to draw it, and this turns that choice into the kind the
 // one renderer set draws. Relative imports: the tests run under `node --test`, which does not resolve the `@/` alias.
-import type { ChartNode, Decision, FormSpec, KindNode, MetricNode, Steps, TableNode, WidgetHint } from '../types/widgets';
+import type { ChartNode, Decision, FormSpec, KindNode, MetricNode, Steps, StepStateKind, TableNode, WidgetHint } from '../types/widgets';
 import { seriesToRows } from './convert.ts';
 import type { Resolved } from '../../components/chat/widget-registry.ts';
 
 export type DrawnNode = MetricNode | TableNode | ChartNode | KindNode;
 
-const STEP: Record<Steps[number]['state'], 'pending' | 'active' | 'done' | 'failed'> = { pending: 'pending', running: 'active', done: 'done', failed: 'failed' };
+const STEP: Record<Steps[number]['state'], StepStateKind> = { pending: 'pending', running: 'active', waiting: 'waiting', done: 'done', failed: 'failed' };
 
 function formKind(spec: FormSpec, title?: string): DrawnNode {
   const required = new Set(spec.schema.required ?? []);

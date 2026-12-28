@@ -29,6 +29,8 @@ class ToolOutcome:
     # What the model is told in place of `output`, when the person is shown the outcome another way (a Connect card):
     # a plain line with no code, link or address to repeat. `output` stays on the call record for the card.
     for_model: Any = None
+    # The call did not run and a card in the chat asks the person who asked to act first (sign in, choose an account).
+    asks_person: bool = False
     # Whose login of the app the call ran as (the gateway's `signedIn`: the team's or the person's), for the chat card.
     signed_in: SignedIn | None = None
     # With `needs_review`: the pause belongs to another turn this call ran (a helper agent's, on its own thread), so the
