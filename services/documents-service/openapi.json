@@ -4318,6 +4318,14 @@
         "additionalProperties": false,
         "description": "Cost per page at each tier, the one owner of that number: the team setting, the type editor and the Extract\ndialog read it here.",
         "properties": {
+          "teamDefault": {
+            "enum": [
+              "fast",
+              "accurate"
+            ],
+            "title": "Teamdefault",
+            "type": "string"
+          },
           "tiers": {
             "items": {
               "$ref": "#/components/schemas/TierCost"
@@ -4327,7 +4335,8 @@
           }
         },
         "required": [
-          "tiers"
+          "tiers",
+          "teamDefault"
         ],
         "title": "ReadingCost",
         "type": "object"
@@ -12923,7 +12932,7 @@
     },
     "/v1/documents/reading-cost": {
       "get": {
-        "description": "What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml.",
+        "description": "What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml. `teamDefault` is\nthe tier the team's reads run at when nothing names one.",
         "operationId": "documents_reading_cost",
         "parameters": [
           {

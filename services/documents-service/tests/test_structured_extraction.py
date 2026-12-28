@@ -478,6 +478,14 @@ async def test_12_the_tier_is_the_calls_then_the_types_then_the_teams_then_what_
             assert r.status_code == 200, r.text
             return r.json()["data"]["readingTier"]
 
+        async def version(**body: Any) -> str | None:
+            r = await c.post("/v1/document-types/rate/versions", json=body, headers=OPS)
+            assert r.status_code == 201, r.text
+            return r.json()["data"]["readingTier"]
+
+        async def team_default() -> str:
+            return (await c.get("/v1/documents/reading-cost", headers=OPS)).json()["data"]["teamDefault"]
+
         team = await tier(fields=rate)
         called = await tier(fields=rate, readingTier="accurate")
         r = await c.post(
@@ -488,14 +496,22 @@ async def test_12_the_tier_is_the_calls_then_the_types_then_the_teams_then_what_
         assert r.status_code == 201, r.text
         by_type = await tier(documentTypeId="rate")
         called_fast = await tier(documentTypeId="rate", readingTier="fast")
+        kept = await version(fields=rate)
+        cleared = await version(fields=rate, readingTier=None)
+        by_team = await tier(documentTypeId="rate")
+        default = await team_default()
+        await version(fields=rate, readingTier="accurate")
         cast(Any, s.extractor).reading_tier_policy = TeamTier(None)
         allowed = await tier(fields=rate)
+        assert await team_default() == "accurate", "a team that chose none reads as its page images allow"
         s.extractor.page_image_policy = Deny()
         # A type's or team's Accurate where page images are not allowed reads Fast and says why.
         fell = await tier(documentTypeId="rate")
     assert (team["asked"], team["used"]) == ("fast", "fast"), team
     assert called["used"] == "accurate" and by_type["used"] == "accurate", (called, by_type)
     assert called_fast["used"] == "fast", called_fast
+    # A version that says nothing keeps the last one's tier; null goes back to the team's.
+    assert (kept, cleared, by_team["used"], default) == ("accurate", None, "fast", "fast"), by_team
     assert allowed["used"] == "accurate", allowed
     assert (fell["asked"], fell["used"]) == ("accurate", "fast") and fell["reason"], fell
     # Who read each page: the vision model on accurate, the text layer or OCR on fast.

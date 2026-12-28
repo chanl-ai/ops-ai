@@ -689,7 +689,8 @@ export interface paths {
         };
         /**
          * Reading Cost
-         * @description What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml.
+         * @description What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml. `teamDefault` is
+         *     the tier the team's reads run at when nothing names one.
          */
         get: operations["documents_reading_cost"];
         put?: never;
@@ -2571,6 +2572,11 @@ export interface components {
          *     dialog read it here.
          */
         ReadingCost: {
+            /**
+             * Teamdefault
+             * @enum {string}
+             */
+            teamDefault: "fast" | "accurate";
             /** Tiers */
             tiers: components["schemas"]["TierCost"][];
         };

@@ -797,6 +797,7 @@ class ReadingBlock(TypedDict, closed=True):
 
 
 class ReadingCost(TypedDict, closed=True):
+    teamDefault: Literal["fast", "accurate"]
     tiers: list[TierCost]
 
 

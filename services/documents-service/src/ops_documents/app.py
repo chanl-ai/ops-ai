@@ -632,8 +632,10 @@ def create_documents_app(
         dependencies=[service_scope("view")],
     )
     async def reading_cost(who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml."""
-        return ok({"tiers": [{"tier": t, "perPage": cost, "label": "Estimate"} for t, cost in reading_cost_rows]})
+        """What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml. `teamDefault` is
+        the tier the team's reads run at when nothing names one."""
+        tiers = [{"tier": t, "perPage": cost, "label": "Estimate"} for t, cost in reading_cost_rows]
+        return ok({"tiers": tiers, "teamDefault": await extractor.team_tier(who)})
 
     @docs.post(
         "/splits",

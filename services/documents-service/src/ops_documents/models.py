@@ -321,6 +321,8 @@ class ReadingCost(Out):
     dialog read it here."""
 
     tiers: list[TierCost]
+    # The tier a read that names none, by a type that names none, runs at for the team now.
+    team_default: ReadingTier
 
 
 class DocumentTypeIn(In):
@@ -383,8 +385,8 @@ class DocumentTypeVersionIn(In):
     # The deprecated alias of readingTier: true means accurate, false fast.
     page_images: bool | None = None
     # The tier reads of the version ask for: accurate shows the model the pages where the team's pageImages policy and
-    # the model alias allow it, and asking for it needs documents.manage. Left out, the latest version's carries
-    # forward; null on every version reads the team's default.
+    # the model alias allow it, and asking for it needs documents.manage. Null reads the team's default; left out,
+    # the latest version's carries forward.
     reading_tier: ReadingTier | None = None
     # What every reader of this kind of document is told ("the department is the name in the export title"); left
     # out, the latest version's carry forward.
@@ -400,8 +402,9 @@ class DocumentTypeVersionIn(In):
         return self
 
     def asked(self) -> Json:
-        """The version as `DocumentTypes` takes it: `reviewBelow` only when it was sent, since null clears it."""
-        unsent = set[str]() if "review_below" in self.model_fields_set else {"review_below"}
+        """The version as `DocumentTypes` takes it: `reviewBelow` and `readingTier` only when sent, since null clears
+        them."""
+        unsent = {"review_below", "reading_tier"} - self.model_fields_set
         return self.model_dump(mode="json", by_alias=True, exclude=unsent)
 
 

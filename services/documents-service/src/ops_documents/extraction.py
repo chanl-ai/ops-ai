@@ -1250,6 +1250,10 @@ class Extractor:
             return {"asked": asked, "used": ACCURATE}
         return {"asked": asked, "used": FAST, **({"reason": IMAGES_OFF} if asked == ACCURATE else {})}
 
+    async def team_tier(self, who: Who) -> str:
+        """The tier the team's reads run at when neither the call nor the type version names one."""
+        return str((await self._tier(who, None))["used"])
+
     async def accurate_allowed(self, who: Who) -> None:
         """Refuses a call naming accurate: 400 where the team's pageImages policy is off, 503 where platform-service
         could not say, since the caller's request is not what is wrong then."""

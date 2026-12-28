@@ -443,8 +443,8 @@ class DocumentTypes:
             # Checks carry forward too; one naming a field the new version lacks is dropped, since it cannot run.
             held = latest["checks"]
             body = {**body, "checks": [c for c in held if rules.roots(c) <= keys]}
-        if body.get("readingTier") is None and body.get("pageImages") is None:
-            # Left out, the latest version's tier carries forward, a team default (null) included.
+        if "readingTier" not in body and body.get("pageImages") is None:
+            # A null tier reads the team's default, so only one left out carries forward.
             body = {**body, "readingTier": latest["readingTier"]}
         if body.get("instructions") is None:
             body = {**body, "instructions": latest["instructions"]}
