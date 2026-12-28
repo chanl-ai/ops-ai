@@ -418,7 +418,8 @@ class TeamStore(TenantDb):
             status = (await c.execute(sa.select(teams.c.status).where(teams.c.id == actor.team_id))).scalar()
             if status != "active":
                 raise TeamArchivedError
-            # In one order, so two admins inviting the same people wait for each other instead of deadlocking.
+            await lock_members(c, actor.team_id, sa.func.lower(members.c.email).in_(invites))
+            # The people who are new are added in one order too: two invites of the same address wait for each other.
             for email, token_hash in sorted(invites.items()):
                 # Locked, so a person accepting at this moment is read as the member they become.
                 known = sa.select(members.c.id, members.c.status).where(
@@ -477,6 +478,7 @@ class TeamStore(TenantDb):
             q = sa.select(members.c.id, members.c.email, _needs_invite(), members.c.user_id).where(
                 members.c.team_id == actor.team_id, members.c.status != "removed"
             )
+            await lock_members(c, actor.team_id, members.c.id.in_(ids) if ids is not None else _needs_invite() == 1)
             if ids is not None:
                 q = q.where(members.c.id.in_(ids))
             found = {str(r[0]): (str(r[1]), bool(r[2]), str(r[3] or "")) for r in (await c.execute(q)).all()}
@@ -523,7 +525,7 @@ class TeamStore(TenantDb):
     async def set_role(self, actor: Actor, ids: list[str], role: str, *, at: str) -> Bulk:
         bulk = Bulk()
         async with self.tenant_tx(actor.tenant_id) as c:
-            admins = await _lock_admins(c, actor.team_id)
+            admins = await _lock_admins(c, actor.team_id, ids)
             for member_id in ids:
                 row = await _member(c, actor.team_id, member_id)
                 if row is None:
@@ -546,7 +548,7 @@ class TeamStore(TenantDb):
     async def remove(self, actor: Actor, ids: list[str], *, at: str) -> Bulk:
         bulk = Bulk()
         async with self.tenant_tx(actor.tenant_id) as c:
-            admins = await _lock_admins(c, actor.team_id)
+            admins = await _lock_admins(c, actor.team_id, ids)
             for member_id in ids:
                 row = await _member(c, actor.team_id, member_id)
                 if row is None:
@@ -774,10 +776,20 @@ async def end_membership(c: AsyncConnection, actor: Actor, member_id: str, user_
     )
 
 
-async def _lock_admins(c: AsyncConnection, team_id: str) -> set[str]:
-    """The team's admins' member ids (`team_admins`), their rows locked so two demotions wait for each other."""
-    q = locked(sa.select(members.c.id).where(team_admins(team_id)), members)
-    return {str(i) for i in (await c.execute(q)).scalars().all()}
+async def lock_members(c: AsyncConnection, team_id: str, *which: sa.ColumnElement[bool]) -> None:
+    """Locks the team's member rows that match any of `which`, one after the other by id. Every change of several of a
+    team's members begins here, so two of them that share people wait for each other instead of deadlocking."""
+    q = sa.select(members.c.id).where(members.c.team_id == team_id, sa.or_(*which))
+    for member_id in sorted(str(i) for i in (await c.execute(q)).scalars()):
+        await c.execute(locked(sa.select(members.c.id).where(members.c.id == member_id), members))
+
+
+async def _lock_admins(c: AsyncConnection, team_id: str, ids: Sequence[str]) -> set[str]:
+    """Locks the members `ids` and the team's admins, and answers the admins' member ids (`team_admins`). Every
+    demotion locks the admins, so two of them wait for each other and the second sees what the first left."""
+    await lock_members(c, team_id, members.c.id.in_(ids), team_admins(team_id))
+    q = sa.select(members.c.id).where(team_admins(team_id))
+    return {str(i) for i in (await c.execute(q)).scalars()}
 
 
 async def _member(c: AsyncConnection, team_id: str, member_id: str) -> _MemberState | None:
