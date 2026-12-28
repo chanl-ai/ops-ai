@@ -85,7 +85,12 @@ await withUiStack(
         await page.goto(`${consoleUrl}/reviews`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         const row = page.locator(`[data-testid^="queue-item-${held.id}"]`).first();
         await row.waitFor({ timeout: 60_000 });
+        // The queue and the panel are both drawn before the press, and the address names the task after it.
+        await page.getByTestId('queue-list').waitFor({ timeout: 60_000 });
+        await page.getByTestId('decision-panel').waitFor({ timeout: 60_000 });
+        const taskId = (await row.getAttribute('data-testid')).slice('queue-item-'.length);
         await row.click();
+        await page.waitForURL((u) => u.searchParams.get('review') === taskId, { timeout: 30_000 });
         // A held write is a typed write_approval task: it decides by its type's own actions.
         const form = page.getByTestId('option-decision-form');
         await form.waitFor({ timeout: 30_000 });
