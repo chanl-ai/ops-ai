@@ -134,7 +134,7 @@ class TeamCorpus:
         """The corpus and 201 when this call set it, 200 with the corpus that was already set."""
         if not self.stored:
             raise Conflict(SAMPLE_CORPUS, code="sample_source")
-        await self.people.require_admin(actor, "team", "manage", in_team=True, doing="set this team's Policy library")
+        await self.people.require_admin(actor, "team", "manage", in_team=True)
         calls = calls_of()
         held = await self.held(actor)
         if held is not None and (shown := await self._shown(person, calls, held)).state == "ready":

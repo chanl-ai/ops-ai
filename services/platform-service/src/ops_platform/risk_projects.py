@@ -209,9 +209,7 @@ class ProjectDelete:
             raise Conflict(
                 "Projects are not saved while AI Risk shows sample data, so none can be deleted.", code="sample_source"
             )
-        await self.people.require_admin(
-            actor, "team", "manage", in_team=True, doing="delete a risk project in this team"
-        )
+        await self.people.require_admin(actor, "team", "manage", in_team=True)
         held = await self.store.one(actor.tenant_id, actor.team_id, project_id)
         if held is None:
             raise NotFound("No risk project with that id in this team.")
@@ -588,9 +586,7 @@ class ProjectEdit:
             return project_out(held)
         # Naming who answers for a project is a team admin's call; the rest of the edit needs only risk.manage.
         if "owner_user_id" in changed:
-            await c.people.require_admin(
-                actor, "team", "manage", in_team=True, doing="choose who owns a risk project in this team"
-            )
+            await c.people.require_admin(actor, "team", "manage", in_team=True)
         # The project as it would be saved, through the create's own checks. An unchanged owner or line is not checked
         # again, so a project whose owner has since left the team can still be renamed.
         probe = RiskProjectIn(
