@@ -72,7 +72,7 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 | 19 | On a stack with the fake Salesforce, she connects Salesforce with her own app and signs in, then presses Connect again with Test account ticked, gives the sandbox app and its sign-in address, and signs in | The window suggests "Salesforce test account"; both accounts work, each on its own instance |
 | 21 | The fake refuses the next call and the refresh; she presses Test now on the account, reloads, presses Reconnect on the expired account and signs in again | The account reads Expired with Reconnect; after signing in, the account is healthy and Working |
 | 20 | Priya lists `GET /v1/apps` | 200; the test plugins, and no built-in app (each has its own menu) |
-| 36 | Priya turns the header-key desk on with its key (`PUT /v1/apps/plugin:test.header-key/team`), reads its card, tests the team account, reads it again | Not connected before the test; status connected after it |
+| 36 | Priya turns the header-key desk on with its key (`PUT /v1/apps/plugin:test.header-key/team`), reads its card, tests the team account, reads it again | Not connected before the test; state connected after it |
 | 22 | Ravi (viewer) reads `GET /v1/apps/plugin:test.header-key` and turns the query-key desk on | The app 200; the turn-on 403 |
 | 23 | Priya reads `GET /v1/apps/plugin:test.header-key` | Its accounts list the team account first, default, state connected |
 | 24 | Priya, through the SDK, calls `ops.apps.list(connected=True)` and `ops.apps.get` | The app among only connected cards; its name |
@@ -106,13 +106,13 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 
 ## Non-vacuous check
 
-Step 36: the app is not in `?only=connected` before its test passes, so an app
-that reads as connected on a saved key alone fails the check. Step 22 pairs the viewer's 403 with the admin's turn-on in step 36.
+Step 36: the script reads the card's `state` from `GET /v1/apps?ids=plugin:test.header-key` before and after the test, so
+an app that reads as connected on a saved key alone fails the check. Step 22 pairs the viewer's 403 with the admin's turn-on in step 36.
 
 Screenshots of each screen at 1280 in light and dark go to `evidenceDir('607', 'uc')`, beside the mock's frames.
 
 ## Setup state
 
-On 2026-11-12 the walk reads the moved pages (`/data/connectors`, `/settings/account/connections`). Steps 0, 2, 3, 4 and 40 pass;
+On 2026-11-12 the walk reads the moved pages (`/data/connectors`, `/work/connections`). Steps 0, 2, 3, 4 and 40 pass;
 steps 11 onward still read old element ids or the old tabs. Connectors is the page's title;
 on an app where each person signs in, the header and catalog card show the viewer's state and the team row shows the team's.

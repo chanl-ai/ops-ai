@@ -19,7 +19,7 @@ Service: `tools-service` with platform-service. Layers: api, sdk, cli, ui. Guide
 | S10 | A person connects their own account from the app page, and My accounts reads Connected as them | api | 30 | 30 |
 | S11 | A run a person started asks for their account with a connect link; they sign in from it and the run reads as them | api | 31 | 31 |
 | S13 | A developer gives, lists and removes their own key through the Python SDK | sdk | 34 | 34 |
-| S14 | A person gives, lists and removes their own key with `ops accounts` | cli | 35 | 35 |
+| S14 | A person gives, lists and removes their own key with `opsai accounts` | cli | 35 | 35 |
 
 ## Preconditions
 

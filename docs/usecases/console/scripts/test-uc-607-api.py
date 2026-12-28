@@ -1,16 +1,16 @@
-"""uc-607, api layer: docs/usecases/console/connect-apps.md, stories S9-S10 (steps 20, 22, 23, 28 and 36).
+"""uc-607, api layer: docs/usecases/console/connect-apps.md (steps 20, 22, 23 and 28 to 36).
 
 The Apps stack of docs/usecases/lib/apps_walk.py: platform-service with the seed's own roles, tools-service with the
 nine test plugins installed, and the fake system. The steps call the Apps API
-(`GET /v1/apps`, `GET /v1/apps/{id}`, `PUT /v1/apps/{id}/team`, each account under `/v1/apps/{id}/accounts/{account}`);
-a check whose behaviour is not built names the task it waits on. No model call."""
+(`GET /v1/apps`, `GET /v1/apps/{id}`, `PUT /v1/apps/{id}/team`, each account under `/v1/apps/{id}/accounts/{account}`).
+No model call."""
 
 from __future__ import annotations
 
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from apps_walk import account_path, app_path, apps_stack, target
+from apps_walk import account_path, app_path, apps_stack
 from usecase_harness import check, data, every_page, finish, until
 
 APP = "plugin:test.header-key"
@@ -45,7 +45,7 @@ with apps_stack({"OPS_CONSOLE_URL": "https://console.acme.test"}) as w:
     check(
         "36 the app turned on with a key is not connected before its test passes, and connected after",
         account != "con_missing" and before != "connected" and health.get("status") == "ok" and after == "connected",
-        (target("S1 and D2"), {"before": before, "health": health, "after": after}),
+        {"before": before, "health": health, "after": after},
     )
 
     # 22. A viewer sees the apps but may not turn one on.
@@ -64,7 +64,7 @@ with apps_stack({"OPS_CONSOLE_URL": "https://console.acme.test"}) as w:
     check(
         "23 the app's page lists the team account first, as the default, in state connected",
         first.get("id") == account and first.get("default") is True and first.get("state") == "connected",
-        (target("D2"), accounts),
+        accounts,
     )
 
     # 28. A custom tool's own connection holds its address and is reached from the tool, not listed in Apps.
