@@ -1893,7 +1893,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Invite */
+        /**
+         * Invite
+         * @description An invite for each person, its link's token returned this once. A member is skipped `already_member`, and a
+         *     person already invited `already_invited`, whose link stays as it is; `renew` gives them this invite instead.
+         */
         post: operations["members_invite"];
         delete?: never;
         options?: never;
@@ -4219,12 +4223,15 @@ export interface components {
             /** Version */
             version: string | null;
         };
-        /** InviteBulkOut */
+        /**
+         * InviteBulkOut
+         * @description Each list in the order the emails were sent.
+         */
         InviteBulkOut: {
             /** Invites */
             invites: components["schemas"]["InviteLink"][];
             /** Skipped */
-            skipped: components["schemas"]["Skip"][];
+            skipped: components["schemas"]["InviteSkip"][];
             /** Updated */
             updated: string[];
         };
@@ -4232,6 +4239,11 @@ export interface components {
         InviteIn: {
             /** Emails */
             emails: string[];
+            /**
+             * Renew
+             * @description Gives a person who is invited and has not joined a fresh link with this role, and ends the link they had; without it they are skipped `already_invited`
+             */
+            renew?: boolean | null;
             /** Role */
             role: string;
         };
@@ -4275,6 +4287,15 @@ export interface components {
             teamId: string;
             /** Token */
             token: string;
+        };
+        /** InviteSkip */
+        InviteSkip: {
+            /** Email */
+            email: string;
+            /** Id */
+            id: string;
+            /** Reason */
+            reason: string;
         };
         /** JitOut */
         JitOut: {
