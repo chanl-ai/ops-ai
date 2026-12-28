@@ -1,6 +1,6 @@
 """A tool call while the policy engine cannot be asked, by failure mode: a plain 500; a call that is missing from the
-call log, or logged as a decision against it; and an assistant's tool call or prompt that ends as an error with no
-reason."""
+call log, or logged as a decision against it; an approval, or a question whether a call may run, answered as refused;
+and an assistant's tool call or prompt that ends as an error with no reason."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import httpx
 import pytest
 import sqlalchemy as sa
 from mcp.shared.exceptions import MCPError
+from mcp_types import INTERNAL_ERROR
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_tools.modules.seed import load
@@ -108,5 +109,6 @@ async def test_an_assistant_reads_why_the_prompts_are_not_there(
 
     async with stack.running(), stack.http("ok_lending") as http, stack.client(http, "/mcp/team_lending") as c:
         monkeypatch.setattr(OpaClient, "_decide", away)
-        with pytest.raises(MCPError, match=f"^{UNAVAILABLE[1]}: "):
+        with pytest.raises(MCPError, match=f"^{UNAVAILABLE[1]}: ") as raised:
             await (c.list_prompts() if ask == "list" else c.get_prompt("sales-prepare-meeting", {}))
+    assert raised.value.error.code == INTERNAL_ERROR, "the assistant's arguments are not at fault"

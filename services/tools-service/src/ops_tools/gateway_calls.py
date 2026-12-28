@@ -750,6 +750,8 @@ class GatewayCalls:
                 }
             )
         except ServiceUnavailable as e:
+            if decide_only:
+                raise  # asked before the call is made: no answer is neither a refusal nor a line in the log
             row.update(decision="deny", reasons=[e.message])
             error = {"code": ENGINE_UNAVAILABLE, "message": e.message}
             await record(**row, outcome="refused", latency_ms=elapsed(), error=error)
