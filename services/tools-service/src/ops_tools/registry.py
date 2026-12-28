@@ -23,6 +23,7 @@ from .modules.directory import Sees
 from .modules.policy import tool_mode
 from .modules.seed import PLATFORM_TOOLS, READ_TOOLS, SENDS, ensure_platform_tools, tool_title
 from .modules.seed import WORKFLOW_TOOLS as PLATFORM_MODULE_TOOLS
+from .own_task import in_own_task
 from .store.connections import ConnectionStore
 from .store.modules import (
     Aggregate,
@@ -191,7 +192,7 @@ class ToolRegistry:
         self.connections = connections
         # The installed plugins: each one's module, seen and called through the calling team's binding.
         self.plugins = plugins
-        # Teams whose platform tools this process has made sure of, by tenant; a restart checks again, which writes
+        # Teams whose platform tools this process has committed, by tenant; a restart checks again, which writes
         # nothing. Per team: a tool one team holds in its own module (the Platform team's mail module) is not another
         # team's, so a check made for one team says nothing about the next.
         self._platform_checked: set[tuple[str, str | None]] = set()
@@ -200,15 +201,17 @@ class ToolRegistry:
         team = team_id if team_id is not None else acting_team()
         if self.modules is None or (tenant_id, team) in self._platform_checked:
             return
-        now = datetime.now(UTC)
-        if team:
-            # The team's defaults on its first lookup in this process, until the team-created event
-            # provisions a new team; a team already current writes nothing. Before the platform module, so a tool the
-            # team's own built-in copy holds is not added there too.
-            await ensure_defaults(
-                self.modules, TeamDefaults(self.modules.engine), tenant_id=tenant_id, team_id=team, at=now
-            )
-        await ensure_platform_tools(self.modules, tenant_id=tenant_id, team_id=team, at=now)
+        modules, now = self.modules, datetime.now(UTC)
+
+        async def save() -> None:
+            if team:
+                # The team's defaults on its first lookup in this process, until the team-created event
+                # provisions a new team; a team already current writes nothing. Before the platform module, so a tool
+                # the team's own built-in copy holds is not added there too.
+                await ensure_defaults(modules, TeamDefaults(modules.engine), tenant_id=tenant_id, team_id=team, at=now)
+            await ensure_platform_tools(modules, tenant_id=tenant_id, team_id=team, at=now)
+
+        await in_own_task(save)
         self._platform_checked.add((tenant_id, team))
 
     def access(self, tool: str) -> str:
