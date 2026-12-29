@@ -2,15 +2,6 @@
   "about": "Use cases a run may fail without failing the merge queue. A quarantined use case still runs and its failure is printed; it just does not gate. Each entry needs an owner, the number of the GitHub issue that tracks the fix, and an expiry date at most 30 days after it was added. A whole-use-case entry covers every layer; a layer entry covers only that layer. An entry covers its use case until its date has passed, then the use case gates again, and the nightly run (and `make quarantine CHECK=1`) reports it, warned 3 days before, so nothing stays here without someone fixing or deleting it. Edit with `make quarantine ADD=<id> OWNER=<name> UNTIL=<date> WHY=<reason> ISSUE=<number>` or `make quarantine REMOVE=<id>`.",
   "entries": [
     {
-      "id": "uc-112",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-28, extended to the 30-day cap: step 3 wants no team id in the file sheet, and the key in its Storage section holds one; step 5b picks Knowledge source, and the upload dialog offers only purposes that have a limit; see its card",
-      "issue": 783,
-      "added": "2026-12-03",
-      "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
-    },
-    {
       "id": "uc-567:api",
       "owner": "ops-release",
       "expires": "2027-01-20",
