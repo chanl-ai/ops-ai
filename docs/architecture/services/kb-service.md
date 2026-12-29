@@ -1,7 +1,7 @@
 # kb-service: owner, contracts, invariants, traps
 
 Status: current. Facts come from the code and docs cited on each line. Working rules:
-[services/kb-service/CLAUDE.md](../../../services/kb-service/CLAUDE.md); `CLAUDE.md` below is that file.
+[services/kb-service/CLAUDE.md](../../../services/kb-service/CLAUDE.md); `CLAUDE.md` below is that file and `TRAPS.md` the one beside it.
 
 ## Owner
 
@@ -33,10 +33,10 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 
 | Trigger | What to do | Source |
 |---|---|---|
-| A stored schedule value read in a loop | Skip a bad one per source; one raising parse ends the pass for every tenant | `CLAUDE.md:69` |
-| Settling or showing a reading | Use `reading_now` (`readings.py:30`); `reading` on a failed one re-reads the file and the two services loop | `CLAUDE.md:70` |
-| Storing why a reading failed | Fixed words per code (`READING_FAILED`, `service.py:377`); a settle write passes `only_if="reading"` | `CLAUDE.md:71` |
-| A reply that gains a field | `KB_REPIN=1`, read the fixture diff | `CLAUDE.md:72` |
-| A list route that accepts `search` | Pass the search columns to `list_page` | `CLAUDE.md:73` |
-| A startup probe of files-service | Short per-try timeout | `CLAUDE.md:74` |
-| A new `GET` route | Add its `budgets.toml` row | `CLAUDE.md:75` |
+| A stored schedule value read in a loop | Skip a bad one per source; one raising parse ends the pass for every tenant | `TRAPS.md:3` |
+| Settling or showing a reading | Use `reading_now` (`readings.py:30`); `reading` on a failed one re-reads the file and the two services loop | `TRAPS.md:4` |
+| Storing why a reading failed | Fixed words per code (`READING_FAILED`, `service.py:377`); a settle write passes `only_if="reading"` | `TRAPS.md:4` |
+| A reply that gains a field | `KB_REPIN=1`, read the fixture diff | `TRAPS.md:6` |
+| A list route that accepts `search` | Pass the search columns to `list_page` | `TRAPS.md:11` |
+| A startup probe of files-service | Short per-try timeout | `TRAPS.md:9` |
+| A new `GET` route | Add its `budgets.toml` row | `TRAPS.md:11` |

@@ -103,7 +103,7 @@ WORKLOADS = [
         env={"OPS_SERVICE_SIGNING_KID": "svc-documents-1", "OPS_DOCUMENTS_CONVERTER_URL": "http://converter:8770"},
         secret="documents",
         memory="512Mi",
-        # A release stops every documents pod before a new one starts (services/documents-service/CLAUDE.md).
+        # A release stops every documents pod before a new one starts (services/documents-service/TRAPS.md).
         stop_first=True,
     ),
     # Draws Word files and decks as PDF with LibreOffice for documents-service (docs/deploy/converter.md). It opens

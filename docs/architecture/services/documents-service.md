@@ -1,7 +1,7 @@
 # documents-service: owner, contracts, invariants, traps
 
 Status: current. Facts come from the code and docs cited on each line. Working rules:
-[services/documents-service/CLAUDE.md](../../../services/documents-service/CLAUDE.md); `CLAUDE.md` below is that file.
+[services/documents-service/CLAUDE.md](../../../services/documents-service/CLAUDE.md); `CLAUDE.md` below is that file and `TRAPS.md` the one beside it.
 
 ## Owner
 
@@ -33,10 +33,10 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 
 | Trigger | What to do | Source |
 |---|---|---|
-| A migration that makes SQL Server team functions | Name `ops_documents_system` | `CLAUDE.md:67` |
-| A queue that reads in the background | Hold `supervisor()` in the lifespan | `CLAUDE.md:68` |
-| A cancelled or unreadable extraction | Settle it as failed so a retry runs | `CLAUDE.md:69` |
-| A list route that accepts `search` | Pass the search columns to `list_page` | `CLAUDE.md:70` |
-| A reply that gains a field | Update `tests/fixtures/reply-pins.json` and read the diff | `CLAUDE.md:71` |
-| A fixture script that needs byte-stable PDFs | Pass `invariant=1` to its `Canvas` | `CLAUDE.md:73` |
-| A new `GET` route | Add its `budgets.toml` row | `CLAUDE.md:72` |
+| A migration that makes SQL Server team functions | Name `ops_documents_system` | `TRAPS.md:14` |
+| A queue that reads in the background | Hold `supervisor()` in the lifespan | `TRAPS.md:3` |
+| A cancelled or unreadable extraction | Settle it as failed so a retry runs | `TRAPS.md:5` |
+| A list route that accepts `search` | Pass the search columns to `list_page` | `TRAPS.md:7` |
+| A reply that gains a field | Update `tests/fixtures/reply-pins.json` and read the diff | `TRAPS.md:7` |
+| A fixture script that needs byte-stable PDFs | Pass `invariant=1` to its `Canvas` | `TRAPS.md:10` |
+| A new `GET` route | Add its `budgets.toml` row | `TRAPS.md:7` |

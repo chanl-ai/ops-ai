@@ -1,7 +1,7 @@
 # runner-service: owner, contracts, invariants, traps
 
 Status: current. Facts come from the code and docs cited on each line. Working rules:
-[services/runner-service/CLAUDE.md](../../../services/runner-service/CLAUDE.md); `CLAUDE.md` below is that file.
+[services/runner-service/CLAUDE.md](../../../services/runner-service/CLAUDE.md); `CLAUDE.md` below is that file and `TRAPS.md` the one beside it.
 
 ## Owner
 
@@ -31,9 +31,9 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 
 | Trigger | What to do | Source |
 |---|---|---|
-| A call back to tools-service from a guest | Bound it by the run's deadline, not a fresh limit | `CLAUDE.md:58` |
-| A bounded stdin open or write | Count it against the same deadline | `CLAUDE.md:59` |
-| `make api` against this service | It cannot reach it; use a code tool or the tests | `CLAUDE.md:60` |
-| A `FuncType` shared across `Linker.define_func` calls | Build one per run | `CLAUDE.md:61` |
-| A guest writing to a preopened directory or stderr file | Keep `/app` read-only and the log in memory | `CLAUDE.md:62` |
-| A test run without the pinned build | `make wasm` first | `CLAUDE.md:63` |
+| A call back to tools-service from a guest | Bound it by the run's deadline, not a fresh limit | `TRAPS.md:3` |
+| A bounded stdin open or write | Count it against the same deadline | `TRAPS.md:4` |
+| `make api` against this service | It cannot reach it; use a code tool or the tests | `TRAPS.md:5` |
+| A `FuncType` shared across `Linker.define_func` calls | Build one per run | `TRAPS.md:6` |
+| A guest writing to a preopened directory or stderr file | Keep `/app` read-only and the log in memory | `TRAPS.md:7` |
+| A test run without the pinned build | `make wasm` first | `TRAPS.md:8` |

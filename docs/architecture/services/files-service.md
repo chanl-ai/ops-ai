@@ -1,7 +1,7 @@
 # files-service: owner, contracts, invariants, traps
 
 Status: current. Facts come from the code and docs cited on each line. Working rules:
-[services/files-service/CLAUDE.md](../../../services/files-service/CLAUDE.md); `CLAUDE.md` below is that file.
+[services/files-service/CLAUDE.md](../../../services/files-service/CLAUDE.md); `CLAUDE.md` below is that file and `TRAPS.md` the one beside it.
 
 ## Owner
 
@@ -33,9 +33,9 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 
 | Trigger | What to do | Source |
 |---|---|---|
-| A migration that makes SQL Server team functions | Name `ops_files_system` in them and in the grants | `CLAUDE.md:69` |
-| A new table the watch check reads in the background | Grant it to the system user in `deploy/database/mssql.py` (`SYSTEM_USERS`, `:89`) | `CLAUDE.md:70` |
-| A watch statement in a helper | Name the team where the isolation scans look (`team_visible`) | `CLAUDE.md:71` |
-| A size or version skip | Key it on size and version tag together | `CLAUDE.md:72` |
-| A test that reads or writes `file_watches` | Use a tenant connection | `CLAUDE.md:73` |
-| A new `GET` route | Add its `budgets.toml` row | `CLAUDE.md:74` |
+| A migration that makes SQL Server team functions | Name `ops_files_system` in them and in the grants | `TRAPS.md:3` |
+| A new table the watch check reads in the background | Grant it to the system user in `deploy/database/mssql.py` (`SYSTEM_USERS`, `:89`) | `TRAPS.md:4` |
+| A watch statement in a helper | Name the team where the isolation scans look (`team_visible`) | `TRAPS.md:5` |
+| A size or version skip | Key it on size and version tag together | `TRAPS.md:6` |
+| A test that reads or writes `file_watches` | Use a tenant connection | `TRAPS.md:7` |
+| A new `GET` route | Add its `budgets.toml` row | `TRAPS.md:11` |

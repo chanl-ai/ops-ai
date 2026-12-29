@@ -175,7 +175,7 @@ def importers(module: str, tests: dict[str, str]) -> list[str]:
     ]
 
 
-GUIDES = ("README.md", "CLAUDE.md", "AGENTS.md")
+GUIDES = ("README.md", "CLAUDE.md", "TRAPS.md", "AGENTS.md")
 
 
 # The picker's own tests hold paths as data, so they are never a file's readers.

@@ -263,6 +263,7 @@ DOCS_TREE = {
     "README.md": "# Readme\n",
     "services/kb-service/README.md": "# Knowledge\n",
     "services/kb-service/CLAUDE.md": "# Guide\n",
+    "services/kb-service/TRAPS.md": "# Known traps\n",
     "services/kb-service/seed/welcome.md": "Welcome\n",
 }
 
@@ -284,7 +285,8 @@ def test_a_changed_docs_file_that_a_test_reads_picks_that_test_and_says_which_fi
 
 
 def test_prose_pages_and_guides_that_no_test_reads_pick_nothing_and_print_no_note(tmp_path: Path) -> None:
-    prose = ["docs/guide/intro.md", "README.md", "services/kb-service/README.md", "services/kb-service/CLAUDE.md"]
+    guides = [f"services/kb-service/{name}" for name in ("README.md", "CLAUDE.md", "TRAPS.md")]
+    prose = ["docs/guide/intro.md", "README.md", *guides]
     assert pick(prose, tree(tmp_path, DOCS_TREE)) == ({}, [], [])
 
 

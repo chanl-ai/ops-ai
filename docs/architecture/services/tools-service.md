@@ -2,6 +2,7 @@
 
 Status: current. Facts come from the code and docs cited on each line. Working rules:
 [services/tools-service/CLAUDE.md](../../../services/tools-service/CLAUDE.md).
+`TRAPS.md` below is the file beside that guide.
 
 ## Owner
 
@@ -35,11 +36,11 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 
 | Trigger | What to do | Source |
 |---|---|---|
-| A plugin tool refused before anything is sent | The refusal names read or write; an unnamed side is read as may-have-run and never resent | `CLAUDE.md:85` |
-| A new caller of the gateway | Register its service in the gateway policy | `CLAUDE.md:86` |
-| A team key's tool call | Audit it as the team, not a person | `CLAUDE.md:87` |
-| A People read | Name its team and a typed result; give it a budgets row | `CLAUDE.md:89` |
-| A new `GET` route | Add its `budgets.toml` row | `CLAUDE.md:90` |
+| A plugin tool refused before anything is sent | Name the refusal's side `ours` or use a code in `REFUSED_BEFORE_SENDING`; with neither, a plugin failure or unknown code is read as may-have-run and a Redrive never resends it | `TRAPS.md:3` |
+| A new caller of the gateway | Register its service in the gateway policy | `TRAPS.md:4` |
+| A team key's tool call | Audit it as the team, not a person | `TRAPS.md:5` |
+| A People read | Name its team and a typed result; give it a budgets row | `TRAPS.md:7` |
+| A new `GET` route | Add its `budgets.toml` row | `TRAPS.md:8` |
 | Importing `ops_agents.activities` (`registry.py:15`, `tools.py:12`, `__main__.py:17`) | A known departure: the service does not yet stand alone, and its gateway tests live in `agents-service/tests/gateway` | `CLAUDE.md:79-81` |
 
 `CLAUDE.md` above is `services/tools-service/CLAUDE.md`.

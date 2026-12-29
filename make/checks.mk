@@ -151,9 +151,9 @@ check-paths.changelog-entries = ^changelog/|^roadmap\.json$$|^scripts/changelog-
 check-run.console-standards = node apps/console/scripts/check-standards.mjs && node apps/console/scripts/check-standards.mjs --self-test
 check-paths.console-standards = ^apps/console/
 
-# Each folder guide's "Known traps" section: at most 12 lines, each `trigger => fix`, with the plants that prove it can fail.
+# Each folder's TRAPS.md: at most 12 lines, each `trigger => fix`, linked from the guide beside it, and no trap in a guide.
 check-run.known-traps = node scripts/check-known-traps.mjs && node scripts/check-known-traps.mjs --self-test
-check-paths.known-traps = (^|/)CLAUDE\.md$$|^scripts/check-known-traps\.mjs$$
+check-paths.known-traps = (^|/)(CLAUDE|AGENTS|TRAPS)\.md$$|^scripts/check-known-traps\.mjs$$
 
 # The staging Caddyfile, validated by the Caddy the image runs (stg_deploy.sh runs the same check before building).
 check-run.caddyfile = bash deploy/fly/check_caddyfile.sh && bash deploy/fly/check_caddyfile.sh --self-test

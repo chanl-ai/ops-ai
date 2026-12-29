@@ -16,7 +16,8 @@ const USECASE_CODE = /^docs\/usecases\/(lib|lib\/plugins\/[a-z0-9_]+|[a-z0-9-]+\
 const MAPPED = ['services', 'packages'];
 // SECURITY.md is the security policy GitHub and OpenSSF Scorecard look for at the root.
 const ROOT_FILES = new Set(['README.md', 'CLAUDE.md', 'AGENTS.md', 'CONTRIBUTING.md', 'CHANGELOG.md', 'SECURITY.md']);
-const BRIEF_NAMES = new Set(['README.md', 'CLAUDE.md', 'AGENTS.md']);
+// TRAPS.md holds the trap notes a folder's CLAUDE.md links (scripts/check-known-traps.mjs).
+const BRIEF_NAMES = new Set(['README.md', 'CLAUDE.md', 'AGENTS.md', 'TRAPS.md']);
 // Agent working state, not documentation.
 const IGNORED = /^(\.claude|\.cursor|shape|specs|evidence|triage|services\/[^/]+\/seed|scripts\/sample-team\/library\/|examples\/.+\/resources\/)/; // working records and demo data (a knowledge base's documents), not documentation
 // Copilot's files, generated from docs/guide/skills/ by scripts/agent_skills.py; their source is the doc.

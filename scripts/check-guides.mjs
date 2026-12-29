@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Checks that every agent guide (each CLAUDE.md and AGENTS.md) points at things that exist: relative links and their
-// #anchors, repo paths in backticks (with any :line inside the file), and `make` targets, including `make -C <dir>`.
+// Checks that every agent guide (each CLAUDE.md, the TRAPS.md beside it, and AGENTS.md) points at things that exist:
+// relative links and their #anchors, repo paths in backticks (with any :line inside the file), and `make` targets, including `make -C <dir>`.
 // A guide that names a moved file or a renamed target sends the next agent down a dead end, and nothing else catches it.
 // Exit 1 lists every miss; run from the repo root (`make docs-guides-check`). `--self-test` proves each check can fail.
 import { execFileSync } from 'node:child_process';
@@ -89,7 +89,7 @@ function selfTest() {
 
 if (process.argv.includes('--self-test')) selfTest();
 else {
-  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '*CLAUDE.md', '*AGENTS.md'], { encoding: 'utf8' })
+  const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '*CLAUDE.md', '*TRAPS.md', '*AGENTS.md'], { encoding: 'utf8' })
     .split('\n').filter((f) => f && existsSync(f) && !f.startsWith('docs/'));
   let n = 0;
   for (const f of files) for (const miss of check(f, readFileSync(f, 'utf8'))) { console.error(`${f}: ${miss}`); n++; }
