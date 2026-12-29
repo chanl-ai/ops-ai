@@ -289,6 +289,18 @@ check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 # title this change retired or renamed that a reader page still names. Compared with the change's own base ($BASE_SHA in CI).
 check-run.docs-impact = $(PY) scripts/check_docs_impact.py
 check-paths.docs-impact = ^packages/ops_access/src/ops_access/policies\.py$$|^scripts/check_docs_impact\.py$$
+# A command of `opsai` that sends a request itself instead of calling the client (UI7), beyond
+# sdk/python/cli-calls-baseline.txt, which only shrinks. The first reads files only, so any copy will do; the second reads the list's history.
+CHECKS += cli-calls cli-calls-commits
+CHECKS_HISTORY += cli-calls-commits
+check-run.cli-calls = $(PY) scripts/check_cli_calls.py
+check-paths.cli-calls = ^sdk/python/src/ops_ai/(cli\.py$$|_cli/)|^sdk/python/cli-calls-baseline\.txt$$|^scripts/(check_cli_calls|check_config_literals|baseline_history)\.py$$
+check-run.cli-calls-commits = $(PY) scripts/check_cli_calls.py --commits
+check-paths.cli-calls-commits = ^sdk/python/cli-calls-baseline\.txt$$
+# More new tests than the change's budget (TS2). It warns and never fails.
+CHECKS += test-budget
+check-run.test-budget = $(PY) scripts/check_test_budget.py
+check-paths.test-budget = (^|/)(test_[^/]*|[^/]*_test)\.py$$|\.(test|spec|browser)\.[mc]?[jt]sx?$$|^scripts/((check_test_budget|check_test_ownership|check_migration_parents|push_gate)\.py|ci-own-base\.sh)$$
 # The client guide page and the install guide are what docs/guide/ builds; `node scripts/docs/build_guide.mjs` writes them.
 # Pre-commit compares them only when a built page or its builder is staged, since the page of a guide change is built and
 # committed after the text; a tree without node packages leaves it to CI, which compares on every change.

@@ -5,6 +5,7 @@ with the base revision's before it runs them, and says so when the base has no g
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -21,11 +22,15 @@ MUST_BE_THE_BASES = (
     "scripts/check_access_exceptions.py",
     "scripts/check_portable_store.py",
     "scripts/check_config_literals.py",
+    "scripts/check_typed_boundaries.py",
+    "scripts/check_console_baselines.py",
+    "scripts/check_cli_calls.py",
     "scripts/check_tests_typecheck.py",
     "scripts/check_usecases.py",
     "scripts/check_second_copies.py",
     "docs/usecases/lib/deployed_guard.py",
     "scripts/keep_going.sh",
+    "scripts/ci-own-base.sh",
     "make/checks.mk",
     "Makefile",
     "packages/ops_store/tests/test_isolation_sites.py",
@@ -52,6 +57,12 @@ def test_the_gate_step_comes_before_the_step_that_runs_the_gate_and_covers_every
     assert names.index(gate_step()["name"]) < run
     listed = gate_step()["env"]["TRUSTED"].split()
     assert [p for p in MUST_BE_THE_BASES if p not in listed] == []
+    # The next check added to `make checks-history` is held to the same, whether or not the list above names it.
+    checks = (ROOT / "make/checks.mk").read_text()
+    named = " ".join(re.findall(r"^CHECKS_HISTORY \+?= ((?:.*\\\n)*.*)$", checks, re.M)).replace("\\", " ").split()
+    recipes = [re.findall(rf"^check-run\.{re.escape(name)} = (.*)$", checks, re.M)[0] for name in named]
+    scripts = re.findall(r"scripts/[\w-]+\.(?:py|sh|mjs)", " ".join(recipes))
+    assert len(scripts) >= 8 and [p for p in scripts if p not in listed] == []
     assert "--head" in steps()[run]["run"], "an approval is read against the pull request's head commit"
 
 
