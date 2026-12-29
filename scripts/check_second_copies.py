@@ -12,13 +12,13 @@ docs/architecture/standards/layers.md.
 
 What is there today is in scripts/second-copies-baseline.txt: a row `<path> <function>` for each place, and the places
 that are the same code in one block. A place that is not listed in its code's block fails. A row whose place is no
-copy any more, whose file moved, or whose function has a new name or a class around it in the same file stops nobody: a
-note asks for `--update`, which takes the row off or follows it, and never adds one. A new name is followed while
-another place of its block stays as it is; a new name in a new file fails. A copy that has to stay gets its row by hand
-with the reason in a `#` line of its block. `--commits` reads the list's history (scripts/baseline_history.py): a row
-added there, a function's new name too, fails without that reason, and with it needs a maintainer's approving review on
-the pull request. A row of the first list that a revert brings back, its file still in its place, needs the
-review and no reason; a file that git shows as renamed needs neither.
+copy any more, whose file moved, or whose function has a new name or a class around it in the same file, the old name
+gone from it, stops nobody: a note asks for `--update`, which takes the row off or follows it, and never adds one. A new
+name in a new file fails. A copy that has to stay gets its row by hand with the reason in a `#` line of its block.
+`--commits` reads the list's history (scripts/baseline_history.py): a row added there, a function's new name too, fails
+without that reason, and with it needs a maintainer's approving review on the pull request. A row that an earlier list
+had, its file not moved since, needs the review and no reason, so a removal can be reverted; a file that git shows as
+renamed needs neither.
 
 It runs with the list of checks (`make checks`): in `make verify`, on a pull request and in the merge queue. The commit
 hook runs that list only with OPS_FULL_HOOK set, and the push hook does not run this check.
@@ -72,7 +72,7 @@ LIBRARY = ("apps/console/src/components/ui/", "apps/console/src/components/ai-el
 HEADER = """\
 # Functions and components that are the same code in more than one place: `<path> <function>`, one block for each code.
 # This list only shrinks: `uv run python scripts/check_second_copies.py --update` drops the copies that are gone and
-# follows a moved file. A new row needs its reason in a `#` line above it and a maintainer's approving review.
+# follows a moved file or a new name. A new row needs its reason in a `#` line above it and a maintainer's review.
 """
 
 
@@ -97,7 +97,7 @@ class Place:
 @dataclass(frozen=True)
 class Found:
     place: Place
-    shape: str
+    shape: str | None  # None for one too small to compare
     around: Place | None  # the function it stands in
 
 
@@ -197,9 +197,12 @@ def _python(root: Path, path: str) -> Iterator[Found]:
                 label = f"{inside}{child.name}."
             if isinstance(child, Function):
                 size, text = _shape(child, member=isinstance(node, ast.ClassDef))
+                place = Place(path, child.lineno, label[:-1])
                 if size >= FLOOR:
-                    held = Place(path, child.lineno, label[:-1])
-                    yield Found(held, hashlib.sha256(text.encode()).hexdigest()[:16], around)
+                    held = place
+                    yield Found(place, hashlib.sha256(text.encode()).hexdigest()[:16], around)
+                else:
+                    yield Found(place, None, around)
             yield from look(child, label, held)
 
     yield from look(tree, "", None)
@@ -260,8 +263,8 @@ def _written(file: Path) -> bool:
         return not any(GENERATED.search(line) for _, line in zip(range(3), lines, strict=False))
 
 
-def copies(root: Path) -> list[list[Place]]:
-    """The places that hold the same code, a list for each code."""
+def copies(root: Path) -> tuple[list[list[Place]], set[str]]:
+    """The places that hold the same code, a list for each code, and the row of every function there is."""
     files = _files(root)
     if not files:
         raise CannotCheckError("no code was found to read, so nothing was compared")
@@ -272,7 +275,8 @@ def copies(root: Path) -> list[list[Place]]:
         found += reading.result() if reading else []
     groups: dict[str, list[Found]] = defaultdict(list)
     for f in found:
-        groups[f.shape].append(f)
+        if f.shape:
+            groups[f.shape].append(f)
     groups = {shape: fs for shape, fs in groups.items() if len(fs) > 1}
     held = {f.place: shape for shape, fs in groups.items() for f in fs}
     out: list[list[Place]] = []
@@ -282,7 +286,7 @@ def copies(root: Path) -> list[list[Place]]:
         library = all(f.place.path.startswith(LIBRARY) for f in fs)
         if not library and (len(outer) > 1 or None in outer):
             out.append(sorted(f.place for f in fs))
-    return sorted(out)
+    return sorted(out), {f.place.row for f in found}
 
 
 @dataclass
@@ -310,24 +314,27 @@ def _paragraphs(text: str) -> list[list[str]]:
     return [block.splitlines() for block in re.split(r"\n\s*\n", text.strip("\n"))]
 
 
-def compare(root: Path, found: list[list[Place]], listed: list[list[str]]) -> Compared:
+def compare(root: Path, found: list[list[Place]], present: set[str], listed: list[list[str]]) -> Compared:
     """Each code found is held against one block of the list, the one it shares most rows with, so a row allows no
     other code. A block may serve two codes: its places were changed apart."""
     left = [Counter(block) for block in listed]
     result = Compared([], [[] for _ in listed], left)
-    rows = {p.row for group in found for p in group}
 
-    def follows(row: str, place: Place, *, any_name: bool) -> bool:
-        """Whether a row that is gone can be this place now: its file moved, or the function has a new name in it or
-        stands in a class now. `--commits` asks git about the file."""
+    def follows(row: str, place: Place, *, any_name: bool, any_file: bool = True) -> bool:
+        """Whether a row can be this place now: no function stands under it any more, and its file moved, or the one
+        there has a new name or a class around it. `--commits` asks git about the file."""
         path, _, name = row.partition(" ")
+        if row in present:
+            return False
         if path == place.path:
             return any_name or name.rpartition(".")[2] == place.name.rpartition(".")[2]
-        return not (root / path).exists() and (any_name or name == place.name)
+        return any_file and not (root / path).exists() and (any_name or name == place.name)
 
-    def shared(group: list[Place], block: Counter[str]) -> tuple[int, int]:
+    def shared(group: list[Place], block: Counter[str]) -> tuple[int, int, int]:
         same = sum((Counter(p.row for p in group) & block).values())
-        return same, sum(any(follows(row, p, any_name=False) for row in +block) for p in group)
+        moved = sum(any(follows(row, p, any_name=False) for row in +block) for p in group)
+        named = sum(any(follows(row, p, any_name=True, any_file=False) for row in +block) for p in group)
+        return same, moved, named
 
     for group in sorted(found, key=len, reverse=True):
         scores = [shared(group, block) for block in left]
@@ -340,14 +347,16 @@ def compare(root: Path, found: list[list[Place]], listed: list[list[str]]) -> Co
             else:
                 waiting.append(place)
         new = waiting
-        # A row goes to a place of its own name first: a file that moved or a class around it, before a new name.
+        # A row goes to a place of its own name first: a file that moved or a class around it, before a new name. A new
+        # name in a new file is followed only while another place of the block stays as it is.
         for any_name in (False, True):
-            if best is None or (any_name and len(waiting) == len(group)):
+            if best is None:
                 break
+            any_file = not any_name or len(waiting) < len(group)
             unmatched, new = new, list[Place]()
             for place in unmatched:
-                gone = (row for row in (+block).elements() if row not in rows)
-                was = next((row for row in gone if follows(row, place, any_name=any_name)), None)
+                old = (+block).elements()
+                was = next((row for row in old if follows(row, place, any_name=any_name, any_file=any_file)), None)
                 if was is None:
                     new.append(place)
                 else:
@@ -397,12 +406,12 @@ def check(root: Path, *, update: bool = False, seed: bool = False) -> int:
         raise CannotCheckError(f"{LIST} is missing; take it back from the base branch")
     text = "" if seed else file.read_text()
     listed = blocks_of(text)
-    found = copies(root)
+    found, present = copies(root)
     if seed:
         file.write_text(HEADER + "".join("\n" + "".join(f"{p.row}\n" for p in g) for g in found))
         print(f"check_second_copies: wrote {sum(map(len, found))} places of {len(found)} functions to {LIST}")
         return 0
-    result = compare(root, found, listed)
+    result = compare(root, found, present, listed)
     moved = [pair for block in result.moved for pair in block]
     gone = [row for block in result.gone for row in block.elements()]
     if update and (moved or gone):
@@ -432,9 +441,9 @@ def check(root: Path, *, update: bool = False, seed: bool = False) -> int:
 Row = Callable[[str], str]  # a row of the list as the row it is counted as
 
 
-def without_reason(first: str, before: str, after: str, row: Row) -> list[str]:
-    """The rows `after` has and `before` has not, in a block with no `#` line of words. A row of the first list, which
-    had no reasons, comes back as it stood there: the revert of a change that removed a copy brings it."""
+def without_reason(before: str, after: str, row: Row, stood: Callable[[str], int]) -> list[str]:
+    """The rows `after` has and `before` has not, in a block with no `#` line of words, beyond what `stood` counts of
+    the row in an earlier list: the revert of a change that removed a copy brings its rows as they were."""
 
     def read(text: str) -> tuple[Counter[str], Counter[str]]:
         every: Counter[str] = Counter()
@@ -446,9 +455,9 @@ def without_reason(first: str, before: str, after: str, row: Row) -> list[str]:
             bare.update([] if notes else rows)
         return every, bare
 
-    (was, was_bare), (now, now_bare), (_, first_bare) = read(before), read(after), read(first)
-    allowed = was_bare | first_bare
-    return sorted(line for line in now if now[line] > was[line] and now_bare[line] > allowed[line])
+    (was, was_bare), (now, now_bare) = read(before), read(after)
+    added = (line for line in now if now[line] > was[line] and now_bare[line] > was_bare[line])
+    return sorted(line for line in added if now[line] > stood(line))
 
 
 def commits(root: Path, began: str) -> int:
@@ -486,23 +495,19 @@ def commits(root: Path, began: str) -> int:
     # Every path one file has had, the newest first, under each of those paths. A move can land with the note alone,
     # before the start, so this reads from the list's beginning.
     had: dict[str, list[str]] = {}
-    # Where each file of the first list is now: a revert puts back the row of one that did not move, and a new file at
-    # a path one of them left is not that file.
-    first = git("show", f"{began}:{LIST}") or ""
-    now_at = {path: path for path in (r.partition(" ")[0] for r in baseline_history.rows(first))}
+    log_of = ("-c", "core.quotePath=false", "log", "--format=", "--name-status", "-M")
     if git("rev-list", "-1", f"{base}..HEAD", "--", LIST) != "":  # a commit changed the list, or git cannot say
         # A clone cut inside the range has a commit without a parent there, and what lies before that one is not seen.
         if shallow and git("rev-list", "--max-parents=0", f"{began}..HEAD") != "":
             raise lacks(began)
         # Raw paths: git writes one with a letter outside ASCII in quotes otherwise.
-        read = ("-c", "core.quotePath=false", "log", "--reverse", "--topo-order", "--format=", "--name-status", "-M")
+        read = (*log_of, "--reverse", "--topo-order")
         for since, until in ((began, base), (base, "HEAD")):
             left = set(had)
             if (log := git(*read, "--diff-filter=AR", f"{since}..{until}")) is None:
                 raise lacks(began)
             for line in filter(None, log.splitlines()):
                 _, *old, new = line.split("\t")
-                now_at |= {path: new for path, at in now_at.items() if [at] == old}
                 # After the start, a new file changes nothing for a path the list has there, nor for one left since: an
                 # older text of the list means the file that moved. A path left before the start is the new file's.
                 if not old and until == "HEAD" and (new in listed or new not in left):
@@ -524,9 +529,16 @@ def commits(root: Path, began: str) -> int:
         return Counter(row(line) for line in baseline_history.rows(text).elements())
 
     # No list at the start: this branch brings the first one, whose rows are the copies of that day.
+    def stood(line: str) -> int:
+        """How often the newest earlier list that has the row holds it, its file not moved since; else 0."""
+        for sha in [*(git("rev-list", f"{began}..{base}", "--", LIST) or "").split(), began]:
+            if count := baseline_history.rows(git("show", f"{sha}:{LIST}") or "")[line]:
+                renames = (git(*log_of, "--diff-filter=R", f"{sha}..HEAD") or "").splitlines()
+                return 0 if line.partition(" ")[0] in {r.split("\t")[1] for r in renames if r} else count
+        return 0
+
     after = git("show", f"HEAD:{LIST}") or ""
-    first = "\n".join(line for line in first.splitlines() if now_at.get(p := line.partition(" ")[0], p) == p)
-    bare = [] if before is None else without_reason(first, before, after, row)
+    bare = [] if before is None else without_reason(before, after, row, stood)
     failed = [f"{r} has no reason; say in a `#` line of its block in {LIST} why the copy stays" for r in bare]
     failed += baseline_history.problems(root, began, [LIST], rows)
     print("\n".join(failed) if failed else baseline_history.outcome("check_second_copies"))

@@ -1,6 +1,6 @@
 # Functions and components that are the same code in more than one place: `<path> <function>`, one block for each code.
 # This list only shrinks: `uv run python scripts/check_second_copies.py --update` drops the copies that are gone and
-# follows a moved file. A new row needs its reason in a `#` line above it and a maintainer's approving review.
+# follows a moved file or a new name. A new row needs its reason in a `#` line above it and a maintainer's review.
 
 apps/console/src/app/build/agents/describe/_parts/chat-builder.tsx clock
 apps/console/src/components/agents/draft-part-sheet.tsx clock

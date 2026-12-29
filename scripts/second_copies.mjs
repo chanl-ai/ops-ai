@@ -1,7 +1,8 @@
 // The shape of every function in the TypeScript and JavaScript files named on stdin, one path a line, for
 // scripts/check_second_copies.py, which reads Python the same way. Prints one JSON row for each function of the size
 // given as the first argument or more, for a callback written in place the second:
-// [path, line, name, digest, [line, name] of the function around it or null].
+// [path, line, name, digest, [line, name] of the function around it or null]. A smaller one has null for its digest: it
+// is not compared, and its name is still taken in its file.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -160,12 +161,11 @@ function report(path) {
     let inside = around;
     if (isCode(node)) {
       const { size, text } = shapeOf(node);
-      if (size >= (isNamed(node) ? FLOOR : INLINE_FLOOR)) {
-        const line = source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1;
-        const digest = createHash('sha256').update(text).digest('hex').slice(0, 16);
-        inside = [line, nameOf(node)];
-        process.stdout.write(`${JSON.stringify([path, ...inside, digest, around])}\n`);
-      }
+      const place = [source.getLineAndCharacterOfPosition(node.getStart(source)).line + 1, nameOf(node)];
+      const compared = size >= (isNamed(node) ? FLOOR : INLINE_FLOOR);
+      const digest = compared ? createHash('sha256').update(text).digest('hex').slice(0, 16) : null;
+      process.stdout.write(`${JSON.stringify([path, ...place, digest, around])}\n`);
+      if (compared) inside = place;
     }
     ts.forEachChild(node, (child) => look(child, inside));
   };

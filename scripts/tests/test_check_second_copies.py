@@ -195,9 +195,19 @@ def test_code_that_only_looks_alike_is_not_a_copy(tree: Path, capsys: pytest.Cap
         send = f"export async function send{n}({key}: string, team: string, at: Date) {{\n"
         send += f"  const sent = await post(client, {{ {key}, team, at }})\n  return sent.rows.map((r) => r.id)\n}}\n"
         put(tree, f"sdk/typescript/src/{address}.ts", send)
+        # The same call to another address of ours, and of somebody else's.
+        for m, sent in enumerate((f"/v1/{address}", f"https://{address}.example.test/")):
+            call = f'    rows = client.get("{sent}", team=team, limit=5).json()["rows"]\n'
+            put(
+                tree,
+                f"packages/ops_x/src/ops_x/{address}_{m}.py",
+                f"def rows{n}{m}(client, one, seen, team):\n{call}{rest}",
+            )
         # The same call to another address, in quotes and with a value in it, and another statement.
         statement = f"'SELECT id FROM {table}'"  # noqa: S608
-        for m, sent in enumerate((f"'/v1/{address}'", f"`/v1/{address}/${{one}}`", statement)):
+        for m, sent in enumerate(
+            (f"'/v1/{address}'", f"`/v1/{address}/${{one}}`", f"'https://{address}.example.test/'", statement)
+        ):
             call = f"  const found = await client.read({sent}, {{ team, limit: 5 }})\n"
             read = f"export async function read{n}{m}(client: Client, one: string, team: string) {{\n{call}"
             read += "  return found.rows.filter((row) => row.open && row.id !== one)\n}\n"
@@ -228,7 +238,14 @@ SHORT = "on{name}((row) => {{ if (row.open && row.id !== one) kept.push({{ id: r
 LONG = SHORT.replace(
     "{{ if", "{{ if (row.late) late.push({{ id: row.id, at: row.at, by: row.by, team: row.team }}); if"
 )
-WRITTEN = {"nested": NESTED, "short": SHORT, "long": LONG}
+SCRIPT = """
+export function {name}(rows: Row[], one: string) {{
+  return rows.filter((row) => row.open && row.id !== one).map((row) => ({{ id: row.id, at: row.at, by: row.by }}))
+}}
+"""
+SMALL = "export const {name} = () => 1\n"
+TINY = "def {name}(db):\n    return db\n"
+WRITTEN = {"nested": NESTED, "short": SHORT, "long": LONG, "tiny": TINY, "script": SCRIPT, "small": SMALL}
 
 
 def row(place: str) -> str:
@@ -306,7 +323,26 @@ CHANGES = {
         "1 a:f b:g", "a:= m:K.f=x b:g=x", 1,
         "gone a:f, new m:K.f", "1 b:g",
     ),
-    "all renamed": ("1 a:f b:g", "a:k=x b:l=x", 1, "gone a:f, gone b:g, new a:k, new b:l", ""),
+    "all renamed": ("1 a:f b:g", "a:k=x b:l=x", 0, "named a:f a:k, named b:g b:l", "1 a:k b:l"),
+    "all renamed in one file": ("1 a:f a:g", "a:k=x a:l=x", 0, "named a:f a:k, named a:g a:l", "1 a:k a:l"),
+    "all renamed, with a new copy": (
+        "1 a:f b:g", "a:k=x b:l=x c:m=x", 1,
+        "named a:f a:k, named b:g b:l, new c:m", "1 a:k b:l",
+    ),
+    "one renamed, one written elsewhere under a new name": (
+        "1 a:f b:g", "m:k=x b:l=x", 1,
+        "gone a:f, named b:g b:l, new m:k", "1 b:l",
+    ),
+    "edited, with a new copy beside it": ("1 a:f b:g", "a:f=y a:k=x b:g=x", 1, "gone a:f, new a:k", "1 b:g"),
+    "cut short, with a new copy beside it": ("1 a:f b:g", "a:f=tiny a:k=x b:g=x", 1, "gone a:f, new a:k", "1 b:g"),
+    "cut short in a script, with a new copy beside it": (
+        "1 a.ts:A b.ts:B", "a.ts:A=small a.ts:K=script b.ts:B=script", 1,
+        "gone a.ts:A, new a.ts:K", "1 b.ts:B",
+    ),
+    "one class edited, another with a new copy": (
+        "1 a:K.f b:g", "a:K.f=y a:L.f=x b:g=x", 1,
+        "gone a:K.f, new a:L.f", "1 b:g",
+    ),
     "moved and renamed": ("1 a:f b:g", "m:k=x b:g=x", 1, "named a:f m:k", "1 m:k b:g"),
     "third copy": ("1 a:f b:g", "a:f=x b:g=x c:h=x", 1, "new c:h", "1 a:f b:g"),
     "third copy of a listed name": ("1 a:f b:g", "a:f=x a:f=x b:g=x", 1, "new a:f", "1 a:f b:g"),
@@ -459,10 +495,25 @@ def test_a_first_row_put_back_needs_no_new_reason_and_any_other_does(
         assert c.main(["--commits"], repo, began) == 1
         said = capsys.readouterr().out
         assert f"apps/{named}.ts read has no reason" in said and said.count("has no reason") == 1, said
-    # A second row of one that never left the list is not put back either.
-    monkeypatch.setenv("OPS_STANDARDS_BASE", began)
-    commit(repo, "apps/a.ts", "apps/a.ts", "apps/b.ts")
+    # A second row of one that never left the list is not put back either, though the first one has its reason since.
+    monkeypatch.setenv("OPS_STANDARDS_BASE", commit(repo, "apps/a.ts", "apps/b.ts", reason="# Why it stays.\n"))
+    (repo / c.LIST).write_text((repo / c.LIST).read_text() + "\napps/a.ts read\n")
+    git(repo, "commit", "-qam", "again")
     assert c.main(["--commits"], repo, began) == 1 and "a.ts read has no reason" in capsys.readouterr().out
+
+
+def test_a_row_put_back_after_the_list_followed_its_file_needs_no_new_reason(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    put(repo, "apps/a.ts", "one\ntwo\nthree\n")
+    began = commit(repo, "apps/a.ts", "apps/b.ts")
+    move(repo, "a", "m")
+    land(repo, "apps/m.ts", "apps/b.ts")
+    base = land(repo, "apps/c.ts", "apps/d.ts")
+    monkeypatch.setenv("OPS_STANDARDS_BASE", base)
+    monkeypatch.setenv("OPS_STANDARDS_REVIEW", "approved")
+    git(repo, "revert", "--no-edit", "-m", "1", base)
+    assert c.main(["--commits"], repo, began) == 0, capsys.readouterr().out
 
 
 def test_a_history_that_cannot_be_read_is_told_from_one_that_is_not_there(

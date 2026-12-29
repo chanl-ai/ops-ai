@@ -239,7 +239,7 @@ $(foreach s,$(TYPED_SERVICES),$(eval check-paths.typecheck-$(s) = ^services/$(s)
 
 # The same function or component in a second place, under any name (LY7), beyond scripts/second-copies-baseline.txt,
 # which only shrinks. `second-copies` reads files alone, so a shallow checkout is enough for it; TypeScript's parser comes
-# with `pnpm install`. `second-copies-commits` reads the commits that added a row, so it needs the whole history.
+# with `pnpm install`. `second-copies-commits` reads the commits that added a row, so it needs the history since the list began.
 CHECKS += second-copies second-copies-commits
 check-run.second-copies = $(PY) scripts/check_second_copies.py
 check-paths.second-copies = ^(services|packages|apps|sdk|builtin-plugins|scripts|deploy)/.*\.(py|tsx?|jsx?|mjs)$$|^scripts/second-copies-baseline\.txt$$
