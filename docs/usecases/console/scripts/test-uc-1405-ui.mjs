@@ -4,7 +4,7 @@
 // (uiTarget, every name prefixed and cleaned up). The team's publishes go live at once for this script; a team whose
 // publishes wait for a reviewer stops it in the setup.
 import { check, chromium, consoleSignIn, finish, houseCheck, shootBothWidths, uiTarget, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { agentInWorkflow, aiSteps, step } from '../../lib/workflow_editor.mjs';
+import { agentInWorkflow, step, withAiSteps } from '../../lib/workflow_editor.mjs';
 
 const T = uiTarget('builder', { email: 'j.richardson@harborpine.example', password: 'northfield-demo' });
 const AGENT = T.name('Payee checker (uc-1405)', 'label');
@@ -105,15 +105,7 @@ async function body(consoleUrl) {
 
 try {
   await withUiStack(
-    async (consoleUrl) => {
-      const was = await step('0 AI steps are on for the team', () => aiSteps(T, true));
-      if (was === undefined) return;
-      try {
-        await body(consoleUrl);
-      } finally {
-        await aiSteps(T, was);
-      }
-    },
+    (consoleUrl) => step('0 AI steps are on for the run, and afterwards as the team had them', () => withAiSteps(T, () => body(consoleUrl))),
     { platform: true },
   );
 } finally {

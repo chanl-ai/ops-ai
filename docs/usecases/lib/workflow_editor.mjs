@@ -138,19 +138,31 @@ export async function agentInWorkflow({ agents, headers, names, approve }) {
   return { agent, flowPath, saveCopy };
 }
 
-/**
- * Turns AI steps on or off for the acting team of `T` (uiTarget), as its builder may, and returns what the team had. The
- * change refuses the tokens issued before it, so sign people in after this call.
- */
-export async function aiSteps(T, on) {
+/** Whether the acting team of `T` (uiTarget) has AI steps on. */
+async function aiStepsOn(T) {
   const read = await fetch(`${T.platform}/v1/policies/aiSteps`, { headers: await T.headers() });
   if (!read.ok) throw new Error(`reading whether AI steps are on answered ${read.status}`);
   const value = (await read.json()).data?.value;
-  const was = value && typeof value === 'object' ? Boolean(value[T.team]) : Boolean(value);
-  if (was !== on) {
-    const put = await fetch(`${T.platform}/v1/policies/aiSteps`, { method: 'PUT', headers: await T.headers(), body: JSON.stringify({ value: on }) });
-    if (put.status === 403) throw new Error(`this script needs AI steps ${on ? 'on' : 'off'} for the team, and the person it signs in as may not change that`);
-    if (!put.ok) throw new Error(`turning AI steps ${on ? 'on' : 'off'} for the team answered ${put.status}`);
+  return value && typeof value === 'object' ? Boolean(value[T.team]) : Boolean(value);
+}
+
+async function setAiSteps(T, on) {
+  const put = await fetch(`${T.platform}/v1/policies/aiSteps`, { method: 'PUT', headers: await T.headers(), body: JSON.stringify({ value: on }) });
+  if (put.status === 403) throw new Error(`this script needs AI steps ${on ? 'on' : 'off'} for the team, and the person it signs in as may not change that`);
+  if (!put.ok) throw new Error(`turning AI steps ${on ? 'on' : 'off'} for the team answered ${put.status}`);
+}
+
+/**
+ * Runs `body` with AI steps on for the acting team of `T`, as its builder may turn them on, and leaves them as the team
+ * had them. What the team has at the end is read, so a change whose answer was lost is put back too. The change refuses
+ * the tokens issued before it, so sign people in inside `body`.
+ */
+export async function withAiSteps(T, body) {
+  if (await aiStepsOn(T)) return body();
+  try {
+    await setAiSteps(T, true);
+    return await body();
+  } finally {
+    if (await aiStepsOn(T)) await setAiSteps(T, false);
   }
-  return was;
 }
