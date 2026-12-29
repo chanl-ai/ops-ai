@@ -106,7 +106,7 @@ def tests_of(path: str, text: str) -> list[Test]:
         return script_tests(text)
     try:
         return python_tests(text) if PYTHON_TESTS.search(path) else []
-    except (SyntaxError, ValueError, RecursionError):  # what Python cannot read holds no test it can run
+    except (SyntaxError, ValueError, RecursionError):  # a file this cannot walk counts as none, the rest still count
         return []
 
 
