@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,3 +48,23 @@ def test_two_installs_download_into_folders_of_their_own(tmp_path: Path) -> None
     # The made-up download does not match the checksum, so both fail and nothing is left behind.
     assert code != 0 and len({Path(to).parent for to in asked}) == 2, asked
     assert [p.name for p in (case / "cache").rglob("*") if p.name.startswith("download")] == []
+
+
+def test_a_download_with_a_wrong_checksum_is_refused_and_leaves_no_program(tmp_path: Path) -> None:
+    # A local archive that unpacks and runs, so only its checksum stands between it and the cache folder.
+    program = tmp_path / "oasdiff"
+    program.write_text("#!/usr/bin/env bash\necho 'oasdiff version 1.46.0'\n")
+    program.chmod(0o755)
+    archive = tmp_path / "release.tar.gz"
+    with tarfile.open(archive, "w:gz") as packed:
+        packed.add(program, arcname="oasdiff")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "curl").write_text(f'#!/usr/bin/env bash\ncp {archive} "$4"\n')
+    (tools / "curl").chmod(0o755)
+    env = {**os.environ, "OPS_TOOLS_DIR": str(tmp_path / "cache"), "PATH": f"{tools}:{os.environ['PATH']}"}
+
+    out = subprocess.run(["bash", str(INSTALL)], env=env, capture_output=True, text=True, check=False)
+
+    assert out.returncode != 0 and "does not match its pinned checksum" in out.stderr, (out.returncode, out.stderr)
+    assert [p.name for p in (tmp_path / "cache").rglob("oasdiff")] == []
