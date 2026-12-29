@@ -540,11 +540,20 @@ function sectionHits(text) {
 }
 const TYPED_TAGS = ['Input', 'Textarea', 'SidebarInput', 'CommandInput', 'InputGroupInput', 'InputGroupTextarea'];
 // These draw a control of their own, or hold a value nobody types, so a placeholder would never show.
-const NOT_TYPED = /\btype="(?:checkbox|radio|file|hidden|date|time|datetime-local|month|week|color|range)"|\breadOnly(?![\w=])/;
+const NOT_TYPED = /\btype="(?:checkbox|radio|file|hidden|date|time|datetime-local|month|week|color|range)"/;
+/** Whether a tag is always read-only: a bare `readOnly` of its own, not a variable of that name inside a value. */
+function alwaysReadOnly(attrs) {
+  let own = attrs.replace(/"[^"]*"/g, '""');
+  for (let before = ''; before !== own;) {
+    before = own;
+    own = own.replace(/\{[^{}]*\}/g, '');
+  }
+  return /(?<![\w-])readOnly(?![\w=-])/.test(own);
+}
 /** Rule 30: a field without a data-testid, or a typed field without a placeholder. One hit per field. */
 function fieldHits(text) {
   return openings(text, [...TYPED_TAGS, 'SelectTrigger'])
-    .filter((o) => !/\bdata-testid=/.test(o.attrs) || (o.tag !== 'SelectTrigger' && !NOT_TYPED.test(o.attrs) && !/\bplaceholder=/.test(o.attrs)))
+    .filter((o) => !/\bdata-testid=/.test(o.attrs) || (o.tag !== 'SelectTrigger' && !NOT_TYPED.test(o.attrs) && !alwaysReadOnly(o.attrs) && !/\bplaceholder=/.test(o.attrs)))
     .map((o) => ({ index: o.index }));
 }
 /** Rule 28: one save wording, from SaveState. */
@@ -588,6 +597,8 @@ if (process.argv.includes('--self-test')) {
     ['field: a file picker has no placeholder', fieldHits('<Input type="file" data-testid="loan-file" />'), 0],
     ['field: read-only is not typed in', fieldHits('<Input readOnly value={url} data-testid="share-link" />'), 0],
     ['field: read-only at times is typed in', fieldHits('<Input readOnly={locked} data-testid="share-name" />'), 1],
+    ['field: a variable called readOnly', fieldHits('<Input readOnly={readOnly} data-testid="share-name" />'), 1],
+    ['field: a variable called readOnly elsewhere', fieldHits('<Textarea disabled={readOnly} onChange={(e) => { if (!readOnly) set({ v: e.target.value }); }} data-testid="brief-text" />'), 1],
     ['field: every typed tag', fieldHits('<SidebarInput /><CommandInput /><InputGroupInput /><InputGroupTextarea />'), 4],
     ['field: a select needs only the name', fieldHits('<SelectTrigger data-testid="loan-years"><SelectValue /></SelectTrigger>'), 0],
     ['header: raw actions on a record page', headerHits('src/app/build/agents/[id]/page.tsx', '<PageLayout title="a" actions={<Button>Go</Button>}>'), 1],
