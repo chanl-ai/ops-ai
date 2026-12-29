@@ -11,7 +11,7 @@ the API, the data and the sequences behind them. What the service owns, how to r
 
 | # | Step | Where | State |
 |---|---|---|---|
-| 1 | A run calls `POST /v1/calls` with its `runContext.environment`: live runs and chats live, test runs and test chats test; absent is test | agents-service `activities/gateway.py` | built |
+| 1 | A run calls `POST /v1/calls` with its `runContext.environment`: live runs and chats live, test runs and test chats test, and what a chat starts (a helper agent, a workflow) as the chat; absent is test | agents-service `activities/gateway.py` | built |
 | 2 | Registry, schema, OPA, approval token, rate limit, check before sending | `app.py` | built |
 | 3 | The executor asks `Authenticator.prepare` for the module's connection: refused unless the module's address is the connection's system address (scheme, host, port); then the strategy for its auth kind adds headers, query values or a client certificate for the environment | `auth/__init__.py` `STRATEGIES` | built |
 | 4 | A kind that holds a token gets it from `Tokens`: the stored one while fresh, else a refresh or a client-credentials fetch through the egress client, one at a time per token row and with no database lock held | `auth/tokens.py`, `store/connections.py` | built |

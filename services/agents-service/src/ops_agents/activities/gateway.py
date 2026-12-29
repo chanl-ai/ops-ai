@@ -34,8 +34,8 @@ class RunContext:
     act: str | None = None
     # The lease generation of the run making the call; the gateway refuses a write from a superseded owner (E2b).
     generation: int | None = None
-    # The kind of run the call is made in: live runs and chats live, test runs and test chats test. None says
-    # nothing, and the gateway then treats the call as a test run's.
+    # The kind of run the call is made in: live runs and chats live, test runs and test chats test, and what a chat
+    # starts as the chat (api/run_kind.py). None says nothing, and the gateway then treats the call as a test run's.
     environment: str | None = None
     # The engine run making the call, whose starter the call acts for; None outside a run.
     run_id: str | None = None

@@ -22,13 +22,14 @@ from ops_store.isolation import Isolation
 from ops_store.retry import refusal
 
 from ..store.events import EventLog
-from ..store.graphs import TOOLS_ALLOWED, GraphStore, ThreadRow
+from ..store.graphs import TOOLS_ALLOWED, GraphStore, StoredThread, ThreadRow
 from ..store.leases import Heartbeat, Leases
 from ..store.reviews import ReviewStore
 from .agent_input import as_recorded, is_agent_graph, sent_to_agent
 from .deps import Runtime
 from .event_log import designed_type
 from .option_inputs import held_steps
+from .run_kind import kind_of
 from .run_person import running_for
 
 log = get_logger("ops_agents.api.runs")
@@ -63,14 +64,17 @@ def require_graphs(rt: Runtime) -> Leases:
     return rt.leases
 
 
-def config(thread_id: str, generation: int | None = None, run_id: str | None = None) -> Json:
+def config(thread_id: str, generation: int | None = None, run_id: str | None = None, kind: str | None = None) -> Json:
     """`generation` is the run's lease generation; every checkpoint and gateway write of the run carries it (E2b).
-    `run_id` lets each usage row name the run that spent it (E12)."""
+    `run_id` lets each usage row name the run that spent it (E12). `kind`: whether its calls are made as test or as
+    live (run_kind.kind_of), under the key a workflow run's mode has."""
     configurable: Json = {"thread_id": thread_id}
     if generation is not None:
         configurable["lease_generation"] = generation
     if run_id is not None:
         configurable["run_id"] = run_id
+    if kind is not None:
+        configurable["engine_mode"] = kind
     return {
         "configurable": configurable,
         "max_concurrency": MAX_CONCURRENCY,
@@ -281,6 +285,7 @@ async def _execute(
     heartbeat = Heartbeat(leases, thread_id, run_id)
     heartbeat.start()
     generation = await leases.generation_of(thread_id, run_id)
+    environment = await kind_of(store, StoredThread.model_validate(row))
 
     def event(name: str, node: str | None = None, data: Any = None) -> Json:
         e: Json = {"event": name, "runId": run_id, "seq": len(events)}
@@ -309,7 +314,7 @@ async def _execute(
             in_flight: set[str] = set()
             steps = graph.astream(
                 graph_input,
-                config(thread_id, generation, run_id),
+                config(thread_id, generation, run_id, environment),
                 stream_mode=["tasks", "custom", "updates"],
                 # LangGraph's default ("async") saves a step's checkpoint while the next step already runs, so a
                 # refused write from a superseded owner would not stop its next step (and that step's model and

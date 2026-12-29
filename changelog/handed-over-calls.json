@@ -1,0 +1,1 @@
+{"date":"2026-12-28","title":"Each agent of a handed-over chat gets its own results","description":"After a hand-over in one reply, the second agent gets the result of the workflow it asked for, with its own inputs.","tag":"fix"}

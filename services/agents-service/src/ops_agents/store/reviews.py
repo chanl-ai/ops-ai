@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import UTC, datetime
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Final
 
 import sqlalchemy as sa
 from pydantic import Field, JsonValue
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import now_iso
@@ -91,6 +92,7 @@ class DecisionOut(Out):
     run_id: str | None
     resumed_at: str | None
     step_up_ref: str | None
+    team_id: str
 
 
 _d = review_decisions.c
@@ -106,7 +108,12 @@ DECISION_COLUMNS = (
     _d.run_id,
     _d.resumed_at,
     _d.step_up_ref,
+    _d.team_id,
 )
+
+
+# The key of a carried decision's review that names the helper agent's thread it was made on (hitl_facade._carry_up).
+HELPER: Final = "helperThreadId"
 
 
 class ApproverRow(Out):
@@ -116,7 +123,7 @@ class ApproverRow(Out):
 
 
 class ReviewStore(RuntimeStore):
-    # A decision is one insert keyed by its interrupt (a second decision of the same interrupt is refused), and an
+    # A decision is one insert keyed by its interrupt (a second decision of the same interrupt changes nothing), and an
     # approval replaces the approver's row and reads the step's approvers in one transaction.
     requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.CAS, Guarantee.TRANSACTION})
 
@@ -126,13 +133,36 @@ class ReviewStore(RuntimeStore):
         if thread_ids is not None:
             q = q.where(_d.thread_id.in_(thread_ids))
         async with self.tx() as c:
-            return {r.thread_id: r for r in await rows(c, q, DecisionOut)}
+            return {r.thread_id: r for r in await self._as_made(c, await rows(c, q, DecisionOut))}
 
     async def decisions_of(self, thread_id: str) -> dict[str, DecisionOut]:
         """Every decision on the thread, by interrupt id."""
         q = sa.select(*DECISION_COLUMNS).where(_d.thread_id == thread_id, team_visible(review_decisions))
         async with self.tx() as c:
-            return {r.decision_id: r for r in await rows(c, q, DecisionOut)}
+            return {r.decision_id: r for r in await self._as_made(c, await rows(c, q, DecisionOut))}
+
+    async def _as_made(self, c: AsyncConnection, found: list[DecisionOut]) -> list[DecisionOut]:
+        """`found`, a decision carried from a helper agent's thread as it was made there. A row of the short form
+        (`HELPER` and no review of its own) says only that the turn went on: what was decided, why and under which
+        step-up is read from the helper's own decision, the last one made before the row."""
+        short = {str(r.review[HELPER]): r for r in found if HELPER in r.review and "id" not in r.review}
+        if not short:
+            return found
+        q = (
+            sa.select(*DECISION_COLUMNS)
+            .where(_d.thread_id.in_(list(short)), team_visible(review_decisions))
+            .order_by(_d.decided_at)
+        )
+        own = await rows(c, q, DecisionOut)
+        out: list[DecisionOut] = []
+        for r in found:
+            made = [o for o in own if o.thread_id == r.review.get(HELPER) and o.decided_at <= r.decided_at]
+            if "id" in r.review or not made:
+                out.append(r)
+                continue
+            last = made[-1]
+            out.append(r.model_copy(update={k: getattr(last, k) for k in ("decision", "reason", "step_up_ref")}))
+        return out
 
     async def record_decision(
         self,
