@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Folds the changelog fragments (changelog/<topic>.json, one change each, written while work is unreleased so parallel
 // pull requests never touch the same file) into one file per release, changelog/releases/<version>.json:
-//   { "version", "date", "entries": [{ "title", "description", "tag" }] }
+//   { "version", "date", "entries": [{ "title", "description", "tag", "audience"? }] }
+// A release may be folded more than once before its tag: entries its file already holds stay in it.
 //
 //   --release <X.Y.Z> [--date <YYYY-MM-DD>]   every fragment goes into that release's file and the fragments are removed
 //                                             (date defaults to today). With --ref <sha> nothing is written: the plan
@@ -20,12 +21,16 @@ import { fileURLToPath } from 'node:url';
 const ROOT = process.cwd();
 const TAG_RANK = { new: 0, improved: 1, fix: 2 };
 
-/** Fragments as {id, entry} to one release's content: new first, then improved, then fix, each by title. */
-export function releaseFile(version, date, fragments) {
-  const entries = fragments
-    .map(({ entry }) => ({ title: entry.title, description: entry.description, tag: entry.tag, date: entry.date }))
-    .sort((a, b) => TAG_RANK[a.tag] - TAG_RANK[b.tag] || b.date.localeCompare(a.date) || a.title.localeCompare(b.title))
-    .map(({ title, description, tag }) => ({ title, description, tag }));
+/** Fragments as {id, entry} and the entries the release's file already holds (`kept`) to one release's content: new
+ *  first, then improved, then fix. Within a tag the fragments come first, newest day first and by title, then the kept
+ *  entries in the order they had, which carry no date. */
+export function releaseFile(version, date, fragments, kept = []) {
+  const entries = [...fragments]
+    .sort((a, b) => b.entry.date.localeCompare(a.entry.date) || a.entry.title.localeCompare(b.entry.title))
+    .map(({ entry }) => entry)
+    .concat(kept)
+    .sort((a, b) => TAG_RANK[a.tag] - TAG_RANK[b.tag])
+    .map(({ title, description, tag, audience }) => ({ title, description, tag, ...(audience && { audience }) }));
   return { version, date, entries };
 }
 
@@ -61,9 +66,18 @@ function readRef(ref) {
   return names.map((p) => ({ id: p.slice('changelog/'.length, -5), entry: JSON.parse(git('show', `${ref}:${p}`)) }));
 }
 
-function plan(fragments, version, date) {
+const releasePath = (version) => `changelog/releases/${version}.json`;
+
+/** The entries a release's file already holds, in the checkout or at a commit; none when it has no file yet. */
+function keptEntries(version, ref) {
+  const path = releasePath(version);
+  if (ref) return git('ls-tree', '--name-only', ref, path) ? JSON.parse(git('show', `${ref}:${path}`)).entries : [];
+  return existsSync(join(ROOT, path)) ? JSON.parse(readFileSync(join(ROOT, path), 'utf8')).entries : [];
+}
+
+function plan(fragments, version, date, kept = []) {
   if (!fragments.length) return { files: {}, remove: [] };
-  return { files: { [`changelog/releases/${version}.json`]: json(releaseFile(version, date, fragments)) }, remove: fragments.map((f) => `changelog/${f.id}.json`) };
+  return { files: { [releasePath(version)]: json(releaseFile(version, date, fragments, kept)) }, remove: fragments.map((f) => `changelog/${f.id}.json`) };
 }
 
 function apply(root, { files, remove }) {
@@ -89,6 +103,9 @@ function selfTest() {
   ];
   const got = assign([a, b, c, d, e, f], tags);
   const ids = (v) => (got.get(v) ?? []).map((x) => x.id).join('');
+  const early = { title: 'Zebra, folded before', description: 'Does a thing.', tag: 'new' };
+  const kept = [early, { title: 'Also folded before', description: 'Does a thing.', tag: 'new', audience: 'developer' }];
+  const again = JSON.parse(plan([a, b], '1.0.0', '2026-11-19', kept).files['changelog/releases/1.0.0.json']).entries;
   const checks = [
     ['an entry dated on a tag day goes to that tag', ids('1.0.0') === 'ab'],
     ['an entry before the first tag goes to earlier', ids('earlier') === 'c'],
@@ -96,6 +113,11 @@ function selfTest() {
     ['an entry after the newest tag stays a fragment', ![...got.values()].flat().includes(f)],
     ['a release lists new, then improved, then fix', releaseFile('1.0.0', '2026-11-19', [a, b]).entries.map((x) => x.tag).join() === 'new,fix'],
     ['a release drops the fragment dates', !('date' in releaseFile('1.0.0', '2026-11-19', [a]).entries[0])],
+    [
+      'a second fold keeps the entries of the first, after the new ones of their tag',
+      again.map((x) => x.title).join() === 'Brand new,Zebra, folded before,Also folded before,Fixed',
+    ],
+    ['an audience stays on its entry and is absent elsewhere', again[2].audience === 'developer' && !('audience' in again[0])],
     ['no fragments plans nothing', Object.keys(plan([], '1.2.0', '2026-12-01').files).length === 0],
   ];
   for (const [name, ok] of checks) console.log(`${ok ? 'PASS' : 'FAIL'} ${name}`);
@@ -111,7 +133,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`'${version}' is not X.Y.Z`);
     const date = opt('--date') ?? new Date().toISOString().slice(0, 10);
     const ref = opt('--ref');
-    const p = plan(ref ? readRef(ref) : read(ROOT), version, date);
+    const p = plan(ref ? readRef(ref) : read(ROOT), version, date, keptEntries(version, ref));
     if (ref) process.stdout.write(json(p));
     else apply(ROOT, p);
   } else if (args.includes('--history')) {
