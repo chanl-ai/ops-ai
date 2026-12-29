@@ -37,7 +37,7 @@ from ops_tools.store.modules import ModuleStore
 from ops_tools.store.plugin_bindings import PluginBindings
 from ops_tools.store.secrets import SecretStore
 
-from .conftest import CONSOLE_URL, build_app, credentials, response_checker, team_credential
+from .conftest import CONSOLE_URL, build_app, credentials, opa_client, response_checker, team_credential
 from .test_personal_sign_in import JAMES_P, SETTINGS, client, personal_connection, system
 from .test_plugins import AllowAll
 from .test_review_decisions import introspect, jwks, person
@@ -264,17 +264,21 @@ async def desk_rig(engine: AsyncEngine, seed: dict[str, Any], tenant: str) -> As
     loaded = discover(found=[], folders=[str(p) for p in sorted(FOLDER.parent.glob("fields_*"))])
     assert all(item.ok for item in loaded), [item.error for item in loaded]
     host = PluginHost(ModuleStore(engine), PluginBindings(engine), {}, loaded, store)
-    app = build_app(engine, seed, tenant, auth=auth, upstream=upstream, plugins=host)
+    opa = opa_client()
+    app = build_app(engine, seed, tenant, opa=opa, auth=auth, upstream=upstream, plugins=host)
     authenticator = Authenticator(
         store, SecretResolver(SecretStore(engine), vault), tokens, ConnectLinks(store, CONSOLE_URL)
     )
     http = HttpExecutor(upstream, AllowAll(), auth=authenticator)  # type: ignore[arg-type]
     security = person(tenant, "Sam Adeyemi", {"team_security": "admin"})
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app),
-        base_url="http://tools",
-        event_hooks={"response": [response_checker(app)]},
-    ) as c:
+    async with (
+        opa,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://tools",
+            event_hooks={"response": [response_checker(app)]},
+        ) as c,
+    ):
         for h in ("api.multi.test", "login.multi.test"):
             await c.post("/v1/egress/hosts", json={"value": h}, headers=security)
         yield (c, host, store, http), desk

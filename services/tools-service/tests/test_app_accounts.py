@@ -18,6 +18,7 @@ from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
 from ops_plugin_sdk.loader import Loaded
 from ops_service_kit.settings import Settings
 from ops_store import isolation
+from ops_tools.gateway_calls import _before_policy  # pyright: ignore[reportPrivateUsage]
 from ops_tools.modules.seed import load
 from ops_tools.modules.service import ModuleService
 from ops_tools.modules.tool_users import StaticToolUsers
@@ -27,7 +28,7 @@ from ops_tools.store.connections import ConnectionStore
 from ops_tools.store.modules import ModuleStore
 from ops_tools.store.plugin_bindings import PluginBindings, plugin_bindings
 
-from .conftest import build_app, response_checker, team_credential
+from .conftest import build_app, response_checker, service_headers, team_credential
 from .plugin_desk import plugin as desk
 from .test_plugin_credentials import INSTALL
 from .test_plugins import ID
@@ -153,6 +154,39 @@ async def test_a_call_naming_an_account_the_team_does_not_hold_is_refused_not_de
         r = await world.registry.resolve(TOOL, tenant_id=tenant, team_id=TEAM, run="live", account=name)
         assert r is not None and r.module is not None
         assert r.module.get("account_missing") and r.module["connection_id"] is None, (name, r.module)
+
+
+async def test_a_setting_only_the_default_account_holds_does_not_refuse_a_call_naming_another(
+    world: World, tenant: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(desk.manifest.headers, "X-Site", "{instance_url}")
+    first = await connected(world, tenant)
+    second = (await another(world, tenant, "EU org")).json()["data"]["id"]
+    await signed(world, tenant, first, "https://us.my.desk.test/{{site")
+    await signed(world, tenant, second, "https://eu.my.desk.test")
+
+    async def refused(account: str | None = None) -> str | None:
+        r = await world.registry.resolve(TOOL, tenant_id=tenant, team_id=TEAM, run="live", account=account)
+        said = _before_policy(r, {"id": "C-1"})
+        return said[2] if said else None
+
+    assert "a header cannot carry" in (await refused() or "")
+    assert await refused("EU org") is None
+    # Asked without an account, the tool is not refused for the whole team: a step may name the other one.
+    about = await world.client.get(f"/v1/tools/{TOOL}", headers=service_headers(tenant, team=TEAM))
+    assert about.status_code == 200 and about.json()["data"]["unavailable"] is None, about.text
+
+    # A setting no account can change refuses every call, so the tool says so before one is made.
+    monkeypatch.setattr(world.host, "locked", {ID: {"instance_url": "https://all.desk.test/{{site"}})
+    assert "a header cannot carry" in (await refused("EU org") or "")
+    fixed = (await world.client.get(f"/v1/tools/{TOOL}", headers=service_headers(tenant, team=TEAM))).json()["data"]
+    assert fixed["unavailable"] and fixed["unavailable"]["code"] == "PLUGIN_DISABLED", fixed
+    monkeypatch.setattr(world.host, "locked", {})
+    monkeypatch.setitem(desk.manifest.headers, "X-Version", "{api_version}")
+    broken = desk.manifest.settings["api_version"].model_copy(update={"default": "1{{"})
+    monkeypatch.setitem(desk.manifest.settings, "api_version", broken)
+    teams = (await world.client.get(f"/v1/tools/{TOOL}", headers=service_headers(tenant, team=TEAM))).json()["data"]
+    assert teams["unavailable"] and teams["unavailable"]["code"] == "PLUGIN_DISABLED", teams
 
 
 async def test_an_app_the_team_holds_no_account_of_lists_none_rather_than_not_found(world: World, tenant: str) -> None:

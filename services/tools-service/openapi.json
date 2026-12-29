@@ -22596,7 +22596,7 @@
     },
     "/v1/apps/{app_id}/used-by": {
       "get": {
-        "description": "The team's agents and workflows that use the app's tools, each with the tools it uses: what turning the app\noff stops. A team admin's, as turning it off is. No request transaction: the binding is read and its\ntransaction ends before agents-service is asked, so nothing is held while it answers.",
+        "description": "The team's agents and workflows that use the app's tools, each with the tools it uses: what turning the app\noff stops. An agent that names a tool that only loads knowledge is not listed for it: no run is handed one. A\nteam admin's, as turning it off is. No request transaction: the binding is read and its transaction\nends before agents-service is asked, so nothing is held while it answers.",
         "operationId": "apps_users",
         "parameters": [
           {

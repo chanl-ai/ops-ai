@@ -166,9 +166,15 @@ const columns = (onConnect: (s: SystemCard, mode: ConnectMode) => void): ColumnD
         </Avatar>
         <div className="min-w-0">
           <div className="truncate font-medium">{row.original.name}</div>
+          {/* On a phone the category has a line of its own, so the narrow pinned column shows whole what the app does. */}
           <div className="text-xs text-muted-foreground">
-            {toolsWords(row.original)}
-            {row.original.category ? ` · ${row.original.category}` : ''}
+            <span>{toolsWords(row.original)}</span>
+            {row.original.category && (
+              <>
+                <span className="max-sm:hidden"> · </span>
+                <span className="max-sm:block max-sm:truncate">{row.original.category}</span>
+              </>
+            )}
           </div>
         </div>
       </div>

@@ -1,6 +1,7 @@
-"""Who uses an app before a team turns it off (`GET /v1/apps/{app_id}/used-by`), by failure mode: the
-answer names another app's tools or misses one of this app's; it lists people outside the team's agents and
-workflows; a viewer reads it; and a missing agents-service answer reads as "nobody uses it"."""
+"""Who uses an app before a team turns it off (`GET /v1/apps/{app_id}/used-by`), by failure mode: the answer names
+another app's tools or misses one of this app's, or names an agent for a tool no agent is handed; it lists
+people outside the team's agents and workflows; a viewer reads it; and a missing agents-service answer reads as
+"nobody uses it"."""
 
 from __future__ import annotations
 
@@ -27,13 +28,22 @@ async def test_the_apps_users_are_its_tools_agents_and_workflows(world: World, t
             {"kind": "agent", "id": "agt_1", "name": "Records helper"},
             {"kind": "workflow", "id": "wf_1", "name": "Case intake"},
         ],
+        # Only loads knowledge: a workflow's step runs it, and no agent is ever handed it.
+        "desk_list_pages": [
+            {"kind": "agent", "id": "agt_1", "name": "Records helper"},
+            {"kind": "agent", "id": "agt_3", "name": "Page reader"},
+            {"kind": "workflow", "id": "wf_2", "name": "Page check"},
+        ],
         "other_app_tool": [{"kind": "agent", "id": "agt_2", "name": "Not this app"}],
     }
     r = await world.client.get(URL, headers=admin(tenant))
     assert r.status_code == 200, r.text
     assert r.json()["data"] == {
         "agents": [{"id": "agt_1", "name": "Records helper", "tools": ["desk_get_case"]}],
-        "workflows": [{"id": "wf_1", "name": "Case intake", "tools": ["desk_get_case"]}],
+        "workflows": [
+            {"id": "wf_1", "name": "Case intake", "tools": ["desk_get_case"]},
+            {"id": "wf_2", "name": "Page check", "tools": ["desk_list_pages"]},
+        ],
     }
 
 
