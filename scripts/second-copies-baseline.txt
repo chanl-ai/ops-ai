@@ -203,9 +203,6 @@ packages/ops_store/src/ops_store/dialect.py _json_fragment_pg
 packages/ops_store/src/ops_store/dialect.py _json_text_length_other
 packages/ops_store/src/ops_store/dialect.py _array_length_other
 
-packages/ops_store/src/ops_store/dialect.py _has_mssql
-packages/ops_store/src/ops_store/dialect.py _has_other
-
 packages/usecase-bdd/abilities/api_route.ts (unnamed)
 scripts/agents/ui_walk.mjs (unnamed)
 
@@ -253,9 +250,6 @@ services/agents-service/scripts/prove-graphs.py data
 
 services/agents-service/src/ops_agents/api/api_key_copy.py keep_in_step
 services/agents-service/src/ops_agents/api/tool_catalog_copy.py keep_in_step
-
-services/agents-service/src/ops_agents/api/routers/agent_spec.py RouteRecords.skills
-services/agents-service/src/ops_agents/api/routers/agent_spec.py RouteRecords.guardrails
 
 services/agents-service/src/ops_agents/api/routers/templates.py _copy_view
 services/documents-service/src/ops_documents/templates.py _copy_view

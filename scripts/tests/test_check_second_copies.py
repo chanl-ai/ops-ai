@@ -48,14 +48,14 @@ def {0}(node, {1}):
 WINDOW = """
 export function {0}({{ {1}, {2} }}: Props) {{
   const {{ data }} = useAgents({1})
-  return <List rows={{data.map((row) => ({{ {3}: row.id, at: {2} }}))}} label="Agents" />
+  return <List rows={{data.map((row) => ({{ {3}: row.id, at: {2} }}))}} label="Select an agent" />
 }}
 """
 WINDOW_AS_CONSTANT = """
 export const {0} = ({{ {1}, {2} }}: {{ {1}: string; {2}: Date }}) => {{
   const {{ data: found }} = useAgents({1} as string)
   return (
-    <List rows={{found.map((row) => {{ return {{ {3}: row.id, at: {2} }} }})}} label="People" />
+    <List rows={{found.map((row) => {{ return {{ {3}: row.id, at: {2} }} }})}} label="Select a person" />
   )
 }}
 """
@@ -177,6 +177,11 @@ def test_code_that_only_looks_alike_is_not_a_copy(tree: Path, capsys: pytest.Cap
         send = f"export async function send{n}({key}: string, team: string, at: Date) {{\n"
         send += f"  const sent = await post(client, {{ {key}, team, at }})\n  return sent.rows.map((r) => r.id)\n}}\n"
         put(tree, f"sdk/typescript/src/{address}.ts", send)
+    # Two members that each call the free function of their own name.
+    for name in ("delete", "update"):
+        body = f"        done = {name}(self.table).where(self.table.c.id == one, self.table.c.team == team)\n"
+        body += "        return self.run(done.returning(self.table))\n"
+        put(tree, f"packages/ops_x/src/ops_x/{name}.py", f"class Rows:\n    def {name}(self, one, team):\n{body}")
     code, said = run(tree, capsys)
     assert code == 0, said
 
@@ -253,8 +258,8 @@ def test_a_commit_that_adds_a_row_needs_a_review_and_a_moved_file_does_not(
     monkeypatch.delenv("OPS_STANDARDS_BASE", raising=False)
     monkeypatch.setenv("OPS_STANDARDS_REVIEW", "required")
 
-    def commit(*places: str) -> str:
-        (tree / c.LIST).write_text(c.HEADER + "\n" + "".join(f"{p} read\n" for p in places))
+    def commit(*places: str, name: str = "read") -> str:
+        (tree / c.LIST).write_text(c.HEADER + "\n" + "".join(f"{p} {name}\n" for p in places))
         for args in (
             ("add", "scripts", "apps"),
             ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "list"),
@@ -281,7 +286,11 @@ def test_a_commit_that_adds_a_row_needs_a_review_and_a_moved_file_does_not(
     capsys.readouterr()
     assert c.main(["--commits"], tree, began) == 1
     said = capsys.readouterr().out
-    assert "apps/other.ts" in said and "moved" not in said, said
+    assert "apps/other.ts read" in said and "moved" not in said, said
+    # Another copy in a listed file is a new row as well, though the file has as many as before.
+    commit("apps/a.ts", "apps/b.ts", name="write")
+    assert c.main(["--commits"], tree, began) == 1
+    assert "apps/a.ts write" in capsys.readouterr().out
     shallow = tmp_path_factory.mktemp("shallow") / "clone"
     subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{tree}", str(shallow)], check=True)
     assert c.main(["--commits"], shallow, began) == 1

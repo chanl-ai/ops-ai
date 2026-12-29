@@ -21,7 +21,7 @@ const FORM = new Set([
   K.OverrideKeyword, K.EqualsGreaterThanToken,
 ]);
 // An address or a SQL statement says what the code works on, so its text counts; other text does not.
-const ADDRESS_OR_SQL = /^\/\w|^\s*(select|insert into|update|delete from|with)\s/i;
+const ADDRESS_OR_SQL = /^(\/\w|https?:\/\/)|\b(SELECT|INSERT INTO|UPDATE|FROM|JOIN)\s/;
 
 // Calls that hand back the function they are given: what they wrap is the constant's own function.
 const WRAPS = new Set(['memo', 'forwardRef', 'useCallback', 'cache']);
@@ -62,6 +62,8 @@ function nameOf(node) {
   return '(unnamed)';
 }
 
+const isMember = (fn) => ts.isClassLike(fn.parent) || ts.isObjectLiteralExpression(fn.parent);
+
 /** The name a function calls itself by: its declaration's, or that of the constant that holds it. */
 function ownName(fn) {
   const named = fn.name ? fn : outward(fn);
@@ -71,7 +73,8 @@ function ownName(fn) {
 /** The names the function gives itself: its own, arguments, locals, what it takes apart, and functions inside it. */
 function boundIn(fn) {
   const own = ownName(fn);
-  const bound = new Set(own ? [own] : []);
+  // A member calls itself as `this.name`; the bare name is another function's.
+  const bound = new Set(own && !isMember(fn) ? [own] : []);
   const look = (node) => {
     const gives = ts.isVariableDeclaration(node) || ts.isParameter(node) || ts.isBindingElement(node) || isCode(node);
     if (gives && node !== fn && node.name && ts.isIdentifier(node.name)) bound.add(node.name.text);
@@ -115,8 +118,7 @@ function shapeOf(fn) {
     if (ts.isJsxText(node) && node.containsOnlyTriviaWhiteSpaces) return;
     size += 1;
     if (ts.isIdentifier(node)) {
-      // A method that calls itself does it as a member.
-      if (isKey(node) && !(node.text === own && node.parent.expression?.kind === K.ThisKeyword)) out.push(node.text);
+      if (isKey(node)) out.push(node.text === own && node.parent.expression?.kind === K.ThisKeyword ? '$own' : node.text);
       else free(node.text);
     } else if (TEXT.has(node.kind)) {
       out.push(ADDRESS_OR_SQL.test(node.text) ? JSON.stringify(node.text) : `#${node.kind}`);

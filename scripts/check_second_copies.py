@@ -11,10 +11,11 @@ docs/architecture/standards/layers.md.
 
 What is there today is in scripts/second-copies-baseline.txt: a row `<path> <function>` for each place, and the places
 that are the same code in one block. A place that is not listed in its code's block fails. A row whose place is no copy
-any more, whose file moved or whose function has a new name fails until `--update` takes it off or follows it;
-`--update` never adds a row. A copy that has to stay gets its row by hand with the reason in a `#` line above it, and
-`--commits` reads the list's history (scripts/baseline_history.py): a file that has more rows than before, other than
-one git shows as renamed, needs a maintainer's approving review on the pull request.
+any more, or whose file moved, fails until `--update` takes it off or follows the file; it follows a function with a
+new name too, while another place of its block stays as it is. `--update` never adds a row. A copy that has to stay
+gets its row by hand with the reason in a `#` line above it. `--commits` reads the list's history
+(scripts/baseline_history.py): a row added there, a function's new name too, needs a maintainer's approving review on
+the pull request; a file that git shows as renamed does not.
 
   uv run python scripts/check_second_copies.py            # needs `pnpm install`, for TypeScript's parser
   uv run python scripts/check_second_copies.py --update   # drop the rows of copies that are gone, follow the moved
@@ -96,14 +97,15 @@ class Found:
 
 Function = ast.FunctionDef | ast.AsyncFunctionDef
 # An address or a SQL statement says what the code works on, so its text counts; other text does not.
-ADDRESS_OR_SQL = re.compile(r"/\w|\s*(select|insert into|update|delete from|with)\s", re.IGNORECASE)
+ADDRESS_OR_SQL = re.compile(r"^(/\w|https?://)|\b(SELECT|INSERT INTO|UPDATE|FROM|JOIN)\s")
 # Fields that say nothing about what the code does.
 SILENT = {"annotation", "returns", "type_comment", "type_params", "ctx", "kind"}
 
 
-def _bound(fn: Function) -> set[str]:
-    """The names a function gives itself: its own, arguments, what it assigns, and functions and classes inside it."""
-    out = {fn.name}
+def _bound(fn: Function, *, member: bool) -> set[str]:
+    """The names a function gives itself: its own, arguments, what it assigns, and functions and classes inside it. A
+    class's member calls itself as `self.name`; the bare name is another function's."""
+    out = set[str]() if member else {fn.name}
     for node in ast.walk(fn):
         if isinstance(node, ast.arg):
             out.add(node.arg)
@@ -124,9 +126,9 @@ def _is_self(node: ast.AST) -> bool:
     return isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in {"self", "cls"}
 
 
-def _shape(fn: Function) -> tuple[int, str]:
+def _shape(fn: Function, *, member: bool) -> tuple[int, str]:
     """The size of a function's tree and the tree as text, as second_copies.mjs writes one."""
-    order = dict.fromkeys(_bound(fn), "")
+    order = dict.fromkeys(_bound(fn, member=member), "")
     out: list[str] = []
     seen = size = 0
 
@@ -147,7 +149,7 @@ def _shape(fn: Function) -> tuple[int, str]:
             return
         if isinstance(node, ast.Constant):
             known = node.value is None or isinstance(node.value, bool)
-            known = known or (isinstance(node.value, str) and ADDRESS_OR_SQL.match(node.value) is not None)
+            known = known or (isinstance(node.value, str) and ADDRESS_OR_SQL.search(node.value) is not None)
             out.append(f"#{node.value if known else type(node.value).__name__}")
             return
         # A variable with a type hint is the same assignment as one without.
@@ -157,10 +159,11 @@ def _shape(fn: Function) -> tuple[int, str]:
                 continue
             if isinstance(value, str):
                 own = isinstance(node, ast.arg | Function | ast.ClassDef | ast.ExceptHandler)
-                # A method that calls itself does it as a member.
                 own = own or (isinstance(node, ast.alias) and field == "asname")
-                own = own or (value == fn.name and field == "attr" and _is_self(node))
-                out.append(name(value) if own else f".{value}")
+                if value == fn.name and field == "attr" and _is_self(node):
+                    out.append("$own")
+                else:
+                    out.append(name(value) if own else f".{value}")
             elif isinstance(value, ast.AST):
                 walk(value)
             elif isinstance(value, list):
@@ -187,7 +190,7 @@ def _python(root: Path, path: str) -> Iterator[Found]:
             if isinstance(child, Function | ast.ClassDef):
                 label = f"{inside}{child.name}."
             if isinstance(child, Function):
-                size, text = _shape(child)
+                size, text = _shape(child, member=isinstance(node, ast.ClassDef))
                 if size >= FLOOR:
                     held = Place(path, child.lineno, label[:-1])
                     yield Found(held, hashlib.sha256(text.encode()).hexdigest()[:16], around)
@@ -273,7 +276,7 @@ def copies(root: Path) -> list[list[Place]]:
 @dataclass
 class Compared:
     new: list[tuple[list[Place], list[Place]]]  # the unlisted places of one code, and the listed ones
-    moved: list[dict[str, str]]  # for each block of the list: a row, and the row it is now
+    moved: list[list[tuple[str, str]]]  # for each block of the list: a row, and the row it is now
     gone: list[Counter[str]]  # for each block of the list: the rows that are no copy any more
 
 
@@ -299,7 +302,7 @@ def compare(root: Path, found: list[list[Place]], listed: list[list[str]]) -> Co
     """Each code found is held against one block of the list, the one it shares most rows with, so a row allows no
     other code. A block may serve two codes: its places were changed apart."""
     left = [Counter(block) for block in listed]
-    result = Compared([], [{} for _ in listed], left)
+    result = Compared([], [[] for _ in listed], left)
     rows = {p.row for group in found for p in group}
 
     def follows(row: str, place: Place, *, any_name: bool) -> bool:
@@ -333,7 +336,7 @@ def compare(root: Path, found: list[list[Place]], listed: list[list[str]]) -> Co
                 new.append(place)
             else:
                 block[was] -= 1
-                result.moved[best][was] = place.row
+                result.moved[best].append((was, place.row))
         if new:
             result.new.append((new, [p for p in group if p not in new]))
     result.gone = [+block for block in left]
@@ -344,12 +347,16 @@ def rewritten(text: str, result: Compared) -> str:
     """The list without the gone rows and with the moved ones renamed; a block left with no row goes with its note."""
     kept: list[str] = []
     for block, moved, gone in zip(_paragraphs(text), result.moved, result.gone, strict=True):
-        drop, lines = gone.copy(), list[str]()
+        drop, follow, lines = gone.copy(), dict[str, list[str]](), list[str]()
+        for old, now in moved:
+            follow.setdefault(old, []).append(now)
         for line in block:
-            if drop[line] > 0:
+            if follow.get(line):
+                lines.append(follow[line].pop())
+            elif drop[line] > 0:
                 drop[line] -= 1
             else:
-                lines.append(moved.get(line, line))
+                lines.append(line)
         if any(not n.startswith("#") for n in lines) or all(n.startswith("#") for n in block):
             kept.append("\n".join(lines))
     return "\n\n".join(kept) + "\n"
@@ -380,7 +387,7 @@ def check(root: Path, *, update: bool = False, seed: bool = False) -> int:
         print(f"check_second_copies: wrote {sum(map(len, found))} places of {len(found)} functions to {LIST}")
         return 0
     result = compare(root, found, listed)
-    moved = [pair for block in result.moved for pair in block.items()]
+    moved = [pair for block in result.moved for pair in block]
     gone = [row for block in result.gone for row in block.elements()]
     if update and (moved or gone):
         file.write_text(rewritten(text, result))
@@ -427,12 +434,11 @@ def commits(root: Path, began: str) -> int:
                 first[new] = first.get(old, old)
 
     def rows(text: str) -> Counter[str]:
-        """How many rows each file has, under the path it had when the reading starts: a function with a new name in
-        its file is no new copy."""
+        """The list's rows, each file under the path it had when the reading starts."""
         out: Counter[str] = Counter()
         for row in baseline_history.rows(text).elements():
-            path = row.partition(" ")[0]
-            out[first.get(path, path)] += 1
+            path, _, name = row.partition(" ")
+            out[f"{first.get(path, path)} {name}"] += 1
         return out
 
     rises = baseline_history.problems(root, began, [LIST], rows)
