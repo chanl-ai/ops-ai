@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-28",
-  "title": "Permissions pages work during updates",
-  "description": "Permissions pages keep working while services are being updated.",
-  "tag": "fix"
-}

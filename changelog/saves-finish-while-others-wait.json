@@ -1,1 +1,0 @@
-{"date": "2026-12-28", "title": "Saves finish while others wait", "description": "On SQL Server a save finishes while others wait for the same record, and one that waits too long can be tried again.", "tag": "fix"}

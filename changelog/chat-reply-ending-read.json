@@ -1,1 +1,0 @@
-{"date": "2026-12-26", "title": "A cut-off chat reply no longer reads as running", "description": "When a service stops mid-reply, the chat shows that reply as ended and takes your next message. A brief database fault strands no reply.", "tag": "fix"}

@@ -1,1 +1,0 @@
-{"date": "2026-12-27", "title": "Mail servers that only offer port 465 can send replies", "description": "A mailbox whose SMTP port is 465 now sends its replies over TLS from the start. Before, the send hung or failed.", "tag": "fix"}
