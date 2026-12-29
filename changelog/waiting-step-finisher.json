@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-27",
-  "title": "Human Tasks says who finishes a waiting step",
-  "description": "A step waiting for another system or a set time says who finishes it. Answers sent twice count once.",
-  "tag": "improved"
-}

@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-27",
-  "title": "Approvals given at the same moment both count",
-  "description": "When two people approve the same step at the same moment, both approvals count and the step goes on.",
-  "tag": "fix"
-}

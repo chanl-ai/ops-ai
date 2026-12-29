@@ -1,1 +1,0 @@
-{"date": "2026-12-28", "title": "Publish and save stop waiting after five seconds", "description": "If checking whether tools load knowledge takes over five seconds, publishing a workflow or saving an agent now asks you to try again.", "tag": "fix"}

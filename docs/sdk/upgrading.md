@@ -29,6 +29,11 @@ A script that builds `OpsAI()` and counts on `OPS_API_KEY` in the environment, o
 - TypeScript callers that give a client a person's token and an API key: calls now act as the person, as they already do in Python.
 - Local dev stacks whose saved profile holds only an address and a team, with no key or token: `from_login` and `fromLogin` raise `MissingCredential`. Add `"anonymous": true` to that profile in the sign-in file. An anonymous profile works only when every address it reaches is `127.0.0.1`, `localhost` or `::1`.
 - Code that called a route needing no credential (sign-in) through a client built with empty strings: use `OpsAI.anonymous(base_url)` in Python or `OpsAI.anonymous(baseUrl)` in TypeScript. It sends no credential and no team.
+- API callers that search a knowledge base (`POST /v1/knowledge-bases/search` and `POST /v1/knowledge-bases/{id}/query`): leave `settings`, `overrides`, `runtime` and `runAsId` out of the request. They never had an effect; a request that gives one a value is now refused with a 400, `unsupported_field`.
+- People whose assistant searches knowledge through an MCP link: make the link again and choose its knowledge bases. A link made before 2.0.0 names none, so its searches find nothing.
+- Admins of teams where people approve their own requests: tick **Approve own requests** for their role on the Roles page. The upgrade clears it from every role but Admin. It replaces the two-person switch, and saving the old `requesterMayDecide` policy is refused with a 409, `policy_retired`.
+- API callers that read AI Risk projects: accept a null `residual`, which an unrated project has, in `GET /v1/risk/portfolio` and `GET /v1/risk/projects/{id}/hub`.
+- People who hand out tasks in the console: Tasks and Reviews offer **Assign to me** only. To give a task to someone else, send `assignee` through the API.
 
 **Upgrade steps**: [the steps above](#upgrade-a-release).
 
