@@ -164,7 +164,11 @@ def test_many_waiters_on_a_dead_owners_lock_never_hold_it_together(tmp_path: Pat
         waiters = [
             subprocess.Popen(["bash", "-c", waiter], cwd=repo, env=env, stdout=subprocess.PIPE) for _ in range(6)
         ]
-        said = [w.communicate(timeout=30)[0].decode() for w in waiters]
+        try:
+            said = [w.communicate(timeout=30)[0].decode() for w in waiters]
+        finally:
+            for w in waiters:
+                w.kill()
         assert [w.returncode for w in waiters] == [0] * 6, said
         assert not list((repo / ".git").glob("commit.lock*"))
 
