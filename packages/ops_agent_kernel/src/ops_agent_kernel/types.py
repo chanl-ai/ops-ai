@@ -467,7 +467,8 @@ class TurnRequest:
     # The running-skill record the reply before this one returned (TurnResult.run): this turn goes on at its step.
     carried_run: SkillRunState | None = None
     # The agent the conversation was handed to, when this is its turn: it has the run and turn ids of the agent before
-    # it, so its attempts at a workflow's step are named with it. None for the agent the message was sent to.
+    # it, so its calls and its attempts at a workflow's step are named with it. None for the agent the message was sent
+    # to.
     handed_to: str | None = None
     # The conversation's runs as they stand now: those not ended, those that ended since the message before (or
     # since the pause this turn resumes from), and those the carried plan's steps name.

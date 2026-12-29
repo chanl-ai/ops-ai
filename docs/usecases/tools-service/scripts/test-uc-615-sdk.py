@@ -1,11 +1,11 @@
 """uc-615, sdk layer: docs/usecases/tools-service/a-team-admin-sets-its-own.md, story S5 (step 6).
-The api layer's stack; a developer signed in through the Python SDK sets the app credential with the layer in the
-screen's words (K1), which calls the account route. No model call."""
+The api layer's stack; a developer signed in through the Python SDK sets the app credential in the screen's words,
+which call the account route. No model call."""
 
 from __future__ import annotations
 
 from apps_layer import attempt
-from apps_walk import account_path, apps_stack, signed_sdk, target
+from apps_walk import account_path, apps_stack, signed_sdk
 from usecase_harness import check, data, finish
 
 APP = "plugin:test.person"
@@ -29,7 +29,7 @@ with apps_stack(ops_ai_apps={"test.person": "multi-zoom"}) as w:
         and (held.get("settings") or {}).get("clientId") == "multi-app"
         and not held.get("platformApp")
         and secret not in str(saved) + str(made),
-        (target("K1"), {"made": made, "saved": saved, "account": held}),
+        {"made": made, "saved": saved, "account": held},
     )
 
 finish()

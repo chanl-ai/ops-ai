@@ -42,6 +42,7 @@ from ops_service_kit.errors import Conflict, NotFound, Unprocessable
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_store import background, isolation
+from ops_store.retry import try_again
 
 from ..store.background import BackgroundJobs
 from ..store.engine import AsyncEngine, DatabaseUnreachable, EngineTransactions
@@ -165,11 +166,12 @@ def event_key(msg: InboundMessage) -> str:
 
 
 def outage(e: Exception) -> bool:
-    """An error no one message causes: files-service or the database out of reach or refusing this service's own token.
+    """An error no one message causes: files-service or the database out of reach, a database that let another save go
+    first, or files-service refusing this service's own token.
     It holds every message alike, so it is retried for as long as it lasts and never sets a message aside."""
     if isinstance(e, FilesRefused):
         return e.status >= 500 or e.status in (401, 403, 408, 429)
-    return isinstance(e, (httpx.TransportError, OSError, *DatabaseUnreachable))
+    return isinstance(e, (httpx.TransportError, OSError, *DatabaseUnreachable)) or try_again(e)
 
 
 def kept(msg: InboundMessage) -> str:

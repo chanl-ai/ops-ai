@@ -52,7 +52,7 @@ await withUiStack(
       await jp.goto(`${consoleUrl}/tools/${id}?tab=approval`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const link = jp.getByRole('link', { name: 'Open in Human Tasks' });
       const linked = await link.waitFor({ timeout: 60_000 }).then(() => true, () => false);
-      check('the module page links the waiting review to Human Tasks and has no decide form', linked && (await link.getAttribute('href')) === `/work/tasks?review=${rid}` && (await jp.getByTestId('module-review-decision').count()) === 0);
+      check('the module page links the waiting review to Human Tasks and has no decide form', linked && (await link.getAttribute('href')) === `/work/tasks?review=${rid}` && (await jp.getByRole('button', { name: /^(approve|reject)/i }).count()) === 0);
 
       // Maya, an approver on Operations: Human Tasks offers her no approval on Security's review, and Reviews refuses
       // her decision.

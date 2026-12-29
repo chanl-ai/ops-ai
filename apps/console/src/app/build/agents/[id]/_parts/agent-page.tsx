@@ -88,7 +88,6 @@ import {
   useAgentRuns,
   useAgentVersions,
   useDeleteAgent,
-  useLookups,
   useModelAliases,
   useRequestAgentPublish,
   useReview,
@@ -176,7 +175,6 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   const router = useRouter();
   const tools = useGrantableTools();
   const modelAliases = useModelAliases();
-  const { data: lookups } = useLookups();
   const teamName = teamLabel(agent.teamId, useTeamsNamed([agent.teamId]));
   const versions = useAgentVersions(agent.id);
   const runs = useAgentRuns(agent.id);
@@ -307,6 +305,7 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
   };
   const isAdmin = useCanSetDefaultAgent();
   const defaultId = useDefaultAgent().data?.agentId;
+  const mayMakeDefault = isAdmin && agent.availability === 'published' && agent.id !== defaultId;
   const [makeDefaultOpen, setMakeDefaultOpen] = React.useState(false);
   // The agent's own one-step workflow goes with it on delete (agents-service agent_users), so it never blocks one.
   const liveUse = workflowsRunning(agent).filter((u) => u.status === 'live');
@@ -496,13 +495,13 @@ function AgentSettingsPage({ agent }: { agent: Agent }) {
                         {agent.paused ? <Play className="size-4" /> : <Pause className="size-4" />} {agent.paused ? 'Resume agent' : 'Pause agent'}
                       </DropdownMenuItem>
                     )}
-                    {isAdmin && agent.availability === 'published' && agent.id !== defaultId && (
+                    {mayMakeDefault && (
                       <DropdownMenuItem onClick={() => setMakeDefaultOpen(true)} data-testid="agent-make-default">
                         <Star className="size-4" /> Make default
                       </DropdownMenuItem>
                     )}
                     {assist.menuItem}
-                    <DropdownMenuSeparator />
+                    {(pausable || mayMakeDefault || assist.menuItem) && <DropdownMenuSeparator />}
                     <DropdownMenuItem className="flex-col items-start text-destructive-text" disabled={blockers.blocked || agent.canDelete === false} onClick={() => setDeleteOpen(true)}>
                       <span className="flex items-center gap-2">
                         <Trash2 className="size-4" /> Delete agent

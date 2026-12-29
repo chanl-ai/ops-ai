@@ -2,11 +2,11 @@
 
 Status: passing. Id: `uc-396`. Service: `tools-service`. Layers: api, ui.
 
-An MCP server that needs sign-in answers 401 and names its protected resource metadata. `POST /v1/connections/mcp`
-follows it to the authorization server, checks the issuer, registers a public client when the server offers
-registration and no registered client is given, and makes an `oauth2_auth_code` connection with the server as its
-`resource`. After one sign-in, the server's tools are listed with their inputs, and calls go through the one executor
-with the connection's token, refreshed for the same resource after a 401.
+An MCP server that needs sign-in answers 401 and names its protected resource metadata. `POST /v1/apps` with the
+server's address (`serverUrl`) follows it to the authorization server, checks the issuer, registers a public client when
+the server offers registration and no registered client is given, and makes an `oauth2_auth_code` connection with the
+server as its `resource`. After one sign-in, the server's tools are listed with their inputs, and calls go through the
+one executor with the connection's token, refreshed for the same resource after a 401.
 
 ## Stories
 

@@ -603,7 +603,10 @@ class AssistantBuilder:
                 self.ended = True
                 return []
             case "failed":
-                m.error = m.error or str(json_object(data).get("message") or "The reply failed.")
+                d = json_object(data)
+                if not m.error:
+                    m.error_code = cast(str | None, d.get("errorCode"))
+                m.error = m.error or str(d.get("message") or "The reply failed.")
                 self.ended = True
                 return []
             case _:
@@ -708,7 +711,7 @@ async def left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
 async def _helper_steps(rt: Runtime, events: list[EventOut], decisions: dict[str, DecisionOut]) -> dict[str, Json]:
     """Each card that waits, or waited, on a helper agent which stopped more than once, brought up to the step it names:
     the one the helper waits on now, or the one decided last."""
-    from .hitl_facade import asking, drawn_step  # noqa: PLC0415 - hitl_facade draws replies through this module
+    from .hitl_facade import decided_step, drawn_step  # noqa: PLC0415 - hitl_facade draws replies through this module
 
     drawn: dict[str, Json] = {}
     for e in events:
@@ -722,14 +725,8 @@ async def _helper_steps(rt: Runtime, events: list[EventOut], decisions: dict[str
         decision = decisions.get(step)
         if decision is None:
             drawn[step] = await drawn_step(rt, interrupt)
-            continue
-        named = str(decision.review.get("helperApprovalId") or nested.get("interruptId"))
-        if named == str(nested.get("interruptId")):
-            continue
-        earlier = await EventLog(graph_store(rt).engine).for_threads([str(nested.get("threadId"))])
-        for found in (json_object(x.data) for x in earlier if x.type == "waiting_review"):
-            if str(found.get("id")) == named:
-                drawn[step] = asking(interrupt, found)
+        elif named := decision.review.get("helperApprovalId"):
+            drawn[step] = await decided_step(rt, interrupt, str(named))
     return drawn
 
 

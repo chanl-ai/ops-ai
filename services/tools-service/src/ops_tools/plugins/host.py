@@ -38,6 +38,7 @@ from ..connections.records import PackageCheckRow, PluginAccountView, account_fo
 from ..egress import EgressDenied, EgressPolicy, for_tenant
 from ..environments import LIVE
 from ..modules.seed import blank
+from ..own_task import in_own_task
 from ..store.connections import PERSON_ORIGIN, Account, ConnectionStore, name_key, plugin_app, plugin_of
 from ..store.modules import (
     AccountChoice,
@@ -686,14 +687,20 @@ class PluginHost:
         return any(n in filled and held.get(n) in (None, "") for n in PLACE.findall(plugin.manifest.endpoint))
 
     async def ensure(self, tenant_id: str, at: datetime) -> None:
-        """Writes each loaded plugin's module for the tenant once per process; a second process finds it written."""
+        """Writes each loaded plugin's module for the tenant once per process, committed when this returns; a second
+        process finds it written. It clears the app card stamp of the caller's teams and may write their bindings, so a
+        request calls it before it writes a module, an account, a binding or a secret of its own."""
         if tenant_id in self._written:
             return
-        for plugin in self.plugins.values():
-            await self.store.insert_if_missing(module_of(plugin, tenant_id=tenant_id, at=at))
-            if self.versions:
-                await self._stamp(tenant_id, plugin)
-                await self._follow(tenant_id, plugin)
+
+        async def save() -> None:
+            for plugin in self.plugins.values():
+                await self.store.insert_if_missing(module_of(plugin, tenant_id=tenant_id, at=at))
+                if self.versions:
+                    await self._stamp(tenant_id, plugin)
+                    await self._follow(tenant_id, plugin)
+
+        await in_own_task(save)
         self._written.add(tenant_id)
 
     async def take_installed(self, tenant_id: str, team_id: str, plugin: Plugin) -> bool:
@@ -764,11 +771,15 @@ class PluginHost:
         own = per_account(m)
         merged: Json = {k: s.default for k, s in m.settings.items() if s.default is not None}
         merged |= {k: v for k, v in team_settings.items() if k in m.settings and k not in own}
-        # The account's own, and the registration's its app credential holds (own_and_registration).
-        mine = own | set(m.config_settings)
-        merged |= {k: v for k, v in (own_values or {}).items() if k in mine}
+        merged |= {k: v for k, v in (own_values or {}).items() if k in self.account_keeps(plugin)}
         merged |= self.locked_settings(m.id)
         return merged
+
+    def account_keeps(self, plugin: Plugin) -> set[str]:
+        """The settings another account may hold another value of: the account's own and the registration's its app
+        credential holds (own_and_registration), less those the install fixes for every team."""
+        m = plugin.manifest
+        return (per_account(m) | set(m.config_settings)) - set(self.locked_settings(m.id))
 
     async def account_settings(self, tenant_id: str, connection_id: str) -> PluginAccountView:
         """The plugin's settings on an app's account, merged as a call there reads them, as a person may read them
@@ -1156,21 +1167,28 @@ class PluginHost:
                 return {**module, "package_missing": why, "connection_id": None, "egress_hosts": []}
         own = own_and_registration(conn)
         settings = self.settings(signs, dict(signs_b.settings) if signs_b else {}, own)
+        by_account = self.account_keeps(signs)
         if signs is not plugin:
-            settings |= self.settings(plugin, dict(b.settings) if b else {})
+            packaged = self.settings(plugin, dict(b.settings) if b else {})
+            settings |= packaged
+            by_account -= set(packaged)
         endpoint = render(plugin.manifest.endpoint, settings)
         hosts = hosts_of(plugin.manifest, settings)
         tools = cast(dict[str, Tool], team.get("plugin_tools") or {t.name: t for t in plugin.manifest.tools})
         named = header_settings(team.get("plugin_headers", plugin.manifest.headers), tools.values())
         unsendable = sorted(n for n in named if UNSENDABLE.search(str(settings.get(n) or "")))
         if unsendable:
-            return {
-                **module,
-                "plugin_off": f"{plugin.manifest.title}'s setting {', '.join(unsendable)} holds {{{{ or a line break, "
-                "which a header cannot carry; a team admin changes it.",
-                "connection_id": None,
-                "egress_hosts": [],
-            }
+            why = (
+                f"{plugin.manifest.title}'s setting {', '.join(unsendable)} holds {{{{ or a line break, which a header "
+                "cannot carry; a team admin changes it."
+            )
+            stopped: Module = {**module, "connection_id": None, "egress_hosts": []}
+            if by_account.issuperset(unsendable):
+                # This account's own setting: a call naming another account may run.
+                stopped["header_unsendable"] = why
+            else:
+                stopped["plugin_off"] = why
+            return stopped
         if endpoint is None:
             # No instance yet is not the plugin being off. On an app each person signs in to, the team
             # account is not required first: this person signs in to the account.
@@ -1285,7 +1303,8 @@ class PluginHost:
         call's settings, and a form tool's form. Unchanged for a plugin that is off for the call or not loaded."""
         plugin = self.by_module(module)
         tools = cast(dict[str, Tool] | None, module.get("plugin_tools"))
-        if plugin is None or (module.get("plugin_off") and tools is None):
+        refused = module.get("plugin_off") or module.get("header_unsendable")
+        if plugin is None or (refused and tools is None):
             return op
         m = plugin.manifest
         name = str(op["name"]).removeprefix(f"{m.short}_")

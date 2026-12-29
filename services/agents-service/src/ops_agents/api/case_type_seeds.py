@@ -16,6 +16,7 @@ from ..store.case_types import CaseTypeStore
 from ..store.engine import AsyncEngine
 from ..store.tenancy import current_tenant
 from .deps import Runtime
+from .tenant_tasks import in_own_task
 
 SEED_FILE = Path(__file__).resolve().parents[3] / "seed" / "case_types.json"
 # Teams whose seeds this process has checked, per database and tenant; a restart checks again, which inserts nothing
@@ -36,7 +37,8 @@ async def seeded_case_types(db: AsyncEngine, team: str | None = None) -> CaseTyp
     store = CaseTypeStore(db, team)
     key = (id(db), current_tenant(), team or acting_team())
     if key not in _seeded:
-        await store.ensure_seeds(seeds())
+        # In a task of its own, so in a transaction of its own (task_type_seeds.py).
+        await in_own_task(lambda: store.ensure_seeds(seeds()))
         _seeded.add(key)
     return store
 

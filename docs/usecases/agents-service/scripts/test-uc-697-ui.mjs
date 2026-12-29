@@ -185,7 +185,7 @@ try {
             check(`2 at ${width} Maya changes the chat to EU org and her query runs in the EU org`, JSON.stringify(hosts) === JSON.stringify(['kestrel-eu.my.salesforce.test']), { hosts, thread });
           }, page);
           await step(`3 at ${width} the chat's connectors answer names EU org for Salesforce`, async () => {
-            const got = await call(agents, 'GET', `/chat/threads/${thread}/connectors`, maya);
+            const got = await call(agents, 'GET', `/v1/threads/${thread}/connectors`, maya);
             const row = (got.data?.connectors ?? []).find((c) => c.appId === APP) ?? {};
             check(`3 at ${width} the chat's connectors answer names EU org for Salesforce`, Boolean(thread) && row.account === 'EU org', { status: got.status, account: row.account, text: got.text });
           }, page);

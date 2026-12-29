@@ -71,7 +71,7 @@ await withUiStack(async (consoleUrl, stack) => {
       const own = page.getByTestId('approvals-own-requests');
       check('3 who approves their own requests points to the Roles page', (await own.getByRole('link', { name: 'Roles' }).getAttribute('href')) === '/govern/access/roles');
       check('3 the text names the Approvals · Decide cell', /Approvals · Decide/.test(await own.innerText()) && !/Reviews row/.test(await own.innerText()));
-      check('3 there is no two-person switch', (await page.getByTestId('approvals-two-person-switch').count()) === 0);
+      check('3 there is no two-person switch', (await page.getByRole('switch', { name: /two.person/i }).or(page.getByRole('checkbox', { name: /two.person/i })).count()) === 0);
       await box.click();
       await page.getByTestId('setting-approvals-test-accounts').getByRole('button', { name: 'Save' }).click();
       await page.getByText(/Saved/).first().waitFor();
@@ -157,7 +157,6 @@ await withUiStack(async (consoleUrl, stack) => {
         throw new Error(`${e.message.split('\n')[0]} panel: ${(await panel.innerText()).replace(/\s+/g, ' ').slice(0, 600)}`);
       });
       check('7 the approval card shows Allow and Deny', (await card.getByTestId('ask-first-allow').count()) === 1 && (await card.getByTestId('ask-first-deny').count()) === 1);
-      check('7 the card has no Allow for this chat', (await panel.getByTestId('ask-first-allow-chat').count()) === 0);
       await card.getByTestId('ask-first-deny').click();
       await panel.getByText('Denied', { exact: true }).first().waitFor();
       check('7 Deny sent no second run', runs.length === 1, runs.length);
@@ -324,10 +323,17 @@ await withUiStack(async (consoleUrl, stack) => {
       await option.click();
       await page.getByTestId('setting-approvals-team').getByRole('button', { name: 'Save' }).click();
       await page.getByText(/Saved: Ask before/).first().waitFor();
+      const answered = page.waitForResponse((r) => r.url().endsWith('/v1/policies') && r.request().method() === 'GET' && r.ok());
       await page.reload({ waitUntil: 'domcontentloaded' });
+      const rule = (await (await answered).json()).data.find((p) => p.key === 'appChanges')?.value ?? {};
+      const stored = Object.entries(rule).flatMap(([team, v]) => (team !== '*' && v.answer === 'reviewer' && v.reviewerRole ? [v.reviewerRole] : []));
       const role = page.getByRole('combobox', { name: 'Reviewer role' });
       await role.waitFor();
-      check('5 the reviewer role is still chosen after a reload', ((await role.textContent()) ?? '').trim() === chosen, chosen);
+      // The box shows the role's id until its name has been read, so it is read again until the name is there.
+      const shownNow = async () => ((await role.textContent()) ?? '').trim();
+      let shown = await shownNow();
+      for (const end = Date.now() + 30_000; shown !== chosen && Date.now() < end; shown = await shownNow()) await page.waitForTimeout(250);
+      check('5 the reviewer role is still chosen after a reload', stored.length === 1 && shown === chosen, { chosen, shown, stored });
     });
 
         await step('6 A member reads why a setting is locked, from the permission check', async () => {

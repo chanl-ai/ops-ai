@@ -2,7 +2,8 @@
 settings no agent has; Salesforce's article tools, which an agent can call, are kept from it; the app's page and card
 count loading tools as tools to add; a sync, a preview, a picker or a watched folder is refused a loading tool its team
 took out of the app; an agent's, a workflow's or a person's call of it is let through; and the refusal of a workflow's
-call names a place that does not put the tool back, or the tool's own reply hides that a call is refused."""
+call names a place that does not put the tool back, or the tool's own reply hides that a call is refused: the tool is
+hidden, its app is not published, or it drifted from what was reviewed."""
 
 from __future__ import annotations
 
@@ -24,14 +25,14 @@ from ops_plugin_sdk.loader import Loaded
 from ops_service_kit.ids import new_id
 from ops_service_kit.settings import Settings
 from ops_tools.modules.seed import load
-from ops_tools.plugins.host import PluginHost
+from ops_tools.plugins.host import PluginHost, module_id_of
 from ops_tools.registry import ToolRegistry
 from ops_tools.store.connections import ConnectionStore
 from ops_tools.store.egress import EgressStore
 from ops_tools.store.modules import ModuleStore
 from ops_tools.store.plugin_bindings import PluginBindings
 
-from .conftest import build_app, opa_client
+from .conftest import build_app, opa_client, service_headers
 from .test_acting_for import acting
 from .test_app_accounts import admin
 from .test_personal_sign_in import TEAM
@@ -206,3 +207,27 @@ async def test_the_refusal_of_a_loading_tool_taken_out_names_the_command_that_pu
     assert await refused() is None
     await turned(False)
     assert "APP_OFF_FOR_TEAM" in (await refused() or "")
+
+
+@pytest.mark.parametrize("why", ["operation_hidden", "module_not_published", "module_drifted"])
+async def test_a_tool_whose_every_call_is_refused_says_so_before_it_is_called(
+    client: httpx.AsyncClient, host: PluginHost, tenant: str, why: str
+) -> None:
+    on = await client.put(
+        f"/v1/apps/plugin:{WEB}/team", json={"enabled": True, "sandbox": False}, headers=admin(tenant)
+    )
+    assert on.status_code == 200, on.text
+    row = await host.store.get(tenant, module_id_of(PLUGINS["web"].manifest))
+    assert row is not None
+    shown = [{**o, "enabled": o["name"] != "web_get_page"} for o in row["operations"]]
+    changed: Any = {
+        "operation_hidden": {"operations": shown},
+        "module_not_published": {"status": "draft"},
+        "module_drifted": {"drift": True},
+    }[why]
+    await host.store.put({**row, **changed}, expected_revision=row["revision"])  # pyright: ignore[reportArgumentType]
+    service = service_headers(tenant, team=TEAM)
+    about = await client.get("/v1/tools/web_get_page", headers=service)
+    assert about.status_code == 200, about.text
+    refused: Any = about.json()["data"]["unavailable"]
+    assert refused is not None and refused["code"] == why, refused
