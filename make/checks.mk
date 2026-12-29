@@ -132,7 +132,7 @@ check-paths.usecase-runner = ^packages/usecase-runner/|^docs/usecases/lib/
 check-run.api-changelog = $(PY) sdk/changelog_from_api_changes.py $(if $(CHECKS_WRITE),,--check)
 check-paths.api-changelog = ^docs/architecture/migration/api-changes\.md$$|^docs/sdk/changelog-next-major\.md$$|^sdk/changelog_from_api_changes\.py$$
 check-run.api-changes-gap = $(PY) sdk/api_changes_gap.py
-# What a route took or answered in the newest release it still does, or config/api-breaks.txt says why not (AP5).
+# What a route took or answered in the newest release of the branch's own line it still does, or config/api-breaks.txt says why not (AP5).
 check-run.api-breaks = $(PY) scripts/api_break.py
 check-paths.api-breaks = ^services/[^/]+/openapi\.json$$|^deploy/release/version$$|^config/api-breaks\.txt$$|^scripts/(api_break\.py|install-oasdiff\.sh)$$
 check-paths.api-changes-gap = ^services/[^/]+/openapi\.json$$|^docs/architecture/migration/api-changes\.md$$|^sdk/api_changes_gap\.py$$

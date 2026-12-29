@@ -164,12 +164,17 @@ def test_a_break_passes_only_with_its_line_naming_the_release_and_a_reason() -> 
         f"`{found[0]} | v1.3.0 | <reason>` to config/api-breaks.txt"
     ]
     assert api_break.problems(found, f"{found[0]} | v1.3.0 | the route had no callers", "v1.3.0") == []
-    for later in ("v1.4.0", "next"):
+    table = (
+        ("v1.4.0", "which is newer than the compared v1.3.0: {what}. Fetch the release tags: `git fetch --tags`"),
+        (
+            "next",
+            "which excuses nothing against v1.3.0: {what}. If the break is still meant, change the release on "
+            "its line to v1.3.0",
+        ),
+    )
+    for later, says in table:
         said = api_break.problems(found, f"{found[0]} | {later} | the route had no callers", "v1.3.0")
-        assert said == [
-            f"listed against {later}, which excuses nothing against v1.3.0: {found[0]}. If the break is still "
-            "meant, change the release on its line to v1.3.0"
-        ]
+        assert said == [f"listed against {later}, " + says.format(what=found[0])]
     for line in (found[0], f"{found[0]} | v1.3.0 |", f"{found[0]} |  | gone"):
         assert any("release and a reason" in p for p in api_break.problems(found, line, "v1.3.0")), line
 
@@ -250,7 +255,9 @@ def test_an_older_line_excuses_through_the_hotfixes_of_its_release_and_no_furthe
     assert api_break.problems([], line, "v1.3.0") != []
 
 
-def test_a_branch_of_an_older_line_is_compared_with_that_lines_release(tmp_path: Path) -> None:
+def test_a_branch_of_an_older_line_is_compared_with_that_lines_release(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     """A 1.3 hotfix after 2.0.0 is out: everything new in 2.0 would read as removed."""
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "commit", "-q", "--allow-empty", "-m", "one")
@@ -259,10 +266,12 @@ def test_a_branch_of_an_older_line_is_compared_with_that_lines_release(tmp_path:
     version = tmp_path / "deploy/release/version"
     version.parent.mkdir(parents=True)
 
-    for says, compared in (("1.3.2", "v1.3.1"), ("2.0.0", "v2.0.1"), ("2.1.0", "v2.0.1"), ("1.2.0", None)):
+    skipped = "api-breaks: v2.0.1 is newer than this branch's line and is not compared\n"
+    table = (("1.3.2", "v1.3.1", skipped), ("2.0.0", "v2.0.1", ""), ("2.1.0", "v2.0.1", ""), ("1.2.0", None, ""))
+    for says, compared, said in table:
         version.write_text(f"{says}\n")
         if compared:
-            assert api_break.release_tag(tmp_path) == compared, says
+            assert (api_break.release_tag(tmp_path), capsys.readouterr().out) == (compared, said), says
         else:
             with pytest.raises(SystemExit) as none:
                 api_break.release_tag(tmp_path)
@@ -315,18 +324,42 @@ def test_a_changed_shape_breaks(before: Doc, after: Doc) -> None:
 
 
 @pytest.mark.parametrize(
-    "empty", ["", "{}", '{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "paths": {}}']
+    ("empty", "says"),
+    [
+        ("", "Expecting value"),
+        ("{}", "GET /others"),
+        ('{"openapi": "3.1.0", "info": {"title": "t", "version": "1"}, "paths": {}}', "GET /others"),
+    ],
 )
-def test_a_document_that_is_empty_does_not_pass(tmp_path: Path, empty: str) -> None:
+def test_a_document_that_is_empty_does_not_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], empty: str, says: str
+) -> None:
     _git(tmp_path, "init", "-q")
     _tree(tmp_path, {"thing-service": _document()})
     _git(tmp_path, "add", "-A")
     _git(tmp_path, "commit", "-q", "-m", "release")
     _git(tmp_path, "tag", "v1.0.0")
+    # Without this a run that cannot compare at all would count as the failure.
+    assert api_break.main(tmp_path) == 0
     (tmp_path / "services/thing-service/openapi.json").write_text(empty)
+    capsys.readouterr()
 
     try:
         code = api_break.main(tmp_path)
+        said = capsys.readouterr().out
     except (SystemExit, ValueError) as stopped:
-        code = stopped
-    assert code != 0
+        code, said = 1, str(stopped)
+    assert code != 0 and says in said, said
+
+
+def test_a_program_that_cannot_run_names_the_installer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPS_TOOLS_DIR", str(tmp_path))
+    where = subprocess.run(["bash", str(api_break.INSTALL), "--where"], capture_output=True, text=True, check=True)
+    program = Path(where.stdout.strip())
+    program.parent.mkdir(parents=True)
+    program.write_bytes(b"\0 not a program")
+    program.chmod(0o755)
+
+    with pytest.raises(SystemExit) as stopped:
+        api_break.compare("thing-service", _document(), _document())
+    assert "bash scripts/install-oasdiff.sh" in str(stopped.value)

@@ -86,6 +86,8 @@ def release_tag(repo: Path) -> str:
     ours = [(number, tag) for number, tag in found if not line or number[:2] <= line]
     if not ours:
         raise SystemExit(f"api-breaks: no release tag up to {'.'.join(map(str, line))}, the line {VERSION_FILE} names")
+    if max(found) != max(ours):
+        print(f"api-breaks: {max(found)[1]} is newer than this branch's line and is not compared")
     return max(ours)[1]
 
 
@@ -131,7 +133,10 @@ def _program() -> str:
         raise SystemExit(f"api-breaks: {asked.stderr.strip()}")
     where = asked.stdout.strip()
     if pinned and Path(where).is_file():
-        said = subprocess.run([where, "--version"], capture_output=True, text=True, check=False).stdout
+        try:
+            said = subprocess.run([where, "--version"], capture_output=True, text=True, check=False).stdout
+        except OSError:  # half written, or built for another machine
+            said = ""
         if said.split()[-1:] == [pinned.group(1)]:
             return where
     raise SystemExit("api-breaks: the pinned oasdiff is not installed; run `bash scripts/install-oasdiff.sh`")
@@ -213,12 +218,18 @@ def problems(found: list[str], listed: str, release: str) -> list[str]:
     ]
     older = set(spent(listed, release))
     out += [f"no longer a break, delete the line: {what}" for what in lines if what not in found and what not in older]
-    out += [
-        f"listed against {against}, which excuses nothing against {release}: {what}. If the break is still "
-        f"meant, change the release on its line to {release}"
-        for what, against in lines.items()
-        if what in found and not _excuses(against, release)
-    ]
+    for what, against in lines.items():
+        if what not in found or _excuses(against, release):
+            continue
+        if _number(against) > _number(release):
+            # A copy with only old tags compares with an old release: the line is right and the tags are missing.
+            why = f"which is newer than the compared {release}: {what}. Fetch the release tags: `git fetch --tags`"
+        else:
+            why = (
+                f"which excuses nothing against {release}: {what}. If the break is still meant, change the release "
+                f"on its line to {release}"
+            )
+        out.append(f"listed against {against}, {why}")
     return out
 
 
