@@ -823,7 +823,8 @@ def create_public_app(
     async def reinvite_members(_: Tx, body: ReinviteIn, actor: Annotated[Actor, Depends(acting_as_person)]) -> Any:  # pyright: ignore[reportUnusedFunction]
         """A link invite for each member who `needsInvite`, every such member of the team when `ids` is omitted,
         mailed to the member's own address and never returned; the member stays active, others are skipped
-        `not_affected`, admins `links_own_session`. Signing in through the provider from it links them, once."""
+        `not_affected`, admins `links_own_session`, an address outside the workspace's allowed domains
+        `domain_not_allowed`. Signing in through the provider from it links them, once."""
         return ok(await people.reinvite(actor, body.ids))
 
     @app.post(

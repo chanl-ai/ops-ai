@@ -28237,7 +28237,7 @@
     },
     "/v1/settings/members/reinvite": {
       "post": {
-        "description": "A link invite for each member who `needsInvite`, every such member of the team when `ids` is omitted,\nmailed to the member's own address and never returned; the member stays active, others are skipped\n`not_affected`, admins `links_own_session`. Signing in through the provider from it links them, once.",
+        "description": "A link invite for each member who `needsInvite`, every such member of the team when `ids` is omitted,\nmailed to the member's own address and never returned; the member stays active, others are skipped\n`not_affected`, admins `links_own_session`, an address outside the workspace's allowed domains\n`domain_not_allowed`. Signing in through the provider from it links them, once.",
         "operationId": "members_reinvite",
         "parameters": [
           {

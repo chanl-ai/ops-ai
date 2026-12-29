@@ -45,7 +45,7 @@ from .lookups import (
     Lookup,
     lookup,
 )
-from .members import Actor, accept_invite_on, end_membership, use_link_invite_on
+from .members import Actor, accept_invite_on, domain_allowed, end_membership, use_link_invite_on
 from .roles import holds_admin, mirror_membership
 from .tables import (
     members,
@@ -1281,9 +1281,8 @@ async def _invite(c: AsyncConnection, invite_hash: str, email: str, at: str) -> 
     ).first()
     if found is None or str(found[3]).lower() != email:
         return None
-    domains: list[Any] = list(found[5] or [])
-    allowed = {str(d).lower() for d in domains}
-    if allowed and email.rpartition("@")[2] not in allowed:
+    allowed: list[str] = found[5] or []
+    if not domain_allowed(email, allowed):
         return None
     return PendingInvite(str(found[0]), str(found[1]), str(found[2]), str(found[4]) if found[4] else None, invite_hash)
 
