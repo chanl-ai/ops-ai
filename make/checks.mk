@@ -280,7 +280,7 @@ check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 check-run.docs-impact = $(PY) scripts/check_docs_impact.py
 check-paths.docs-impact = ^packages/ops_access/src/ops_access/policies\.py$$|^scripts/check_docs_impact\.py$$
 # A command of `opsai` that sends a request itself instead of calling the client (UI7), beyond
-# sdk/python/cli-calls-baseline.txt, which only shrinks. It reads files only, so any copy will do.
+# sdk/python/cli-calls-baseline.txt, which only shrinks. The first reads files only, so any copy will do; the second reads the list's history.
 CHECKS += cli-calls cli-calls-commits
 CHECKS_HISTORY += cli-calls-commits
 check-run.cli-calls = $(PY) scripts/check_cli_calls.py
