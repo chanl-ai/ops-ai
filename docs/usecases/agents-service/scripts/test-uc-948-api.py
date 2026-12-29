@@ -1,7 +1,7 @@
-"""uc-948, api layer: docs/usecases/agents-service/agent-page-in-one-editor.md, steps 1 to 4. A builder saves an agent's
+"""uc-948, api layer: docs/usecases/agents-service/agent-page-in-one-editor.md, steps 1 to 4 and 23. A builder saves an agent's
 brief with every field, reads the prompt it makes (Never last), asks for a publish that waits for a reviewer, takes it
 back, sends it again and saves meanwhile without the waiting version changing, and is told in one blocker shape what a
-mentioned workflow lacks. A publish waits for a review."""
+mentioned workflow lacks. Once the publish is approved the builder discards the next draft. A publish waits for a review."""
 
 from __future__ import annotations
 
@@ -74,6 +74,26 @@ with scratch() as run, client("agents", "builder", run) as api:
         "4 a mentioned workflow the team lacks blocks the publish, in the one blocker shape",
         got["canRequest"] is False and blockers and {"code", "message"} <= set(blockers[0]),
         got,
+    )
+
+    # The second request is approved, so the agent has a live version to go back to.
+    with client("agents", "approver", run) as reviewer:
+        approved = made(reviewer.post(f"/v1/publish-requests/{data(again)['id']}/decision", json={"decision": "approved"}))
+    live = after_view["version"]
+    made(save_agent(api, aid, {"brief": {**BRIEF, "goal": "A goal nobody keeps."}}))
+    draft = made(api.get(f"/v1/agents/{aid}"))
+    dropped = api.delete(f"/v1/agents/{aid}/draft")
+    now = made(api.get(f"/v1/agents/{aid}"))
+    listed = [v["version"] for v in made(api.get(f"/v1/agents/{aid}/versions"))]
+    check(
+        "23 a discarded draft leaves the agent at its live version, with nothing newer in its versions",
+        approved["status"] == "approved"
+        and draft["version"] == live + 1
+        and dropped.status_code == 200
+        and now["version"] == live
+        and (now.get("brief") or {}).get("goal") == "A different goal."
+        and max(listed) == live,
+        (approved["status"], live, draft["version"], dropped.status_code, dropped.text[:200], now.get("version"), listed),
     )
 
 finish()

@@ -36,10 +36,29 @@ def _owned(prefix: str, items: list[dict[str, Any]], key: str) -> list[dict[str,
     return [r for r in items if str(r.get(key) or "").startswith(prefix)]
 
 
-def _listing(prefix: str, agents: Any, files: Any) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    flows = _owned(prefix, _rows(agents.get("/v1/workflows/definitions", params={"pageSize": 200})), "workflowId")
-    stored = _owned(prefix, _rows(files.get("/v1/files", params={"pageSize": 200})), "name")
-    return flows, stored
+# What a run makes in the team, in the order it is deleted: the service that lists it, the list's path, the field that
+# carries the run's prefix and the field that names the row on its own path. A workflow goes before the agents it runs,
+# which cannot be deleted while it is there.
+MADE: dict[str, tuple[str, str, str, str]] = {
+    "file": ("files", "/v1/files", "name", "id"),
+    "workflow": ("agents", "/v1/workflows/definitions", "workflowId", "workflowId"),
+    "agent": ("agents", "/v1/agents", "name", "id"),
+    "skill": ("agents", "/v1/skills", "name", "id"),
+}
+
+
+def _listing(prefix: str, agents: Any, files: Any) -> dict[str, list[dict[str, Any]]]:
+    """The run's rows of each kind. The list is searched for the prefix, so a team with more rows than one page holds
+    still answers with the run's own."""
+    services = {"agents": agents, "files": files}
+    return {
+        kind: _owned(prefix, _rows(services[service].get(path, params={"search": prefix, "pageSize": 200})), field)
+        for kind, (service, path, field, _) in MADE.items()
+    }
+
+
+def _counts(rows: dict[str, list[dict[str, Any]]]) -> str:
+    return ", ".join(f"{len(found)} {kind}(s)" for kind, found in rows.items())
 
 
 def fresh_client(role: str) -> AbstractContextManager[Any]:
@@ -109,7 +128,7 @@ def policies_kept(signed_in: Callable[[], AbstractContextManager[Any]]) -> Itera
 
 
 def sweep(prefix: str) -> None:
-    """Counts, deletes and counts again what the run made in roles team 1: workflows, then files. Only on the staging
+    """Counts, deletes and counts again what the run made in roles team 1 (MADE). Only on the staging
     host and only for a run's own prefix: an empty or other prefix would match, and delete, every row in the team."""
     if not h.RUN_PREFIX.fullmatch(prefix):
         raise SystemExit(f"FAIL the sweep refuses the prefix {prefix!r}; a run's prefix looks like uc1234abcd")
@@ -125,31 +144,36 @@ def sweep(prefix: str) -> None:
 
 def _sweep_team(prefix: str, n: int) -> None:
     with h.client("agents", "builder", team=n) as agents, h.client("files", "builder", team=n) as files:
-        flows, stored = _listing(prefix, agents, files)
+        made = _listing(prefix, agents, files)
         # The tabs run in other processes, so their model spend is read from what they made: each run of a workflow with an
         # AI step is one model call or more.
-        for f in flows:
+        for f in made["workflow"]:
             stored_flow = agents.get(f"/v1/workflows/definitions/{f['workflowId']}").json().get("data") or {}
             if "ops.ai." in json.dumps((stored_flow.get("definition") or {}).get("nodes") or []):
                 # Best effort: a draft that never went live has no runs route (404), and that must not stop the delete.
-                made = agents.get(f"/v1/workflows/{f['workflowId']}/runs")
-                if made.status_code == 200:
-                    h._USED_MODEL_CALLS["count"] += len(_rows(made))  # pyright: ignore[reportPrivateUsage]
-        print(f"SWEEP before: {len(flows)} workflow(s), {len(stored)} file(s) with prefix {prefix}", flush=True)
+                runs = agents.get(f"/v1/workflows/{f['workflowId']}/runs")
+                if runs.status_code == 200:
+                    h._USED_MODEL_CALLS["count"] += len(_rows(runs))  # pyright: ignore[reportPrivateUsage]
+        print(f"SWEEP before: {_counts(made)} with prefix {prefix}", flush=True)
         kept = 0
-        for f in stored:
-            files.delete(f"/v1/files/{f['id']}")
-        for f in flows:
-            if agents.delete(f"/v1/workflows/definitions/{f['workflowId']}").status_code not in (200, 204, 404):
-                # It has run, so the product keeps it; archiving takes it out of every list.
-                kept += agents.post(f"/v1/workflows/definitions/{f['workflowId']}/archive").status_code == 200
-        left_flows, left_files = _listing(prefix, agents, files)
+        services = {"agents": agents, "files": files}
+        for kind, (service, path, _, key) in MADE.items():
+            for row in made[kind]:
+                gone = services[service].delete(f"{path}/{row[key]}").status_code in (200, 202, 204, 404)
+                if kind == "workflow" and not gone:
+                    # It has run, so the product keeps it; archiving takes it out of every list.
+                    kept += agents.post(f"{path}/{row[key]}/archive").status_code == 200
+        left = _listing(prefix, agents, files)
         print(
-            f"SWEEP after: {len(left_flows)} workflow(s), {len(left_files)} file(s) listed with prefix {prefix}"
+            f"SWEEP after: {_counts(left)} listed with prefix {prefix}"
             f" ({kept} archived because a workflow that has run cannot be deleted)",
             flush=True,
         )
-        h.check("everything the page made is deleted or archived", not left_flows and not left_files, left_flows[:3])
+        h.check(
+            "everything the page made is deleted or archived",
+            not any(left.values()),
+            {kind: rows[:3] for kind, rows in left.items() if rows},
+        )
 
 
 def keep_and_sweep(prefix: str, signed_in: Callable[[], AbstractContextManager[Any]]) -> None:
