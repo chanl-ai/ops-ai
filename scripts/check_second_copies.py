@@ -473,26 +473,32 @@ def commits(root: Path, began: str) -> int:
     if named is None or (named and before is None):
         raise lacks(start)
     held = baseline_history.rows(before or "")
+    listed = {r.partition(" ")[0] for r in held}
     # Every path one file has had, the newest first, under each of those paths. A move can land with the note alone,
     # before the start, so this reads from the list's beginning.
     had: dict[str, list[str]] = {}
     if git("rev-list", "-1", f"{base}..HEAD", "--", LIST) != "":  # a commit changed the list, or git cannot say
-        # A history that is cut has a commit without a parent in it, and what lies before that one is not seen.
-        if git("rev-list", "--max-parents=0", f"{began}..HEAD") != "":
+        # A clone cut inside the range has a commit without a parent there, and what lies before that one is not seen.
+        if shallow and git("rev-list", "--max-parents=0", f"{began}..HEAD") != "":
             raise lacks(began)
         # Raw paths: git writes one with a letter outside ASCII in quotes otherwise.
         read = ("-c", "core.quotePath=false", "log", "--reverse", "--topo-order", "--format=", "--name-status", "-M")
-        if (log := git(*read, "--diff-filter=AR", f"{began}..HEAD")) is None:
-            raise lacks(began)
-        for line in filter(None, log.splitlines()):
-            _, *old, new = line.split("\t")
-            paths = had.setdefault(old[0], old) if old else []
-            # Another file stands at the new path from here on.
-            if new in (others := had.pop(new, [])):
-                others.remove(new)
-            if old:
-                paths.insert(0, new)
-                had[new] = paths
+        for since, until in ((began, base), (base, "HEAD")):
+            left = set(had)
+            if (log := git(*read, "--diff-filter=AR", f"{since}..{until}")) is None:
+                raise lacks(began)
+            for line in filter(None, log.splitlines()):
+                _, *old, new = line.split("\t")
+                # After the start, a new file changes nothing for a path the list has there, nor for one left since: an
+                # older text of the list means the file that moved. A path left before the start is the new file's.
+                if not old and until == "HEAD" and (new in listed or new not in left):
+                    continue
+                paths = had.setdefault(old[0], old) if old else []
+                if new in (others := had.pop(new, [])):
+                    others.remove(new)
+                if old:
+                    paths.insert(0, new)
+                    had[new] = paths
 
     def row(line: str) -> str:
         """A row as it is counted: a moved file's under the path the list has at the start."""

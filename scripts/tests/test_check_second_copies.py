@@ -463,6 +463,26 @@ def test_a_list_updated_after_the_move_has_landed_needs_no_review(
         assert not (whole and code), (depth, said)
 
 
+def test_a_new_file_where_a_moved_one_stood_stops_nobody(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    put(repo, "apps/a.ts", "one\ntwo\nthree\n")
+    began = commit(repo, "apps/a.ts", "apps/b.ts")
+    # One pull request moves the file, with its list, and leaves a file at the old path that hands on to the new one.
+    for old, new in (("a", "m"), ("m", "n")):
+        move(repo, old, new)
+        commit(repo, f"apps/{new}.ts", "apps/b.ts")
+        put(repo, f"apps/{old}.ts", f"export * from './{new}'\n")
+        commit(repo, f"apps/{new}.ts", "apps/b.ts", reason=f"# {new}\n")
+    monkeypatch.setenv("OPS_STANDARDS_BASE", began)
+    assert c.main(["--commits"], repo, began) == 0, capsys.readouterr().out
+    # Once that has landed, a run that reads from the list's beginning has nothing to say either.
+    monkeypatch.delenv("OPS_STANDARDS_BASE")
+    monkeypatch.setenv("OPS_STANDARDS_REVIEW", "deferred")
+    assert c.main(["--commits"], repo, began) == 0
+    assert "no baseline rise" in capsys.readouterr().out
+
+
 # What happened before the pull request, the list it starts from, and the row it writes instead of the first one.
 ADDED = {
     "at the path a listed file left": ("+a", ("n", "b"), "a"),
