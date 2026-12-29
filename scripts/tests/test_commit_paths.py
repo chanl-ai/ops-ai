@@ -187,3 +187,21 @@ def test_many_waiters_on_a_dead_owners_lock_never_hold_it_together(tmp_path: Pat
         os.utime(left, (time.time() - 180,) * 2)
     assert shell("COMMIT_LOCK_TIMEOUT=5 commit_lock_acquire waiter && commit_lock_release") == 0
     assert not list((repo / ".git").glob("commit.lock*"))
+
+
+def test_a_dead_owners_folder_that_holds_more_than_its_pid_stops_the_commit_at_once(tmp_path: Path) -> None:
+    repo = lock_repo(tmp_path)
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    lock = repo / ".git" / "commit.lock"
+    lock.mkdir()
+    (lock / "pid").write_text(str(dead.pid), encoding="utf-8")
+    (lock / "notes.txt").write_text("a person's", encoding="utf-8")
+    (repo / "a").write_text("a", encoding="utf-8")
+    (repo / "a.msg").write_text("docs: add a\n", encoding="utf-8")
+    argv = ["bash", "scripts/commit-paths.sh", "a.msg", "a"]
+    env = {**os.environ, "COMMIT_LOCK_TIMEOUT": "20"}
+    done = subprocess.run(argv, cwd=repo, env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 1 and "gave up" not in done.stderr, done.stderr
+    assert str(lock) in done.stderr and "notes.txt" in done.stderr and "delete the folder" in done.stderr, done.stderr
+    assert sorted(p.name for p in lock.iterdir()) == ["notes.txt", "pid"]

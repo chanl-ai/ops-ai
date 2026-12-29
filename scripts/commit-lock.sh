@@ -6,6 +6,7 @@
 # some systems (uutils coreutils) can tell two callers at once that each made the folder.
 # A waiter removes a lock whose owner is dead, then takes its turn like the others, and gives up after
 # COMMIT_LOCK_TIMEOUT seconds (default 1800). A folder with no pid counts as a dead owner's once it is over a minute old.
+# A dead owner's folder that holds anything but the pid is left as it is, and the commit stops and names it.
 # The compare-and-swap in the callers stays: someone may still commit with plain git, which does not take this lock.
 commit_lock_dir=""
 
@@ -26,13 +27,20 @@ commit_lock_old() { [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }
 # Removes a dead owner's lock, one waiter at a time (<lock>.takeover) and after a second look: a waiter that saw the dead
 # owner a moment ago must not remove the lock another one has made since. A guard over a minute old was left by a waiter
 # killed at that point and is removed with no guard of its own: only there, in the same few milliseconds, can two still
-# clear at once. Fails when it removed nothing.
+# clear at once. Fails when it removed nothing, with 2 when the folder holds
+# more than the pid.
 commit_lock_clear() {
-  local dir=$1 tag=$2 guard=$1.takeover owner gone=1
+  local dir=$1 tag=$2 guard=$1.takeover owner more gone=1
   if (set -C; echo $$ >"$guard") 2>/dev/null; then
     if owner=$(commit_lock_left "$dir"); then
-      rm -f "$dir/pid"
-      if rmdir "$dir" 2>/dev/null; then gone=0; echo "$tag: took over the commit lock of dead process $owner" >&2; fi
+      more=$(find "$dir" -mindepth 1 -maxdepth 1 ! -name pid -exec basename {} \; | tr '\n' ' ')
+      if [ -n "$more" ]; then
+        echo "$tag: the commit lock $dir of dead process $owner holds more than its pid: ${more% }. Move that out or delete the folder, then commit again" >&2
+        gone=2
+      else
+        rm -f "$dir/pid"
+        if rmdir "$dir" 2>/dev/null; then gone=0; echo "$tag: took over the commit lock of dead process $owner" >&2; fi
+      fi
     fi
     rm -f "$guard"
   elif commit_lock_old "$guard"; then
@@ -43,11 +51,15 @@ commit_lock_clear() {
 
 commit_lock_acquire() {
   local tag=$1 common timeout=${COMMIT_LOCK_TIMEOUT:-1800} poll=${COMMIT_LOCK_POLL:-1}
-  local waited=0 announced="" owner
+  local waited=0 announced="" owner cleared
   common=$(cd "$(git rev-parse --git-common-dir)" && pwd)
   local dir="$common/commit.lock"
   until mkdir "$dir" 2>/dev/null && (set -C; echo $$ > "$dir/pid") 2>/dev/null; do
-    if commit_lock_left "$dir" >/dev/null && commit_lock_clear "$dir" "$tag"; then continue; fi
+    if commit_lock_left "$dir" >/dev/null; then
+      cleared=0
+      commit_lock_clear "$dir" "$tag" || cleared=$?
+      case $cleared in 0) continue ;; 2) return 1 ;; esac
+    fi
     owner=$(cat "$dir/pid" 2>/dev/null || true)
     if [ -z "$announced" ]; then
       echo "$tag: waiting for the commit lock held by process ${owner:-?}; commits here run one at a time" >&2
