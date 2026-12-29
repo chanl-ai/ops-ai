@@ -108,6 +108,7 @@ import subprocess
 import time
 import httpx
 from json import *
+import typing
 from typing import Literal, cast
 from ops_ai._transport import Transport, every_page
 
@@ -131,7 +132,7 @@ class Timer:
 def typed(a: httpx.Client, b: httpx.Client | None, t: "Transport", u: Transport, f: Literal["curl"]) -> httpx.Client:
     kept: httpx.Client | None = a
     if isinstance(a, httpx.Client) and isinstance(b, (httpx.Client, httpx.AsyncClient)):
-        return cast(httpx.Client, b)
+        return cast(httpx.Client, b) if issubclass(type(b), httpx.Client) else typing.cast(httpx.Client, a)
     return kept
 
 

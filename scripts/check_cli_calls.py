@@ -9,22 +9,23 @@ an address. So a `/v1/...` path in a comment or a help text is nothing, and a ca
 made: in parts, from a setting or from a variable. A direct call is one of:
 
   - a sender of an HTTP library or a socket (`httpx.get`, `httpx.Client`, `urllib.request.urlopen`; SENDERS), under any
-    imported name, one that another module of `ops_ai` imported too (`from .._transport import httpx`), called or handed
-    on. An error a command catches, a status code or a limit is no call;
+    imported name, or under its own name out of another module of `ops_ai` (`from .._transport import httpx`), called or
+    handed on. An error a command catches, a status code or a limit is no call;
   - the client's own pipe: its transport (`ops._t`), or a sender or address helper imported from `ops_ai._transport`
     (the paging helpers there take a client method, so they are no call);
   - `curl` or `wget` as the name of a program, alone or at the start of a shell line.
 
 What only reads like one is let through: the word `curl` where a command names a choice, compares it or prints it; a
-client or a transport named as a type, in `isinstance` and `cast` too; and a `_t` that a class sets to a value of its
-own and calls nothing on. A constant or a table that holds `curl` counts, since another file may start what it names,
-and so does another name for a client's type (`ClientT = httpx.Client`), harmless as it is.
+client or a transport named as a type in an annotation, `isinstance`, `issubclass` or `cast`; and a `_t` that a class
+sets to a value of its own and calls nothing on. A constant or a table that holds `curl` counts, since another file may
+start what it names. Refused although harmless: a client's type used in any other way (`ClientT = httpx.Client`, the
+bound of a `TypeVar`, a `case`), and a thing of `ops_ai` that has a library's name (`from .common import requests`).
 
 A generated operation (`ops.raw.<service>.<operation>`) goes through the client and is not counted. Not seen: a library
-that LIBRARIES does not name, a sender in another SDK module that a command calls, a shell line with `curl` in it that
-is put in a variable first or comes after another word, a shell script with `curl` on its second line, `curl.exe`, a
-program a person picks with an option, a client that is handed in already made, a transport that is kept under another
-name and put back later, and a name made at run time (`getattr(ops, "_t")`).
+that LIBRARIES does not name or that another module of `ops_ai` renamed, a sender in another SDK module that a command
+calls, a shell line with `curl` in it that is put in a variable first or comes after another word, a shell script with
+`curl` on its second line, `curl.exe`, a program a person picks with an option, a client that is handed in already made,
+a transport that is kept under another name and put back later, and a name made at run time (`getattr(ops, "_t")`).
 
 The calls that exist are counted per file in `sdk/python/cli-calls-baseline.txt` as `<count> <path>`, which only
 falls. The test is scripts/tests/test_check_cli_calls.py.
@@ -133,8 +134,8 @@ def _in_types(tree: ast.Module) -> set[ast.AST]:
             types.append(node.annotation)
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             types.append(node.returns)
-        elif isinstance(node, ast.Call) and ast.unparse(node.func) in ("isinstance", "cast"):
-            types += node.args[:1] if ast.unparse(node.func) == "cast" else node.args[1:]
+        elif isinstance(node, ast.Call) and _called(node) in ("isinstance", "issubclass", "cast"):
+            types += node.args[:1] if _called(node) == "cast" else node.args[1:]
     out: set[ast.AST] = set()
     while types:
         node = types.pop()

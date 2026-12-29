@@ -51,7 +51,7 @@ def plan(tmp_path: Path, *changed: str) -> dict[str, str]:
 # What `make verify`, CI's checks job and pre-commit ran before the list, and the checks the standards added.
 REQUIRED = {
     "access-exceptions", "access-exceptions-commits", "access-exceptions-self-test", "portable-store",
-    "cli-calls", "cli-calls-commits",
+    "cli-calls", "cli-calls-commits", "test-budget",
     "portable-store-commits", "config-literals", "config-literals-commits", "typed-boundaries", "isolation-markings",
     "isolation-sites", "store-inventory", "roles-matrix", "sbom", "k8s-base", "lint-imports", "sdk-drift",
     "changelog-entries", "console-standards", "known-traps", "downgrades", "token-lifetime", "cross-service",
