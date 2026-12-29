@@ -49,7 +49,7 @@ it asserts.
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | (api) Priya turns the plugin on for team_ops (`PUT /v1/plugins/test.templates/team`) | 200 |
+| 1 | (api) Priya turns the plugin on for team_ops (`PUT /v1/apps/plugin:test.templates/team`) | 200 |
 | 2 | (api) `GET /v1/templates` on agents-service and documents-service as team_ops, then as team_platform | team_ops: the agent, skill and workflow (agents-service) and the document type (documents-service), each with `installed.copies` 0; team_platform: the same four, each that grants the app's tools marked `off`. Every installed pack's templates list for every team (built-in apps too); the checks read the desk's own rows |
 | 3 | (api) Install the agent (`POST /v1/resources/plugin:test.templates:case-helper/copies`) | 201; a draft agent in team_ops granting `templates_get_case` and `templates_close_case`; `needs` names the knowledge base and model alias left |
 | 4 | (api) The same install again | 200 with the same copy; nothing new made |

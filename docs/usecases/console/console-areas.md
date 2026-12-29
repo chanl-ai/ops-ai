@@ -24,12 +24,12 @@ page, acceptance criteria section.
 
 | Needs | How |
 |---|---|
-| The demo stack with platform sign-in | `withUiStack(..., { platform: true, demo: true })`; step 16 runs a second stack with `OPS_FLAGS=area_tabs` |
+| The demo stack with platform sign-in | `withUiStack(..., { platform: true, demo: true })` with `OPS_FLAGS=sample_settings`; step 16 runs a second stack with `OPS_FLAGS=area_tabs` |
 | Priya, James, Maya, Ravi, Wanjiru (admin of every team), and the fixtures Lena (chat only) and Tomas (builder in Operations, chat user in Platform) | `services/platform-service/seed/people.json`, password `northfield-demo` |
 
 ## Steps and expected results
 
-Steps 1 to 15 and 17 run with no flags; step 16 runs with `area_tabs` on. Step numbers are not reused, so some are absent.
+Steps 1 to 15 and 17 run with only `sample_settings` on, which opens the wiki for step 8; step 16 runs with `area_tabs` on. Step numbers are not reused, so some are absent.
 
 | # | Step | Expected |
 |---|---|---|
@@ -38,7 +38,7 @@ Steps 1 to 15 and 17 run with no flags; step 16 runs with `area_tabs` on. Step n
 | 3 | Tomas switches to Platform and back | In Platform only Work with Chat; back in Operations the four sections return |
 | 4 | Priya on /work/cases presses the second area chord, then opens /build/agents | Nothing moves and no tabs draw; all four sections stay; Cases is lit in Work, then Agents in Agent Builder |
 | 6 | Search for "knowledge"; Ravi searches "activity" | Each page once, grouped Work, Build, Data, Govern; the pick lights Knowledge in Data Gateway; Ravi is offered no Activity |
-| 8 | Priya opens /deployments, /prompt-blocks, /sources, /wiki, /connect, /reviews/all | Each lights its row in its section (Channels and Skills in Agent Builder, the apps and knowledge rows in Data Gateway, Reviews in Governance) and draws a trail |
+| 8 | Priya opens /deployments, /prompt-blocks, /sources, /wiki, /connect, /reviews/all | Each lights its row in its section (Channels and Skills in Agent Builder, the apps and knowledge rows in Data Gateway, Reviews in Governance) and draws a trail; /wiki shows the page titled Wiki and at least one row (the `sample_settings` flag is on) |
 | 9 | Priya opens /chat, /chat/conversations and /build/runs; Lena opens /chat | Exactly one row is lit on each: New chat on /chat, Chat on All chats, the row under Workflows for Runs; Lena has one lit row on /chat |
 | 12 | Cells held back, then refused | Skeleton rows and no sections; then the "Pages unavailable. Try again" button (an icon while the sidebar is folded), which loads the sections |
 | 13 | Priya opens Settings, then Back | The settings sidebar is open, though the app sidebar starts folded; Back returns to the console with the four sections |

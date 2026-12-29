@@ -484,6 +484,8 @@ class _TurnState:
             key = pending.key
         else:
             key = f"{self.req.run_id}:{self.req.turn_id}:{self.step}:{len(self.order)}"
+            if self.req.handed_to is not None:
+                key += f":{self.req.handed_to}"
         # A name the agent is not granted (guessed, or a deferred tool not yet found) is recorded with no server; the
         # model is told the tools it may call and nothing is sent anywhere.
         grant = self.grants.get(tool)

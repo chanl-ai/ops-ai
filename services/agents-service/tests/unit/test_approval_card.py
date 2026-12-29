@@ -51,6 +51,6 @@ def test_a_held_call_reads_as_waiting_for_its_reviewer_until_decided() -> None:
     assert waiting.content == "I drafted this for review: Hold. It waits for Fraud Operations to approve it."
     decided = DecisionOut(
         thread_id="th_1", decision_id="d1", decision="approved", reason=None, decided_by="m.okafor",
-        decided_at="t", review={}, attempts=1, run_id="run_2", resumed_at="t", step_up_ref=None,
+        decided_at="t", review={}, attempts=1, run_id="run_2", resumed_at="t", step_up_ref=None, team_id="team_ops",
     )  # fmt: skip
     assert [c.status for c in _held({"i1": decided}).message.tool_calls or []] == ["success"]

@@ -36,6 +36,7 @@ from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import json_list, json_object
 from ops_store import isolation
 
+from ..activities.gateway import TEST
 from ..app import agent_brief
 from ..domain.agent_spec import pins_following_grants
 from ..store.agent_registry import (
@@ -46,7 +47,7 @@ from ..store.agent_registry import (
     PublishRequestRow,
     changes_between,
 )
-from ..store.graphs import GraphStore
+from ..store.graphs import KIND, GraphStore
 from ..store.tenancy import SERVE_PUBLISHED
 from ..store.versioned import change_list
 from .auth import Principal, caller_of
@@ -612,8 +613,8 @@ async def tasks_24h(rt: Runtime) -> dict[str, int]:
     since = a_day_ago()
     out: dict[str, int] = {}
     for graph, meta in await GraphStore(rt.db).agent_threads_since(since):
-        if meta.get("test"):
-            continue  # a builder's test is not a task the agent did
+        if meta.get("test") or meta.get(KIND) == TEST:
+            continue  # a builder's test, or what one started, is not a task the agent did
         aid = graph.removeprefix("agent:") if graph != "agent_wrapper" else str(meta.get("agentId") or "")
         if aid:
             out[aid] = out.get(aid, 0) + 1
