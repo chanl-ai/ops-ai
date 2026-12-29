@@ -9,19 +9,22 @@ an address. So a `/v1/...` path in a comment or a help text is nothing, and a ca
 made: in parts, from a setting or from a variable. A direct call is one of:
 
   - a sender of an HTTP library or a socket (`httpx.get`, `httpx.Client`, `urllib.request.urlopen`; SENDERS), under any
-    imported name, called or handed on. An error a command catches, a status code or a limit is no call;
+    imported name, one that another module of `ops_ai` imported too (`from .._transport import httpx`), called or handed
+    on. An error a command catches, a status code or a limit is no call;
   - the client's own pipe: its transport (`ops._t`), or a sender or address helper imported from `ops_ai._transport`
     (the paging helpers there take a client method, so they are no call);
   - `curl` or `wget` as the name of a program, alone or at the start of a shell line.
 
 What only reads like one is let through: the word `curl` where a command names a choice, compares it or prints it; a
-client or a transport named as a type; and a `_t` that a class sets to a value of its own and calls nothing on. A
-constant or a table that holds `curl` counts, since another file may start what it names.
+client or a transport named as a type, in `isinstance` and `cast` too; and a `_t` that a class sets to a value of its
+own and calls nothing on. A constant or a table that holds `curl` counts, since another file may start what it names,
+and so does another name for a client's type (`ClientT = httpx.Client`), harmless as it is.
 
 A generated operation (`ops.raw.<service>.<operation>`) goes through the client and is not counted. Not seen: a library
 that LIBRARIES does not name, a sender in another SDK module that a command calls, a shell line with `curl` in it that
-is put in a variable first or comes after another word, a program a person picks with an option, a client that is
-handed in already made, and a name made at run time.
+is put in a variable first or comes after another word, a shell script with `curl` on its second line, `curl.exe`, a
+program a person picks with an option, a client that is handed in already made, a transport that is kept under another
+name and put back later, and a name made at run time (`getattr(ops, "_t")`).
 
 The calls that exist are counted per file in `sdk/python/cli-calls-baseline.txt` as `<count> <path>`, which only
 falls. The test is scripts/tests/test_check_cli_calls.py.
@@ -52,12 +55,14 @@ SENDERS = re.compile(
     r"|ClientSession|\w*(Pool|ProxyManager|PoolManager|HTTPS?Connection)|connection_from_url|urlopen|urlretrieve"
     r"|build_opener|install_opener|OpenerDirector|socket|create_connection)$"
 )
+# A library in a full name: the name's start, or a part of a module of this package (`ops_ai._transport.httpx.get`).
+LIBRARY = re.compile(rf"^(?:ops_ai\.(?:\w+\.)*?)?({'|'.join(map(re.escape, LIBRARIES))})(?:\.(.*))?$")
 TRANSPORT = "ops_ai._transport"
 TRANSPORT_SENDERS = ("Transport", "AsyncTransport", "Operation", "PREFIX")
 PROGRAM = re.compile(r"^(?:\S*/)?(curl|wget)$")
 SHELL_LINE = re.compile(r"(?:^|[|;&(]\s*)(?:\S*/)?(curl|wget)\s")
-# Calls that show a word or offer it as a choice; none of them starts a program.
-WORDS = ("add_argument", "add_parser", "emit", "print")
+# Calls that show a word, compare it or offer it as a choice; none of them starts a program.
+WORDS = ("add_argument", "add_parser", "emit", "print", "startswith")
 STARTERS = ("subprocess.", "os.system", "os.popen", "asyncio.create_subprocess")
 FIX = (
     "call a method of the client (ops.<noun>.<verb>, or ops.raw.<service>.<operation>), "
@@ -81,15 +86,11 @@ def scope_of(tree: ast.Module, package: str) -> Scope:
     return scope
 
 
-def _library(name: str) -> str | None:
-    return next((lib for lib in LIBRARIES if name == lib or name.startswith(f"{lib}.")), None)
-
-
 def _sends(name: str) -> bool:
     """Whether a full name stands for something that sends: a whole library handed on counts, since nothing says what is
     then called on it."""
-    if lib := _library(name):
-        rest = name.removeprefix(lib).strip(".")
+    if library := LIBRARY.match(name):
+        rest = library[2]
         return not rest or any(SENDERS.match(part) for part in rest.split("."))
     if name == "asyncio.open_connection":
         return True
@@ -119,18 +120,21 @@ def _loads_library(node: ast.Call, scope: Scope) -> str | None:
     """The library `importlib.import_module("httpx")` or `__import__("httpx")` names."""
     first = node.args[0] if node.args else None
     if scope.dotted(node.func) in ("importlib.import_module", "__import__") and isinstance(first, ast.Constant):
-        return _library(str(first.value))
+        return str(first.value) if LIBRARY.match(str(first.value)) else None
     return None
 
 
 def _in_types(tree: ast.Module) -> set[ast.AST]:
-    """What is written as a type (`c: httpx.Client`), which sends nothing; a call inside one still runs."""
+    """What is written as a type (`c: httpx.Client`, `isinstance(c, httpx.Client)`, `cast(httpx.Client, c)`), which
+    sends nothing; a call inside one still runs."""
     types: list[ast.AST | None] = []
     for node in ast.walk(tree):
         if isinstance(node, ast.arg | ast.AnnAssign):
             types.append(node.annotation)
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             types.append(node.returns)
+        elif isinstance(node, ast.Call) and ast.unparse(node.func) in ("isinstance", "cast"):
+            types += node.args[:1] if ast.unparse(node.func) == "cast" else node.args[1:]
     out: set[ast.AST] = set()
     while types:
         node = types.pop()
@@ -207,7 +211,7 @@ def direct_calls(source: str, package: str) -> list[tuple[int, str]]:
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.names[0].name == "*":
             every = _module(node, package)
-            if _library(every) or _sends(f"{every}.*"):
+            if LIBRARY.match(every) or _sends(f"{every}.*"):
                 found.add((node.lineno, f"{every}.*"))
         # The name of the program, in the call that starts it or in a list or a constant made before.
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and (program := PROGRAM.match(node.value)):

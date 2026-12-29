@@ -126,12 +126,14 @@ from .common import client, emit, parser, refuse
 ```
 
 Check: `scripts/check_cli_calls.py` (`cli-calls` in `make checks`) reads `cli.py` and `_cli/` and fails on an HTTP
-library's sender, the client's own transport, or `curl` and `wget`, however the address is made. A call that is known
-stands in `sdk/python/cli-calls-baseline.txt`, which only shrinks and is empty. Not covered: a call to a generated
-operation (`ops.raw.<service>.<operation>`) or a private method of the client, which go through the client; an HTTP
-library the script does not name; a sender in another SDK module that a command calls; a shell line with `curl` in
-it that is put in a variable first or comes after another word; a program a person picks with a command's option;
-and a client that is handed in already made.
+library's sender, the client's own transport, or `curl` and `wget`, however the address is made. A client's type in an
+annotation, `isinstance` or `cast` passes; another name for it (`ClientT = httpx.Client`) fails, harmless as it is, so
+write the type itself. A call that is known stands in `sdk/python/cli-calls-baseline.txt`, which only shrinks and is
+empty. Not covered: a call to a generated operation (`ops.raw.<service>.<operation>`) or a private method of the client,
+which go through the client; an HTTP library the script does not name; a sender in another SDK module that a command
+calls; a shell line with `curl` in it that is put in a variable first or comes after another word; a shell script with `curl` on its second line;
+`curl.exe`; a program a person picks with a command's option; a client that is handed in already made; a transport kept
+under another name and put back later; and a name made at run time, such as `getattr(ops, "_t")`.
 
 ## UI8 Settings pages group on the left
 

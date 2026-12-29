@@ -21,9 +21,15 @@ DIRECT = {
     "a sender handed on": "import httpx\ndef go(send=httpx.request):\n    return send('GET', 'x')\n",
     "the library handed on": "import httpx\ngetattr(httpx, 'get')('x')\n",
     "a library loaded by name": "import importlib\nimportlib.import_module('httpx').get('x')\n",
+    "a library loaded by the language": "__import__('httpx').get('x')\n",
     "the standard library": "def go(u):\n    import urllib.request\n    return urllib.request.urlopen(u)\n",
     "the client's transport": "def go(ops, op):\n    return ops._t.http.get(op)\n",
     "a client of its own": "class Mine(OpsAI):\n    def go(self, path):\n        return self._t.http.get(path)\n",
+    "a library through the transport": "from .._transport import httpx\nhttpx.get('x')\n",
+    "a library through another command": "from .workflows import httpx as h\nh.Client()\n",
+    "a library as a part of a module": "from .. import _transport as t\nt.httpx.get('x')\n",
+    "a library as a part of the package": "import ops_ai._transport\nops_ai._transport.httpx.get('x')\n",
+    "every name of a library through another module": "from .._transport.httpx import *\n",
     "a transport of its own": "from .._transport import Transport\ndef go(c):\n    return Transport(c)\n",
     "a relative import of the module": "from .. import _transport\ndef go(c, op):\n    return _transport._url(c, op)\n",
     "a program named before": "import subprocess\ncmd = ['curl', '-s', 'x']\nsubprocess.run(cmd)\n",
@@ -38,6 +44,8 @@ DIRECT = {
     "a program in a table": "import subprocess\nfor p in {'curl': 1}:\n    subprocess.run([p, 'x'])\n",
     "a program handed on by name": "from .common import start\nstart(default='curl')\n",
     "a shell line": "import os\nos.system('cd /tmp; curl -s x')\n",
+    "a shell line read from": "import os\nos.popen('curl -s x')\n",
+    "a shell line waited for": "import asyncio\nasyncio.create_subprocess_shell('curl -s x')\n",
     "a shell line in a list": "import subprocess\nsubprocess.run(['sh', '-c', 'curl -s x'])\n",
     "a plain connection": "import asyncio\nasync def go():\n    return await asyncio.open_connection('h', 1)\n",
     "every name of a library": "from httpx import *\nget('x')\n",
@@ -52,6 +60,9 @@ DIRECT = {
     "a client made for a typed name": "import httpx\ndef go(c: httpx.Client = httpx.Client()):\n    return c\n",
     "a call inside a type": "import httpx\nx: Annotated[object, httpx.get('x')] = None\n",
     "a subclass of a client": "import httpx\nclass Mine(httpx.Client):\n    pass\n",
+    "a client beside its type": "import httpx\ndef go(c):\n    return isinstance(httpx.get('x'), httpx.Response)\n",
+    "a client given a type": "import httpx\nfrom typing import cast\ncast(object, httpx.Client)('x')\n",
+    "a program as another setting": "def go(p):\n    p.add_argument('--with', type='curl')\n",
     "a transport handed in and kept": "class Mine:\n    def __init__(self, t):\n        self._t = t\n",
     "a transport handed in or none": "class Mine:\n    def __init__(self, t=None):\n        self._t = t or None\n",
     "a transport out of a pair": (
@@ -77,13 +88,27 @@ DIRECT = {
         "class Mine(OpsAI):\n    def go(self):\n        return self._t\n"
     ),
 }
+DIRECT |= {
+    f"{library}.{name}": f"import {library}\n{library}.{name}('x')\n"
+    for library, names in {
+        "httpx": "put patch delete head options stream Request AsyncClient HTTPTransport",
+        "requests": "Session",
+        "urllib3": "HTTPConnectionPool",
+        "socket": "socket",
+    }.items()
+    for name in names.split()
+}
+DIRECT |= {
+    f"the client's {name}": f"from .._transport import {name}\n{name}\n"
+    for name in ("AsyncTransport", "Operation", "PREFIX")
+}
 NOT_A_CALL = '''"""Reads `GET /v1/runs` as `httpx.get("http://127.0.0.1:8700/v1/runs")` would."""
 import argparse
 import subprocess
 import time
 import httpx
 from json import *
-from typing import Literal
+from typing import Literal, cast
 from ops_ai._transport import Transport, every_page
 
 # httpx.get("http://127.0.0.1:8700/v1/runs")
@@ -105,13 +130,19 @@ class Timer:
 
 def typed(a: httpx.Client, b: httpx.Client | None, t: "Transport", u: Transport, f: Literal["curl"]) -> httpx.Client:
     kept: httpx.Client | None = a
+    if isinstance(a, httpx.Client) and isinstance(b, (httpx.Client, httpx.AsyncClient)):
+        return cast(httpx.Client, b)
     return kept
 
 
 def shown(ns, p):
     p.add_argument("--as", choices=["json", "curl"], default="curl")
     p.add_parser("curl")
+    p.add_argument("--with", choices=["curl"])
+    p.add_argument("--from", default="curl")
     print("curl")
+    if ns.shown.startswith("curl"):
+        return None
     match ns.format:
         case "curl":
             return emit(ns, "curl")
@@ -214,6 +245,10 @@ def test_a_command_that_calls_a_service_itself_fails_and_what_looks_like_one_doe
     status, out = run(tmp_path)
     assert status == 1 and "is missing" in out, out
     listed.write_text(today)
+    shutil.move(tmp_path / PACKAGE / "_cli", tmp_path / "elsewhere")
+    status, out = run(tmp_path)
+    assert status == 1 and "nothing was checked" in out, out
+    shutil.move(tmp_path / "elsewhere", tmp_path / PACKAGE / "_cli")
     top.unlink()
     status, out = run(tmp_path)
     assert status == 1 and "nothing was checked" in out, out
