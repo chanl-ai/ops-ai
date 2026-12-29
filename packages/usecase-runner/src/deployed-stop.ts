@@ -1,5 +1,7 @@
 // A ui script on a deployed app that is stopped (Ctrl-C, a cancelled job) still ends through its own `finally` blocks,
 // so it puts back what it changed and sweeps what it made. Nothing else would: no stack or database is dropped there.
+import { execFileSync, type ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
+
 import { outliveLostOutput } from './watch.ts';
 
 const SIGNALS = ['SIGINT', 'SIGHUP', 'SIGTERM'] as const;
@@ -34,4 +36,11 @@ export async function unwindingOnStop<T>(run: () => Promise<T>): Promise<T> {
   } finally {
     if (stoppedBy) throw new Error(`the run was stopped by ${stoppedBy}`);
   }
+}
+
+/** Runs a clean-up command to its end, in a session of its own: a Ctrl-C or a cancelled job signals the whole group. */
+export function runShielded(argv: string[], cwd: string): string {
+  // Node's types leave `detached` out of the sync calls, which take it as spawn does.
+  const options: ExecFileSyncOptionsWithStringEncoding & { detached: boolean } = { cwd, env: process.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], detached: true };
+  return execFileSync(argv[0]!, argv.slice(1), options);
 }

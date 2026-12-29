@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './console-build.ts';
 import { sidePort } from './addresses.ts';
-import { closeOnStop, unwindingOnStop } from './deployed-stop.ts';
+import { closeOnStop, runShielded, unwindingOnStop } from './deployed-stop.ts';
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { ownConnectionPerCall } from './own-connection.ts';
@@ -1040,8 +1040,7 @@ export interface UiTarget {
 }
 
 function pythonLib(args: string[]): string {
-  const argv = commandFor(ROOT, 'docs/usecases/lib/ui_staging.py', 'python');
-  return execFileSync(argv[0]!, [...argv.slice(1), ...args], { cwd: ROOT, env: process.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  return runShielded([...commandFor(ROOT, 'docs/usecases/lib/ui_staging.py', 'python'), ...args], ROOT);
 }
 
 export function uiTarget(role: string, local: { email: string; password: string; team?: string; consoleUrl?: string } ): UiTarget {

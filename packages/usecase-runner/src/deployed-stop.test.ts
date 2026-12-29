@@ -1,8 +1,8 @@
 // A ui script on a deployed app that is stopped still ends through its own clean-up. Real processes, by failure mode: the
-// signal ends the script before its `finally` blocks run, a second signal cuts the clean-up short, the runner ends first
-// or goes on to the next use case, and a stopped run reads as a pass.
+// signal ends the script before its `finally` blocks run, a second signal cuts the clean-up short, a Ctrl-C reaches the
+// sweep's own process, the runner ends first or goes on to the next use case, and a stopped run reads as a pass.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,8 +20,9 @@ const TABLE = `# Use cases
 /** Waits on a page that never answers, puts back in half a second, then sweeps, as the marked scripts do. */
 const SCRIPT = `
 import { appendFileSync } from 'node:fs';
-import { closeOnStop, unwindingOnStop } from '${join(SRC, 'deployed-stop.ts')}';
+import { closeOnStop, runShielded, unwindingOnStop } from '${join(SRC, 'deployed-stop.ts')}';
 const mark = (what) => appendFileSync(process.env.MARKS, what + '\\n');
+const SWEEP = "const { appendFileSync } = require('node:fs'); appendFileSync(process.env.MARKS, 'sweeping\\\\n'); setTimeout(() => appendFileSync(process.env.MARKS, 'swept\\\\n'), 800);";
 let closed;
 const browser = closeOnStop({ close: async () => closed?.(new Error('the browser is closed')) });
 try {
@@ -38,7 +39,7 @@ try {
     }
   });
 } finally {
-  mark('swept');
+  runShielded([process.execPath, '-e', SWEEP], process.cwd());
 }
 `;
 
@@ -51,7 +52,8 @@ const root = process.env.FIXTURE_ROOT;
 process.exitCode = await test(root, parseRegistry(readFileSync(join(root, 'docs/usecases/README.md'), 'utf8')), undefined, 'ui', { parent: process.env, drop: async () => true });
 `;
 
-test('a stopped run puts back and sweeps before the runner ends, once, and starts nothing more', { timeout: 60_000 }, async () => {
+/** Runs the two use cases, stops them at the first one's wait with `stop`, and gives what was done until the end. */
+async function stopped(stop: (runner: ChildProcess, reached: (mark: string) => Promise<void>) => Promise<void>): Promise<{ marks: string[]; code: number | null; out: string }> {
   const root = mkdtempSync(join(tmpdir(), 'deployed-stop-'));
   const scripts = join(root, 'docs/usecases/console/scripts');
   mkdirSync(scripts, { recursive: true });
@@ -62,18 +64,39 @@ test('a stopped run puts back and sweeps before the runner ends, once, and start
   const marks = join(root, 'marks');
   const read = () => (existsSync(marks) ? readFileSync(marks, 'utf8').trim().split('\n') : []);
   const env = { PATH: process.env.PATH, FIXTURE_ROOT: root, MARKS: marks, OPS_ENV: 'staging', OPS_USECASE_BASE_URL: 'https://acme-web.fly.dev', OPS_USECASE_STAGING_HOST: 'acme-web.fly.dev' };
-  const child = spawn(process.execPath, [join(root, 'runner.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  // A group of its own, as a terminal gives a command, so a test can signal all of it.
+  const runner = spawn(process.execPath, [join(root, 'runner.mjs')], { env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
   let out = '';
-  child.stdout.on('data', (c: Buffer) => (out += c.toString()));
-  child.stderr.on('data', (c: Buffer) => (out += c.toString()));
-  const ended = new Promise<number | null>((r) => child.on('close', r));
-  for (const end = Date.now() + 30_000; !read().includes('waiting') && Date.now() < end; ) await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(read(), ['waiting'], out);
-  child.kill('SIGTERM');
-  await new Promise((r) => setTimeout(r, 200));
-  child.kill('SIGTERM');
-  const code = await ended;
-  assert.deepEqual(read(), ['waiting', 'body ended', 'put back', 'swept'], out);
+  runner.stdout.on('data', (c: Buffer) => (out += c.toString()));
+  runner.stderr.on('data', (c: Buffer) => (out += c.toString()));
+  const ended = new Promise<number | null>((r) => runner.on('close', r));
+  const reached = async (mark: string) => {
+    for (const end = Date.now() + 30_000; !read().includes(mark); await new Promise((r) => setTimeout(r, 50))) assert.ok(Date.now() < end, `never reached "${mark}": ${out}`);
+  };
+  await reached('waiting');
+  await stop(runner, reached);
+  return { code: await ended, marks: read(), out };
+}
+
+const CLEANED = ['waiting', 'body ended', 'put back', 'sweeping', 'swept'];
+
+test('a stopped run puts back and sweeps before the runner ends, once, and starts nothing more', { timeout: 60_000 }, async () => {
+  const { marks, code, out } = await stopped(async (runner) => {
+    runner.kill('SIGTERM');
+    await new Promise((r) => setTimeout(r, 200));
+    runner.kill('SIGTERM');
+  });
+  assert.deepEqual(marks, CLEANED, out);
   assert.equal(code, 143, out);
   assert.match(out, /FAIL\s+uc-002 ui/);
+});
+
+test('a second Ctrl-C during the sweep lets it finish', { timeout: 60_000 }, async () => {
+  const { marks, code, out } = await stopped(async (runner, reached) => {
+    process.kill(-runner.pid!, 'SIGINT');
+    await reached('sweeping');
+    process.kill(-runner.pid!, 'SIGINT');
+  });
+  assert.deepEqual(marks, CLEANED, out);
+  assert.equal(code, 130, out);
 });
