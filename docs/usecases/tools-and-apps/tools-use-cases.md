@@ -22,7 +22,7 @@ States come from runs, not from the registry. "not run" means no run since the c
 | uc-395 | Connect a system that needs a certificate | The certificate is presented and the private key never shows | api, ui | not run |
 | uc-396 | Add an MCP server behind OAuth | An MCP server signs in once and its tools run through the same executor | api, ui | not run |
 | uc-588 | A developer's plugin signs in every way a system asks | A plugin declares its sign-in methods and headers, and its agents call it | api, sdk, cli, ui | api and sdk pass; cli waits for its command |
-| uc-564 | Turn on the Salesforce plugin | A team's agents work cases and cite articles | api, sdk, cli, ui | sdk pass; api, cli, ui not run |
+| uc-564 | Turn on the Salesforce plugin | A team's agents work cases and cite articles | api, sdk, cli, ui | sdk pass; ui pass (10 checks, 2026-12-29); api, cli not run |
 | uc-581 | Query Salesforce seven ways | Queries page and cannot be changed by what an agent types | api, cli, ui | not run |
 | uc-627 | Connect Salesforce at the company address | A team's agents query that org | api, ui | not run |
 | uc-609 | Review a plugin update | Tools change only after a team accepts the update | api, ui | not run |
