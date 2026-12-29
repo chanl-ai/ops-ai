@@ -32,7 +32,7 @@ column `client_id`; table `oauth_clients` (`id`, `created_at`); registration lim
 |---|---|
 | PostgreSQL and OPA | `make db-up` |
 | Free use-case ports | the runner picks them and its own database |
-| The install's one origin | `proxy()` runs the real `deploy/fly/Caddyfile` in Caddy's image (docker) on port 8890 (`OPS_USECASE_PROXY_PORT`); its upstreams are this run's services through `host.docker.internal` |
+| The install's one origin | `proxy()` runs the real `deploy/fly/Caddyfile` in Caddy's image (docker) on port 8890 (`OPS_USECASE_PROXY_PORT`); its upstreams are this run's services on 127.0.0.1, through `host.docker.internal` on a Mac and on the machine's own network on Linux |
 | The install's public URLs | `OPS_TOOLS_PUBLIC_URL` (e.g. `<origin>/api/tools`), the base of the address the assistant pastes, and `OPS_PLATFORM_PUBLIC_URL` (`<origin>/api/platform`), the issuer; both services read both |
 
 ## Steps and expected results

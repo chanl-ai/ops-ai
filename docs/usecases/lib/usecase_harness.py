@@ -15,6 +15,7 @@ import json
 import os
 import random
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -832,9 +833,13 @@ CADDY_IMAGE = "caddy:2.11.9"
 @contextmanager
 def proxy() -> Generator[str]:
     """The install's one public origin, as compose, k8s and Fly serve it: the real deploy/fly/Caddyfile in Caddy's
-    image on the use-case proxy port, routing /api/platform/ and /api/tools/ to this run's services. Yields the
-    origin; a service's public URL is `<origin>/api/<service>`, so a script sets those before starting the services
-    (Caddy waits for an upstream that is not up yet). Needs docker."""
+    image on the use-case proxy port, each route to this run's own port for that area. Yields the origin; a service's
+    public URL is `<origin>/api/<service>`, so a script sets those before starting the services (Caddy waits for an
+    upstream that is not up yet). Needs docker.
+
+    The services listen on 127.0.0.1 only. Docker Desktop carries host.docker.internal there from its own network; on
+    Linux that name is the bridge's address, where nothing listens, so the container joins the machine's network
+    instead and is told to listen on 127.0.0.1 too."""
     from ops_service_kit import harness_containers
 
     # A container is a local process too; _start's refusal does not see it, because docker starts it.
@@ -846,14 +851,30 @@ def proxy() -> Generator[str]:
         )
     if not _port_free(PROXY_PORT):
         raise SystemExit(f"FAIL port {PROXY_PORT} is already in use; stop that process or set OPS_USECASE_PROXY_PORT")
-    host = "host.docker.internal"
+    if not shutil.which("docker"):
+        raise SystemExit(f"FAIL the proxy runs {CADDY_IMAGE} in docker, and there is no docker on PATH")
+    caddyfile = ROOT / "deploy" / "fly" / "Caddyfile"
+    if sys.platform == "linux":
+        host, network = "127.0.0.1", ["--network", "host", "-e", f"OPS_PUBLIC_PORT={PROXY_PORT}"]
+        options, routes = "\n{\n", caddyfile.read_text()
+        if routes.count(options) != 1:
+            raise SystemExit(f"FAIL {caddyfile} has no single block of global options to set default_bind in")
+        caddyfile = Path(tempfile.mkdtemp(prefix="uc-proxy-")) / "Caddyfile"
+        caddyfile.write_text(routes.replace(options, f"{options}\tdefault_bind {host}\n"))
+    else:
+        host = "host.docker.internal"
+        network = ["-p", f"127.0.0.1:{PROXY_PORT}:8080", "--add-host", f"{host}:host-gateway"]
+    # An area this run did not start has port 0 or nothing on its port: its route fails, and never reaches another stack.
+    ports = {
+        "PLATFORM": PLATFORM_PORT, "AGENTS": AGENTS_PORT, "TOOLS": TOOLS_PORT, "KB": KB_PORT, "FILES": FILES_PORT,
+        "DOCUMENTS": DOCUMENTS_PORT, "MODELS": MODELS_PORT, "CONSOLE": CONSOLE_PORT,
+    }  # fmt: skip
     started = harness_containers.run(
         [
-            *("-p", f"127.0.0.1:{PROXY_PORT}:8080", "--add-host", f"{host}:host-gateway"),
-            *("-v", f"{ROOT / 'deploy' / 'fly' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro"),
-            *("-e", f"OPS_UPSTREAM_PLATFORM={host}:{PLATFORM_PORT}", "-e", f"OPS_UPSTREAM_TOOLS={host}:{TOOLS_PORT}"),
-            *("-e", f"OPS_UPSTREAM_CONSOLE={host}:{CONSOLE_PORT}", CADDY_IMAGE),
-            *("caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"),
+            *network,
+            *("-v", f"{caddyfile}:/etc/caddy/Caddyfile:ro"),
+            *(arg for area, port in ports.items() for arg in ("-e", f"OPS_UPSTREAM_{area}={host}:{port or 1}")),
+            *(CADDY_IMAGE, "caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"),
         ]
     )
     if started.returncode != 0:
