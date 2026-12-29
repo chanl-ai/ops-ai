@@ -239,10 +239,12 @@ $(foreach s,$(TYPED_SERVICES),$(eval check-paths.typecheck-$(s) = ^services/$(s)
 
 # The same function or component in a second place, under any name (LY7), beyond scripts/second-copies-baseline.txt,
 # which only shrinks. It reads files alone, so a shallow checkout is enough; TypeScript's parser comes with
-# `pnpm install`.
-CHECKS += second-copies
+# `pnpm install`. The history check reads the commits that added a row.
+CHECKS += second-copies second-copies-commits
 check-run.second-copies = $(PY) scripts/check_second_copies.py
 check-paths.second-copies = ^(services|packages|apps|sdk|builtin-plugins|scripts|deploy)/.*\.(py|tsx?|jsx?|mjs)$$|^scripts/second-copies-baseline\.txt$$
+check-run.second-copies-commits = $(PY) scripts/check_second_copies.py --commits
+check-paths.second-copies-commits = ^scripts/second-copies-baseline\.txt$$
 
 # STAGED=1 runs a check only when a staged path can change its result. STAGED_FILES names a file of staged paths, one
 # a line (verify-staged.sh passes its own, read from the commit's index); unset, the index is read.
@@ -266,6 +268,7 @@ checks: ## Every check on the one list (CHECKS), each run to the end and the fai
 # OPS_STANDARDS_REVIEW: `required` fails a rise in a baseline, `approved` passes it, `deferred` prints it as not checked.
 CHECKS_HISTORY = access-exceptions-commits portable-store-commits config-literals-commits typed-boundaries-commits console-baselines-commits \
   tests-typecheck-commits ratchet-history usecase-drafts-commits
+CHECKS_HISTORY += second-copies-commits
 # The review is the one given, else the one GitHub holds for this branch's pull request (`required` when it cannot be
 # read), so a rise fails here unless a maintainer approved it. `make verify` runs this too.
 checks-history: export OPS_STANDARDS_REVIEW = $(or $(REVIEW_GIVEN),$(shell $(PY) scripts/check_review_approval.py --local))

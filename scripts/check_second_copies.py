@@ -44,7 +44,7 @@ import baseline_history
 
 ROOT = Path(__file__).resolve().parents[1]
 LIST = "scripts/second-copies-baseline.txt"
-LIST_BEGAN = "0000000000000000000000000000000000000000"
+LIST_BEGAN = "f383fa83c3e8117676c6fd4b7b9a06d36b5295d8"
 READER = Path(__file__).with_name("second_copies.mjs")
 TIMEOUT_S = 120
 # Nodes of a function's tree; under it are the short wrappers many files hold alike.
