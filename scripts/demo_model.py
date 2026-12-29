@@ -22,13 +22,10 @@ Azure, and adds the alias version on `openai-local`, which `make up` makes from 
 moves to them when it is on the fake. MODEL=fake is refused. `make up` with no model named leaves an alias on the fake
 where it is, and keeps every other on the settings' server, or says it has no key to move it there with.
 
-This script saves a key only for the server it was given for. This run's key for the server it names (OPENAI_API_KEY
-for OpenAI, and for the settings' server when OPENAI_API_TYPE is set; with OPS_PROVIDER_KEY_NAME set, the variable
-OPS_PROVIDER_KEY_ENV names or the OPS_MODEL_PROVIDER_KEYS entry of that name; for OpenAI also the entry `openai`) is
-saved under a name of its own per server, and no other name is written. With no key in the run, the key an earlier run
-saved for that server is used, else a connection already there keeps its own, else the key saved under
-OPS_PROVIDER_KEY_NAME's name when no connection at another server signs in with it; a connection to a server that may
-take none is made without one, and anything else stops in one line.
+OPENAI_API_KEY is the key for OpenAI. With OPENAI_API_BASE set, set OPENAI_API_TYPE=openai too when that server takes
+it, or OPS_PROVIDER_KEY_NAME and OPS_PROVIDER_KEY_ENV for a key of another name. The connection then shows the key
+name `stack-<host>-<hash>`, and a key saved under any other name stays as it is. A run that brings no key a server
+needs uses one an earlier run saved, or stops in one line.
 
 Every alias version is immutable, so each switch adds one (asking for what the alias already serves changes nothing);
 agents pick up the newest on their next turn. ALIAS names another alias (default `default`); `ALIAS=guardrail-check
@@ -56,9 +53,8 @@ from pydantic import ValidationError
 
 from ops_models.connection_settings import ModelConnectionSettings
 from ops_models.seed import install_connection
-from ops_models.shared_default import SHARED_ALIASES, SHARED_CONNECTION, SHARED_SCRIPTED
+from ops_models.shared_default import SHARED_CONNECTION, SHARED_SCRIPTED
 from ops_models.store.providers import InstallConnection
-from ops_service_kit.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
 PLATFORM = os.environ.get("OPS_PLATFORM_URL") or f"http://127.0.0.1:{os.environ.get('OPS_PLATFORM_PORT', '8710')}"
@@ -192,7 +188,7 @@ def free(connection: dict[str, Any]) -> bool:
 
 
 def connection_of(m: httpx.Client, provider_id: str) -> dict[str, Any]:
-    """The connection an alias is served on: the account's own, else one of the install's shared ones."""
+    """The connection an alias is served on, as far as this account is shown it."""
     own = data(m.get("/v1/models/providers", params={"ids": provider_id}))["data"]
     if own:
         return own[0]
@@ -217,30 +213,17 @@ def listed_all(m: httpx.Client, path: str) -> list[dict[str, Any]]:
 
 
 def shared_address(m: httpx.Client) -> str | None:
-    """Where the install's shared default calls; None when this account is not shown."""
+    """Where an alias calls that this account has not made its own; None when the account is not shown."""
     r = m.get("/v1/models/providers/shared")
     return r.json()["data"].get("baseUrl") if r.status_code == 200 else None
 
 
 def pointed_elsewhere(where: str | None, followed: InstallConnection | None) -> bool:
-    """True when the shared default calls neither the fake nor the settings' server: an admin pointed it there, or
-    settings that have changed since models-service started. Nothing here can tell which, so it stays."""
+    """True when `where` is neither the fake nor the settings' server: an admin chose it, or the settings have changed
+    since models-service started. Nothing here can tell which, so it stays."""
     return (
         where is not None and not at_fake(where) and (followed is None or not same_server(where, followed["base_url"]))
     )
-
-
-def say_shared_aliases(m: httpx.Client, followed: InstallConnection) -> None:
-    """One line naming the install's shared aliases, scripted ones apart, when the settings are set."""
-    names = [*SHARED_ALIASES, Settings().embedding_alias]
-    found = {name: data(m.get("/v1/models/aliases", params={"ids": name}))["data"] for name in names}
-    held = [n for n, r in found.items() if r and r[0].get("shared") and r[0]["providerId"] != SHARED_SCRIPTED]
-    if held:
-        where = shared_address(m) or followed["base_url"]
-        paid = "" if is_fake(where) else ", and their calls may be paid"
-        print(
-            f"shared aliases {', '.join(held)}: they follow the install's shared connection to {address(where)}{paid}"
-        )
 
 
 def data(r: httpx.Response) -> Any:
@@ -275,9 +258,8 @@ def usable(model: str) -> None:
 
 
 def own_key_name(url: str) -> str:
-    """The name a start saves the key for one server under, so that server's key is never taken for another's: a name
-    per address, which no person's key has. The digest is of the server a call goes to and of what stands after its
-    last @, so two servers never share a name, and nothing of a sign-in is in it: a short password could be guessed."""
+    """The name a start saves a key under: one per server address, which no person's key has. Its digest tells apart
+    servers that print alike, and leaves out what stands before the last @."""
     parts = urlsplit(url)
     try:
         port = parts.port
@@ -296,10 +278,8 @@ def given_keys() -> dict[str, str]:
 
 
 def run_key(url: str, followed: InstallConnection | None) -> tuple[str, str] | None:
-    """The key this run has for the server at `url`, with the variable it came from; None when it has none. With
-    OPENAI_API_TYPE or OPENAI_API_BASE set, `url` is their server: OPS_PROVIDER_KEY_NAME says which key is its own, and
-    OPENAI_API_KEY is OpenAI's key, and another server's only when OPENAI_API_TYPE says that server is called with it
-    and no name says otherwise: an address alone does not say whose the key is."""
+    """The key this run brings, with the variable it came from; None when it brings none. With a server in the
+    settings, OPENAI_API_TYPE makes it OPENAI_API_KEY, and OPS_PROVIDER_KEY_NAME one of another name."""
     given = given_keys()
     found: list[tuple[str | None, str]] = []
     if followed is not None:
@@ -311,7 +291,6 @@ def run_key(url: str, followed: InstallConnection | None) -> tuple[str, str] | N
         openai = urlsplit(url).hostname == urlsplit(OPENAI).hostname
         if openai or (followed is not None and model_settings().openai_api_type is not None):
             found.append((os.environ.get("OPENAI_API_KEY"), "OPENAI_API_KEY"))
-        # The entry `openai` states its server by its name, and no other entry does.
         if openai:
             found.append((given.get(KEY_REF), "OPS_MODEL_PROVIDER_KEYS"))
     return next(((value.strip(), source) for value, source in found if value and value.strip()), None)
@@ -331,7 +310,7 @@ def saved(m: httpx.Client, name: str) -> bool:
     return bool(data(m.get("/v1/provider-keys", params={"ids": name}))["data"])
 
 
-def put_key(m: httpx.Client, name: str, key: tuple[str, str], url: str) -> None:
+def put_key(m: httpx.Client, name: str, key: tuple[str, str]) -> None:
     """An alias made in the account reads its key from the account's provider keys; the settings fallback answers only
     the install's shared scope, so without this the first call on the alias is refused 503 provider_key_missing."""
     value, source = key
@@ -341,11 +320,11 @@ def put_key(m: httpx.Client, name: str, key: tuple[str, str], url: str) -> None:
         raise SystemExit(f"demo-model: the provider key {name} could not be saved ({type(failed).__name__})") from None
     # make up runs several aliases; its key step says this once.
     if not os.environ.get("KEY_IS_SET"):
-        print(f"provider key {name}: set from {source} for {address(url)}")
+        print(f"provider key {name}: set from {source}")
 
 
 def used_elsewhere(m: httpx.Client, name: str, url: str) -> list[str]:
-    """The connections at another server than `url` that sign in with the key `name`, so it was given for theirs."""
+    """The connections at another server than `url` that use the key `name`."""
     return [
         held["name"]
         for held in listed_all(m, "/v1/models/providers")
@@ -354,8 +333,8 @@ def used_elsewhere(m: httpx.Client, name: str, url: str) -> list[str]:
 
 
 def set_key(m: httpx.Client, url: str, followed: InstallConnection | None) -> str | None:
-    """Saves this run's key for the server at `url` under that server's own name and returns the name; None when the run
-    has no key for it. No other name is ever written: a person may have saved what it holds."""
+    """Saves the key this run brings under `own_key_name` and returns the name; None when it brings none. No other name
+    is ever written: a person may have saved what it holds."""
     key = run_key(url, followed)
     if key is None:
         return None
@@ -365,10 +344,10 @@ def set_key(m: httpx.Client, url: str, followed: InstallConnection | None) -> st
         return name
     if elsewhere := used_elsewhere(m, name, url):
         raise SystemExit(
-            f"demo-model: connection {', '.join(elsewhere)} is at another server and signs in with the key kept for "
-            f"{address(url)}; give it a key of its own in Settings > Model providers"
+            f"demo-model: connection {', '.join(elsewhere)} uses provider key {name}, which this start sets; give it a "
+            "key of its own in Settings > Model providers"
         )
-    put_key(m, name, key, url)
+    put_key(m, name, key)
     return name
 
 
@@ -378,34 +357,34 @@ class NoKeyToMoveWith(SystemExit):
 
 
 def key_for(m: httpx.Client, url: str, followed: InstallConnection | None, before: dict[str, Any] | None) -> str | None:
-    """The key name the connection is to sign in with at `url`, or one line before anything moves."""
+    """The key name for the connection at `url`, or one line before anything moves."""
     if at_fake(url):
         return None
     if name := set_key(m, url, followed):
         return name
     named = model_settings().provider_key_name if followed is not None else None
-    # The run has no key: what an earlier run saved for this server, else what already goes there.
+    # The run brings no key: one an earlier run saved, else the connection's own.
     own = own_key_name(url)
     if saved(m, own):
-        print(f"provider key {own}: kept for {address(url)}; this run has no key of its own")
+        print(f"provider key {own}: kept; this run brings none")
         return own
     if before is not None and same_server(before.get("baseUrl"), url) and before.get("keyRef"):
         return before["keyRef"]
     elsewhere = used_elsewhere(m, named, url) if named else []
-    # The settings' name says its key is this server's, unless a connection shows it is another's.
+    # The name in the settings, unless another connection uses it already.
     if named and not elsewhere and saved(m, named):
-        print(f"provider key {named}: kept for {address(url)}; this run has no key of its own")
+        print(f"provider key {named}: kept; this run brings none")
         return named
     if keyless(followed) and not named:
         print(
-            f"no key is saved for {address(url)}: this run has none for it. If it takes the one in "
-            "OPENAI_API_KEY, set OPENAI_API_TYPE=openai"
+            f"the connection to {address(url)} has no key; set OPENAI_API_TYPE=openai too when that server takes "
+            "OPENAI_API_KEY"
         )
         return None
     if elsewhere:
         wanted = (
-            f"the key OPS_PROVIDER_KEY_NAME names is used by connection {', '.join(elsewhere)} at another server; set "
-            "OPS_PROVIDER_KEY_ENV to the variable that holds this server's key"
+            f"connection {', '.join(elsewhere)} uses the key OPS_PROVIDER_KEY_NAME names; set OPS_PROVIDER_KEY_ENV to "
+            "the variable that holds this run's key"
         )
     elif named:
         wanted = (
@@ -420,7 +399,7 @@ def key_for(m: httpx.Client, url: str, followed: InstallConnection | None, befor
 
 
 def repoint(m: httpx.Client, held: dict[str, Any], url: str, name: str) -> None:
-    """Has a connection already at the server `url` sign in with the key named `name`."""
+    """Gives a connection already at `url` the key name `name`."""
     if held.get("keyRef") == name:
         return
     body = {field: held[field] for field in ("baseUrl", "apiVersion", "region") if held.get(field)}
@@ -568,13 +547,13 @@ def report(named: list[str]) -> int:
     if paid:
         print(f"make up: these call a server other than the fake, and may be paid: {', '.join(paid)}")
     if unshown:
-        # Start-up writes the settings' server there, or the fake with none; only an admin with the right changes it.
+        # Start-up puts these at the settings' server, or at the fake with none.
         followed = install_connection(model_settings())
         server = FAKE if followed is None else followed["base_url"]
         where = "the fake" if is_fake(server) else address(server)
         note = "" if where == "the fake" else ", and its calls may be paid"
         print(
-            f"make up: {', '.join(unshown)}: on the install's shared default, whose address this account is not shown; "
+            f"make up: {', '.join(unshown)}: where this calls is not shown to this account; "
             f"start-up puts it on {where}{note}, unless an admin has changed it since"
         )
     return 0
@@ -713,19 +692,17 @@ def main() -> int:
             record = data(m.get("/v1/models/aliases", params={"ids": alias}))["data"][0]
         followed = install_connection(model_settings())
         by_up = os.environ.get("KEEP_ADMIN_CHOICE") == "1"
-        if by_up and followed is not None and alias == "default" and not os.environ.get("REPORT_AT_END"):
-            say_shared_aliases(m, followed)
         # The install's shared aliases (default, assistant) belong to no account: models-service start-up writes them
         # and an account moves one by making an alias of its own with the same name, which then serves in its place.
         if record.get("shared"):
             scripted = record["providerId"] == SHARED_SCRIPTED
             if to_fake and scripted:
-                print(f"alias {alias}: the install's shared scripted model; no call leaves")
+                print(f"alias {alias}: on the scripted model; no call leaves this machine")
                 return 0
             where = None if scripted else shared_address(m)
             if by_up and pointed_elsewhere(where, followed):
                 print(
-                    f"alias {alias}: left on the install's shared connection at {address(where)}, which this start did "
+                    f"alias {alias}: left at {address(where)}, which this start did "
                     "not set; it stays, and its calls may be paid"
                 )
                 return 0
@@ -736,7 +713,7 @@ def main() -> int:
                 )
                 return 0
             if to_fake and where is None:
-                print(f"alias {alias}: the install's shared default; where it calls is not shown to this account")
+                print(f"alias {alias}: left as is; where it calls is not shown to this account")
                 return 0
             if to_fake and at_fake(where):
                 print(
@@ -805,8 +782,8 @@ def main() -> int:
             name = SCRIPTED if goes_to_fake else NAMED
             rows = data(m.get("/v1/models/providers", params={"search": name}))["data"]
             before = next((p for p in rows if p.get("name") == name), None)
-        # A missing alias, the install's shared model and the stack's own fake are no person's choice, so an alias there
-        # moves to a connection made for it. One a person pointed elsewhere has none made without CREATE=1, and neither
+        # An alias the account has not made, and one on the stack's own fake, are no person's choice, so either moves
+        # to a connection made for it. One a person pointed elsewhere has none made without CREATE=1, and neither
         # has a PROVIDER this account does not hold, which can be mistyped.
         stacks_own = not current or (theirs.get("name") in STACK_OWN and on_fake(theirs))
         ours_to_move = PROVIDER == LOCAL and stacks_own

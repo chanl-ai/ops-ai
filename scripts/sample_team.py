@@ -1228,7 +1228,7 @@ def ensure_fake_aliases(fakes: dict[str, Any], admin: Session) -> None:
                     say(
                         "SKIP",
                         f"model alias {alias}",
-                        "the shared connection calls neither the fake nor the settings: left, may be paid",
+                        "it calls neither the fake nor the settings' server: left, may be paid",
                     )
                     continue
             if current is None or current.get("shared"):

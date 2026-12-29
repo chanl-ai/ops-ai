@@ -16,7 +16,7 @@ from demo_model import MODELS, SHARED_CONNECTION, SHARED_SCRIPTED, address, admi
 
 
 def shared_connection(m: httpx.Client) -> dict[str, Any] | None:
-    """The install's shared default connection; None when this account is not shown where it calls."""
+    """Where the aliases call that this account has not made its own; None when the account is not shown."""
     r = m.get("/v1/models/providers/shared")
     found: dict[str, Any] = r.json()["data"] if r.status_code == 200 else {}
     return found if found.get("baseUrl") or found.get("type") == "scripted" else None
@@ -60,8 +60,8 @@ def check() -> int:
         print(f"model-check: could not read where these aliases call: {', '.join(unread)}")
     if hidden:
         print(
-            f"model-check: could not read where these aliases call: {', '.join(hidden)} (on the install's shared "
-            "default, whose address only the workspace Owner is shown)"
+            f"model-check: could not read where these aliases call: {', '.join(hidden)} "
+            "(only the workspace Owner is shown)"
         )
     if unread or hidden:
         return 2
