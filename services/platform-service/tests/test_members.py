@@ -365,9 +365,9 @@ async def test_an_address_outside_the_allowed_domains_is_refused_when_invited_an
     body = {"emails": ["new@elsewhere.test", "outsider@elsewhere.test", "in@Bank.test"], "role": "viewer"}
     r = await platform.public.post("/v1/settings/members/invite", headers=h, json=body | {"renew": True})
     result = r.json()["data"]
-    assert [(s["email"], s["reason"]) for s in result["skipped"]] == [
-        ("new@elsewhere.test", "domain_not_allowed"),
-        ("outsider@elsewhere.test", "domain_not_allowed"),
+    assert [(s["id"], s["email"], s["reason"]) for s in result["skipped"]] == [
+        ("", "new@elsewhere.test", "domain_not_allowed"),
+        ("", "outsider@elsewhere.test", "domain_not_allowed"),
     ]
     assert [i["email"] for i in result["invites"]] == ["in@bank.test"]
 

@@ -1,7 +1,8 @@
 """An existing member of an SSO-only workspace with no provider link and no password, by failure mode: the members
 list not telling them apart (`needsInvite`); a new invite that leaves them unable to sign in, or that a password
-accept turns into another way in; a used invite linking a second account; the links route naming the wrong provider
-or whether it is linked; a link that was replaced still signing somebody in."""
+accept turns into another way in; an invite mailed again to a domain the workspace does not accept; a used invite
+linking a second account; the links route naming the wrong provider or whether it is linked; a link that was replaced
+still signing somebody in."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import sqlalchemy as sa
 
 from ops_platform.keys import dev_signer
 from ops_platform.store.members import use_link_invite_on
-from ops_platform.store.tables import members, password_credentials, role_assignments, signin_identities, users
+from ops_platform.store.tables import members, password_credentials, role_assignments, signin_identities, tenants, users
 from ops_policy import Ed25519Verifier, verify
 from ops_service_kit.ids import now_iso
 
@@ -130,6 +131,23 @@ async def test_a_link_invite_works_once_for_its_own_person_and_never_for_an_admi
         await c.execute(members.update().where(members.c.id == member).values(invite_expires_at=now_iso()))
     late = await signin.sign_in_sso(email, invite=signin.mailed_invite(email))
     assert late.query == {"error": "link_required"} and await _links(signin, person) == 0
+
+
+async def test_an_invite_is_not_sent_again_to_a_domain_the_workspace_does_not_accept(signin: SignInRig) -> None:
+    domain = f"moved.{signin.zone}"
+    email = f"gus@{domain}"
+    person = await signin.person(email)
+    team, member = await _team_of(signin, person)
+    await signin.saml(domain)
+    async with seed_tx(signin.engine, signin.tenant) as c:
+        await c.execute(tenants.update().where(tenants.c.id == signin.tenant).values(allowed_domains=["else.test"]))
+    h = {**signin.admin, "X-Team-Id": team}
+    # Named by id, and as one of every affected member.
+    for body in ({"ids": [member]}, {}):
+        r = await signin.public.post("/v1/settings/members/reinvite", headers=h, json=body)
+        data = r.json()["data"]
+        assert {"id": member, "reason": "domain_not_allowed"} in data["skipped"] and not data["mailed"], data
+    assert not [m for m in signin.mail.sent.values() if email in m.to]
 
 
 async def test_the_list_marks_each_member_who_manages_access_and_no_one_else(signin: SignInRig) -> None:
