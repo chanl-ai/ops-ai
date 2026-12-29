@@ -37,7 +37,8 @@ team in `X-Team-Id`.
 ## Read every page and send only declared fields
 
 A script that assumes one big page of results misses rows without an error, because a list answers at most 50 rows. A
-script that sends an extra field is refused with a 400. A script that retries a write without an idempotency key can run
+script that sends an extra field is refused with a 400. A later release may add a value to a list of values a reply
+holds (a status, a kind), so a client should accept values it does not know yet. A script that retries a write without an idempotency key can run
 it twice. The table below says how to avoid each.
 
 ## How a call is shaped

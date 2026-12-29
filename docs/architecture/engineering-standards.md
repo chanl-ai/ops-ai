@@ -116,7 +116,7 @@ or runs only on a full CI plan or nightly. No: nothing fails today; the page say
 | `AP2` | One envelope for success and one for failure | yes |
 | `AP3` | Every route is authenticated | partial |
 | `AP4` | A write is safe to repeat | no |
-| `AP5` | Contracts change by addition | no |
+| `AP5` | Contracts change by addition | yes |
 | `AP6` | An error message carries nothing a caller should not see | partial |
 | `AP7` | Route ids and tags come from the kit | yes |
 | `MD1` | Request bodies refuse unknown fields | no |

@@ -64,6 +64,10 @@ runs:
     - if: inputs.python == 'true'
       shell: bash
       run: uv sync --frozen --all-packages --all-groups --quiet
+    # `make checks` compares the API documents with the last release's (scripts/api_break.py).
+    - if: inputs.python == 'true'
+      shell: bash
+      run: scripts/install-oasdiff.sh
     - if: inputs.node == 'true'
       uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v4.4.0
     - if: inputs.node == 'true'
