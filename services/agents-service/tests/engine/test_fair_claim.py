@@ -1,10 +1,9 @@
 """The fair claim on engine_work and the paged run reconciler, by failure mode: one team at its cap holds back another;
 a run waiting for a person takes one of its team's slots; one team fills a worker while another waits, or a team alone
 cannot fill it; single runs that keep arriving hold a batch still; two workers take one row, or a team passes its cap
-when they claim at once (on SQL Server too); behind 5,000 rows of a team at its cap, a claimer that lost the cap check
-takes no work though another team's row waits; the reconciler sends a statement past SQL Server's 2,100 parameters; a
-step begins while a cancel holds its run's row (SQL Server rendered no lock hint, so the second session neither waited
-nor skipped)."""
+when they claim at once (on SQL Server too); behind 5,000 rows of a team at its cap, a worker does not reach another
+team's row within a few polls; the reconciler sends a statement past SQL Server's 2,100 parameters; a step begins while
+a cancel holds its run's row (SQL Server rendered no lock hint, so the second session neither waited nor skipped)."""
 
 from __future__ import annotations
 
@@ -24,9 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.journal import RunCancelledError, StepRow
-from ops_engine.store import BATCH_PRIORITY, SqlJournal, WorkQueue, reconciler
+from ops_engine.store import BATCH_PRIORITY, SqlJournal, Work, WorkQueue, reconciler
 from ops_engine.store.clock import now_iso
 from ops_engine.store.tables import engine_runs, engine_work
+from ops_service_kit.settings import Settings
 from ops_store.dialect import db_epoch, locked
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 
@@ -206,6 +206,15 @@ async def test_two_workers_never_take_one_row_and_a_team_keeps_to_its_cap(engine
     assert held.get("team_a", 0) <= 2 and held.get("team_b", 0) <= 2, held
 
 
+async def ask(q: WorkQueue, times: int) -> Work | None:
+    """Up to `times` claims, as far apart as a worker's: one whose claim comes back empty polls again."""
+    for _ in range(times - 1):
+        if (got := await q.claim()) is not None:
+            return got
+        await asyncio.sleep(Settings().engine_poll_seconds)
+    return await q.claim()
+
+
 async def test_behind_five_thousand_rows_of_a_full_team_two_claimers_still_reach_the_other_team(
     engine: AsyncEngine,
 ) -> None:
@@ -234,8 +243,12 @@ async def test_behind_five_thousand_rows_of_a_full_team_two_claimers_still_reach
         for start in range(0, many, 150):
             await c.execute(engine_work.insert(), team_a[start : start + 150])
         await c.execute(engine_work.insert(), [row("team_b")])
-    # Both read team_a under its cap at once; the second waits on the cap's lock, finds it full, and must go on.
-    got = await asyncio.gather(*(queue(engine, build, cap=1, owner=f"w{i}").claim() for i in range(2)))
+    # Both read team_a under its cap at once, and the one that finds it full must reach team_b. PostgreSQL locks only
+    # the row a claim takes, so one claim is enough. SQL Server locks every row a claim looks at, so the other claim can
+    # find them all held and come back empty until a later poll: there this shows that a few polls reach team_b, and no
+    # longer whether one claim alone does.
+    times = 4 if engine.dialect.name == "mssql" else 1
+    got = await asyncio.gather(*(ask(queue(engine, build, cap=1, owner=f"w{i}"), times) for i in range(2)))
     async with in_tenant(engine, tenant) as c:
         teams = dict(
             (await c.execute(sa.select(engine_work.c.id, engine_work.c.team_id).where(engine_work.c.build == build)))

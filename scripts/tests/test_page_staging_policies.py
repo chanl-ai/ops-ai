@@ -227,6 +227,8 @@ def test_a_spend_count_the_route_refuses_does_not_stop_the_sweep(monkeypatch: py
                 return Reply([{"workflowId": f"{prefix}_sort"}])
             if path.endswith("/runs"):
                 return Reply({"code": "not_found"}, 404)
+            if path in ("/v1/agents", "/v1/skills"):
+                return Reply([])
             return Reply({"definition": {"nodes": [{"type": "ops.ai.classify"}]}})
 
         def delete(self, path: str, **_: Any) -> Reply:
@@ -242,3 +244,63 @@ def test_a_spend_count_the_route_refuses_does_not_stop_the_sweep(monkeypatch: py
     )
     page_staging._sweep_team(prefix, 1)  # pyright: ignore[reportPrivateUsage]
     assert deleted == [f"/v1/workflows/definitions/{prefix}_sort"]
+
+
+class Team:
+    """The four lists the sweep reads, newest first and one page at a time, with the search every list takes. An agent a
+    workflow runs is refused with 409 while that workflow is there."""
+
+    def __init__(self, **rows: list[dict[str, Any]]) -> None:
+        self.rows = {
+            "/v1/workflows/definitions": rows.get("workflows", []),
+            "/v1/agents": rows.get("agents", []),
+            "/v1/skills": rows.get("skills", []),
+            "/v1/files": rows.get("files", []),
+        }
+
+    def get(self, path: str, params: dict[str, Any] | None = None, **_: Any) -> Reply:
+        if path not in self.rows:
+            return Reply({"definition": {"nodes": []}})
+        asked = params or {}
+        found = [r for r in self.rows[path] if asked.get("search", "") in f"{r.get('workflowId')} {r['name']}"]
+        return Reply({"data": found[: asked.get("pageSize", 25)], "total": len(found)})
+
+    def delete(self, path: str, **_: Any) -> Reply:
+        listed, key = path.rsplit("/", 1)
+        used = {r.get("runs") for r in self.rows["/v1/workflows/definitions"]}
+        if listed == "/v1/agents" and key in used:
+            return Reply({"code": "in_use"}, 409)
+        self.rows[listed] = [r for r in self.rows[listed] if key not in (r.get("id"), r.get("workflowId"))]
+        return Reply({}, 204)
+
+    def left(self) -> list[str]:
+        return [str(r["name"]) for rows in self.rows.values() for r in rows]
+
+
+def _swept(monkeypatch: pytest.MonkeyPatch, prefix: str, team: Team) -> list[bool]:
+    checked: list[bool] = []
+    monkeypatch.setattr(page_staging.h, "client", lambda *_a, **_k: nullcontext(team))
+    monkeypatch.setattr(page_staging.h, "check", lambda _name, ok, *_: checked.append(ok))
+    page_staging._sweep_team(prefix, 1)  # pyright: ignore[reportPrivateUsage]
+    return checked
+
+
+def test_the_sweep_deletes_a_run_s_agents_and_skills_after_the_workflow_that_runs_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    prefix = "uc12345678"
+    team = Team(
+        workflows=[{"workflowId": f"{prefix}_payee", "name": f"{prefix} New payee check", "runs": "ag_1"}],
+        agents=[{"id": "ag_1", "name": f"{prefix} Payee checker"}, {"id": "ag_2", "name": "Payee checker"}],
+        skills=[{"id": "sk_1", "name": f"{prefix} Card dispute"}, {"id": "sk_2", "name": f"Copy of {prefix}"}],
+    )
+    assert _swept(monkeypatch, prefix, team) == [True]
+    assert team.left() == ["Payee checker", f"Copy of {prefix}"], "only the run's own rows go"
+
+
+def test_the_sweep_finds_a_run_s_row_behind_a_full_page_of_others(monkeypatch: pytest.MonkeyPatch) -> None:
+    prefix = "uc12345678"
+    others = [{"id": f"sk_{n}", "name": f"Skill {n}"} for n in range(200)]
+    team = Team(skills=[*others, {"id": "sk_mine", "name": f"{prefix} Card dispute"}])
+    assert _swept(monkeypatch, prefix, team) == [True]
+    assert f"{prefix} Card dispute" not in team.left()

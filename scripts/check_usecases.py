@@ -582,6 +582,13 @@ def page_text(root: Path, uc: str) -> str:
     return ""
 
 
+# What a ui script may import that calls this machine's own stack or signs in as its seeded people.
+LOCAL_IMPORT = re.compile(
+    r"import \{[^}]*\b(agents|as|JAMES|PRIYA|MAYA|PASSWORD|publishReviewOn|writeApprovalsOn)\b[^}]*\} from '[^']*workflow_ui\.mjs'"
+    r"|import \{[^}]*\b(approvePublishRequest|[A-Z]+_PORT)\b[^}]*\} from|from '[^']*(builder_walk)\.mjs'"
+)
+
+
 def layer_unsafe(root: Path, uc: str, layer: str) -> str | None:
     """Why a use case marked safe may not run its `layer` on a deployed host, or None. api: deployed_safe. A page's
     sdk and cli tabs: no address of their own, and every name they create is listed in `Names it makes`. ui: the script
@@ -598,6 +605,8 @@ def layer_unsafe(root: Path, uc: str, layer: str) -> str | None:
         # A line that picks the shared local stack (OPS_UC445_SHARED) may name its address; no other line may.
         if re.search(r"127\.0\.0\.1|localhost", "\n".join(ln for ln in text.splitlines() if "SHARED" not in ln)):
             return "its ui script names a local address"
+        if found := LOCAL_IMPORT.search(text):
+            return f"its ui script imports {next(filter(None, found.groups()))}, which calls the local stack"
         return None
     page = page_text(root, uc)
     if not page:

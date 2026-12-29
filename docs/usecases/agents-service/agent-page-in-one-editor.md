@@ -17,7 +17,7 @@ can read what they may and change none of it.
 | James Richardson | builder | Writes the brief, saves, sends a publish for review, takes it back |
 | Ravi Menon | viewer | Opens the page and the waiting version and changes nothing |
 | Lena Brandt | member who only chats | Is told the page is not hers |
-| Maya Okafor | approver | Approves the publish (ui setup) |
+| Maya Okafor | approver | Approves the publish (ui setup and step 23) |
 
 ## Stories
 
@@ -27,6 +27,7 @@ can read what they may and change none of it.
 | S2 | A developer does the same through the Python SDK | sdk | 5, 6 | 6 |
 | S3 | A developer does the same from a file with `opsai` | cli | 7, 8 | 8 |
 | S4 | The page reads as designed for a builder, a viewer and a member at 1440 and 390 | ui | 9-22 | 20 |
+| S5 | A builder drops a draft and is back at the live version | api | 23 | 23 |
 
 ## Steps and expected results
 
@@ -54,6 +55,7 @@ can read what they may and change none of it.
 | 20 | James opens an agent whose publish waits and presses Withdraw | The request goes through, the version is a draft again and the page shows no open review, and Send again is offered |
 | 21 | Ravi opens the same agent | He sees it is in review and no Withdraw |
 | 22 | Ravi opens a draft agent; Lena opens it too | Ravi sees the view only note with no Save and no Test; Lena is told she has no access |
+| 23 | Maya approves the request James sent again; James saves another goal and discards the draft | The agent reads at its live version with the goal that was approved, and its versions list holds nothing newer |
 
 ## Scripts
 
@@ -69,4 +71,5 @@ can read what they may and change none of it.
 Step 3 failed on the version list that did not name the waiting review (`reviewId` was null). Step 20 failed with the
 console posting the withdraw to `/publish-requests/...` without `/v1` (404): the version stayed `in_review` and the page
 kept its open review. Both pass with the list naming the review and the withdraw sent to `/v1/publish-requests/...`.
+Step 23 fails when the discard answers 200 and keeps the draft: the agent still reads at the newer version.
 The other ui steps lock in what was built.
