@@ -49,8 +49,17 @@ class OutboundMessage:
 
 
 class MailNotSentError(OSError):
-    """The message never left: no connection, TLS or sign-in failed before it was handed over. The cause is the
-    failure itself."""
+    """The message never left: no address, connection, TLS or sign-in failed before it was handed over. The cause is
+    the failure itself."""
+
+
+class MailPartlySentError(OSError):
+    """The server took the message for some of its recipients and refused the others: `refused` is each of those with
+    the reply code and words. Sending the message again would reach the first ones twice."""
+
+    def __init__(self, refused: dict[str, tuple[int, bytes]]) -> None:
+        super().__init__(f"refused for {', '.join(refused)}")
+        self.refused = refused
 
 
 class MailSender(Protocol):
@@ -145,10 +154,12 @@ class SmtpSender:
                 s.ehlo_or_helo_if_needed()
             except OSError as e:
                 raise MailNotSentError(str(e)) from e
-            s.send_message(m)
+            refused = s.send_message(m)
             # The message is taken: a sign-off that goes wrong says nothing about it, and never replaces a failure.
             with suppress(OSError):
                 s.quit()
+            if refused:
+                raise MailPartlySentError(refused)
         finally:
             s.close()
 
@@ -159,8 +170,11 @@ class SmtpSender:
 
     async def send(self, message: OutboundMessage) -> str:
         m = mime_message(message, self.sender)
-        password = await self.password_source() if self.password_source else self.password
-        address = await self.address_source() if self.address_source else None
+        try:
+            password = await self.password_source() if self.password_source else self.password
+            address = await self.address_source() if self.address_source else None
+        except OSError as e:
+            raise MailNotSentError(str(e)) from e
         await asyncio.to_thread(self._send, m, password, address)
         return str(m["Message-ID"])
 

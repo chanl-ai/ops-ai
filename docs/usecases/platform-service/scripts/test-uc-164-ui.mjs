@@ -51,6 +51,8 @@ await withUiStack(
       await sam.reload({ waitUntil: 'domcontentloaded' });
       await sam.getByTestId('teams-create').waitFor({ timeout: 60_000 });
       const offeredBefore = await offers(1_000);
+      // The teams read before the write are the ones that could be shown again, whatever is read later.
+      const readBefore = teamsRead;
 
       await sam.getByTestId('teams-create').click();
       await sam.getByLabel('Name').fill('Lending');
@@ -59,9 +61,9 @@ await withUiStack(
       const row = sam.getByRole('row', { name: /Lending/ });
       const created = await row.waitFor({ timeout: 30_000 }).then(() => true, () => false);
       check('Enter creates Lending, listed with its first admin counted by the API', created && (await row.innerText()).replace(/\s+/g, ' ').includes('1 1'), created ? await row.innerText() : 'no row');
-      const seconds = Math.round((Date.now() - teamsRead) / 1000);
+      const seconds = Math.round((Date.now() - readBefore) / 1000);
       const offeredAfter = await offers(10_000);
-      check('the team switcher offers Lending without a reload', !offeredBefore && offeredAfter && teamsRead > 0 && seconds < 30, { offeredBefore, offeredAfter, seconds });
+      check('the team switcher offers Lending without a reload', !offeredBefore && offeredAfter && readBefore > 0 && seconds < 30, { offeredBefore, offeredAfter, seconds });
       await sam.screenshot({ path: join(SHOTS, 'uc-164-teams.png') });
 
       await sam.getByTestId('teams-create').click();

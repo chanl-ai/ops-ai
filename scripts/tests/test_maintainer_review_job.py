@@ -23,6 +23,7 @@ MUST_BE_THE_BASES = (
     "scripts/check_config_literals.py",
     "scripts/check_tests_typecheck.py",
     "scripts/check_usecases.py",
+    "scripts/check_second_copies.py",
     "docs/usecases/lib/deployed_guard.py",
     "scripts/keep_going.sh",
     "make/checks.mk",

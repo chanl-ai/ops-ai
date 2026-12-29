@@ -1897,6 +1897,7 @@ export interface paths {
          * Invite
          * @description An invite for each person, its link's token returned this once. A member is skipped `already_member`, and a
          *     person already invited `already_invited`, whose link stays as it is; `renew` gives them this invite instead.
+         *     An address outside the workspace's allowed domains is skipped `domain_not_allowed`, with an empty `id`.
          */
         post: operations["members_invite"];
         delete?: never;
@@ -1935,7 +1936,8 @@ export interface paths {
          * Reinvite
          * @description A link invite for each member who `needsInvite`, every such member of the team when `ids` is omitted,
          *     mailed to the member's own address and never returned; the member stays active, others are skipped
-         *     `not_affected`, admins `links_own_session`. Signing in through the provider from it links them, once.
+         *     `not_affected`, admins `links_own_session`, an address outside the workspace's allowed domains
+         *     `domain_not_allowed`. Signing in through the provider from it links them, once.
          */
         post: operations["members_reinvite"];
         delete?: never;
