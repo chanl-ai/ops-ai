@@ -4,7 +4,8 @@ A decision is resumed at once, but a resume retried after its lease was busy, or
 crash, can reach the gateway after the token's TTL. The gateway refuses it as expired; this asks the gateway for a
 fresh token for the same thread, step, tool and input, named for the approvals recorded for that exact input while they
 are younger than `approval_renewal_max_age_seconds`. The ask is rebuilt from the call and the review rows, never from
-the expired token, whose claims agents cannot verify. Anything else returns None and the call needs a fresh review.
+the expired token, whose claims agents cannot verify. Anything else returns None and the call needs a fresh review,
+except a gateway that could not decide (5xx): its error is raised, since the approvals still stand.
 """
 
 from __future__ import annotations
@@ -58,6 +59,8 @@ class ApprovalRenewal:
         try:
             token = await self.gateway.approval(ask)
         except (ServiceCallError, Forbidden) as e:  # Forbidden: the asker has left the team since the decision
+            if e.status >= 500:
+                raise
             log.info("approval_renewal_refused", thread=thread, step=key, reason=e.code)
             return None
         log.info("approval_renewed", thread=thread, step=key)
