@@ -162,6 +162,8 @@ await withUiStack(
       // One kind of workflow: the dialog asks no shape.
       const noShapes = (await dialog.getByRole('radio').count()) === 0;
       const published = page.waitForResponse((r) => r.request().method() === 'POST' && r.url() === `${agents}/v1/workflows/definitions`, { timeout: 60_000 });
+      // The rows read before the write are the ones that could be shown again, whatever is read later.
+      const readBefore = listRead;
       await dialog.getByRole('button', { name: 'Create', exact: true }).click();
       const pub = await published;
       const newId = (await pub.json()).data?.workflowId;
@@ -171,12 +173,12 @@ await withUiStack(
       check('New workflow creates a runner draft that passes the checks and opens it in the editor', noShapes && pub.status() === 201 && openedNew && newNodes === 2, { noShapes, status: pub.status(), newId, url: page.url(), newNodes });
 
       // Back, not a page load: the rows read before it was made are still in memory, and stay good for half a minute.
-      const seconds = Math.round((Date.now() - listRead) / 1000);
+      const seconds = Math.round((Date.now() - readBefore) / 1000);
       await page.goBack();
       // The address gone back to is the one with the New workflow window open, which covers the rows.
       await dialog.getByRole('button', { name: 'Cancel' }).click({ timeout: 10_000 }).catch(() => undefined);
       const inList = await page.getByRole('row').filter({ hasText: NEW }).first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
-      check('going back to the Workflows list shows it without a reload', inList && seconds < 30, { inList, seconds });
+      check('going back to the Workflows list shows it without a reload', inList && readBefore > 0 && seconds < 30, { inList, seconds });
 
       await page.goto(`${consoleUrl}/workflows`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByPlaceholder('Search workflows…').fill('card limit check 081');

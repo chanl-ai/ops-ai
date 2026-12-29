@@ -117,6 +117,8 @@ export const riskOwnerOptions: OptionSource = {
       }),
     ).then((page) => ({ data: page.data, nextCursor: page.nextCursor ?? null })),
 };
+/** Workflows a tool set's approval can name: tools-service refuses one that was never published. */
+export const grantableWorkflowOptions = workflowsWhere('workflow-options:grantable', { status: ['live', 'paused'] });
 /** Workflows a person may start by hand: those only other workflows start are left out. */
 export const startableWorkflowOptions = workflowsWhere('workflow-options:startable', { startable: ['true'] });
 /** Workflows a file can start: an email trigger, or a form with a file field; never one only other workflows start. */

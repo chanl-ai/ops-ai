@@ -44,6 +44,18 @@ class PolicyView(TypedDict):
     onNote: NotRequired[str]
 
 
+def _reviewers(key: str, part: Any) -> dict[str, str | None]:
+    """The role each "reviewer" answer in a team's part of a policy names, or None: by app or `tool:<name>` in
+    `appChangesByApp`, under "" for the team's own answer in `appChanges`."""
+    held = narrow.json_object(part)
+    if key == "appChanges":
+        held = {"": held} if held.get("ask") else {}
+    elif key != "appChangesByApp":
+        return {}
+    entries = {name: narrow.json_object(e) for name, e in held.items()}
+    return {n: str(e.get("reviewerRole") or "") or None for n, e in entries.items() if e.get("answer") == "reviewer"}
+
+
 @dataclass
 class Policies:
     store: PolicyStore
@@ -103,24 +115,21 @@ class Policies:
 
     async def _check_reviewer_roles(self, actor: Actor, key: str, value: Any) -> None:
         """A "reviewer" answer names a role, and the role must be able to decide reviews: otherwise nobody could ever
-        answer and every change would wait for good. A role that does not exist is refused for the same reason."""
-        # Read only when it is an object, as the isinstance checks say; `json_object` is the same object then.
-        given = narrow.json_object(value)
-        entries: list[Json] = []
-        if key == "appChanges" and isinstance(value, dict) and given.get("ask"):
-            entries = [given]
-        elif key == "appChangesByApp" and isinstance(value, dict):
-            entries = [narrow.json_object(e) for e in given.values() if isinstance(e, dict)]
-        else:
+        answer and every change would wait for good. A role that does not exist is refused for the same reason. An
+        answer this save leaves as it is stored passes: a save carries the whole team's answers, and an old one whose
+        role was never named or is deleted must not refuse a change to another app."""
+        given = _reviewers(key, value)
+        if not given:
             return
+        stored = narrow.json_object((await self.store.values(actor.tenant_id))[key])
+        kept = _reviewers(key, stored.get(str(actor.team_id)))
         roles = self.members.roles or RoleStore(self.members.store)
-        for entry in entries:
-            if entry.get("answer") != "reviewer":
+        for name, role_id in given.items():
+            if name in kept and kept[name] == role_id:
                 continue
-            role_id = entry.get("reviewerRole")
             if not role_id:
                 raise ValidationFailed("Choose the role that reviews.", code="reviewer_role_required")
-            role = await roles.role_by_id(actor.tenant_id, str(role_id))
+            role = await roles.role_by_id(actor.tenant_id, role_id)
             if role is None:
                 raise ValidationFailed(
                     f"There is no role {role_id}. Choose a role that can approve.", code="reviewer_role_unknown"

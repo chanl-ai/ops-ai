@@ -34,7 +34,7 @@ const agentToolApps = ({ queryKey }: { queryKey: readonly unknown[] }) => queryK
 
 export const refreshAppState = (qc: QueryClient) =>
   Promise.all([
+    expirePickLists(qc),
     ...APP_STATE_READS.map((queryKey) => qc.invalidateQueries({ queryKey })),
     qc.invalidateQueries({ predicate: agentToolApps }),
-    expirePickLists(qc),
   ]);

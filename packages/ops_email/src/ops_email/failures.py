@@ -13,7 +13,7 @@ import httpx
 
 from ops_service_kit.http import Json
 
-from .outbound import MailNotSentError
+from .outbound import MailNotSentError, MailPartlySentError
 
 # How much of a provider's own answer is repeated.
 _REASON_CHARS = 300
@@ -85,6 +85,12 @@ def send_failure(e: OSError | httpx.HTTPError) -> Json:
             return _said("INVALID_ARGUMENTS", message, "upstream", status)
         message = f"The mail service failed ({status}); the message may have been sent."
         return _said("UPSTREAM_ERROR", message, "upstream", status)
+    if isinstance(e, MailPartlySentError):
+        # Every address is named, so a long answer is cut and never the list.
+        most = _REASON_CHARS // len(e.refused)
+        each = [f"{who} ({code} {words.decode(errors='replace')[:most]})" for who, (code, words) in e.refused.items()]
+        message = f"The mail server sent the message to its other recipients and refused {', '.join(each)}."
+        return _said("UPSTREAM_ERROR", message, "upstream")
     if isinstance(e, OSError):
         if (answer := _smtp_answer(e)) is not None:
             code, words = answer
