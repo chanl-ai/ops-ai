@@ -158,10 +158,12 @@ Check: `scripts/check_second_copies.py` (`second-copies` in `make checks`), a ra
 `scripts/second-copies-baseline.txt`. It reads every named function, method and component in Python, TypeScript and
 JavaScript under `services/`, `packages/`, `apps/`, `sdk/`, `builtin-plugins/`, `scripts/` and `deploy/`, and compares
 them across all of these. The same code under another name fails with both places, also when its arguments, locals, state
-setters, callback props, types, comments, literals or ALL-CAPS constants differ. Only two kinds of literal make it other
-code: an address that begins with `/` or `http`, and SQL written in capitals. A listed function with a new name fails
-too. A listed copy that is gone and a file that moved print a note to run `--update` and fail nothing. An added row
-fails without its reason in a `#` line of its block, and with it waits for a maintainer's review. The check runs in
+setters, callback props, types, comments, literals or ALL-CAPS constants differ. Three kinds of literal make it other
+code: an address that begins with `/` or `http`, SQL written in capitals, and `None`, `True`, `False`, `null`, `true` and
+`false`. A listed copy that is gone, a file that moved, and a listed function with a new name or a class around it in the
+same file print a note to run `--update` and fail nothing; a new name in a new file fails. An added row, a new name too,
+fails without its reason in a `#` line of its block, and with it waits for a maintainer's review. A row of the first
+list, brought back by a revert, needs the review alone. The check runs in
 `make verify`, on a pull request and in the merge queue; the push hook does not run it. It does not cover:
 
 - a copy that was edited, or that calls something of another name: a copied helper is found, a function that calls the
@@ -173,7 +175,8 @@ fails without its reason in a `#` line of its block, and with it waits for a mai
 - a copy between Python and TypeScript, and two different ways to do one job;
 - a new copy under the path and name of a row that is out of date, or under its name in a new file once the old file is
   gone: a row holds no code, so run `--update` when a note asks for it;
-- tests, fixtures, migrations, experiments, generated code, and copies between the console's component library files.
+- tests, fixtures, migrations, experiments, generated code, and copies between the console's component library files;
+- the folders beside those seven, such as `plugins/` and `docs/usecases/`.
 
 Review covers those, with `scripts/agents/review_context.py` listing the new public surface of a change. The console also
 has `check-standards.mjs` rule 16 (one component per job).

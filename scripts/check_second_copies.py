@@ -4,19 +4,21 @@ per job).
 Every function of product code and scripts is read by its language's own parser (`ast` here, TypeScript's in
 second_copies.mjs) and written as a shape: its tree, with its own name, arguments, locals and inner functions numbered
 as they first appear, and types, comments, constants and literals left out. What it uses from outside stays: free names,
-members, keys and arguments given by name, and the text of an address or a SQL statement. Two functions of FLOOR nodes
+members, keys and arguments given by name, and the text of an address or a SQL statement. None, True and False (null,
+true and false in TypeScript) stay as well. Two functions of FLOOR nodes
 or more with one shape are the same code. So a component under a new name, with other names for its state and its
 callbacks, is a copy, and a call to another address is none. What the check does not see is listed under LY7 in
 docs/architecture/standards/layers.md.
 
 What is there today is in scripts/second-copies-baseline.txt: a row `<path> <function>` for each place, and the places
-that are the same code in one block. A place that is not listed in its code's block fails, and so does a listed function
-with a new name. A row whose place is no copy any more, or whose file moved, stops nobody: a note asks for `--update`,
-which takes the row off or follows the file. It follows a new name too, while another place of its block stays as it is,
-and never adds a row. A copy that has to stay gets its row by hand with the reason in a `#` line of its block.
-`--commits` reads the list's history (scripts/baseline_history.py): a row added there, a function's new name too, fails
-without that reason, and with it needs a maintainer's approving review on the pull request; a file that git shows as
-renamed needs neither.
+that are the same code in one block. A place that is not listed in its code's block fails. A row whose place is no
+copy any more, whose file moved, or whose function has a new name or a class around it in the same file stops nobody: a
+note asks for `--update`, which takes the row off or follows it, and never adds one. A new name is followed while
+another place of its block stays as it is; a new name in a new file fails. A copy that has to stay gets its row by hand
+with the reason in a `#` line of its block. `--commits` reads the list's history (scripts/baseline_history.py): a row
+added there, a function's new name too, fails without that reason, and with it needs a maintainer's approving review on
+the pull request. A row of the first list that a revert brings back, its file still in its place, needs the
+review and no reason; a file that git shows as renamed needs neither.
 
 It runs with the list of checks (`make checks`): in `make verify`, on a pull request and in the merge queue. The commit
 hook runs that list only with OPS_FULL_HOOK set, and the push hook does not run this check.
@@ -316,10 +318,12 @@ def compare(root: Path, found: list[list[Place]], listed: list[list[str]]) -> Co
     rows = {p.row for group in found for p in group}
 
     def follows(row: str, place: Place, *, any_name: bool) -> bool:
-        """Whether a row that is gone can be this place now: its file moved, or the function has a new name in it.
-        `--commits` asks git about the file."""
+        """Whether a row that is gone can be this place now: its file moved, or the function has a new name in it or
+        stands in a class now. `--commits` asks git about the file."""
         path, _, name = row.partition(" ")
-        return (path == place.path or not (root / path).exists()) and (any_name or name == place.name)
+        if path == place.path:
+            return any_name or name.rpartition(".")[2] == place.name.rpartition(".")[2]
+        return not (root / path).exists() and (any_name or name == place.name)
 
     def shared(group: list[Place], block: Counter[str]) -> tuple[int, int]:
         same = sum((Counter(p.row for p in group) & block).values())
@@ -336,7 +340,7 @@ def compare(root: Path, found: list[list[Place]], listed: list[list[str]]) -> Co
             else:
                 waiting.append(place)
         new = waiting
-        # A row goes to a place of its own name first: a file that moved, before a function with a new name.
+        # A row goes to a place of its own name first: a file that moved or a class around it, before a new name.
         for any_name in (False, True):
             if best is None or (any_name and len(waiting) == len(group)):
                 break
@@ -409,17 +413,17 @@ def check(root: Path, *, update: bool = False, seed: bool = False) -> int:
     if not update:
         lower = "run `uv run python scripts/check_second_copies.py --update` and commit the list"
         for old, now in moved:
-            if old.partition(" ")[2] == now.partition(" ")[2]:
-                notes.append(f"{old} is now {now}; {lower}")
-            else:
-                problems.append(f"{old} is now {now}; {lower}, with the reason in a `#` line of the row's block")
+            (path, _, name), (now_path, _, now_name) = old.partition(" "), now.partition(" ")
+            why = "" if name == now_name else ", with the reason in a `#` line of the row's block"
+            # In one file it is the function that was there; under another name in another file it can be a new copy.
+            (notes if why == "" or path == now_path else problems).append(f"{old} is now {now}; {lower}{why}")
         notes += [f"{row} is no copy of its block's code any more; {lower}" for row in gone]
     if problems or notes:
         print("\n".join(problems + notes))
     stale = f"; {len(notes)} rows to update" if notes else ""
     if problems:
         renamed = len(problems) - len(result.new)
-        print(f"check_second_copies: {len(result.new)} new copies, {renamed} functions with a new name{stale}")
+        print(f"check_second_copies: {len(result.new)} new copies, {renamed} with a new file and a new name{stale}")
         return 1
     print(f"check_second_copies: no new copy; {sum(map(len, found))} listed places of {len(found)} functions{stale}")
     return 0
@@ -428,8 +432,9 @@ def check(root: Path, *, update: bool = False, seed: bool = False) -> int:
 Row = Callable[[str], str]  # a row of the list as the row it is counted as
 
 
-def without_reason(before: str, after: str, row: Row) -> list[str]:
-    """The rows `after` has and `before` has not, in a block with no `#` line of words."""
+def without_reason(first: str, before: str, after: str, row: Row) -> list[str]:
+    """The rows `after` has and `before` has not, in a block with no `#` line of words. A row of the first list, which
+    had no reasons, comes back as it stood there: the revert of a change that removed a copy brings it."""
 
     def read(text: str) -> tuple[Counter[str], Counter[str]]:
         every: Counter[str] = Counter()
@@ -441,8 +446,9 @@ def without_reason(before: str, after: str, row: Row) -> list[str]:
             bare.update([] if notes else rows)
         return every, bare
 
-    (was, was_bare), (now, now_bare) = read(before), read(after)
-    return sorted(line for line in now if now[line] > was[line] and now_bare[line] > was_bare[line])
+    (was, was_bare), (now, now_bare), (_, first_bare) = read(before), read(after), read(first)
+    allowed = was_bare | first_bare
+    return sorted(line for line in now if now[line] > was[line] and now_bare[line] > allowed[line])
 
 
 def commits(root: Path, began: str) -> int:
@@ -454,6 +460,9 @@ def commits(root: Path, began: str) -> int:
         except OSError as e:
             raise CannotCheckError(f"git did not start: {e}") from e
         return None if done.returncode else done.stdout
+
+    if git("rev-parse", "--git-dir") is None:
+        raise CannotCheckError(f"{root} is not a git repository, so the list's history is not here; run it in a clone")
 
     def lacks(sha: str) -> CannotCheckError:
         more = "run `git fetch --unshallow` first" if shallow else "its history was rewritten; clone it again"
@@ -477,6 +486,10 @@ def commits(root: Path, began: str) -> int:
     # Every path one file has had, the newest first, under each of those paths. A move can land with the note alone,
     # before the start, so this reads from the list's beginning.
     had: dict[str, list[str]] = {}
+    # Where each file of the first list is now: a revert puts back the row of one that did not move, and a new file at
+    # a path one of them left is not that file.
+    first = git("show", f"{began}:{LIST}") or ""
+    now_at = {path: path for path in (r.partition(" ")[0] for r in baseline_history.rows(first))}
     if git("rev-list", "-1", f"{base}..HEAD", "--", LIST) != "":  # a commit changed the list, or git cannot say
         # A clone cut inside the range has a commit without a parent there, and what lies before that one is not seen.
         if shallow and git("rev-list", "--max-parents=0", f"{began}..HEAD") != "":
@@ -489,6 +502,7 @@ def commits(root: Path, began: str) -> int:
                 raise lacks(began)
             for line in filter(None, log.splitlines()):
                 _, *old, new = line.split("\t")
+                now_at |= {path: new for path, at in now_at.items() if [at] == old}
                 # After the start, a new file changes nothing for a path the list has there, nor for one left since: an
                 # older text of the list means the file that moved. A path left before the start is the new file's.
                 if not old and until == "HEAD" and (new in listed or new not in left):
@@ -510,7 +524,9 @@ def commits(root: Path, began: str) -> int:
         return Counter(row(line) for line in baseline_history.rows(text).elements())
 
     # No list at the start: this branch brings the first one, whose rows are the copies of that day.
-    bare = [] if before is None else without_reason(before, git("show", f"HEAD:{LIST}") or "", row)
+    after = git("show", f"HEAD:{LIST}") or ""
+    first = "\n".join(line for line in first.splitlines() if now_at.get(p := line.partition(" ")[0], p) == p)
+    bare = [] if before is None else without_reason(first, before, after, row)
     failed = [f"{r} has no reason; say in a `#` line of its block in {LIST} why the copy stays" for r in bare]
     failed += baseline_history.problems(root, began, [LIST], rows)
     print("\n".join(failed) if failed else baseline_history.outcome("check_second_copies"))

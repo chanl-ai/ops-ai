@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 from pathlib import Path
 
 import pytest
@@ -167,6 +168,10 @@ def test_generated_code_and_test_data_are_not_reported(tree: Path, capsys: pytes
     ):
         put(tree, path, SECOND)
     put(tree, "packages/ops_x/src/ops_x/schema.py", f'"""Written by a script: do not edit."""\n{SECOND}')
+    # The component library's files repeat each other; the product's code beside them is still compared with them.
+    for n, folder in enumerate(("ui", "ai-elements")):
+        name = f"apps/console/src/components/{folder}/window.tsx"
+        put(tree, name, WINDOW.format(f"Window{n}", f"team{n}", f"since{n}", "key"))
     code, said = run(tree, capsys)
     assert code == 0, said
 
@@ -190,6 +195,13 @@ def test_code_that_only_looks_alike_is_not_a_copy(tree: Path, capsys: pytest.Cap
         send = f"export async function send{n}({key}: string, team: string, at: Date) {{\n"
         send += f"  const sent = await post(client, {{ {key}, team, at }})\n  return sent.rows.map((r) => r.id)\n}}\n"
         put(tree, f"sdk/typescript/src/{address}.ts", send)
+        # The same call to another address, in quotes and with a value in it, and another statement.
+        statement = f"'SELECT id FROM {table}'"  # noqa: S608
+        for m, sent in enumerate((f"'/v1/{address}'", f"`/v1/{address}/${{one}}`", statement)):
+            call = f"  const found = await client.read({sent}, {{ team, limit: 5 }})\n"
+            read = f"export async function read{n}{m}(client: Client, one: string, team: string) {{\n{call}"
+            read += "  return found.rows.filter((row) => row.open && row.id !== one)\n}\n"
+            put(tree, f"sdk/typescript/src/read-{address}-{m}.ts", read)
     # Two members that each call the free function of their own name.
     for name in ("delete", "update"):
         body = f"        done = {name}(self.table).where(self.table.c.id == one, self.table.c.team == team)\n"
@@ -236,7 +248,9 @@ def write(tree: Path, places: str) -> None:
         where, code = place.split("=")
         file, name = where.split(":")
         with (folder / (file if "." in file else f"{file}.py")).open("a") as out:
-            out.write(WRITTEN.get(code, CODE).format(name=name, code=code) if name else "")
+            owner, _, own = name.rpartition(".")
+            text = WRITTEN.get(code, CODE).format(name=own, code=code) if name else ""
+            out.write(f"class {owner}:\n{textwrap.indent(text, '    ')}" if owner else text)
 
 
 def listing(blocks: str) -> str:
@@ -278,7 +292,20 @@ CHANGES = {
         "1 a:f b:g c:h", "a:= m:f=x b:g=x c:h=x", 1,
         "gone a:f, new m:f", "1 b:g c:h",
     ),
-    "renamed": ("1 a:f b:g", "a:k=x b:g=x", 1, "named a:f a:k", "1 a:k b:g"),
+    "renamed": ("1 a:f b:g", "a:k=x b:g=x", 0, "named a:f a:k", "1 a:k b:g"),
+    "moved into a class": ("1 a:f b:g", "a:K.f=x b:g=x", 0, "named a:f a:K.f", "1 a:K.f b:g"),
+    "all moved into classes": (
+        "1 a:f b:g", "a:K.f=x b:L.g=x", 0,
+        "named a:f a:K.f, named b:g b:L.g", "1 a:K.f b:L.g",
+    ),
+    "moved into a class, with a new copy in it": (
+        "1 a:f b:g", "a:K.f=x a:K.h=x b:g=x", 1,
+        "named a:f a:K.f, new a:K.h", "1 a:K.f b:g",
+    ),
+    "moved into a class of another file, the old one stays": (
+        "1 a:f b:g", "a:= m:K.f=x b:g=x", 1,
+        "gone a:f, new m:K.f", "1 b:g",
+    ),
     "all renamed": ("1 a:f b:g", "a:k=x b:l=x", 1, "gone a:f, gone b:g, new a:k, new b:l", ""),
     "moved and renamed": ("1 a:f b:g", "m:k=x b:g=x", 1, "named a:f m:k", "1 m:k b:g"),
     "third copy": ("1 a:f b:g", "a:f=x b:g=x c:h=x", 1, "new c:h", "1 a:f b:g"),
@@ -320,7 +347,7 @@ CHANGES = {
 
 @pytest.mark.parametrize("change", CHANGES)
 def test_a_listed_block_changes(tree: Path, capsys: pytest.CaptureFixture[str], change: str) -> None:
-    """Nobody is stopped when no copy was added; a new copy and a new name stop, and `--update` lists no new copy."""
+    """Nobody is stopped when no copy was added; a new copy stops, and `--update` lists none."""
     listed, now, code, said, left = CHANGES[change]
     write(tree, now)
     (tree / c.LIST).write_text(listing(listed))
@@ -408,6 +435,54 @@ def test_a_commit_that_adds_a_row_needs_a_review_and_a_moved_file_does_not(
     subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{repo}", str(shallow)], check=True)
     assert c.main(["--commits"], shallow, began) == 1
     assert "shallow" in capsys.readouterr().out
+
+
+def test_a_first_row_put_back_needs_no_new_reason_and_any_other_does(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    put(repo, "apps/a.ts", "one\ntwo\nthree\n")
+    began = commit(repo, "apps/a.ts", "apps/b.ts")
+    base = land(repo, "apps/c.ts", "apps/d.ts")
+    monkeypatch.setenv("OPS_STANDARDS_BASE", base)
+    git(repo, "checkout", "-qb", "back")
+    # A plain revert brings the rows as they stood, with no reason; it is a rise, so the review still decides.
+    git(repo, "revert", "--no-edit", "-m", "1", base)
+    for review, code in (("approved", 0), ("required", 1)):
+        monkeypatch.setenv("OPS_STANDARDS_REVIEW", review)
+        assert c.main(["--commits"], repo, began) == code
+        said = capsys.readouterr().out
+        assert "has no reason" not in said, said
+    # One row more than the first list had of it, and a row the first list never had.
+    monkeypatch.setenv("OPS_STANDARDS_REVIEW", "approved")
+    for places, named in ((("apps/a.ts", "apps/a.ts", "apps/b.ts"), "a"), (("apps/a.ts", "apps/e.ts"), "e")):
+        commit(repo, *places)
+        assert c.main(["--commits"], repo, began) == 1
+        said = capsys.readouterr().out
+        assert f"apps/{named}.ts read has no reason" in said and said.count("has no reason") == 1, said
+    # A second row of one that never left the list is not put back either.
+    monkeypatch.setenv("OPS_STANDARDS_BASE", began)
+    commit(repo, "apps/a.ts", "apps/a.ts", "apps/b.ts")
+    assert c.main(["--commits"], repo, began) == 1 and "a.ts read has no reason" in capsys.readouterr().out
+
+
+def test_a_history_that_cannot_be_read_is_told_from_one_that_is_not_there(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    # The export of one commit has nothing to read, says so and passes.
+    commit(repo, "apps/a.ts")
+    assert c.main(["--commits"], repo, "0" * 40) == 0
+    assert "NOT CHECKED: this checkout holds one commit" in capsys.readouterr().out
+    # With a history that lacks the commit it fails.
+    commit(repo, "apps/a.ts", "apps/b.ts")
+    assert c.main(["--commits"], repo, "0" * 40) == 1
+    assert "its history was rewritten" in capsys.readouterr().out
+    # A folder outside any repository is told apart from both.
+    bare = tmp_path_factory.mktemp("folder")
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(bare.parent))
+    assert c.main(["--commits"], bare, "0" * 40) == 1
+    said = capsys.readouterr().out
+    assert "NOT CHECKED" in said and "not a git repository" in said and "rewritten" not in said, said
 
 
 def land(repo: Path, *places: str) -> str:
@@ -536,6 +611,10 @@ def test_a_run_that_compared_nothing_fails_and_says_why(
     (tree / c.LIST).write_text(f"{c.HEADER}<<<<<<< HEAD\n")
     code, said = run(tree, capsys)
     assert code == 1 and f"{c.LIST}:4 is not a" in said, said
+    # A list that is not there would let every copy through.
+    (tree / c.LIST).unlink()
+    code, said = run(tree, capsys)
+    assert code == 1 and "NOT CHECKED" in said and f"{c.LIST} is missing" in said, said
     (tree / c.LIST).write_text(c.HEADER)
     for path, text in (("services/kb-service/src/b.py", "def half(:\n"), ("apps/console/src/b.ts", "const half = {")):
         put(tree, path, text)
