@@ -9,6 +9,7 @@ from __future__ import annotations
 import functools
 import importlib.util
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -90,7 +91,9 @@ class Models:
             self.providers[made].update(body)
             return reply(self.providers[made])
         if path.startswith("/models/providers/"):
-            self.providers[path.rsplit("/", 1)[1]].update(body)
+            held = self.providers[path.rsplit("/", 1)[1]]
+            assert held["type"] != "azure-openai" or not body["baseUrl"].endswith("/v1"), "Azure takes no path"
+            held.update(body)
             return reply({})
         if path == "/models/aliases" and method == "GET":
             names = [q["ids"]] if "ids" in q else sorted({*self.account, *self.shared})
@@ -341,7 +344,9 @@ def test_the_alias_ends_where_the_three_rules_put_it(
         assert "may be paid" not in said, said
 
 
-def test_a_paid_start_leaves_every_other_alias_on_the_fake(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_paid_start_leaves_every_other_alias_on_the_fake(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     """A model named by hand, a plain start and a paid one in a row: an alias on the fake whose connection went to a
     paid server would call a model id that server does not have. The guardrail model of the paid start is the fake."""
     models = Models()
@@ -379,6 +384,70 @@ def test_a_paid_start_leaves_every_other_alias_on_the_fake(monkeypatch: pytest.M
     assert up(*named, points=(*named, "guardrail-check")) == paid
     every = (*named, "guardrail-check")
     assert up(*every, points=every) == paid | {"guardrail-check": (OPENAI, NAMED)}
+
+    def checked() -> tuple[int, str]:
+        capsys.readouterr()
+        monkeypatch.setitem(sys.modules, "demo_model", load(monkeypatch, models, NONE))
+        spec = importlib.util.spec_from_file_location("model_check_table", SCRIPT.with_name("model_check.py"))
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.check(), capsys.readouterr().out
+
+    # A paid start and a plain one, twice: the connections the stack made are all on this machine again, whichever
+    # server they were at, and also when a start that names a model for more aliases has emptied one in between.
+    default, extract, *_ = six = ("default", "extract", "guardrail-check", "memory-extract", "gpt-5.5", "builder")
+    scripted = {name: (FAKE, name) for name in six}
+    azure = TO_AZURE | {"OPENAI_API_KEY": "made-up-word"}
+    for at, more, made in ((NONE, (), 2), (NONE, six, 2), (TO_GATEWAY, (), 2), (azure, (), 2), (azure, six, 2)):
+        models = Models()
+        local = models.connection("openai-local", FAKE)
+        for name in six:
+            models.alias(name, local, name)
+        for _ in range(2):
+            up(default, extract, points=(default, extract), at=at)
+            assert (checked()[0], models.ends_on("builder")) == (1, scripted["builder"])
+            if more:
+                up(*more, points=more)
+            assert up(points=six) == scripted
+            code, said = checked()
+            assert (code, "every alias is on this machine" in said) == (0, True), said
+            assert len(models.providers) == made, models.providers
+        assert {p["keyRef"] for p in models.providers.values()} == {None}
+
+    # What a person made or pointed elsewhere, and what still holds an alias, stays as it is and is named.
+    up(default, extract, points=(default, extract))
+    set_by_start = models.providers["prov_openai-local-named"].copy()
+    for name, change, on_it in (
+        ("theirs", {}, ()),
+        ("openai-local-eu", {}, ()),
+        ("openai-local-named", {"baseUrl": MINE}, ("default",)),
+        ("openai-local-named", {"keyRef": "their-key"}, ("default",)),
+        ("openai-local-named", {"baseUrl": MINE, "keyRef": None}, ()),
+        ("openai-local-named", {}, ("default", "their-alias")),
+        ("fake-demo", {"baseUrl": MINE, "keyRef": None}, ("default",)),
+    ):
+        models = Models()
+        local = models.connection("openai-local", FAKE)
+        kept = models.providers[f"prov_{name}"] = set_by_start | {"id": f"prov_{name}", "name": name} | change
+        for alias in (*six, *on_it):
+            models.alias(alias, kept["id"] if alias in on_it else local, NAMED if alias in on_it else alias)
+        was = kept.copy()
+        up(points=six)
+        assert models.providers[was["id"]] == was
+        code, said = checked()
+        assert (code, f"connection {name} calls {shown(was['baseUrl'])}" in said) == (1, True), said
+    # The staging gateway's connection goes back as well once its last alias has left it; with a server in the settings
+    # none does.
+    at_staging = {"baseUrl": GATEWAY, "keyRef": "staging-gateway"}
+    models.providers = {local: models.providers[local]}
+    kept = models.providers["prov_openai-local-named"] = set_by_start | at_staging
+    models.alias("default", kept["id"], NAMED)
+    up(points=six)
+    assert (kept["baseUrl"], kept["keyRef"], checked()[0]) == (FAKE, None, 0)
+    kept.update(set_by_start)
+    up(points=six, at=TO_GATEWAY)
+    assert kept == set_by_start
 
 
 def test_no_line_shows_more_of_an_address_than_its_server(

@@ -43,6 +43,8 @@ import os
 import re
 import sys
 import traceback
+from collections.abc import Generator
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -649,6 +651,32 @@ def move(
     return found | body
 
 
+@contextmanager
+def emptied_go_back(m: httpx.Client, alias: str, to_fake: bool) -> Generator[None]:
+    """Around the step of an alias that goes to the fake with no server in the settings: afterwards each connection the
+    stack made and pointed elsewhere, and that holds no alias, is on the fake again for the next paid start to use. One
+    a person pointed elsewhere stays: its key name is not the one a start gives for that address."""
+    if not to_fake or install_connection(model_settings()) is not None:
+        yield
+        return
+    held = data(m.get("/v1/models/aliases", params={"ids": alias}))["data"]
+    left = held[0]["providerId"] if held else ""
+    yield
+    used = {other["providerId"] for other in listed_all(m, "/v1/models/aliases")}
+    for found in listed_all(m, "/v1/models/providers"):
+        url, key = found.get("baseUrl"), found.get("keyRef")
+        if found["name"] not in STACK_OWN or found["name"] == SAMPLE_FAKE or found["id"] in used:
+            continue
+        if not url or on_fake(found) or local(found):
+            continue
+        # A server that takes no key, and the staging gateway, show no address in the key name: there only the
+        # connection this step took the alias from counts.
+        if key == own_key_name(url) or (found["id"] == left and key in (None, STAGING_KEY_REF)):
+            # An Azure connection takes an address with no path.
+            fake = FAKE if kind_of(found) == "openai-compatible" else FAKE.removesuffix("/v1")
+            move(m, alias, {"baseUrl": fake, "keyRef": None}, found, found["name"])
+
+
 def main() -> int:
     if sys.argv[1:2] == ["--need-key"]:
         return need_key(sys.argv[2:])
@@ -677,7 +705,8 @@ def main() -> int:
     # Before any sign-in or request: a missing key file is one line to act on, not a connection error.
     gateway, gateway_key = staging_gateway() if via and not to_fake else (None, "")
     # As the install's first admin, who owns the account's connection and the aliases this moves.
-    with httpx.Client(base_url=MODELS, headers=admin_headers(), timeout=20) as m:
+    signed_in = httpx.Client(base_url=MODELS, headers=admin_headers(), timeout=20)
+    with signed_in as m, emptied_go_back(m, alias, to_fake):
         found = m.get(f"/v1/models/aliases/{alias}/versions")
         # CREATE=1 makes a missing alias on the fake too, so a stack whose runtime alias is not `default`
         # (OPS_MODEL_ALIAS=thinking) can run on the fake before it is ever bound to a real model.
