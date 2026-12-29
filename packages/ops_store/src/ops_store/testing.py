@@ -16,6 +16,13 @@ does not depend on pytest, so the service's conftest makes the fixture:
               pytest.skip(NO_SQL_SERVER)
           yield url
 
+`held_by_request` counts the database connections a request holds, for a test that none is held while the route asks
+another service:
+
+  with held_by_request(httpx.ASGITransport) as holds:
+      ...the stand-in for the other service notes holds() each time it is asked...
+      await client.get("/v1/things")
+
 A test that needs a PostgreSQL feature carries `@pytest.mark.postgresql_only("<why>")`; the conftest's
 `pytest_collection_modifyitems` drops its SQL Server case with `postgresql_only`, which names each one dropped.
 """
@@ -31,16 +38,20 @@ import time
 import uuid
 from collections.abc import Callable, Collection, Generator, Iterable
 from contextlib import contextmanager, redirect_stdout
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, cast
+from unittest.mock import patch
 from urllib.parse import urlsplit, urlunsplit
 
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.pool import Pool
 
 from ops_service_kit.settings import migrating
 from ops_service_kit.testdb import migration_refusal
@@ -189,6 +200,58 @@ async def lock_awaited(
             await c.rollback()
             await asyncio.sleep(POLL_S)
     raise AssertionError(f"no session waited for a lock on {table} within {within_s:g} s")
+
+
+# Connections held -----------------------------------------------------------------------------------------------
+
+# The request a task works for: set for the length of one HTTP request to an app under test, and inherited by every task
+# started in it.
+_REQUEST: ContextVar[object | None] = ContextVar("request", default=None)
+
+
+def _outlives_the_request() -> bool:
+    """Whether the running task is one `background.start` put on the lifespan, which inherits the request's context. A
+    task that one starts in its turn is not on the lifespan, so what it holds still counts for the request."""
+    task = asyncio.current_task()
+    groups = background._GROUPS.values()  # pyright: ignore[reportPrivateUsage]
+    return any(task in held.tasks for service in groups for held in service)
+
+
+@contextmanager
+def held_by_request(transport: type[Any]) -> Generator[Callable[[], int]]:
+    """Yields a function that says how many connections the request it is called in holds right now, in its own task and
+    in those it started. Another request's, a loop's and a `background.start`ed task's do not count. A request is one
+    sent through `transport`, the client's in-process transport class (`httpx.ASGITransport`), with what it sends on to
+    another app the same way; asked outside one, the function raises."""
+    out: dict[int, object | None] = {}
+    send = transport.handle_async_request
+
+    async def one_request(self: Any, request: Any) -> Any:
+        mine = _REQUEST.set(_REQUEST.get() or object())
+        try:
+            return await send(self, request)
+        finally:
+            _REQUEST.reset(mine)
+
+    def take(_conn: object, record: object, _proxy: object) -> None:
+        out[id(record)] = None if _outlives_the_request() else _REQUEST.get()
+
+    def give_back(_conn: object, record: object) -> None:
+        out.pop(id(record), None)
+
+    def holds() -> int:
+        if (mine := _REQUEST.get()) is None:
+            raise RuntimeError("held_by_request was asked outside a request")
+        return sum(1 for owner in out.values() if owner is mine)
+
+    event.listen(Pool, "checkout", take)
+    event.listen(Pool, "checkin", give_back)
+    try:
+        with patch.object(transport, "handle_async_request", one_request):
+            yield holds
+    finally:
+        event.remove(Pool, "checkout", take)
+        event.remove(Pool, "checkin", give_back)
 
 
 # Both databases --------------------------------------------------------------------------------------------------

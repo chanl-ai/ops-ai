@@ -4,11 +4,12 @@ workflows; a viewer reads it; and a missing agents-service answer reads as "nobo
 
 from __future__ import annotations
 
+import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
-from sqlalchemy.pool import QueuePool
 
 from ops_service_kit.errors import ServiceUnavailable
+from ops_store.testing import held_by_request
 from ops_tools.modules.tool_users import StaticToolUsers, Uses
 
 from .test_app_accounts import TEAM, World, admin, connected, world  # noqa: F401  # pyright: ignore[reportUnusedImport]
@@ -69,13 +70,12 @@ async def test_the_app_pages_tools_carry_who_uses_each_and_a_missing_answer_is_n
     asked = world.users.of
 
     async def watched(tenant_id: str, team_id: str, tools: list[str]) -> Uses:
-        pool = engine.pool
-        assert isinstance(pool, QueuePool)
-        checked_out.append(pool.checkedout())
+        checked_out.append(holds())
         return await asked(tenant_id, team_id, tools)
 
     monkeypatch.setattr(world.users, "of", watched)
-    page = await world.client.get(f"/v1/apps/plugin:{ID}", headers=admin(tenant))
+    with held_by_request(httpx.ASGITransport) as holds:
+        page = await world.client.get(f"/v1/apps/plugin:{ID}", headers=admin(tenant))
     assert (page.status_code, checked_out) == (200, [0]), page.text
     tools = {t["name"]: t for t in page.json()["data"]["tools"]}
     assert tools["desk_get_case"]["usedBy"] == {"agents": [{"id": "agt_1", "name": "Records helper"}], "workflows": []}

@@ -140,12 +140,12 @@ await withUiStack(
         const sidebar = () => page.locator('[data-slot=sidebar]').first().getAttribute('data-state');
         await page.setViewportSize({ width: 1024, height: 800 });
         await page.waitForTimeout(600);
-        const at1024 = { middle: await middle(), sidebar: await sidebar(), rail: await page.getByTestId('chat-rail').count() };
+        const at1024 = { middle: await middle(), sidebar: await sidebar(), openList: await page.getByTestId('chat-list-column').count() };
         await page.goto(`${consoleUrl}/workflows/runs/${runId}`, { waitUntil: 'domcontentloaded' });
         await page.waitForTimeout(3000);
         const runFold = await sidebar();
         await page.setViewportSize({ width: 1280, height: 900 });
-        check('5b on a 13-inch laptop the conversation keeps its room beside the folded sidebar', at1024.middle >= 640 && at1024.sidebar === 'collapsed' && at1024.rail === 0 && runFold === 'collapsed', { at1024, runFold });
+        check('5b on a 13-inch laptop the conversation keeps its room beside the folded sidebar', at1024.middle >= 640 && at1024.sidebar === 'collapsed' && at1024.openList === 0 && runFold === 'collapsed', { at1024, runFold });
       });
 
       await step('6 other pages keep the sidebar as it was', async () => {

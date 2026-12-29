@@ -53,8 +53,11 @@ import usecase_batch  # noqa: E402
 REGISTRY = ROOT / "docs/usecases/README.md"
 ROW = re.compile(r"^\|\s*(uc-[a-z0-9]+(?:-[a-z0-9]+)*)\s*\|[^|]*\|[^|]*\|\s*([^|]*?)\s*\|\s*([^|]*?)\s*\|")
 # Rows CI and the nightly leave out: a page is documentation, draft waits for its first run (check_usecases.py holds
-# which rows may), and machine runs only through its own target on a paid machine (uc-565: `make uc-sql-server`).
-NOT_RUN = ("retired", "superseded", "draft", "page", "machine")
+# which rows may), machine runs only through its own target on a paid machine (uc-565: `make uc-sql-server`), and
+# deployed-only needs a console that is already running, named by STG_ORIGIN, which CI does not set (check_usecases.py
+# holds which rows may).
+DEPLOYED_ONLY = "deployed-only"
+NOT_RUN = ("retired", "superseded", "draft", "page", "machine", DEPLOYED_ONLY)
 
 
 def _order(uc: str) -> tuple[int, int, str]:

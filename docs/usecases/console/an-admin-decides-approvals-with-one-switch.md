@@ -41,7 +41,7 @@ Wanjiru Kamau is an admin of every team; her own team has saved no approval sett
 | 4 | She opens Settings > Policies | None of the approval rows, and no "Requester may decide"; no request the page makes is refused or missing |
 | 5 | She turns the switch on, picks Ask a reviewer and a role, saves and reloads | The role is still chosen |
 | 6 | Ravi, a viewer, opens Settings > Approvals | The lock gives the reason `GET /v1/me/why` gives for `approvals.manage`; it does not say "Only an admin…", a wording of the page's own |
-| 7 | On the team's defaults (nothing saved; the script does this before step 5, which turns the switch on with a reviewer answering), James runs a write on a live account from a tool's Test panel (Real), then answers the card | The run is held and nothing is sent; the card offers Allow and Deny and no "Allow for this chat"; Deny sends no second run; running again and choosing Allow sends the write to the app (the gateway allowed it and reached the bank) |
+| 7 | On the team's defaults (nothing saved; the script does this before step 5, which turns the switch on with a reviewer answering), James runs a write on a live account from a tool's Test panel (Real), then answers the card | The run is held and nothing is sent; the card offers Allow and Deny; Deny sends no second run; running again and choosing Allow sends the write to the app (the gateway allowed it and reached the bank) |
 | 8 | On the same defaults, Priya (an admin, who holds Approvals · decide) and Lena (a chat user given only a role that runs tools) each run the same write again without answering | Both runs are held for the person's yes and nothing is sent |
 
 ## Acceptance layers
