@@ -36,7 +36,7 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 
 | Trigger | What to do | Source |
 |---|---|---|
-| A plugin tool refused before anything is sent | The refusal names read or write; an unnamed side is read as may-have-run and never resent | `TRAPS.md:3` |
+| A plugin tool refused before anything is sent | Name the refusal's side `ours` or use a code in `REFUSED_BEFORE_SENDING`; with neither, a plugin failure or unknown code is read as may-have-run and a Redrive never resends it | `TRAPS.md:3` |
 | A new caller of the gateway | Register its service in the gateway policy | `TRAPS.md:4` |
 | A team key's tool call | Audit it as the team, not a person | `TRAPS.md:5` |
 | A People read | Name its team and a typed result; give it a budgets row | `TRAPS.md:7` |

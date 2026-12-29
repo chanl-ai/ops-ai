@@ -47,12 +47,12 @@ in `chat_turn` is the place to check against it.
 
 | Trigger | What to do | Source |
 |---|---|---|
-| A store helper that takes a team list | An empty list reads every team: pass the caller's teams and test the empty case | `TRAPS.md:5` |
+| A store helper that takes a team list | An empty list reads no rows: pass the caller's teams | `TRAPS.md:5` |
 | A migration that creates a tenant or team table | Create the SQL Server policy after the table and drop it before | `TRAPS.md:4` |
-| A new team-owned table | Add it to the team-boundary list and regenerate the store inventory | `TRAPS.md:5` |
+| A new team-owned table | `test_team_boundary.py` finds it; list there only an exception, and regenerate the store inventory | `TRAPS.md:5` |
 | A list route that accepts `search` | Pass the search columns to `list_page` | `TRAPS.md:6` |
 | A chat write that waits for approval | Save the wait before drawing its card | `TRAPS.md:8` |
-| A worker loop | Start it through `background.start` and hold the task | `TRAPS.md:9` |
+| A worker loop | Start it through `background.start`, inside a lifespan that holds `background.supervisor()` | `TRAPS.md:9` |
 | A new `GET` route | Add its `budgets.toml` row; no second transaction in the session check | `TRAPS.md:10` |
 | A tool step with no gateway | Every deployment sets `OPS_GATEWAY_URL` | `TRAPS.md:12` |
 | A workflow agent step whose turn pauses | Never retry a paused turn: it pays the model again | `TRAPS.md:13` |

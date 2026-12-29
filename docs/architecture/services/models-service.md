@@ -37,5 +37,4 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 | An alias write | Needs `settings.manage`; a viewer gets 403 `admin_only` | `TRAPS.md:5` |
 | A new read of connections or aliases | Run in `self.tx()` with `providers.mine()` or `aliases.ours()`; an install-wide read lets one account reach another's | `TRAPS.md:7` |
 | A migration that adds an index a later revision also adds | Guard create and drop with exists checks | `TRAPS.md:4` |
-| A second account on one install | Connections and chat aliases are read install-wide today; make them per account first | `TRAPS.md:14` |
 | A new `GET` route | Add its `budgets.toml` row | `TRAPS.md:6` |
