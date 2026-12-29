@@ -41,12 +41,12 @@ export function failureWords(code?: string | null, message?: string | null): str
   return (code && CALL_FAILURE[code]) || message || 'The call failed';
 }
 
-/** What a call log shows under a call that did not go through: "Failed" or "Refused" and why; null for any other call, and for a refused one that gives no reason. */
+/** What a call log shows under a call that did not go through: "Failed" or "Denied", the word its badge has, and why; null for any other call, and for a denied one that gives no reason. */
 export function callFailure(call: { status: string; errorCode?: string; errorMessage?: string; denyReason?: string }): { label: string; words: string } | null {
   if (call.status === 'error') return { label: 'Failed', words: failureWords(call.errorCode, call.errorMessage) };
   const said = call.errorMessage || call.denyReason;
   if (call.status !== 'denied' || !(call.errorCode || said)) return null;
-  return { label: 'Refused', words: failureWords(call.errorCode, said) };
+  return { label: 'Denied', words: failureWords(call.errorCode, said) };
 }
 
 /** The person-facing words for a sign-in a call waits on: the app and what the call does with their account. */

@@ -194,7 +194,7 @@ function ChangeKindDialog({ app, kinds, current, onClose, onChanged }: { app: Ap
   );
 }
 
-/** Delete app: names the accounts it takes and the tools it holds, and says why when a tool still uses it. */
+/** Delete app: names the accounts it takes and the tools it holds, none for an app that only loads knowledge, and says why when a tool still uses it. */
 function DeleteAppDialog({ app, onClose, onDeleted }: { app: AppPage; onClose: () => void; onDeleted: () => void }) {
   const remove = useDeleteApp();
   const users = useAppUsers(app.card.knowledgeOnly ? app.card.id : null);
@@ -208,7 +208,7 @@ function DeleteAppDialog({ app, onClose, onDeleted }: { app: AppPage; onClose: (
       consequence={`${app.card.name} leaves this team with ${plural(accounts.length, 'account')} and their secrets. ${app.card.knowledgeOnly ? loadingStops(users.data?.workflows) : `Agents and workflows using its ${toolsWords(app.card)} stop.`}`}
       details={[
         { label: 'Accounts', value: accounts.join(', ') || 'None' },
-        { label: 'Tools', value: toolsWords(app.card) },
+        ...(app.card.knowledgeOnly ? [] : [{ label: 'Tools', value: toolsWords(app.card) }]),
       ]}
       confirmDisabled={app.card.knowledgeOnly && !users.isSuccess}
       runsNow
