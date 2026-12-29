@@ -92,5 +92,40 @@
       {"step": "A red job fails this check even where needs says success", "no_local_twin": "Reads the live run's job list from GitHub, which no local run has; `python3 scripts/ci_ok.py --self-test` proves the rule on recorded results."},
       {"step": "if grep -qE '\"result\": \"(failure|cancelled)\"' <<<\"$NEEDS\"; then echo \"$NEEDS\"; exit 1; fi", "no_local_twin": "Reads the other jobs' results on GitHub."}
     ]
+  },
+  "actions": {
+    "push-key": [
+      {"step": "set -euo pipefail", "no_local_twin": "Puts the deploy key on the runner's clone so its push starts checks; a local push needs none."}
+    ],
+    "setup": [
+      {"step": "image=${ImageVersion:-$( (. /etc/os-release 2>/dev/null && echo \"$ID-$VERSION_ID\") || uname -sr | tr ' ' '-')}", "no_local_twin": "Names the runner image for a cache key, which a local run has none of."},
+      {"step": "echo \"OPS_MSSQL_DEB_CACHE=$(realpath -m ~/.cache/mssql-driver)\" >> \"$GITHUB_ENV\"", "no_local_twin": "Sets where the runner caches the SQL Server driver packages."},
+      {"step": "uv sync --frozen --all-packages --all-groups --quiet", "twin": "uv sync --frozen --all-packages --all-groups --quiet"},
+      {"step": "pnpm install --frozen-lockfile", "twin": "pnpm install --frozen-lockfile"},
+      {"step": "pnpm --filter @ops-ai/usecase-runner exec playwright install chromium", "no_local_twin": "Sets up a clean runner; a machine that runs ci-local has this from `make install`."},
+      {"step": "pg=$(docker ps -q --filter \"publish=5477\")", "no_local_twin": "Raises the connection limit of the runner's throwaway test database; `make db-up` sets up the local one."},
+      {"step": "scripts/retry-network.sh -t 120 -l \"apt update\" -- sudo apt-get update -qq", "no_local_twin": "Installs system packages on the runner; a local machine gets them from its own package manager."},
+      {"step": "scripts/retry-network.sh -t 60 -l \"plugins clone\" -- bash -c 'rm -rf \"$1\" && git clone --quiet --depth 1 https://github.com/chanl-ai/ops-ai-plugins.git \"$1\"' _ \"$RUNNER_TEMP/ops-ai-plugins\"", "no_local_twin": "Clones the plugins repository into the runner; `make plugins-check` proves the local set."}
+    ],
+    "stg-deploy": [
+      {"step": "Every secret and variable is set", "no_local_twin": "Deploys to the staging app with secrets only GitHub holds; `make stg-deploy REF=<sha>` is the same deploy by hand."},
+      {"step": "Tools the deploy runs (psql for grants, uv for the DDL, Chromium for the click walk)", "no_local_twin": "Deploys to the staging app with secrets only GitHub holds; `make stg-deploy REF=<sha>` is the same deploy by hand."},
+      {"step": "Staging config from secrets", "no_local_twin": "Deploys to the staging app with secrets only GitHub holds; `make stg-deploy REF=<sha>` is the same deploy by hand."},
+      {"step": "The release staging runs now", "no_local_twin": "Deploys to the staging app with secrets only GitHub holds; `make stg-deploy REF=<sha>` is the same deploy by hand."},
+      {"step": "Deploy to staging", "no_local_twin": "Deploys to the staging app with secrets only GitHub holds; `make stg-deploy REF=<sha>` is the same deploy by hand."}
+    ],
+    "store-mssql": [
+      {"step": "SQL Server", "no_local_twin": "Starts a SQL Server container and the ODBC driver; nearest proof is `make mssql-remote-up` then `make mssql-remote-test`."},
+      {"step": "The both-database suites", "no_local_twin": "Needs the SQL Server container; nearest proof is `make mssql-remote-test PKG=packages/ops_store T=<files>`."},
+      {"step": "The service's store tests on both databases", "no_local_twin": "Needs the SQL Server container; nearest proof is `make mssql-remote-test PKG=services/<svc> T=<files>`."},
+      {"step": "Where the tests were when the job was cancelled", "no_local_twin": "Runs only when GitHub cancels the job. A local run prints pytest's output to the terminal as it runs, so there is nothing to recover."}
+    ],
+    "trivy": [
+      {"step": "set -euo pipefail", "no_local_twin": "Installs the image scanner on the runner; a local scan uses the one on the machine."}
+    ],
+    "usecase-stack": [
+      {"step": "Start the converter worker", "no_local_twin": "Starts the converter for the shared stack of a cloud runner; `make converter-up` is the same by hand."},
+      {"step": "if python3 scripts/ci_usecases.py needs-stack $IDS; then", "no_local_twin": "Starts the shared stack of a cloud runner; `make usecase-test UC=<id>` starts what a use case needs."}
+    ]
   }
 }

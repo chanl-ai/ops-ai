@@ -62,7 +62,7 @@ queries = 4
 
 # agents-service's read, called with its service token; a person's token is refused before any statement.
 ["GET /v1/grantable-operations"]
-queries = 21
+queries = 12
 caller = "service"
 
 ["GET /v1/knowledge-sources"]

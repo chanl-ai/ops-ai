@@ -61,6 +61,7 @@ follow each route.
 - `PUT /v1/policies/riskBusinessLines`: 400 past 50. A caller that set more than 50 lines sends 50 or fewer. Old form works: partly.
 - `GET /v1/risk/assessment-form`; `id` on `POST /v1/risk/projects/{project_id}/assessments`; `status` and `usesAi` on `GET /v1/risk/inventory`; `sortBy=riskLevel`; the evidence reply: new route; new optional field; new fields; new sort; envelope. A client that read the evidence file directly reads `data`. Follow (done): the console's Assessment tab, Portfolio, AI inventory, project page and New project dialog. Old form works: partly: the evidence reply is wrapped.
 - Every `/v1/risk/*` route a person calls: permission. A custom role that should reach AI Risk without managing access gains `risk.manage` on the roles page. Old form works: yes, for every role that held `access.manage` at the migration.
+- `PUT /v1/policies/memoryRetentionDays`: who may change it. An account that sets it holds `settings.manage`. Old form works: partly: a caller without it gets 403.
 
 ### kb-service
 
@@ -141,6 +142,7 @@ follow each route.
 - `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`; a paused document read in a review: Approve of a read with empty required fields; the read's `reason`. Fill the fields, then Approve; read `reason` to say why nothing was read. Follow: console `apps/console/src/components/reviews/task-decision.tsx`. Old form works: no for a read with a `reason`.
 - `GET /reviews`, `GET /reviews/{thread_id}`, `GET /reviews/by-run-key/{run_key}`, `POST /reviews/{thread_id}/decision`, `POST /reviews/{thread_id}/team-account`, `GET /v1/runs/{run_id}`: a document read's `read` (`DocumentRead`): new keys on each field, a group's fields and a list's rows, the extraction id. Nothing required; a screen that sorted or filtered by `needsReview` alone can use `status` and `reads` to say why. Old form works: yes: every old key is unchanged; a read stored before them gives no `status`, `reads`, `fields` or `rows` and a null `extractionid`.
 - `GET /reviews`, `GET /reviews/{thread_id}`, `POST /reviews/{thread_id}/decision`: a workflow's Ask step waiting for a person. Filter on `kind=question` to list questions; keep ids as given instead of taking them for run ids. Old form works: partly.
+- `POST /v1/auth/step-up`, `POST /v1/auth/step-up/sso`: where a step-up comes from. With platform sign-in, ask platform-service for the step-up, as the console, the SDKs and the CLI do. Old form works: no, with platform sign-in.
 - `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: a workflow step nobody decides (Wait for, Wait, a step waiting for work or for runs it started). Answer a Wait for step through its link. Old form works: no.
 - `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: a step that has timed out, decided by the step's id. Read the run for the step it waits at. Old form works: no.
 - `GET /v1/runs/{run_id}`, `POST /v1/runs/{run_id}/steps/{step}/resume`: behaviour: the link of a waiting step. Read the link as the run's starter. Old form works: no.

@@ -175,6 +175,8 @@ BASELINE = {
     "models": "models_0006",
     "kb": "kb_0009",
     # 0026 holds PostgreSQL-only SQL (DISTINCT ON, md5, a SECURITY DEFINER function), so it is history here too.
+    # This pin is where the portable part begins, not the oldest database: the first schema loaded into a SQL Server
+    # database stood at 0041, so none is upgraded through 0027 to 0041.
     "platform": "0026_workspace_owner",
     "files": "files_0009",
     "documents": "documents_0009",

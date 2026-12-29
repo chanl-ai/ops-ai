@@ -27,6 +27,7 @@ from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, Unpr
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.ids import input_hash, new_id, now_iso
 from ops_service_kit.logging import get_logger
+from ops_store.retry import try_again
 
 from ..activities.gateway import TEST
 from ..store.engine import DatabaseError, EngineTransactions
@@ -337,7 +338,9 @@ async def engine_workflows(rt: Runtime) -> list[dict[str, Any]]:
         found = await DefinitionStore(EngineTransactions(rt.db)).summaries(team=current_team())
         # The tool and catalog readers still read each summary as its stored mapping.
         return [d.model_dump() for d in found if d.current_stage == "live"]
-    except (DatabaseError, NoTenantError):
+    except (DatabaseError, NoTenantError) as e:
+        if try_again(e):
+            raise
         # v2 workflows are tenant rows; a caller with no tenant (a v1 path outside a request) offers v1 ones alone.
         return []
 
@@ -347,14 +350,18 @@ async def team_workflows(rt: Runtime) -> list[dict[str, Any]]:
     database without the runner's tables."""
     try:
         return [d.model_dump() for d in await DefinitionStore(EngineTransactions(rt.db)).summaries(team=current_team())]
-    except (DatabaseError, NoTenantError):
+    except (DatabaseError, NoTenantError) as e:
+        if try_again(e):
+            raise
         return []
 
 
 async def engine_workflow(rt: Runtime, workflow: str) -> DefinitionRow | None:
     try:
         return await DefinitionStore(EngineTransactions(rt.db)).live(workflow, team=current_team())
-    except (DatabaseError, NoTenantError):
+    except (DatabaseError, NoTenantError) as e:
+        if try_again(e):
+            raise
         return None
 
 
@@ -546,7 +553,9 @@ class ChildRuns:
             # The main conversation's runs, also for a helper agent's turn on its own thread.
             chat = await self._chat_of(await graph_store(self.rt).thread_row(chat_id)) or chat_id
             found = await RunStore(EngineTransactions(self.rt.db)).of_chat(chat, since=since, ids=ids)
-        except (DatabaseError, NoTenantError):
+        except (DatabaseError, NoTenantError) as e:
+            if try_again(e):
+                raise
             return []
         runs: list[EarlierRun] = []
         for run in found:

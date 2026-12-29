@@ -6,14 +6,13 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { absentAfter, check, chromium, consoleSignIn, evidenceDir, expectSampleDataOn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { absentAfter, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { PASSWORD, PRIYA } from '../../lib/workflow_ui.mjs';
 
-// No service answers ⌘K's search and recent items yet, so the palette draws them from sample data wherever it opens.
-// It opens on an address with no page of its own, so declaring that one address hides no page's sample data; the entries
-// checked here are the console's own actions, by the start of their name: a sample record may mention MCP further on.
+// ⌘K opens on an address with no page of its own: every entry checked here is the console's own page or action.
 const PALETTE_PAGE = '/uc-612-palette';
-expectSampleDataOn(PALETTE_PAGE);
+// The groups ⌘K draws of its own pages and actions; any other heading is a list of records or recent items.
+const OWN_GROUPS = ['Actions', 'Work', 'Agent Builder', 'Data Gateway', 'Governance'];
 
 /**
  * Opens ⌘K, searches, and answers the option labels once the search has settled. `shows` is an entry the query must
@@ -34,6 +33,29 @@ async function palette(page, query, shows, without) {
   return labels.join(' | ');
 }
 
+/** What ⌘K asks for, the groups it draws before anything is typed, and the groups two searches draw. */
+async function searchBox(page) {
+  await page.keyboard.press('Meta+k');
+  const dialog = page.getByRole('dialog', { name: 'Search and commands' });
+  const input = dialog.getByRole('combobox');
+  await input.waitFor({ timeout: 30_000 });
+  await page.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => undefined);
+  const headings = () => dialog.locator('[cmdk-group-heading]').filter({ visible: true }).allInnerTexts();
+  const asks = await input.getAttribute('placeholder');
+  const opened = await headings();
+  await input.fill('knowledge bases');
+  await dialog.getByRole('option', { name: /^Knowledge bases/ }).first().waitFor({ timeout: 30_000 });
+  await dialog.getByText('Searching…').waitFor({ state: 'hidden', timeout: 30_000 });
+  const typed = await headings();
+  // A word of customer matters: the box answers it with its own pages, or says nothing matches.
+  await input.fill('dispute');
+  await dialog.getByRole('option', { name: /^Knowledge bases/ }).first().waitFor({ state: 'hidden', timeout: 30_000 });
+  await dialog.getByText('Searching…').waitFor({ state: 'hidden', timeout: 30_000 });
+  const matter = await headings();
+  await page.keyboard.press('Escape');
+  return { asks, opened, typed, matter };
+}
+
 /** What each place shows about the MCP address, for one install. */
 async function walk(consoleUrl, step, shows, without) {
   const browser = await chromium.launch();
@@ -51,6 +73,7 @@ async function walk(consoleUrl, step, shows, without) {
     await page.keyboard.press('Escape');
     await page.goto(`${consoleUrl}${PALETTE_PAGE}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await page.getByTestId('header-search').waitFor({ timeout: 90_000 });
+    if (without) seen.search = await searchBox(page);
     seen.palette = await palette(page, 'mcp', shows, without);
     await page.goto(`${consoleUrl}/channels/mcp`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await page.getByText('This page could not be found').or(page.getByTestId('channel-tab-mcp')).first().waitFor({ timeout: 90_000 });
@@ -73,6 +96,9 @@ check('1 with no flags, Channels has no MCP tab or card', off.seen.tab === 0 && 
 check('1 with no flags, the Connect channel menu does not name MCP as coming soon', !/MCP/.test(off.seen.soon), off.seen.soon);
 check('1 with no flags, /channels/mcp is not found', off.seen.notFound === 1, off.seen);
 check('1 with no flags, Tools does not link to the MCP tab', off.seen.toolsLink === 0, off.seen);
+const { asks, opened, typed, matter } = off.seen.search;
+check('1 ⌘K asks for pages and actions', asks === 'Search pages and actions…', asks);
+check('1 ⌘K lists pages and actions, no record and nothing recent', opened.length === OWN_GROUPS.length && typed.length > 0 && [...opened, ...typed, ...matter].every((g) => OWN_GROUPS.includes(g)), { opened, typed, matter });
 check('1 no page error', off.errors.length === 0, off.errors);
 
 process.env.OPS_FLAGS = 'mcp_gateway';

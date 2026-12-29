@@ -126,6 +126,8 @@ export interface CaseRecordFilters {
   priority?: CasePriority[];
   assignee?: string;
   overdue?: boolean;
+  /** One customer's cases, by the customer's id. */
+  customerId?: string;
 }
 
 export interface CaseRecordPatch {

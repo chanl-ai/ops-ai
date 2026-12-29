@@ -19,7 +19,7 @@ import { useTeamReady } from './use-team';
 /**
  * The one way the console reads through React Query. A team's data waits until the person's teams are known
  * and the team it would be asked for is one of them, and its key ends with that team, so no request leaves for a team
- * the person does not hold and one team's answer is never shown in another. `scripts/check-standards.mjs` refuses the
+ * the person does not hold and one team's answer is never shown in another, not even while the next one loads. `scripts/check-standards.mjs` refuses the
  * React Query read hooks anywhere else.
  */
 
@@ -40,12 +40,28 @@ function useTeamScope(enabled: boolean | undefined): { team: string; enabled: bo
 const useWidgetScope = (enabled: boolean | undefined) => ({ team: WIDGET, enabled: enabled ?? true });
 const useScope = queriesNeedTeam ? useTeamScope : useWidgetScope;
 
+const teamOf = (key: QueryKey) => (key.at(-1) as { team?: string } | undefined)?.team;
+
+/** Whether a cached read is one team's: its key ends with the team it was asked for. */
+export const isTeamKeyed = (query: { queryKey: QueryKey }) => teamOf(query.queryKey) !== undefined;
+
+/** The team this component's queries are asked for, for a hook that keeps an answer itself. */
+export const useQueryTeam = () => useScope(undefined).team;
+
+/** The caller's `placeholderData` (`keepPreviousData`), given the last answer only when it is the same team's. */
+function withinTeam<P>(placeholder: P, team: string): P {
+  if (typeof placeholder !== 'function') return placeholder;
+  const keep = placeholder as unknown as (data: unknown, query?: { queryKey: QueryKey }) => unknown;
+  const own = (data: unknown, query?: { queryKey: QueryKey }) => (query && teamOf(query.queryKey) === team ? keep(data, query) : undefined);
+  return own as unknown as P;
+}
+
 /** useQuery for data a team owns: enabled once the team is resolved and the caller's own `enabled` holds, keyed by the team. */
 export function useTeamQuery<TQueryFnData = unknown, TError = DefaultError, TData = TQueryFnData, TQueryKey extends QueryKey = QueryKey>(
   options: UseQueryOptions<TQueryFnData, TError, TData, TQueryKey> & { enabled?: boolean },
 ) {
   const scope = useScope(options.enabled);
-  return useQuery({ ...options, queryKey: teamKey(options.queryKey, scope.team) as unknown as TQueryKey, enabled: scope.enabled });
+  return useQuery({ ...options, placeholderData: withinTeam(options.placeholderData, scope.team), queryKey: teamKey(options.queryKey, scope.team) as unknown as TQueryKey, enabled: scope.enabled });
 }
 
 /** useInfiniteQuery with the same readiness and team key as useTeamQuery. */
@@ -53,7 +69,7 @@ export function useTeamInfiniteQuery<TQueryFnData, TError = DefaultError, TData 
   options: UseInfiniteQueryOptions<TQueryFnData, TError, TData, TQueryKey, TPageParam> & { enabled?: boolean },
 ) {
   const scope = useScope(options.enabled);
-  return useInfiniteQuery({ ...options, queryKey: teamKey(options.queryKey, scope.team) as unknown as TQueryKey, enabled: scope.enabled });
+  return useInfiniteQuery({ ...options, placeholderData: withinTeam(options.placeholderData, scope.team), queryKey: teamKey(options.queryKey, scope.team) as unknown as TQueryKey, enabled: scope.enabled });
 }
 
 /**

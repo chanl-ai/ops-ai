@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut } from '@/components/ui/command';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { type OptionSource, useOptionSearch } from '@/hooks/options-queries';
+import { useOnlyRealRecords } from '@/hooks/settings-queries';
 import { cn } from '@/lib/utils';
 import type { SearchGroup, SearchHit, SearchResults } from '@/lib/types/search';
 
@@ -116,14 +117,15 @@ export function CommandPalette({
     if (!open) setSub(null);
   }, [open]);
 
+  const pagesOnly = useOnlyRealRecords();
   const typed = query.trim();
   // Server hits carry the current query in their value so cmdk's client filter never hides them.
   const hitValue = (h: SearchHit) => `${typed} ${h.group} ${h.title} ${h.id}`;
 
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search and commands" description="Search records, open pages and run actions" className="sm:max-w-xl">
+    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search and commands" description={pagesOnly ? 'Open pages and run actions' : 'Search records, open pages and run actions'} className="sm:max-w-xl">
       <CommandInput
-        placeholder={sub === 'teams' ? 'Switch to team…' : 'Search workflows, agents, skills, cases, knowledge, chats…'}
+        placeholder={sub === 'teams' ? 'Switch to team…' : pagesOnly ? 'Search pages and actions…' : 'Search workflows, agents, skills, cases, knowledge, chats…'}
         value={query}
         onValueChange={onQueryChange}
         onKeyDown={(e) => {
