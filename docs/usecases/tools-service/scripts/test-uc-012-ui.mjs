@@ -39,7 +39,9 @@ await withUiStack(
       const listed = await Promise.all([hostsTable.getByText(bank.host, { exact: true }).waitFor({ timeout: 30_000 }), rangesTable.getByText(bank.range, { exact: true }).waitFor({ timeout: 30_000 })]).then(() => true, () => false);
       check('the Egress page lists the bank host and its private range', host.res?.status() === 201 && range.res?.status() === 201 && listed, { host: host.res?.status(), range: range.res?.status(), hosts: await hostsTable.innerText(), ranges: await rangesTable.innerText() });
       const loopback = await addEntry('Add range', '127.0.0.0/8', 'should be refused');
-      const reason = await loopback.dialog.locator('#egress-value').locator('xpath=following-sibling::p').innerText().catch(() => '');
+      // The help text stands in the same place until the refusal is drawn, a moment after the 400 arrives.
+      const under = loopback.dialog.locator('#egress-value').locator('xpath=following-sibling::p');
+      const reason = await under.filter({ hasText: '127' }).innerText({ timeout: 30_000 }).catch(() => under.innerText({ timeout: 1_000 }).catch(() => ''));
       check('a range that may never be listed is refused (400) and the dialog shows why', loopback.res?.status() === 400 && reason.length > 10 && reason.includes('127'), { status: loopback.res?.status(), reason });
       await page.keyboard.press('Escape');
 
