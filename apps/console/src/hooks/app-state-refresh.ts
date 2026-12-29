@@ -34,6 +34,7 @@ const agentToolApps = ({ queryKey }: { queryKey: readonly unknown[] }) => queryK
 
 export const refreshAppState = (qc: QueryClient) =>
   Promise.all([
+    // First: it marks a read already in flight again when that read answers, which must not be a refetch started below.
     expirePickLists(qc),
     ...APP_STATE_READS.map((queryKey) => qc.invalidateQueries({ queryKey })),
     qc.invalidateQueries({ predicate: agentToolApps }),

@@ -35,7 +35,11 @@
       "tests/api/test_decision_carried_to_the_chat.py",
       "tests/api/test_approving_in_a_thread.py",
       "tests/engine/test_review_rounds.py",
-      "tests/store/test_access_run_starter_migration.py"
+      "tests/store/test_access_run_starter_migration.py",
+      "tests/engine/test_model_replay.py",
+      "tests/store/test_assurance_list.py",
+      "tests/store/test_check_batches.py",
+      "tests/store/test_workflow_runs_page.py"
     ],
     "models-service": [
       "tests/test_call_log_isolation_migration.py",
