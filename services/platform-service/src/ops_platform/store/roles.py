@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal
+from typing import Any, ClassVar, Literal, cast
 
 import sqlalchemy as sa
 from pydantic import JsonValue
@@ -22,6 +22,7 @@ from ops_access import (
     BUILTIN_ROLES,
     INSTALL_CELL,
     OWNER,
+    PRIVILEGED,
     SELF_APPROVAL,
     Access,
     Assignment,
@@ -33,7 +34,7 @@ from ops_access import (
     effective_grids,
     privileged_cells,
 )
-from ops_access.catalogue import ADMIN
+from ops_access.catalogue import ADMIN, SCOPES, in_catalogue
 from ops_access.check import FetchGrids
 from ops_identity import Principal
 from ops_service_kit.http import Out
@@ -60,6 +61,8 @@ from .tables import (
 from .tenancy import TenantDb
 
 MEMBERSHIP = "membership"
+# (area, action, scope) as a row stores it, known to this build or not.
+_Cell = tuple[str, str, str]
 
 _SELF_APPROVAL_KEY = ".".join(SELF_APPROVAL)
 
@@ -335,12 +338,13 @@ class RoleStore(TenantDb):
         self, tenant_id: str, role_id: str, grants: list[Grant], *, by: str, request_id: str, action: str
     ) -> bool:
         """Replaces the role's cells with `grants`, audited as `action` (`role.edit`, `role.reset`) with what changed,
-        and raises the permission version so every token issued after carries the new grid. False for no such role."""
+        every stored cell included, and raises the permission version so every token issued after carries the new grid.
+        False for no such role."""
         async with self.tenant_tx(tenant_id) as c:
             if (await c.execute(sa.select(roles.c.id).where(roles.c.id == role_id))).first() is None:
                 return False
-            before = {(a, x): s for a, x, s in (await grids_in(c, [role_id])).get(role_id, [])}
-            after = {(a, x): s for a, x, s in grants}
+            before = {(a, x): s for a, x, s in (await _stored_in(c, [role_id])).get(role_id, [])}
+            after: dict[tuple[str, str], str] = {(a, x): s for a, x, s in grants}
             await c.execute(role_permissions.delete().where(role_permissions.c.role_id == role_id))
             if grants:
                 await c.execute(
@@ -351,8 +355,12 @@ class RoleStore(TenantDb):
                     ],
                 )
             await bump_version(c, tenant_id)
-            changed = sorted(
-                f"{a}.{x}" for a, x in before.keys() | after.keys() if before.get((a, x)) != after.get((a, x))
+            changed = dict(
+                sorted(
+                    (f"{a}.{x}", (a, x))
+                    for a, x in before.keys() | after.keys()
+                    if before.get((a, x)) != after.get((a, x))
+                )
             )
             await record(
                 c,
@@ -364,17 +372,19 @@ class RoleStore(TenantDb):
                 target_id=role_id,
                 request_id=request_id,
                 detail={
-                    "changed": changed,
-                    "before": {k: before.get(tuple(k.split(".", 1))) for k in changed},  # type: ignore[arg-type]
-                    "after": {k: after.get(tuple(k.split(".", 1))) for k in changed},  # type: ignore[arg-type]
+                    "changed": [*changed],
+                    "before": {k: before.get(cell) for k, cell in changed.items()},
+                    "after": {k: after.get(cell) for k, cell in changed.items()},
                 },
             )
-            if _SELF_APPROVAL_KEY in changed:
+            # A stored scope this build does not know holds nothing, so it is no approval that ended.
+            held = scope if (scope := before.get(SELF_APPROVAL)) in SCOPES else None
+            if held != after.get(SELF_APPROVAL):
                 await _audit_self_approval(
                     c,
                     tenant_id,
                     role_id,
-                    before=before.get(SELF_APPROVAL),
+                    before=held,
                     after=after.get(SELF_APPROVAL),
                     by=by,
                     request_id=request_id,
@@ -710,10 +720,7 @@ class RoleStore(TenantDb):
             return (await c.execute(sa.select(tenants.c.security_team_id).where(tenants.c.id == tenant_id))).scalar()
 
 
-async def grids_in(c: AsyncConnection, role_ids: list[str]) -> dict[str, list[Grant]]:
-    """What each role grants, as `effective_grids` answers it from the stored rows: a built-in role with no rows
-    answers its seed. Every reader here (the live check, the token's grids, the group guard, the roles page, who holds
-    a cell) reads through it or `named_grids`."""
+async def _rows_in(c: AsyncConnection, role_ids: list[str]) -> Sequence[Any]:
     q = (
         sa.select(
             role_permissions.c.role_id, role_permissions.c.area, role_permissions.c.action, role_permissions.c.scope
@@ -721,7 +728,34 @@ async def grids_in(c: AsyncConnection, role_ids: list[str]) -> dict[str, list[Gr
         .where(role_permissions.c.role_id.in_(role_ids))
         .order_by(role_permissions.c.role_id, role_permissions.c.area, role_permissions.c.action)
     )
-    return _effective((await c.execute(q)).all(), role_ids)
+    return (await c.execute(q)).all()
+
+
+async def grids_in(c: AsyncConnection, role_ids: list[str]) -> dict[str, list[Grant]]:
+    """What each role grants, as `effective_grids` answers it from the stored rows: a built-in role with no rows
+    answers its seed. Every reader here (the live check, the token's grids, the roles page, who holds a cell) reads
+    through it or `named_grids`; the group guard and the audit of a save read `_stored_in`."""
+    return _effective(await _rows_in(c, role_ids), role_ids)
+
+
+async def _stored_in(c: AsyncConnection, role_ids: list[str]) -> dict[str, list[_Cell]]:
+    """Each role's cells as they are stored, the ones this build does not know included; a built-in role with no rows
+    answers its seed."""
+    out: dict[str, list[_Cell]] = {}
+    for role_id, area, action, scope in await _rows_in(c, role_ids):
+        out.setdefault(str(role_id), []).append((str(area), str(action), str(scope)))
+    # `effective_grids` picks the rows or the seed and reads neither.
+    return {r: list(g) for r, g in effective_grids(cast(Mapping[str, list[Grant]], out), role_ids).items()}
+
+
+def _never_for_a_group(cells: Sequence[_Cell], *, team: str, security_team: str | None) -> list[str]:
+    """The stored cells that keep a role from a group in `team`, whatever their scope: `privileged_cells`, and an
+    action this build does not know in an area that has privileged cells."""
+    areas = {area for area, _ in PRIVILEGED}
+    unknown = {f"{a}.{x}" for a, x, _ in cells if a in areas and not in_catalogue(a, x)}
+    # `privileged_cells` reads the area and action only.
+    known = privileged_cells(cast(Sequence[Grant], cells), team=team, security_team=security_team)
+    return sorted({*known, *unknown})
 
 
 async def named_grids(c: AsyncConnection) -> tuple[list[tuple[str, str]], dict[str, list[Grant]]]:
@@ -745,10 +779,14 @@ async def named_grids(c: AsyncConnection) -> tuple[list[tuple[str, str]], dict[s
 
 
 def _effective(cells: Sequence[Any], role_ids: list[str]) -> dict[str, list[Grant]]:
-    """(role id, area, action, scope) rows read through `effective_grids`."""
+    """(role id, area, action, scope) rows read through `effective_grids`. A stored cell this build does not know, by
+    its area, action or scope, grants nothing; a role with only such cells still has rows, so it never reads as its
+    seed."""
     out: dict[str, list[Grant]] = {}
     for role_id, area, action, scope in cells:
-        out.setdefault(str(role_id), []).append((str(area), str(action), "own" if scope == "own" else "all"))
+        held = out.setdefault(str(role_id), [])
+        if in_catalogue(str(area), str(action)) and scope in SCOPES:
+            held.append((str(area), str(action), scope))
     return {r: list(g) for r, g in effective_grids(out, [r for r in role_ids if r in out or r in BUILTIN_IDS]).items()}
 
 
@@ -883,14 +921,15 @@ async def holdings_of(c: AsyncConnection, names: Mapping[str, dict[str, str]]) -
     found = (await c.execute(q)).all()
     by_group = [r for r in found if r[3] == "group"]
     if by_group:
-        grids = await grids_in(c, sorted({str(r[0]) for r in by_group}))
+        cells = await _stored_in(c, sorted({str(r[0]) for r in by_group}))
         security = (
             await c.execute(sa.select(tenants.c.security_team_id).where(tenants.c.id == by_group[0][6]))
         ).scalar()
         found = [
             r
             for r in found
-            if r[3] != "group" or not privileged_cells(grids.get(str(r[0]), []), team=str(r[2]), security_team=security)
+            if r[3] != "group"
+            or not _never_for_a_group(cells.get(str(r[0]), []), team=str(r[2]), security_team=security)
         ]
     out: dict[str, Holdings] = {}
     for user_id, teams_of in names.items():
@@ -909,9 +948,9 @@ async def holdings_of(c: AsyncConnection, names: Mapping[str, dict[str, str]]) -
 
 
 async def _refuse_privileged_for_group(c: AsyncConnection, tenant_id: str, role_id: str, team_id: str) -> None:
-    grants = (await grids_in(c, [role_id])).get(role_id, [])
+    stored = (await _stored_in(c, [role_id])).get(role_id, [])
     security = (await c.execute(sa.select(tenants.c.security_team_id).where(tenants.c.id == tenant_id))).scalar()
-    if cells := privileged_cells(grants, team=team_id, security_team=security):
+    if cells := _never_for_a_group(stored, team=team_id, security_team=security):
         raise PrivilegedForGroupError(cells)
 
 
