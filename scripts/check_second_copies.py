@@ -217,7 +217,9 @@ def _scripts(root: Path, paths: list[str]) -> list[Found]:
     except (OSError, subprocess.TimeoutExpired) as e:
         raise CannotCheckError(f"the TypeScript reader did not finish: {e}") from e
     if done.returncode:
-        said = [line for line in done.stderr.splitlines() if "Error: " in line] or ["no output"]
+        said = [line for line in done.stderr.splitlines() if "Error: " in line] or [
+            f"it ended with {done.returncode} and said nothing"
+        ]
         hint = "; run `pnpm install`, then this check again" if "Cannot find module" in said[0] else ""
         raise CannotCheckError(f"the TypeScript reader failed: {said[0].partition('Error: ')[2] or said[0]}{hint}")
     out: list[Found] = []
@@ -321,7 +323,7 @@ def compare(root: Path, found: list[list[Place]], listed: list[list[str]]) -> Co
 
     def shared(group: list[Place], block: Counter[str]) -> tuple[int, int]:
         same = sum((Counter(p.row for p in group) & block).values())
-        return same, sum(any(follows(row, p, any_name=False) for row in block) for p in group)
+        return same, sum(any(follows(row, p, any_name=False) for row in +block) for p in group)
 
     for group in sorted(found, key=len, reverse=True):
         scores = [shared(group, block) for block in left]

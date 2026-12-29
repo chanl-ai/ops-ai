@@ -255,6 +255,10 @@ CHANGES = {
         "1 a:f b:g / 2 a:h c:i", "m:f=x m:h=y b:g=x c:i=y", 0,
         "moved a:f m:f, moved a:h m:h", "1 m:f b:g / 2 m:h c:i",
     ),
+    "all of two blocks with one function name moved": (
+        "1 a:f b:f / 2 c:f d:f", "m:f=x n:f=x o:f=y p:f=y", 0,
+        "moved a:f m:f, moved b:f n:f, moved c:f o:f, moved d:f p:f", "1 m:f n:f / 2 o:f p:f",
+    ),
     "one moved and one dropped": ("1 a:f b:g c:h", "m:f=x b:g=x", 0, "moved a:f m:f, gone c:h", "1 m:f b:g"),
     "moved and edited": ("1 a:f b:g", "m:f=y b:g=x", 0, "gone a:f, gone b:g", ""),
     "moved to another file, the old one stays": (
