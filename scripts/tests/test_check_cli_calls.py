@@ -34,6 +34,9 @@ DIRECT = {
     "a program added to": "import subprocess\ncmd = ['curl']\ncmd.append('x')\nsubprocess.run(cmd)\n",
     "a program run without subprocess": "import os\nos.execvp('curl', ['-s', 'x'])\n",
     "a program another module starts": "CURL = 'curl'\n",
+    "a program another module starts too": "CURL = 'curl'\ndef go(f):\n    return f == CURL\n",
+    "a program in a table": "import subprocess\nfor p in {'curl': 1}:\n    subprocess.run([p, 'x'])\n",
+    "a program handed on by name": "from .common import start\nstart(default='curl')\n",
     "a shell line": "import os\nos.system('cd /tmp; curl -s x')\n",
     "a shell line in a list": "import subprocess\nsubprocess.run(['sh', '-c', 'curl -s x'])\n",
     "a plain connection": "import asyncio\nasync def go():\n    return await asyncio.open_connection('h', 1)\n",
@@ -51,6 +54,21 @@ DIRECT = {
     "a subclass of a client": "import httpx\nclass Mine(httpx.Client):\n    pass\n",
     "a transport handed in and kept": "class Mine:\n    def __init__(self, t):\n        self._t = t\n",
     "a transport handed in or none": "class Mine:\n    def __init__(self, t=None):\n        self._t = t or None\n",
+    "a transport out of a pair": (
+        "class Mine:\n    _t = None\n    def __init__(self, pair):\n        self._t, self.n = pair\n"
+    ),
+    "a transport kept on the class": (
+        "class Mine:\n    _t = SHARED\n    def go(self):\n        old = self._t\n"
+        "        self._t = 1\n        return old\n"
+    ),
+    "a transport set by its name": (
+        "class Mine:\n    _t = None\n    def __init__(self, t):\n        setattr(self, '_t', t)\n"
+        "    def go(self):\n        return self._t\n"
+    ),
+    "a transport around a class that sets its own": (
+        "class Mine(OpsAI):\n    def go(self):\n        return self._t\n"
+        "    class Timer:\n        def __init__(self):\n            self._t = 1\n"
+    ),
     "a transport used in a class that also sets it": (
         "class Mine(OpsAI):\n    def go(self):\n        self._t = 1\n        return self._t.http.get('x')\n"
     ),
@@ -70,12 +88,12 @@ from ops_ai._transport import Transport, every_page
 
 # httpx.get("http://127.0.0.1:8700/v1/runs")
 HELP = "the address, such as https://ops.example/api/agents/v1/runs"
-FORMATS = ["curl", "json"]
-KINDS = {"curl": "a line for a shell", "json": "the body"}
 
 
 class Timer:
     """`_t` is this class's own number, not the client's transport."""
+
+    _t: float = 0
 
     def __init__(self):
         self._t = time.monotonic()
@@ -92,11 +110,21 @@ def typed(a: httpx.Client, b: httpx.Client | None, t: "Transport", u: Transport,
 
 def shown(ns, p):
     p.add_argument("--as", choices=["json", "curl"], default="curl")
-    p.add_argument("--also", choices=FORMATS)
+    p.add_parser("curl")
+    print("curl")
     match ns.format:
         case "curl":
             return emit(ns, "curl")
-    return ns.format == "curl" or ns.format in FORMATS or KINDS["curl"]
+    return ns.format == "curl" or ns.format in ("curl", "json") or ns.shown["curl"]
+
+
+class Counted:
+    """A name with a type and no value yet is still this class's own."""
+
+    _t: int
+
+    def __init__(self):
+        self._t = 0
 
 
 def go(ops, port):

@@ -130,7 +130,7 @@ library's sender, the client's own transport, or `curl` and `wget`, however the 
 stands in `sdk/python/cli-calls-baseline.txt`, which only shrinks and is empty. Not covered: a call to a generated
 operation (`ops.raw.<service>.<operation>`) or a private method of the client, which go through the client; an HTTP
 library the script does not name; a sender in another SDK module that a command calls; a shell line with `curl` in
-it that is put in a variable first or comes after another word; a program a person picks from a command's `choices`;
+it that is put in a variable first or comes after another word; a program a person picks with a command's option;
 and a client that is handed in already made.
 
 ## UI8 Settings pages group on the left

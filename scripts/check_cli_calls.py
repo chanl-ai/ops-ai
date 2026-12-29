@@ -15,11 +15,12 @@ made: in parts, from a setting or from a variable. A direct call is one of:
   - `curl` or `wget` as the name of a program, alone or at the start of a shell line.
 
 What only reads like one is let through: the word `curl` where a command names a choice, compares it or prints it; a
-client or a transport named as a type; and a `_t` that a class sets to a value of its own and calls nothing on.
+client or a transport named as a type; and a `_t` that a class sets to a value of its own and calls nothing on. A
+constant or a table that holds `curl` counts, since another file may start what it names.
 
 A generated operation (`ops.raw.<service>.<operation>`) goes through the client and is not counted. Not seen: a library
 that LIBRARIES does not name, a sender in another SDK module that a command calls, a shell line with `curl` in it that
-is put in a variable first or comes after another word, a program a person picks from `choices`, a client that is
+is put in a variable first or comes after another word, a program a person picks with an option, a client that is
 handed in already made, and a name made at run time.
 
 The calls that exist are counted per file in `sdk/python/cli-calls-baseline.txt` as `<count> <path>`, which only
@@ -56,8 +57,7 @@ TRANSPORT_SENDERS = ("Transport", "AsyncTransport", "Operation", "PREFIX")
 PROGRAM = re.compile(r"^(?:\S*/)?(curl|wget)$")
 SHELL_LINE = re.compile(r"(?:^|[|;&(]\s*)(?:\S*/)?(curl|wget)\s")
 # Calls that show a word or offer it as a choice; none of them starts a program.
-WORDS = ("add_argument", "add_parser", "set_defaults", "emit", "print")
-WORD_OPTIONS = ("choices", "default", "help", "metavar", "dest")
+WORDS = ("add_argument", "add_parser", "emit", "print")
 STARTERS = ("subprocess.", "os.system", "os.popen", "asyncio.create_subprocess")
 FIX = (
     "call a method of the client (ops.<noun>.<verb>, or ops.raw.<service>.<operation>), "
@@ -140,56 +140,55 @@ def _in_types(tree: ast.Module) -> set[ast.AST]:
     return out
 
 
+def _of_class(held: ast.ClassDef) -> Iterator[ast.AST]:
+    """What belongs to this class and not to one written inside it."""
+    todo: list[ast.AST] = list(held.body)
+    while todo:
+        node = todo.pop()
+        if not isinstance(node, ast.ClassDef):
+            yield node
+            todo.extend(ast.iter_child_nodes(node))
+
+
 def _own_t(tree: ast.Module, scope: Scope) -> set[ast.AST]:
-    """Each `self._t` of a class that sets it to a value of its own (`self._t = 1`). A value made from a name the file
-    does not import may be the client's transport. A call on one (`self._t.http.get`) is a name of its own and stays."""
+    """Each `self._t` of a class that only ever sets it to a value of its own (`self._t = 1`). A value made from a name
+    the file does not import may be the client's transport, and so may one that arrives in any other way than a plain
+    assignment. A call on one (`self._t.http.get`) is a name of its own and stays."""
     out: set[ast.AST] = set()
     for held in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
-        inside = list(ast.walk(held))
+        inside = list(_of_class(held))
         uses = [n for n in inside if isinstance(n, ast.Attribute) and ast.unparse(n) == "self._t"]
-        sets = [
-            node.value
-            for node in inside
-            if isinstance(node, ast.Assign | ast.AnnAssign)
-            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
-            if target in uses or (node in held.body and isinstance(target, ast.Name) and target.id == "_t")
-        ]
-        own = [
-            value is not None
-            and all(n.id in scope.imports or n.id in scope.modules for n in ast.walk(value) if isinstance(n, ast.Name))
-            for value in sets
-        ]
-        if own and all(own):
+        odd = {n for n in uses if isinstance(n.ctx, ast.Store)}
+        values: list[ast.AST] = []
+        for node in inside:
+            targets = node.targets if isinstance(node, ast.Assign) else [getattr(node, "target", None)]
+            in_body = node in held.body and any(isinstance(n, ast.Name) and n.id == "_t" for n in targets)
+            if isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign) and (odd.intersection(targets) or in_body):
+                odd.difference_update(targets)
+                values += [node.value] if node.value else []
+        names = [n.id for value in values for n in ast.walk(value) if isinstance(n, ast.Name)]
+        by_name = any(isinstance(n, ast.Constant) and n.value == "_t" for n in inside)
+        if values and not odd and not by_name and all(n in scope.imports or n in scope.modules for n in names):
             out.update(uses)
     return out
 
 
-def _only_a_word(node: ast.AST, tree: ast.Module, parents: dict[ast.AST, ast.AST], seen: frozenset[str]) -> bool:
-    """Whether a `curl` is only a word: offered, compared, printed or a key, there or wherever its name is read."""
+def _only_a_word(node: ast.AST, parents: dict[ast.AST, ast.AST]) -> bool:
+    """Whether a `curl` is only a word where it stands: offered as a choice, compared, printed or looked up. One that is
+    given a name is not, since whoever reads the name may start it."""
     child, parent = node, parents.get(node)
     while isinstance(parent, ast.List | ast.Tuple | ast.Set):
         child, parent = parent, parents.get(parent)
     match parent:
         case ast.Compare() | ast.MatchValue():
             return True
-        case ast.Dict():
-            return child in parent.keys
         case ast.Subscript():
             return child is parent.slice
         case ast.keyword():
             call = parents.get(parent)
-            return parent.arg in WORD_OPTIONS and isinstance(call, ast.Call) and _called(call) in WORDS
+            return parent.arg in ("choices", "default") and isinstance(call, ast.Call) and _called(call) in WORDS
         case ast.Call():
-            return child is not parent.func and _called(parent) in WORDS
-        case ast.Assign(targets=[ast.Name(id=name)]) | ast.AnnAssign(target=ast.Name(id=name)):
-            reads = [
-                n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
-            ]
-            return (
-                name not in seen
-                and bool(reads)
-                and all(_only_a_word(read, tree, parents, seen | {name}) for read in reads)
-            )
+            return _called(parent) in WORDS
         case _:
             return False
 
@@ -212,7 +211,7 @@ def direct_calls(source: str, package: str) -> list[tuple[int, str]]:
                 found.add((node.lineno, f"{every}.*"))
         # The name of the program, in the call that starts it or in a list or a constant made before.
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and (program := PROGRAM.match(node.value)):
-            word = node in harmless or _only_a_word(node, tree, parents, frozenset())
+            word = node in harmless or _only_a_word(node, parents)
             found.update([] if word else [(node.lineno, program.group(1))])
     for node in _names(tree):
         if isinstance(node, ast.Call):
