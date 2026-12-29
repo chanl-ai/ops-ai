@@ -35,6 +35,7 @@ strong (?i)^(apps|services|packages|sdk)/.*(retention|purge|erase|erasure|deleti
 strong ^\.(github|githooks)/
 strong ^(Makefile|make/|deploy/)
 strong ^scripts/(ci[-_]|pr_|check[-_]|leak_scan|git-rules|install-hooks|hook-uv-shim|commit-|changelog-|verify|staging_order|release|access-baselines/)
+strong ^scripts/second_copies\.mjs$
 strong ^scripts/tests/test_(ci|pr|check|leak|git_rules|release|staging|commit|changelog|verify)
 strong ^config/(review-levels|docs-public-paths|leak-|quarantine|test-ownership)
 # A use case's Then lines are agreed behaviour, owned by the gate owners (.github/CODEOWNERS).
