@@ -13,10 +13,10 @@ commit_lock_acquire() {
   local waited=0 announced="" owner=0 nopid=0
   common=$(cd "$(git rev-parse --git-common-dir)" && pwd)
   local dir="$common/commit.lock"
-  until mkdir -p "$dir" 2>/dev/null && (set -C; echo $$ > "$dir/pid") 2>/dev/null; do
+  until mkdir "$dir" 2>/dev/null && (set -C; echo $$ > "$dir/pid") 2>/dev/null; do
     owner=$(cat "$dir/pid" 2>/dev/null || true)
     if [ -z "$owner" ]; then
-      # The holder has made the file and not yet written its pid; only a long gap means it died in between.
+      # The holder has made the folder and not yet written its pid; only a long gap means it died in between.
       nopid=$((nopid + 1))
       [ "$nopid" -le 10 ] || owner=0
     else

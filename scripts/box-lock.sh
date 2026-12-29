@@ -85,7 +85,7 @@ mutex="$file.mutex"
 got=
 for _ in $(seq 300); do
   (set -C; : >"$mutex") 2>/dev/null && { got=1; break; }
-  if [[ -n "$(find "$mutex" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; then rm -f "$mutex" 2>/dev/null || rmdir "$mutex"; fi
+  if [[ -n "$(find "$mutex" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; then rm -f "$mutex" 2>/dev/null || rmdir "$mutex" 2>/dev/null || true; fi
   sleep 0.1
 done
 [[ -n "$got" ]] || { echo "box-lock: could not get $mutex" >&2; exit 1; }
