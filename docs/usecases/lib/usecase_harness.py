@@ -860,8 +860,16 @@ def proxy() -> Generator[str]:
 
 def _pull_caddy() -> None:
     """Fetches the proxy's image when this machine does not have it: `docker run` would fetch it inside the limit on the
-    container's start, and once. Three tries end within 7 minutes, inside the 10 a use case has."""
-    if subprocess.run(["docker", "image", "inspect", CADDY_IMAGE], capture_output=True, check=False).returncode == 0:
+    container's start, and once. Three tries end within 7 minutes; the shortest limit a use case run has is 10
+    (scripts/usecase_batch.py)."""
+    from ops_service_kit import harness_containers
+
+    limit = harness_containers.START_TIMEOUT_S
+    try:
+        held = subprocess.run(["docker", "image", "inspect", CADDY_IMAGE], capture_output=True, timeout=limit, check=False)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"FAIL docker did not answer within {limit} s; restart it") from None
+    if held.returncode == 0:
         return
     retry = [str(ROOT / "scripts" / "retry-network.sh"), "-n", "3", "-s", "10", "-t", "120", "-l", "caddy pull", "--"]
     if subprocess.run([*retry, "docker", "pull", CADDY_IMAGE], check=False).returncode != 0:

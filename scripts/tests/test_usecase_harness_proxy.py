@@ -6,38 +6,53 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
+
+from ops_service_kit import harness_containers
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "docs" / "usecases" / "lib"))
 
 import usecase_harness as harness
 
-# A docker without the image, whose registry refuses the first pull; it writes down every call.
+# A docker whose registry answers the pull after REFUSED refusals; it writes down every call.
 DOCKER = """#!/bin/sh
 echo "$@" >> "$CALLS"
 case "$1" in
-  image) exit 1 ;;
-  pull) [ "$(grep -c ^pull "$CALLS")" -gt 1 ] || { echo "500 Internal Server Error" >&2; exit 1; } ;;
+  image) eval "$IMAGE" ;;
+  pull) [ "$(grep -c ^pull "$CALLS")" -gt "$REFUSED" ] || { echo "500 Internal Server Error" >&2; exit 1; } ;;
   run) echo cid ;;
 esac
 """
 
 
+@pytest.mark.parametrize(
+    ("docker", "calls", "said"),
+    [
+        (("exit 1", 1), "image pull pull ps run rm", ""),
+        (("exit 0", 9), "image ps run rm", ""),
+        (("exit 1", 9), "image pull pull pull", "could not pull caddy:"),
+        (("exec /bin/sleep 20", 0), "image", "docker did not answer within 1 s"),
+    ],
+    ids=["missing", "here", "never answered", "docker hangs"],
+)
 def test_the_image_is_pulled_with_retries_before_the_container_starts(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, docker: tuple[str, int], calls: str, said: str
 ) -> None:
     for name, text in {"docker": DOCKER, "sleep": "#!/bin/sh\n"}.items():
         (tmp_path / name).write_text(text)
         (tmp_path / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
-    monkeypatch.setenv("CALLS", str(tmp_path / "calls"))
+    for name, value in {"CALLS": str(tmp_path / "calls"), "IMAGE": docker[0], "REFUSED": str(docker[1])}.items():
+        monkeypatch.setenv(name, value)
     monkeypatch.setattr(harness, "_port_free", lambda _port: True)
-    with harness.proxy():
+    if "did not answer" in said:
+        monkeypatch.setattr(harness_containers, "START_TIMEOUT_S", 1)
+    with pytest.raises(SystemExit, match=said) if said else nullcontext(), harness.proxy():
         pass
-    calls = [line.split()[0] for line in (tmp_path / "calls").read_text().splitlines()]
-    assert calls == ["image", "pull", "pull", "ps", "run", "rm"]
+    assert " ".join(line.split()[0] for line in (tmp_path / "calls").read_text().splitlines()) == calls
 
 
 @pytest.mark.parametrize(
@@ -73,3 +88,23 @@ def test_the_proxy_listens_on_this_machine_alone_and_routes_to_the_ports_of_the_
     assert [arg for arg in args if arg.startswith("OPS_UPSTREAM_")] == ports
     caddyfile = Path(args[args.index("-v") + 1].split(":")[0]).read_text()
     assert [line for line in caddyfile.splitlines() if "default_bind" in line] == bind
+
+
+@pytest.mark.parametrize(
+    ("routes", "said"),
+    [
+        ("\n{\n}\n{$OPS_UPSTREAM_MAIL:127.0.0.1:1}\n", r"routes \['MAIL'\]"),
+        (":80 {\n}\n", "no single block of global options"),
+        ("\n{\n}\n{\n}\n", "no single block of global options"),
+    ],
+    ids=["an area without a port", "no options", "two blocks"],
+)
+def test_a_caddyfile_the_proxy_cannot_serve_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, routes: str, said: str
+) -> None:
+    (tmp_path / "deploy/fly").mkdir(parents=True)
+    (tmp_path / "deploy/fly/Caddyfile").write_text(routes)
+    monkeypatch.setattr(harness, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "platform", "linux")
+    with pytest.raises(SystemExit, match=said):
+        next(harness._caddy(lambda args: subprocess.CompletedProcess(args, 0, "cid", ""), tmp_path))
