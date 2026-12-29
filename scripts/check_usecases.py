@@ -21,6 +21,12 @@ Rules (each finding is `<rule> <where>: <detail>`):
   draft         CI and the nightly leave out a row marked draft (ci_usecases.NOT_RUN; `make usecase-test` still runs
                 it), so one with a layer script, or a page with code tabs for a layer it lists, is set current. The rows that wait are listed in the baseline; `--commits`
                 reads its history, where a `draft` row added needs a maintainer's review.
+  deployed-only CI and the nightly leave out a row marked deployed-only as well, so the mark names an issue
+                (`deployed-only #12`) and every script of such a row is a
+                Node script that refuses to start without STG_ORIGIN (requireStagingOrigin) before it does anything.
+
+  test-id       Every test id a script writes out is one the console, the website chat or a shared package can draw
+                (scripts/usecase_test_ids.py): a count of an id nobody draws passes whatever the page shows.
 
 Findings listed in scripts/usecase-lint-baseline.txt (`<rule> <where>: <reason>`) are tolerated; the file only shrinks:
 an entry that no longer fails is an error, so it is deleted when the fault is fixed.
@@ -44,7 +50,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docs" / "usecases" / "lib"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import baseline_history
+from ci_usecases import DEPLOYED_ONLY
 from deployed_guard import MODEL_ROUTE, mark_layers
+from usecase_test_ids import undrawn
 
 USECASES = "docs/usecases"
 BASELINE = "scripts/usecase-lint-baseline.txt"
@@ -229,6 +237,20 @@ def page_paths(root: Path) -> list[Path]:
 SCAFFOLD_STUB = re.compile(r"""check\(\s*["']1 script written["'],\s*False\b""")
 
 
+# A call at a script's top level, ahead of everything that waits or starts a browser.
+DEPLOYED_GUARD = re.compile(r"^(?:const \w+ = )?requireStagingOrigin\(process\.env\.STG_ORIGIN\);", re.MULTILINE)
+WORK = re.compile(r"^(?!\s*//).*?(?:\bawait\b|\.launch\()", re.MULTILINE)
+
+
+# The mark names the issue that keeps the row's owner: `deployed-only #770`.
+DEPLOYED_MARK = re.compile(rf"(?:^|\s){DEPLOYED_ONLY} #\d+(?:\s|$)")
+
+
+def refuses_first(script: str) -> bool:
+    guard = DEPLOYED_GUARD.search(script)
+    return guard is not None and WORK.search(script[: guard.start()]) is None
+
+
 def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -> tuple[list[Finding], dict[str, int]]:
     found: list[Finding] = []
     stats = {"pages": 0, "legacy_pages": 0, "scripts": 0}
@@ -238,6 +260,7 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
     could_run: dict[str, str] = {}  # id -> one file a run would take, were the row not draft
     seen: dict[str, str] = {}
     area_ids: set[str] = set()
+    guarded: dict[str, bool] = {}  # id -> every script of it refuses without a deployed origin
 
     for page in page_paths(root):
         rel = page.relative_to(root).as_posix()
@@ -373,6 +396,7 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
         stats["scripts"] += 1
         could_run[uc] = script.relative_to(root).as_posix()
         text = script.read_text()
+        guarded[uc] = guarded.get(uc, True) and refuses_first(text)
         res = python_checks(text) if ext == "py" else js_checks(text)
         rel = script.relative_to(root).as_posix()
         if res is None:
@@ -394,6 +418,20 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
     for uc, row in sorted(registry.items()):
         if uc not in covered and not row.get("status", "").startswith(("retired", "deleted", "superseded")):
             found.append(Finding("check", uc, "no script or page names a check that can fail"))
+        status = row.get("status", "").lower()
+        if DEPLOYED_ONLY in status.split() and not DEPLOYED_MARK.search(status):
+            found.append(
+                Finding(DEPLOYED_ONLY, uc, f"the mark names no issue that keeps an owner; write `{DEPLOYED_ONLY} #<n>`")
+            )
+        if DEPLOYED_ONLY in status.split() and not guarded.get(uc):
+            found.append(
+                Finding(
+                    DEPLOYED_ONLY,
+                    uc,
+                    "marked deployed-only, so CI and the nightly leave it out, yet not every script of it refuses "
+                    "first to start without STG_ORIGIN (requireStagingOrigin, at a Node script's top level)",
+                )
+            )
         if "draft" in row.get("status", "").lower().split() and uc in could_run:
             found.append(
                 Finding(
@@ -402,6 +440,9 @@ def lint(root: Path, ledger: Mapping[str, Mapping[str, object]] | None = None) -
                     f"marked draft, so CI and the nightly leave it out, yet {could_run[uc]} can run; set it current",
                 )
             )
+
+    for rel, test_id in undrawn(root, root / USECASES):
+        found.append(Finding("test-id", f"{rel}#{test_id}", "no source draws this test id"))
 
     if ledger is not None:
         for uc, row in sorted(registry.items()):
@@ -697,19 +738,42 @@ GOOD_README = (
 )
 
 
+# One id of each way the source puts an id together, and a script that names them all.
+GOOD_SOURCE = """<input accept="image/*" />
+<Button data-testid="new-skill" />
+await page.route("**/x", stop);
+<Scope idPrefix="as" />
+<Choices name="kb-preset" options={['precise']} />
+<List testId="role-holder" />
+const picker = `${idPrefix}-${input.name}`;
+<div data-testid={`${picker}-picker`} />
+<li data-testid={`${testId}-option-${item.id}`} />
+<tr data-testid={`case-row-${row.id}`} />
+"""
+GOOD_UI = """page.getByTestId('new-skill'); page.getByTestId('as-sites-picker'); page.getByTestId('kb-preset-precise');
+page.getByTestId(`case-row-${id}`); page.getByTestId('case-row-' + id); page.locator('[data-testid^="role-holder-option-"]');
+"""
+
+
 def fixture(
     root: Path,
     page: str = GOOD_PAGE,
     script: str = GOOD_SCRIPT,
     area: str = "agents",
     name: str = "refuse-a-late-payee",
+    *,
+    ui: str = GOOD_UI,
+    source: str = GOOD_SOURCE,
 ) -> None:
+    (root / "apps" / "console" / "src").mkdir(parents=True, exist_ok=True)
+    (root / "apps" / "console" / "src" / "page.tsx").write_text(source)
     (root / USECASES / area / name).mkdir(parents=True, exist_ok=True)
     (root / USECASES / "README.md").write_text(GOOD_README)
     (root / USECASES / area / name / "page.md").write_text(page)
     scripts = root / USECASES / "agents-service" / "scripts"
     scripts.mkdir(parents=True, exist_ok=True)
     (scripts / "test-uc-901-api.py").write_text(script)
+    (scripts / "walk.mjs").write_text(ui)
 
 
 GOOD_PAGE_DEPLOYED = """| Id | `uc-990` |\n| Names it makes | `x_flow` |\n\nbuilder.workflows.apply(SCHEMA)\n"""
@@ -759,6 +823,13 @@ def self_test() -> int:
         },
         "check:none": {"script": "print('PASS nothing')\n"},
         "check:peek": {"script": GOOD_SCRIPT + "# await page.getByText('x').isVisible({ timeout: 5_000 })\n"},
+        "test-id:gone": {"ui": GOOD_UI + "await page.getByTestId('import-skill').count();\n"},
+        "test-id:selector": {"ui": GOOD_UI + "page.locator('[data-testid=chat-rail]');\n"},
+        "test-id:python": {"script": GOOD_SCRIPT + 'page.get_by_test_id("viewer-role")\n'},
+        "test-id:comment": {
+            "source": GOOD_SOURCE + '// data-testid="new-skill-import"\n',
+            "ui": "page.getByTestId('new-skill-import');\n",
+        },
         "check:page": {"page": GOOD_PAGE.replace('assert agent["availability"] == "not_published"', "assert True")},
     }
     failed = 0

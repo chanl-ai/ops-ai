@@ -23,6 +23,7 @@ from ops_agents.store.template_copies import TemplateCopies
 from ops_engine.store import metadata as engine_metadata
 from ops_identity import ServiceClient, dev_service_signer
 from ops_service_kit.settings import Settings
+from ops_store.testing import held_by_request
 from tests.conftest import fixture_knowledge
 
 from ..conftest import SEED, FakeGraphModels, scripted_model, sse_events, with_sign_in
@@ -389,11 +390,9 @@ async def test_no_connection_is_held_while_an_agent_route_asks_another_party(
     connection while it answers."""
     from ops_agents.api.routers import agents  # noqa: PLC0415 - the module whose seams are watched
 
-    from .test_workflow_routes import _held_by_request  # pyright: ignore[reportPrivateUsage]  # noqa: PLC0415
-
     new = (await _create(client, "Preview check"))["id"]
     seen: list[tuple[str, int, dict[str, set[int]]]] = []
-    with _held_by_request() as held:
+    with held_by_request(httpx.ASGITransport) as held:
         asked: dict[str, set[int]] = {}
         for name in ("_directory", "team_name", "team_document", "_rules_unread", "_rules_asked", "one_test_turn"):
             real = getattr(agents, name)

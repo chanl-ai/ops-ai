@@ -27,7 +27,7 @@ The script starts the stack with platform sign-in and files-service; no cloud ac
 | 3b | Read the notice at the top, then press Test on a target | the deployment's scanning mode reads as a sentence ("Files are not scanned."), never "Scanning is hook"; the test draws Write, Read and Delete as a step list, each done |
 | 4 | Upload a chat attachment | It is stored in `chat-store` |
 | 5 | Point the chat target at an unreachable S3 endpoint with `BANK_S3`, Save | 422 shown on the chat target; the saved version stays 1 with the chat target on disk |
-| 6 | Fail the credentials request, reload | the credentials section says it could not load, with Try again; it does not say "No credentials yet" |
+| 6 | Fail the credentials request and reload; then open the page in a browser that has saved nothing | the reload keeps the saved list and says the services cannot be reached; the first load says it could not load, with Try again; neither says "No credentials yet" |
 | 7 | Remove `BANK_S3` | a confirm names it; the credential is still listed until the confirm, then gone |
 
 ## Acceptance layers

@@ -20,9 +20,9 @@ on the page with the team's name and in Operations' Activity as a background job
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Wanjiru Kamau (an Admin in every team) opens Govern > Background | Every process on `ops_store.background.PROCESSES` has a row; the sweeper reads Running (the run's stack starts no timer poller, so it reads Not reported) |
+| 1 | Wanjiru Kamau (an Admin in every team) opens Govern > Background | Every process on `ops_store.background.PROCESSES` has one row in the table, all rows shown on one page, at 1280 and at 400 px; the sweeper reads Running (the run's stack starts no timer poller, so it reads Not reported) |
 | 2 | James Richardson (a builder) opens the same page | The page says only an account admin sees background processes; `GET /v1/background` answers him 404 |
-| 3 | The script starts a worker, then stops it | The workflow worker reads running, then late after two gaps (20 s) and stopped after five (50 s) in `/health/background` |
+| 3 | The script starts a worker, then stops it | In `/health/background` the workflow worker reads running up to two gaps (20 s) after its last run, late from there to five gaps (50 s), and stopped after that |
 | 4 | James uploads a file in Operations and deletes it | The purge event workflow's job is on Wanjiru's page with team Operations, in James's Activity filtered to background jobs, and not in Nadia Petrov's (Security) |
 
 ## Acceptance layers
