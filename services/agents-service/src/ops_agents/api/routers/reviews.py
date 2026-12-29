@@ -26,6 +26,7 @@ from ops_service_kit.http import Envelope, In, Json, Out
 from ops_store import isolation
 
 from ...activities.gateway import ApprovalAsk
+from ...store.graphs import StoredThread
 from ...store.review_assignments import ReviewAssignments
 from ...store.reviews import ReviewStore
 from ...store.service_events import attempts_of
@@ -44,6 +45,7 @@ from ..auth import (
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..review_sla import sla_hours
+from ..run_kind import kind_of
 from ..runs import config, graph_store, pending, resolve
 from ..schemas import Approval, BulkResult, Review, ReviewList
 from ..tool_access import one_read_per_tool, policy_of
@@ -104,8 +106,14 @@ async def record_approval(
         call = cast(Json | None, cast(Json, waiting[0]["payload"]).get("call")) if waiting else None
     if call is None:
         raise Conflict("This thread is not waiting on a call to approve.", code="nothing_to_approve")
-    policy = await policy_of(rt, cast(str, call["tool"]))
     payload: Json = cast(Json, waiting[0]["payload"]) if waiting else {}
+    if not hitl_facade.sent_by_tools(payload):
+        await hitl_facade.check_thread_decider(rt, approver, row, payload, [call])
+        raise Conflict(
+            "A plan needs no approval before its decision: POST /reviews/{threadId}/decision.",
+            code="nothing_to_approve",
+        )
+    policy = await policy_of(rt, cast(str, call["tool"]))
     # Every route that records an approval passes through the one decider check: the asker alone for a card the person
     # answers (ask_first), else a reviewer of the card's role who is not its asker unless they hold Approvals decide.
     await hitl_facade.check_thread_decider(rt, approver, row, payload, [call])
@@ -139,6 +147,7 @@ async def record_approval(
             digest,
             tuple(approvers),
             asker=asker,
+            environment=await kind_of(store, StoredThread.model_validate(row)),
             team=str(row["team_id"]),
         )
         token = await rt.approvals.approval(ask)

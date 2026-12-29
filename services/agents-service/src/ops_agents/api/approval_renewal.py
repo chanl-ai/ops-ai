@@ -45,7 +45,16 @@ class ApprovalRenewal:
             return None
         store = graph_store(self.rt)
         asker = await thread_person(store.engine, store, thread)
-        ask = ApprovalAsk(thread, key, tool, arguments, digest, tuple(sorted({a for a, _ in rows})), asker=asker)
+        ask = ApprovalAsk(
+            thread,
+            key,
+            tool,
+            arguments,
+            digest,
+            tuple(sorted({a for a, _ in rows})),
+            asker=asker,
+            environment=current_run_context().environment,
+        )
         try:
             token = await self.gateway.approval(ask)
         except (ServiceCallError, Forbidden) as e:  # Forbidden: the asker has left the team since the decision
