@@ -75,7 +75,7 @@ States come from runs, not from the registry. "not run" means no run since the c
 
 | Layer | Today | Gap |
 |---|---|---|
-| SDK | `ops.apps`, `ops.credentials`, `ops.accounts` (add, connect, test, a person's own key) and the call log as `ops.usage` | Not checked call by call; the first page that needs an account step names the missing named call |
+| SDK | `ops.apps`, `ops.credentials`, `ops.accounts` (add, connect, test, a person's own key) and the call log as `ops.usage` | Not checked call by call |
 | CLI | `opsai apps` (uc-607 steps 25 and 26 run it) | Not checked for turning an app on, adding an account or testing one |
 | MCP | The team address lists and runs read tools (uc-410) | No tool for a person's own sign-ins or a connect link; not checked further |
 | Console | uc-558 ui and uc-607 ui pass | None open in these two |
