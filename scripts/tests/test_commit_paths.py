@@ -185,8 +185,17 @@ def test_many_waiters_on_a_dead_owners_lock_never_hold_it_together(tmp_path: Pat
     guard.touch()
     for left in (lock, guard):
         os.utime(left, (time.time() - 180,) * 2)
-    assert shell("COMMIT_LOCK_TIMEOUT=5 commit_lock_acquire waiter && commit_lock_release") == 0
+    take = "COMMIT_LOCK_TIMEOUT={} commit_lock_acquire waiter && commit_lock_release"
+    assert shell(take.format(5)) == 0
     assert not list((repo / ".git").glob("commit.lock*"))
+    # The guard of a waiter that is only paused stays, however old; one of a dead waiter goes at once.
+    for owner, code in ((os.getpid(), 1), (dead.pid, 0)):
+        lock.mkdir(exist_ok=True)
+        (lock / "pid").write_text(str(dead.pid), encoding="utf-8")
+        guard.write_text(str(owner), encoding="utf-8")
+        if code:
+            os.utime(guard, (time.time() - 180,) * 2)
+        assert (shell(take.format(3)), guard.exists()) == (code, bool(code))
 
 
 def test_a_dead_owners_folder_that_holds_more_than_its_pid_stops_the_commit_at_once(tmp_path: Path) -> None:

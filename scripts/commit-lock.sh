@@ -10,25 +10,28 @@
 # The compare-and-swap in the callers stays: someone may still commit with plain git, which does not take this lock.
 commit_lock_dir=""
 
-# Whether the lock at $1 was left by a dead owner; says who, `?` when it wrote no pid. The pid is read again once its
-# process is known to be gone: an owner that ends right after the first read has given the lock back, and it may be
-# another's by now.
+# Whether $1, the lock's folder or a waiter's guard file, was left by a dead process; says which, `?` when it wrote no
+# pid. The pid is read again once its process is known to be gone: an owner that ends right after the first read has
+# given the lock back, and it may be another's by now.
 commit_lock_left() {
-  local owner
-  owner=$(cat "$1/pid" 2>/dev/null || true)
+  local owner file=$1
+  [ ! -d "$1" ] || file=$1/pid
+  owner=$(cat "$file" 2>/dev/null || true)
   if [ -z "$owner" ]; then
     commit_lock_old "$1" && echo '?'
   else
-    ! kill -0 "$owner" 2>/dev/null && [ "$(cat "$1/pid" 2>/dev/null || true)" = "$owner" ] && echo "$owner"
+    ! kill -0 "$owner" 2>/dev/null && [ "$(cat "$file" 2>/dev/null || true)" = "$owner" ] && echo "$owner"
   fi
 }
 commit_lock_old() { [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }
 
 # Removes a dead owner's lock, one waiter at a time (<lock>.takeover) and after a second look: a waiter that saw the dead
-# owner a moment ago must not remove the lock another one has made since. A guard over a minute old was left by a waiter
-# killed at that point and is removed with no guard of its own: only there, in the same few milliseconds, can two still
-# clear at once. Fails when it removed nothing, with 2 when the folder holds
-# more than the pid.
+# owner a moment ago must not remove the lock another one has made since. The guard holds the waiter's pid, so that of a
+# waiter which is only paused stays, and that of a dead one goes; a guard with no pid goes once it is over a minute old.
+# A guard is removed with no guard of its own, which leaves two windows in which two can clear at once: of two waiters
+# that find the same dead guard, the later removes the one the earlier has made between its last look and its rm; and a
+# waiter that is paused for over a minute before it has written its pid loses its guard. Fails when it removed nothing,
+# with 2 when the folder holds more than the pid.
 commit_lock_clear() {
   local dir=$1 tag=$2 guard=$1.takeover owner more gone=1
   if (set -C; echo $$ >"$guard") 2>/dev/null; then
@@ -43,7 +46,7 @@ commit_lock_clear() {
       fi
     fi
     rm -f "$guard"
-  elif commit_lock_old "$guard"; then
+  elif commit_lock_left "$guard" >/dev/null; then
     rm -f "$guard"
   fi
   return "$gone"
