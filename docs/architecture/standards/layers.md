@@ -158,11 +158,11 @@ Check: `scripts/check_second_copies.py` (`second-copies` in `make checks`), a ra
 `scripts/second-copies-baseline.txt`. It reads every named function, method and component in Python, TypeScript and
 JavaScript under `services/`, `packages/`, `apps/`, `sdk/`, `builtin-plugins/`, `scripts/` and `deploy/`, and compares
 them across all of these. The same code under another name fails with both places, also when its arguments, locals, state
-setters, callback props, types, comments, literals or ALL-CAPS constants differ. Another address or SQL statement in its
-text makes it other code. It does not cover:
+setters, callback props, types, comments, literals or ALL-CAPS constants differ. Only two kinds of literal make it other
+code: an address that begins with `/` or `http`, and SQL written in capitals. It does not cover:
 
 - a copy that was edited, or that calls something of another name: a copied helper is found, a function that calls the
-  helper by its new name is not, nor is the same query on another table;
+  helper by its new name is not;
 - a function written another way: a loop and a comprehension, or the sync and the async form of one job;
 - functions of a line or two (under 28 syntax nodes), such as the `owner_team` lookups above, and a callback written in
   place under 60, which is read as part of the function it stands in;
