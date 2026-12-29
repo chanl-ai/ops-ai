@@ -16,13 +16,13 @@ States come from runs, not from the registry. "not run" means no run since the c
 |---|---|---|---|---|
 | uc-013 | An app's key never comes back | A key reaches the system it calls and is never shown to a person or an agent | sdk, cli | page, not run |
 | uc-558 | People connect their own Salesforce account | A call acts as the person who asked; an unconnected person gets a link made for them alone; a body never picks a token | api, sdk, cli, ui | api not run; sdk, cli: steps 1 and 2 pass, connect is a gap (no SDK or CLI call); ui pass (11 checks, 2026-11-12) |
-| uc-607 | A team connects apps from one catalog | Connectors, the Connect window, an app's page, and a tool that runs with a person's own account | api, sdk, cli, ui | api, sdk and ui pass; cli open at step 26 |
+| uc-607 | A team connects apps from one catalog | Connectors, the Connect window, an app's page, and a tool that runs with a person's own account | api, sdk, cli, ui | api, sdk and ui pass; cli step 26 does not pass yet, the script never turns the app on first |
 | uc-390 | Connect an app with a key, a password, a token or a client secret | Each sign-in kind reaches the system with the right header, per environment | api, ui | not run |
 | uc-394 | Sign an app in once with the team's account | The team account's token is used and refreshed | api, ui | not run |
 | uc-395 | Connect a system that needs a certificate | The certificate is presented and the private key never shows | api, ui | not run |
 | uc-396 | Add an MCP server behind OAuth | An MCP server signs in once and its tools run through the same executor | api, ui | not run |
 | uc-588 | A developer's plugin signs in every way a system asks | A plugin declares its sign-in methods and headers, and its agents call it | api, sdk, cli, ui | api and sdk pass; cli waits for its command |
-| uc-564 | Turn on the Salesforce plugin | A team's agents work cases and cite articles | api, sdk, cli, ui | not run |
+| uc-564 | Turn on the Salesforce plugin | A team's agents work cases and cite articles | api, sdk, cli, ui | sdk pass; api, cli, ui not run |
 | uc-581 | Query Salesforce seven ways | Queries page and cannot be changed by what an agent types | api, cli, ui | not run |
 | uc-627 | Connect Salesforce at the company address | A team's agents query that org | api, ui | not run |
 | uc-609 | Review a plugin update | Tools change only after a team accepts the update | api, ui | not run |
@@ -75,7 +75,7 @@ States come from runs, not from the registry. "not run" means no run since the c
 
 | Layer | Today | Gap |
 |---|---|---|
-| SDK | `ops.apps` (list, get, add_custom) and `ops.credentials`; accounts, tests and the call log through `ops.raw.tools` | Not checked call by call; the first page that needs an account step names the missing named call |
+| SDK | `ops.apps`, `ops.credentials`, `ops.accounts` (add, connect, test, a person's own key) and the call log as `ops.usage` | Not checked call by call; the first page that needs an account step names the missing named call |
 | CLI | `opsai apps` (uc-607 steps 25 and 26 run it) | Not checked for turning an app on, adding an account or testing one |
 | MCP | The team address lists and runs read tools (uc-410) | No tool for a person's own sign-ins or a connect link; not checked further |
 | Console | uc-558 ui and uc-607 ui pass | None open in these two |
@@ -92,4 +92,4 @@ These are the console's current design, not gaps; the old expectation was stale.
 
 ## Open for the next pass
 
-uc-607 step 26: `opsai apps connect` run by a viewer says the app has no account yet, and the step expects the 403.
+uc-607 step 26, command line: the script never turns the app on first, so the step does not pass yet.

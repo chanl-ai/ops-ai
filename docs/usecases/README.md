@@ -314,7 +314,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-567 | agents-service | Every workflow run ends with a clear outcome: a run nothing is working on shows Stuck with the reason and Retry, and an email whose run will not start is set aside with Run again | api,ui | passing |
 | uc-568 | agents-service | Document workflows: a builder reads any document as full text or proposed fields, shares a workflow as a form, runs it once per row of a CSV, and builds a two-source workflow from a description | api, ui, cli | passing |
 | uc-580 | console | Superseded by uc-607: connecting systems from one grid and one large dialog; its steps moved to uc-607 and its script is removed | ui | superseded |
-| uc-588 | tools-service | A developer's plugin signs in every way a system asks, and its agents call it | api, sdk, cli, ui | draft |
+| uc-588 | tools-service | A developer's plugin signs in every way a system asks, and its agents call it | api, sdk, cli, ui | draft (api, sdk pass) |
 | uc-607 | console | A team connects apps from one catalog: a catalog of apps, Connect in a small window, an app's page where a person connects their own account and a tool runs with it | api, sdk, cli, ui | draft |
 | uc-583 | tools-service | A team connects a system that allows only certificate sign-in, and its agents call it | api | draft |
 | uc-584 | tools-service | A plugin sends the headers, forms, sign-in steps and limits a system needs | api, cli | draft |
@@ -326,8 +326,8 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-611 | tools-service | A developer builds a REST tool and runs it for real | api, sdk, ui | current |
 | uc-612 | tools-service | An install turns a feature on or off from its config | api, ui | passing |
 | uc-614 | platform-service | A developer calls any API as a standard dev user | api | passing |
-| uc-615 | tools-service | A team admin sets its own app credential and tests it with their account | api, sdk, cli | draft |
-| uc-616 | tools-service | Usage shows only this team's tool calls and whom each ran as | api, sdk | draft |
+| uc-615 | tools-service | A team admin sets its own app credential and tests it with their account | api, sdk, cli | draft (api, sdk pass) |
+| uc-616 | tools-service | Usage shows only this team's tool calls and whom each ran as | api, sdk | passing |
 | uc-617 | tools-service | An app that fails says why: an expired account, a run waiting for a person's account, an unknown host | api | draft |
 | uc-618 | tools-service | Turning an app off names its users, a leaver loses their accounts, and Replace rotates a key | api | draft |
 | uc-619 | agents-service | A new team's assistant answers from its knowledge and files | api | passing |

@@ -101,7 +101,7 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 |---|---|---|
 | api | `console/scripts/test-uc-607-api.py` | passing |
 | sdk | `console/scripts/test-uc-607-sdk.py` | passing |
-| cli | `console/scripts/test-uc-607-cli.py` | step 25 passes; step 26 open: the command exits 1 saying the app has no account yet, where the step expects the 403 |
+| cli | `console/scripts/test-uc-607-cli.py` | step 25 passes; step 26 does not pass yet: the script never turns the app on first |
 | ui | `console/scripts/test-uc-607-ui.mjs` | passing (2026-12-29): 38 of 38 checks. Step 19 follows the console's Add account and its required account name |
 
 ## Non-vacuous check

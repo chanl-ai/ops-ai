@@ -1,4 +1,4 @@
-"""uc-588, api layer: docs/usecases/tools-service/plugin-sign-in-methods.md, stories S1 to S5.
+"""uc-588, api layer: docs/usecases/tools-service/plugin-sign-in-methods.md, stories S1 to S5, S8, S10 and S11.
 
 platform-service signs the seeded people in; tools-service runs with plugins on and loads one test plugin per sign-in
 method from services/tools-service/tests/plugin_kinds (OPS_PLUGIN_PATHS); the fake system
