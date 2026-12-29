@@ -5,9 +5,8 @@ import { LoginInAddress, OpsError } from './errors.js';
 /** The scheme and the part up to the path, split by hand: `URL` quotes what it cannot read. */
 const SPLIT = /^(?:([a-z][a-z\d+.-]*):)?(?:\/\/([^/?#]*))?/i;
 
-/** What stands between brackets: an IPv6 address, whose zone (`%eth0`) `URL` does not read, or a later version's. */
+/** What stands between brackets: an IPv6 address, whose zone (`%eth0`) `URL` does not read. */
 function isBracketed(host: string): boolean {
-  if (/^v[\da-fA-F]+\../.test(host)) return true;
   try {
     return Boolean(new URL(`http://[${host.replace(/%[^%]+$/, '')}]`));
   } catch {
@@ -60,9 +59,10 @@ function namesAddress(e: unknown, url: string): boolean {
   // An `OpsError` is the API's own words.
   if (!(e instanceof Error) || e instanceof OpsError) return false;
   if (e.name === 'TypeError' && e.cause !== undefined) return true;
-  const place = SPLIT.exec(url)?.[2]?.toLowerCase();
+  const [origin, , place] = SPLIT.exec(url) ?? [];
   const text = `${e.message} ${e.cause instanceof Error ? e.cause.message : ''}`.toLowerCase();
-  return text.includes(url.toLowerCase()) || Boolean(place && text.includes(place));
+  // The host alone does not count: it can be a word of the caller's own, such as `api`.
+  return text.includes(url.toLowerCase()) || Boolean(origin && place && text.includes(origin.toLowerCase()));
 }
 
 function failed(e: Error): Error {

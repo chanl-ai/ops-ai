@@ -10,9 +10,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from ipaddress import IPv6Address
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlparse, urlsplit
@@ -108,9 +110,22 @@ class LoginInAddress(ValueError):
         )
 
 
+# Blanks a client drops from the front of an address; `urlsplit` drops them from Python 3.11.4 on.
+_BLANKS = "".join(map(chr, range(33)))
+
+
+def _check_brackets(netloc: str) -> None:
+    """Raises `ValueError` when brackets hold anything but one IPv6 address, or stand anywhere but round the host.
+    `urlsplit` checks this in later Python releases only."""
+    if "[" in netloc or "]" in netloc:
+        host = re.fullmatch(r"\[([^\[\]]*)\](?::[0-9]*)?", netloc.rpartition("@")[2])
+        IPv6Address(host[1] if host else "")
+
+
 def _holds_login(address: str) -> bool:
     try:
-        parts = urlsplit(address)
+        parts = urlsplit(address.lstrip(_BLANKS))
+        _check_brackets(parts.netloc)
         _ = parts.port  # raises when it is no number, as a password without its @ is
         if parts.scheme in ("http", "https") and parts.netloc:
             return bool(parts.username or parts.password)

@@ -157,6 +157,10 @@ LOGINS = {
     "brackets": "https://ana:[pa55]@ops.test",
     "brackets round no address": "https://[pa55]:1",
     "a bracket form only one client could read": "http://[::1%pa55%a]:8700",
+    "cut off before a bracketed host": "https://ana:pa55[::1]:8700",
+    "a bracketed host inside the port": "https://ana:pa55.[::1]",
+    "text after a bracketed host": "http://[::1]pa55",
+    "a bracket form no client can call": "https://[v1.pa55]:1",
 }
 
 
@@ -195,6 +199,25 @@ def test_an_address_that_holds_a_login_is_refused_with_where_the_key_goes_and_ne
     assert "refreshToken" in (tmp_path / "config.json").read_text(), "a sign-in that is still open was removed"
 
 
+def test_a_renewal_refuses_an_address_that_holds_a_login_and_does_not_send_the_refresh_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    profile = {"baseUrl": BASE, "accessToken": "t", "refreshToken": "s.r"}
+    (tmp_path / "config.json").write_text(json.dumps({"profiles": {"default": profile}}))
+    monkeypatch.setenv("OPS_CONFIG", str(tmp_path / "config.json"))
+    sent: list[str] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        sent.append(str(r.url))
+        ops.config.services["platform"] = LOGINS["both"]
+        return httpx.Response(401, json={})
+
+    ops = OpsAI.from_login(http=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(ValueError, match=r"^The address of Ops AI holds a user name"):
+        ops.agents.get("ag_1")
+    assert sent == [f"{BASE}/api/agents/v1/agents/ag_1"]
+
+
 @pytest.mark.parametrize(
     "address",
     [
@@ -204,6 +227,8 @@ def test_an_address_that_holds_a_login_is_refused_with_where_the_key_goes_and_ne
         "https://@ops.test",
         "https://:@ops.test",
         "http://[::1]:8700",
+        "http://[::1]",
+        "http://[fe80::1%eth0]:8700/",
         "HTTP://127.0.0.1:8700/",
         "localhost:8700",
         "/api/agents",

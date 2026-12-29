@@ -155,6 +155,10 @@ const LOGINS = {
   brackets: 'https://ana:[pa55]@ops.test',
   'brackets round no address': 'https://[pa55]:1',
   'a bracket form only one client could read': 'http://[::1%pa55%a]:8700',
+  'cut off before a bracketed host': 'https://ana:pa55[::1]:8700',
+  'a bracketed host inside the port': 'https://ana:pa55.[::1]',
+  'text after a bracketed host': 'http://[::1]pa55',
+  'a bracket form no client can call': 'https://[v1.pa55]:1',
 };
 const PARTS = /ana[:%5]|pa55|ops\.test/;
 /** Everything an error can show: its text, stack, cause and own properties. */
@@ -215,6 +219,7 @@ for (const [name, address] of Object.entries(LOGINS)) {
 test('an address with no login in it is taken, by the console and the use case runner too', async () => {
   for (const address of [
     'https://ops.test', 'https://ops.test/a@b', 'https://ops.test?as=ana@bank.example', 'http://[::1]:8700', 'http://[::1]',
+    'http://[fe80::1%eth0]:8700/',
     'HTTP://127.0.0.1:8700/', 'https://@ops.test', 'https://:@ops.test', 'localhost:8700', '/api/agents', '',
   ]) {
     const seen = [];
@@ -269,6 +274,12 @@ test('an error of a call holds no part of the address and still says what failed
     const ops = new OpsAI({ apiKey: 'k', baseUrl: 'https://hidden.invalid', maxRetries: 0, fetch: () => Promise.reject(own) });
     assert.equal(await refused(() => ops.raw.agents.agents_list({})), own);
   }
+  // So is one with a word that is also the host's name; one that holds the origin is not.
+  for (const [said, kept] of [['The api refused', true], ['No answer from HTTP://API/v1', false]]) {
+    const own = Object.assign(new Error(said), { status: 403 });
+    const ops = new OpsAI({ apiKey: 'k', baseUrl: 'http://api', maxRetries: 0, fetch: () => Promise.reject(own) });
+    assert.equal((await refused(() => ops.raw.agents.agents_list({}))) === own, kept, said);
+  }
 });
 
 test('an answer cut off part way is an error that holds no part of the address', async () => {
@@ -278,8 +289,9 @@ test('an answer cut off part way is an error that holds no part of the address',
       res.setHeader('content-type', 'application/json');
       return res.end(JSON.stringify({ success: true, data: { fileId: 'f1', uploadUrl: `${at}/bytes` } }));
     }
+    if (req.url.startsWith('/down/')) res.statusCode = 500;
     if (req.url === '/refused/v1/agents') return res.writeHead(401).end('{}');
-    res.writeHead(200, { 'content-type': 'application/json', 'content-length': '900' });
+    res.writeHead(res.statusCode, { 'content-type': 'application/json', 'content-length': '900' });
     return res.write('{"success":', () => setTimeout(() => res.destroy(), 20));
   };
   const server = createHttpServer(cut).listen(0, '127.0.0.1');
@@ -288,11 +300,14 @@ test('an answer cut off part way is an error that holds no part of the address',
   const at = `http://127.0.0.1:${port}`;
   const ops = new OpsAI({ apiKey: 'k', baseUrl: at, services: { agents: at, files: at }, maxRetries: 0 });
   const person = new OpsAI({ baseUrl: at, services: { agents: `${at}/refused`, platform: at }, session: { accessToken: 't', refreshToken: 's.r' }, maxRetries: 0 });
+  const down = new OpsAI({ apiKey: 'k', baseUrl: at, services: { agents: `${at}/down` }, maxRetries: 0 });
+  const stream = async (client) => {
+    for await (const _ of await client.raw.agents.runs_engine_events({ path: { run_id: 'r' } }));
+  };
   const calls = {
     call: () => ops.raw.agents.agents_list({}),
-    stream: async () => {
-      for await (const _ of await ops.raw.agents.runs_engine_events({ path: { run_id: 'r' } }));
-    },
+    stream: () => stream(ops),
+    'a refused stream': () => stream(down),
     renewal: () => person.raw.agents.agents_list({}),
     upload: () => ops.files.upload('a.txt', new Uint8Array([1]), { mime: 'text/plain', purpose: 'p' }),
   };
