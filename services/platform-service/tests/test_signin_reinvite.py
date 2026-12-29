@@ -17,7 +17,7 @@ from ops_platform.store.tables import members, password_credentials, role_assign
 from ops_policy import Ed25519Verifier, verify
 from ops_service_kit.ids import now_iso
 
-from .conftest import DEMO_PASSWORD, SignInRig
+from .conftest import DEMO_PASSWORD, SignInRig, seed_tx
 
 
 def _claims(token: str) -> dict[str, object]:
@@ -25,14 +25,14 @@ def _claims(token: str) -> dict[str, object]:
 
 
 async def _links(rig: SignInRig, user_id: str) -> int:
-    async with rig.engine.connect() as c:
+    async with seed_tx(rig.engine, rig.tenant) as c:
         q = sa.select(sa.func.count()).select_from(signin_identities).where(signin_identities.c.user_id == user_id)
         return int((await c.execute(q)).scalar_one())
 
 
 async def _team_of(rig: SignInRig, user_id: str) -> tuple[str, str]:
     """Moves the person's membership into the team the rig's admin manages: its id and the member id."""
-    async with rig.engine.begin() as c:
+    async with seed_tx(rig.engine, rig.tenant) as c:
         await c.execute(members.update().where(members.c.user_id == user_id).values(team_id=rig.ops_team))
         found = (await c.execute(sa.select(members.c.id).where(members.c.user_id == user_id))).scalar_one()
     return rig.ops_team, str(found)
@@ -55,7 +55,7 @@ async def test_needs_invite_names_only_active_members_who_cannot_sign_in(signin:
     for user in (keyed, linked):
         await _team_of(signin, user)
     now = now_iso()
-    async with signin.engine.begin() as c:
+    async with seed_tx(signin.engine, signin.tenant) as c:
         await c.execute(
             password_credentials.insert().values(user_id=keyed, tenant_id=signin.tenant, hash="x", updated_at=now)
         )
@@ -120,13 +120,13 @@ async def test_a_link_invite_works_once_for_its_own_person_and_never_for_an_admi
     first = await signin.sign_in_sso(email, invite=token)
     assert first.completed is not None and first.completed.status_code == 200, first.location
     assert _claims(first.completed.json()["data"]["token"])["roles"] == {team: "viewer"}
-    async with signin.engine.begin() as c:  # the person's link is gone, as after an admin removes it
+    async with seed_tx(signin.engine, signin.tenant) as c:  # the person's link is gone, as after an admin removes it
         await c.execute(signin_identities.delete().where(signin_identities.c.user_id == person))
     used = await signin.sign_in_sso(email, invite=token)
     assert used.query == {"error": "link_required"} and await _links(signin, person) == 0
     # An expired link invite links nobody either.
     await signin.public.post("/v1/settings/members/reinvite", headers=h, json={"ids": [member]})
-    async with signin.engine.begin() as c:
+    async with seed_tx(signin.engine, signin.tenant) as c:
         await c.execute(members.update().where(members.c.id == member).values(invite_expires_at=now_iso()))
     late = await signin.sign_in_sso(email, invite=signin.mailed_invite(email))
     assert late.query == {"error": "link_required"} and await _links(signin, person) == 0
@@ -142,14 +142,14 @@ async def test_the_list_marks_each_member_who_manages_access_and_no_one_else(sig
     viewer = await signin.person(f"viewer@{domain}")
     boss = await signin.person(f"boss@{domain}", role="admin")
     desk, lapsed = await signin.person(f"desk@{domain}"), await signin.person(f"lapsed@{domain}")
-    async with signin.engine.connect() as c:
+    async with seed_tx(signin.engine, signin.tenant) as c:
         keeper = str((await c.execute(sa.select(users.c.id).where(users.c.email == f"keeper@{domain}"))).scalar_one())
     glass = await signin.public.put(f"/v1/settings/sign-in/break-glass/{keeper}", headers=signin.admin)
     assert glass.status_code == 200, glass.text
     for person in (viewer, boss, desk, lapsed, keeper):
         await _team_of(signin, person)
     # The keeper is a viewer with no password now, so only the break-glass list makes them one.
-    async with signin.engine.begin() as c:
+    async with seed_tx(signin.engine, signin.tenant) as c:
         await c.execute(members.update().where(members.c.user_id == keeper).values(role="viewer"))
         await c.execute(password_credentials.delete().where(password_credentials.c.user_id == keeper))
     access = {
@@ -161,7 +161,7 @@ async def test_the_list_marks_each_member_who_manages_access_and_no_one_else(sig
     for person in (desk, lapsed):
         given = await signin.public.post(f"/v1/people/{person}/role-grants", headers=h, json={"roleId": role})
         assert given.status_code == 201, given.text
-    async with signin.engine.begin() as c:
+    async with seed_tx(signin.engine, signin.tenant) as c:
         lapse = role_assignments.update().where(role_assignments.c.subject_id == lapsed)
         await c.execute(lapse.values(expires_at="2000-01-01T00:00:00Z"))
     shown = (await signin.public.get("/v1/settings/members", headers=h)).json()["data"]["data"]

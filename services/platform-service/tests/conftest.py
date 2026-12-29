@@ -110,6 +110,7 @@ BOTH_DATABASES = frozenset(
         "test_body_name_pins.py",
         "test_signin_lockout.py",
         "test_signin_password.py",
+        "test_signin_reinvite.py",
         "test_auth.py",
         "test_holders.py",
         "test_signin_secrets.py",
