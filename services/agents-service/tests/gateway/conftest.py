@@ -163,6 +163,8 @@ class Gateway:
     reviews: RecordedApprovals | None = None
     # The policy engine as the gateway asks it.
     opa: OpaClient | None = None
+    # The team's approval rules as the gateway reads them.
+    rules: WriteApprovals | None = None
 
     async def call(
         self,
@@ -214,7 +216,7 @@ async def build_gateway(
         clock = Clock()
         mail = MemorySender()
         decisions = Decisions()
-        reviews = RecordedApprovals(engine)
+        reviews, rules = RecordedApprovals(engine), write_approvals()
         runner = LocalToolRunner(load_catalog(SEED), mail, decisions=decisions)
         if platform is not None:
             runner.platform = platform  # pyright: ignore[reportAttributeAccessIssue]
@@ -225,7 +227,7 @@ async def build_gateway(
             log=log,
             runner=runner,
             review_key=REVIEW_KEY,
-            write_approvals=write_approvals(),
+            write_approvals=rules,
             review_approvals=reviews,
             own_requests=own_requests or OwnRequests(cast(Any, EveryoneDecides())),
         )
@@ -235,7 +237,7 @@ async def build_gateway(
                 transport=httpx.ASGITransport(app=app), base_url="http://gateway", auth=ServiceAuthHeader()
             ) as client,
         ):
-            yield Gateway(client, log, new_id("gth"), clock, mail, decisions, reviews, opa)
+            yield Gateway(client, log, new_id("gth"), clock, mail, decisions, reviews, opa, rules)
 
 
 @pytest.fixture

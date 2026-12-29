@@ -63,7 +63,7 @@ from .task_assist import TaskAssist, kernel_assist
 
 log = get_logger("ops_agents.api.engine_host")
 # The gateway's codes for a refusal that decided nothing: what it asks was away, so the call never ran.
-UNDECIDED = frozenset({"policy_engine_unavailable"})
+UNDECIDED = frozenset({"policy_engine_unavailable", "approval_rules_unavailable"})
 
 
 class NoGatewayError(RuntimeError):

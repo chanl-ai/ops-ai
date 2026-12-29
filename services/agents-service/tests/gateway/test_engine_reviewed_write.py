@@ -30,7 +30,7 @@ from ops_engine import default_registry
 from ops_engine.ports import EnginePorts, ToolResult
 from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
-from ops_identity import ActingForTokens, ServiceCallError, ServiceClient, dev_service_signer
+from ops_identity import ActingForTokens, ServiceCallError, ServiceClient, ServiceUnreachable, dev_service_signer
 from ops_service_kit.settings import Settings
 from tests.conftest import FakeGraphModels, emptied, fixture_knowledge, scripted_model, signed_in, with_sign_in
 
@@ -214,16 +214,23 @@ async def test_the_decision_mints_the_token_for_the_edited_call_and_the_write_ru
         assert "approvalToken" not in text and "approval_token" not in text and "eyJ" not in text
 
 
-async def test_a_write_the_policy_engine_could_not_decide_is_logged_and_read_as_never_run(
-    stack: tuple[httpx.AsyncClient, Worker], gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("unread", ["policy_engine", "approval_rules"])
+async def test_a_write_nobody_could_decide_is_logged_and_read_as_never_run(
+    stack: tuple[httpx.AsyncClient, Worker], gateway: Gateway, monkeypatch: pytest.MonkeyPatch, unread: str
 ) -> None:
     client, worker = stack
     run_id = await start(client, definition(f"wf_{uuid4().hex[:8]}", reviewed=False), "x")
     tools = worker.host.ports.tools
     assert tools is not None
 
-    async def away(query: Any) -> Any:
-        raise httpx.ConnectError("the policy engine is away")
+    assert gateway.rules is not None and gateway.rules.platform is not None
+    asked, method, error = {
+        "policy_engine": (gateway.opa, "_decide", httpx.ConnectError("no answer")),
+        "approval_rules": (gateway.rules.platform, "get", ServiceUnreachable("no answer")),
+    }[unread]
+
+    async def away(*_: Any, **__: Any) -> Any:
+        raise error
 
     async def sent(key: str) -> ToolResult:
         return await tools.call("add_customer_note", {"customerId": "CUS-1001", "text": "x"}, key, None, None)
@@ -231,7 +238,7 @@ async def test_a_write_the_policy_engine_could_not_decide_is_logged_and_read_as_
     undecided, decided = f"{run_id}:note:1:1", f"{run_id}:note:1:2"
     with tenant_scope("local"):
         with monkeypatch.context() as m:
-            m.setattr(gateway.opa, "_decide", away)
+            m.setattr(asked, method, away)
             with pytest.raises(ServiceCallError):
                 await sent(undecided)
         assert (await sent(decided)).refused

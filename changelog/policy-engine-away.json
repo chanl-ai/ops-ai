@@ -1,6 +1,6 @@
 {
   "date": "2026-12-28",
   "title": "A tool call says when its rules can't be checked",
-  "description": "When the rules for tool calls can't be checked for a moment, the call says so and can be tried again. No call runs unchecked.",
+  "description": "When a tool call's rules or its approval rules can't be checked, the call says so and can be tried again. No call runs unchecked.",
   "tag": "fix"
 }
