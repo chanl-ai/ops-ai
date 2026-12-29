@@ -84,6 +84,14 @@ def test_a_finished_runs_database_is_dropped_once_it_has_been_quiet(made: list[s
     assert not asyncio.run(exists(worker)), "a finished parallel run's worker copy was left behind"
 
 
+def test_a_number_too_long_for_a_process_id_does_not_stop_the_sweep(made: list[str]) -> None:
+    """No process has such a number, so its database is a finished run's, and the ones listed after it are swept too."""
+    prefix = f"ops_test_r{2**70}_{os.getpid():x}"
+    names = [make(made, f"{prefix}_{k}") for k in "ab"]
+    dropped = asyncio.run(sweep.sweep(ADMIN, dry_run=False, now=time.time() + 2 * sweep.QUIET_S, only=prefix))
+    assert sorted(dropped) == names
+
+
 def test_a_sweep_told_where_to_look_leaves_every_other_runs_database(made: list[str]) -> None:
     mine = make(made, f"{OWN}d")
     # Stands in for another run's database: dead pid, no session, quiet by the clock the sweep is given.

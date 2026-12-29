@@ -139,7 +139,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | The audit log and the security audits | Built |
 | Exporting the audit log | Built: the Audit page downloads CSV of the view you are on, narrowed by one action and one target. Its search box and other filters do not narrow the file. `opsai audit export` and the API give CSV or JSON lines. An export of more than 50,000 entries is refused, and each export is itself recorded |
 | A tamper-evident audit chain, retention settings and export to WORM storage | Planned |
-| Settings pages for usage and cost, notifications, webhooks, gate policies and a person's own security, and the Model inventory under Evals | Partial: the pages show sample data, so they are hidden unless an install turns on the `sample_settings` feature flag |
+| Settings pages for usage and cost, notifications, webhooks, gate policies and a person's own security, the Wiki, and the Model inventory under Evals | Partial: the pages show sample data, so they are hidden unless an install turns on the `sample_settings` feature flag |
 | An AI Risk area: a portfolio of risk projects, each project's hub, a risk register, an assessment draft and reviews decided in Reviews | Partial: an install turns it on with the `risk_area` feature flag; with saved data it stores projects, registers and reviews, otherwise it shows fictional sample data marked as such. People who hold AI Risk's permission use it (admins by default). A saved project's register is kept on its Risks tab or from the CLI, SDK or API ([Keep a risk register](use-cases/keep-a-risk-register.md)) |
 
 ## Deployment and operations

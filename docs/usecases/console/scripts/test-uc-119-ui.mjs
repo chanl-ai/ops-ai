@@ -172,7 +172,7 @@ await withUiStack(
       await step('3 after Human Tasks approves, the widget conversation carries on', async () => {
         const tid = await chat.evaluate((d) => sessionStorage.getItem(`ops-chat:${d}:thread`), dep);
         const O = as(await tokenFor('m.okafor@harborpine.example'), 'team_ops');
-        const up = await (await fetch(`${agents}/v1/auth/step-up`, { method: 'POST', headers: O, body: JSON.stringify({ password: PASSWORD }) })).json();
+        const up = await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/step-up`, { method: 'POST', headers: O, body: JSON.stringify({ password: PASSWORD }) })).json();
         const decided = await fetch(`${agents}/reviews/${tid}/decision`, { method: 'POST', headers: O, body: JSON.stringify({ decision: 'approved', stepUpToken: up.data?.token }) });
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.OpsChat && document.querySelector('[data-ops-chat]'), null, { timeout: 60_000 });
@@ -215,16 +215,22 @@ await withUiStack(
         await stop.waitFor({ timeout: 30_000 });
         // The run is named by the reply's first frame.
         await page.waitForTimeout(3_000);
-        await stop.click();
+        // By keyboard: from the message box, Tab until Stop has the focus, then Space.
+        const focus = () => current.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+        await current.getByRole('textbox', { name: 'Message' }).focus();
+        for (let i = 0; i < 12 && (await focus()) !== 'Stop'; i += 1) await page.keyboard.press('Tab');
+        const onStop = await focus();
+        await page.keyboard.press('Space');
         const sendBack = await current.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 8_000 }).then(() => true, () => false);
         const stops = await stop.count();
+        const focusAfter = await focus();
         // The run was not cancelled and still holds the chat, so a message sent now is refused, and must not be lost.
         const NEXT = 'And how do I reach you?';
         await current.getByRole('textbox', { name: 'Message' }).fill(NEXT);
         await current.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
         const retry = await current.getByRole('button', { name: 'Retry', exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
         const kept = await current.getByText(NEXT, { exact: true }).count();
-        check('8 Stop in the website chat closes the reply and offers Send again, and a message refused while the run goes on keeps its text and Retry', sendBack && stops === 0 && retry && kept === 1, { sendBack, stops, retry, kept });
+        check('8 Stop pressed with the keyboard in the website chat closes the reply, offers Send again and leaves the focus in the message box, and a message refused while the run goes on keeps its text and Retry', onStop === 'Stop' && sendBack && stops === 0 && focusAfter === 'Message' && retry && kept === 1, { onStop, sendBack, stops, focusAfter, retry, kept });
       });
 
       // 9. The message arrives though its connection drops. The browser answers the first read from before it was stored,

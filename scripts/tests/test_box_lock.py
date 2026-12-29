@@ -7,6 +7,8 @@ import os
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "box-lock.sh"
 NOW = 1_800_000_000
@@ -50,8 +52,7 @@ def test_a_taker_must_name_itself(tmp_path: Path) -> None:
     assert not (tmp_path / "lock").exists()
 
 
-def test_two_takers_of_a_stale_lock_cannot_both_win(tmp_path: Path) -> None:
-    """Both read the stale lock, the second deleted the first one's fresh lock, and both printed taken."""
+def one_of_two_takers_of_a_stale_lock_wins(tmp_path: Path) -> None:
     lock(tmp_path, "take", "old")
     env = {**os.environ, "VERB": "take", "LOCK_FILE": str(tmp_path / "lock"), "NOW": str(NOW + 3600)}
     env["BOX_LOCK_PAUSE"] = "0.6"
@@ -72,6 +73,22 @@ def test_two_takers_of_a_stale_lock_cannot_both_win(tmp_path: Path) -> None:
         t.stdin.close()
     codes = sorted(t.wait() for t in takers)
     assert codes == [0, 1], codes
+    # Refused because the other holds the box, not because the two writes collided.
+    refused = next(t for t in takers if t.returncode == 1)
+    assert refused.stderr is not None
+    error = refused.stderr.read()
+    assert "box held by qa-" in error, error
+
+
+def test_two_takers_of_a_stale_lock_cannot_both_win(tmp_path: Path) -> None:
+    """Both read the stale lock, the second deleted the first one's fresh lock, and both printed taken."""
+    one_of_two_takers_of_a_stale_lock_wins(tmp_path)
+
+
+@pytest.mark.usefixtures("mkdir_accepts_an_existing_folder")
+def test_two_takers_cannot_both_win_when_mkdir_accepts_an_existing_folder(tmp_path: Path) -> None:
+    """Both takers were let through to read the stale lock together, and both were told the box was theirs."""
+    one_of_two_takers_of_a_stale_lock_wins(tmp_path)
 
 
 def test_a_fresh_run_lock_is_refused_even_to_the_same_owner_but_a_hold_is_kept(tmp_path: Path) -> None:

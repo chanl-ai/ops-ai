@@ -3,6 +3,8 @@ docs/usecases/agents-service/write-tool-approval-step-up.md."""
 
 from __future__ import annotations
 
+import json
+
 from usecase_harness import agents, check, data, finish, in_team, sse
 
 # The dev user asks and approves: the dev header caller holds every cell, Approvals · decide included, so the step-up
@@ -57,6 +59,42 @@ with agents() as api:
         "tool ran once with a reference",
         call.get("status") == "success" and str(call.get("output", {}).get("reference", "")).startswith("NB-"),
         call,
+    )
+
+    # The same hold, asked for by a helper: the chat's agent asks the fraud agent, whose change waits on the chat.
+    api.put("/v1/chat/default-agent", json={"agentId": "ag_branch"}, headers=TEAM)
+    asking = data(api.post("/chat/threads", json={"kbIds": []}, headers=TEAM))["id"]
+    question = json.dumps({"question": "Place a 24-hour hold on wire W-88213"})
+    api.post(
+        f"/chat/threads/{asking}/messages",
+        json={"content": f"call agent__ag_fraud {question}"},
+        headers={**TEAM, "Accept": "text/event-stream"},
+        timeout=120,
+    )
+    waiting = [r["id"] for r in data(api.get("/reviews", params={"view": "open"}, headers=TEAM))["data"]]
+    minted = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=TEAM))["token"]
+    sent = {"decision": "approved", "reason": "The payee is unknown.", "stepUpToken": minted}
+    decided = [api.post(f"/reviews/{asking}/decision", json=sent, headers=TEAM) for _ in range(2)]
+    check(
+        "a helper's change waits on the chat, and the same decision twice is one decision",
+        waiting == [asking] and [d.status_code for d in decided] == [200, 200],
+        {"waiting": waiting, "decided": [d.text[:300] for d in decided]},
+    )
+    shown = data(api.get(f"/chat/threads/{asking}", headers=TEAM))["messages"]
+    resolved = data(api.get("/reviews", params={"view": "resolved"}, headers=TEAM))["data"]
+    review = [data(api.get(f"/reviews/{asking}", headers=TEAM)), *[r for r in resolved if r["id"] == asking]]
+    said = [(r["status"], r["decisionReason"]) for r in review]
+    said += [(w["state"], w["reason"]) for m in shown for w in m.get("widgets") or [] if w["kind"] == "approval"]
+    check(
+        "the review, the resolved list and the chat's card show the decision and its reason",
+        said == [("approved", sent["reason"])] * 3,
+        said,
+    )
+    outputs = [c["output"] for m in shown for c in m.get("toolCalls") or []]
+    check(
+        "the chat goes on with the helper's answer",
+        outputs[-1].get("status") == "answered" and "hold is in place" in outputs[-1].get("answer", ""),
+        outputs,
     )
 
 finish()

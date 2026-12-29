@@ -7,6 +7,7 @@ import { createMockApi } from './mock';
 import { createMockAuthProvider } from './mock/auth';
 import { createNoNotifications } from './notifications-none';
 import { recordMockReads } from './sample-reads';
+import { type Install, showsOnlyRealRecords, withoutUnservedRecords } from './unserved';
 import type { AuthProvider } from '@/lib/auth/provider';
 import { createFirebaseProvider } from '@/lib/auth/providers/firebase';
 import { createOidcProvider } from '@/lib/auth/providers/oidc';
@@ -39,6 +40,8 @@ const authProviderName = process.env.NEXT_PUBLIC_AUTH_PROVIDER ?? 'mock';
 export const agentsApiUrl = (registryUrl ?? chatUrl ?? baseUrl ?? 'https://ops.example.com/v1').replace(/\/$/, '');
 const onPlatform = authProviderName === 'platform' && Boolean(platformUrl);
 const onRealService = Boolean(chatUrl || casesUrl || registryUrl || toolsUrl || knowledgeUrl || (authProviderName === 'platform' && platformUrl));
+
+const install: Install = { platformSignIn: onPlatform, oneGateway: Boolean(baseUrl) };
 
 /**
  * Mock until a backend URL is configured; nothing outside this file knows which is in use.
@@ -92,6 +95,8 @@ function createApi(): OpsApi {
     // The team's API keys are platform-service's, the one issuer of every key.
     api = { ...api, settings: { ...api.settings, members: access.members, apiKeys: createPlatformApiKeysHttp(platformUrl!) }, invites: access.invites, governance: { ...api.governance, audit: access.audit } };
   }
+  // No service answers the pick lists or the records search yet: real people get none instead of the sample ones.
+  api = withoutUnservedRecords(api, install);
   // Beside real services, every read still answered by the mock is recorded with the page it was made on, so the
   // page says it shows sample data even when the table below calls its prefix served (lib/api/sample-reads.ts).
   if (mock && onRealService) api = recordMockReads(api, mock);
@@ -103,7 +108,7 @@ export const api: OpsApi = createApi();
  * The workspace sign-in policy the app shell reads (sign-in, sign-up, the MFA guard, re-authentication). No route on
  * platform-service serves one: it answers each email's methods itself (`authProvider.signInOptions`), offers no
  * self sign-up, and its adapter enrols no MFA, so on that stack the shell reads none and every reader falls back to
- * those answers. Settings > Sign-in still reads `api.signInPolicy` for the sections that are sample data.
+ * those answers, and Settings > Sign-in leaves out its sample sections (`onlyRealRecords`).
  */
 export const readShellSignInPolicy = (): Promise<SignInPolicy | null> => (onPlatform ? Promise.resolve(null) : api.signInPolicy.get());
 
@@ -212,6 +217,8 @@ export const cacheSetting = process.env.NEXT_PUBLIC_OPS_CACHE;
 export const queriesNeedTeam = true;
 /** Invitations on platform-service go to the team in the request header and take no team of their own. */
 export const invitesToCurrentTeam = onPlatform;
+/** People sign in for real and no gateway answers every area: a control or section with only sample data behind it is not drawn. */
+export const onlyRealRecords = showsOnlyRealRecords(install);
 
 export function isPreviewPath(pathname: string): boolean {
   if (baseUrl || !onRealService) return false;

@@ -19,15 +19,17 @@ from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
 from ops_store import isolation
 from ops_store.isolation import Isolation
+from ops_store.retry import refusal
 
 from ..store.events import EventLog
-from ..store.graphs import GraphStore, ThreadRow
+from ..store.graphs import TOOLS_ALLOWED, GraphStore, StoredThread, ThreadRow
 from ..store.leases import Heartbeat, Leases
 from ..store.reviews import ReviewStore
 from .agent_input import as_recorded, is_agent_graph, sent_to_agent
 from .deps import Runtime
 from .event_log import designed_type
 from .option_inputs import held_steps
+from .run_kind import kind_of
 from .run_person import running_for
 
 log = get_logger("ops_agents.api.runs")
@@ -62,14 +64,17 @@ def require_graphs(rt: Runtime) -> Leases:
     return rt.leases
 
 
-def config(thread_id: str, generation: int | None = None, run_id: str | None = None) -> Json:
+def config(thread_id: str, generation: int | None = None, run_id: str | None = None, kind: str | None = None) -> Json:
     """`generation` is the run's lease generation; every checkpoint and gateway write of the run carries it (E2b).
-    `run_id` lets each usage row name the run that spent it (E12)."""
+    `run_id` lets each usage row name the run that spent it (E12). `kind`: whether its calls are made as test or as
+    live (run_kind.kind_of), under the key a workflow run's mode has."""
     configurable: Json = {"thread_id": thread_id}
     if generation is not None:
         configurable["lease_generation"] = generation
     if run_id is not None:
         configurable["run_id"] = run_id
+    if kind is not None:
+        configurable["engine_mode"] = kind
     return {
         "configurable": configurable,
         "max_concurrency": MAX_CONCURRENCY,
@@ -197,6 +202,19 @@ async def _in_thread_team(row: Json, events: AsyncGenerator[Json]) -> AsyncGener
             await task
 
 
+def with_allowed(row: Json, graph_input: Any) -> Any:
+    """`graph_input` with the writes the thread's row keeps as allowed, for a turn of an agent's graph."""
+    tools = cast(Json, row.get("meta") or {}).get(TOOLS_ALLOWED)
+    if not tools or not is_agent_graph(str(row["graph"])):
+        return graph_input
+    if isinstance(graph_input, dict):
+        return cast(Json, graph_input) | {"tools_allowed": tools}
+    if isinstance(graph_input, Command):
+        update = cast(Json, graph_input.update or {}) | {"tools_allowed": tools}
+        return Command(resume=graph_input.resume, update=update)
+    return graph_input
+
+
 async def execute(
     rt: Runtime, row: Json, graph: Any, *, graph_input: Any, run_id: str, kind: str
 ) -> AsyncGenerator[Json]:
@@ -261,11 +279,13 @@ async def _execute(
     elif sent_to_agent(row):
         answer = graph_input.resume if isinstance(graph_input, Command) else None
         graph_input = Command(resume=answer, update=as_recorded(row))
+    graph_input = with_allowed(row, graph_input)
     events: list[Json] = []
     status = "error"
     heartbeat = Heartbeat(leases, thread_id, run_id)
     heartbeat.start()
     generation = await leases.generation_of(thread_id, run_id)
+    environment = await kind_of(store, StoredThread.model_validate(row))
 
     def event(name: str, node: str | None = None, data: Any = None) -> Json:
         e: Json = {"event": name, "runId": run_id, "seq": len(events)}
@@ -294,7 +314,7 @@ async def _execute(
             in_flight: set[str] = set()
             steps = graph.astream(
                 graph_input,
-                config(thread_id, generation, run_id),
+                config(thread_id, generation, run_id, environment),
                 stream_mode=["tasks", "custom", "updates"],
                 # LangGraph's default ("async") saves a step's checkpoint while the next step already runs, so a
                 # refused write from a superseded owner would not stop its next step (and that step's model and
@@ -356,7 +376,16 @@ async def _execute(
         yield event("error", data={"message": str(e)})
     except Exception as e:  # The run's error is the stream's last event; the checkpoint keeps the last good step.
         status = "error"
-        yield event("error", data={"message": f"{type(e).__name__}: {e}"})
+        if (passing := refusal(e)) is not None:
+            # The message holds no SQL. The code offers the person Retry, so only a run with a question of its own has
+            # it: that one goes on under its own keys.
+            from .chat_threads import ASKED_KINDS  # noqa: PLC0415 - chat_threads imports this module
+
+            log.warning("run_let_another_save_go_first", thread=thread_id, run=run_id, error=type(e).__name__)
+            code: Json = {"errorCode": passing.code} if kind in ASKED_KINDS else {}
+            yield event("error", data={"message": passing.message, **code})
+        else:
+            yield event("error", data={"message": f"{type(e).__name__}: {e}"})
     finally:
         await heartbeat.stop()
         await store.finish_run(run_id, status, events, now_iso(), generation=generation)

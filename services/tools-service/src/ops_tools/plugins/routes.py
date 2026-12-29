@@ -17,7 +17,7 @@ from pydantic import Field
 
 from ops_identity.fastapi import Tx
 from ops_plugin_sdk import Plugin
-from ops_plugin_sdk.knowledge import source_hosts
+from ops_plugin_sdk.knowledge import loads_knowledge, source_hosts
 from ops_plugin_sdk.manifest import Setting
 from ops_plugin_sdk.versions import declarations, diff, digest, tools_of
 from ops_service_kit.errors import Conflict, NotFound, ServiceUnavailable, Unprocessable, ValidationFailed
@@ -797,17 +797,22 @@ def plugins_router(
     @r.get("/v1/apps/{app_id}/used-by", name="users", response_model=Envelope[AppUsers])
     async def app_users(app_id: str, who: Annotated[Caller, Depends(caller)]) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The team's agents and workflows that use the app's tools, each with the tools it uses: what turning the app
-        off stops. A team admin's, as turning it off is. No request transaction: the binding is read and its
-        transaction ends before agents-service is asked, so nothing is held while it answers."""
+        off stops. An agent that names a tool that only loads knowledge is not listed for it: no run is handed one. A
+        team admin's, as turning it off is. No request transaction: the binding is read and its transaction
+        ends before agents-service is asked, so nothing is held while it answers."""
         accounts.manages(who)
         plugin = accounts.plugin(app_id)
         if users is None:
             raise ServiceUnavailable("This service cannot ask who uses a tool.", code="tool_users_unavailable")
         b = await host.bindings.get(who.tenant_id, who.team.id, plugin.manifest.id)
         tools = [plugin.manifest.operation(t) for t in _team_tools(plugin, b)]
+        m = plugin.manifest
+        loading = {m.operation(t.name) for t in m.tools if loads_knowledge(m, t.name)}
         found: dict[str, dict[str, AppUserRow]] = {"agent": {}, "workflow": {}}
         for tool, uses in (await users.of(who.tenant_id, who.team.id, tools)).items():
             for use in uses:
+                if use["kind"] == "agent" and tool in loading:
+                    continue
                 row = found[use["kind"]].setdefault(use["id"], {"id": use["id"], "name": use["name"], "tools": []})
                 row["tools"].append(tool)
         return ok(

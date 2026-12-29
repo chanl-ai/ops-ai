@@ -65,7 +65,7 @@ check(
     },
 )
 
-# 35 (group C). A person gives, lists and removes their own key with `ops accounts`, signed in as their dev role
+# 35 (group C). A person gives, lists and removes their own key with `opsai accounts`, signed in as their dev role
 # the way `make api` signs in, on the Apps stack (docs/usecases/lib/apps_walk.py); the key goes on standard input.
 with apps_stack() as w:
     account = w.turn_on("admin", "test.person-key", signIn="person")
@@ -75,7 +75,7 @@ with apps_stack() as w:
     removed, removed_out = ops_cli("builder", "accounts", "remove", "plugin:test.person-key")
     row = next((r for r in listed if r.get("connectionId") == account), {}) if isinstance(listed, list) else {}
     check(
-        "35 `ops accounts key` takes James's key on standard input, `ops accounts list` reads it connected, `ops "
+        "35 `opsai accounts key` takes James's key on standard input, `opsai accounts list` reads it connected, `opsai "
         "accounts remove` exits 0, and the key is in no output",
         account != "con_missing"
         and gave == 0

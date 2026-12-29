@@ -32,7 +32,7 @@ cases already run. The person's own default is proved at the api layer by uc-702
 | 0 | Priya turns Salesforce on as Retail org, adds EU org at the EU My Domain, signs both in, and gives agent "Case desk" `salesforce_query` | Both accounts are connected; Retail org is the team default |
 | 1 | Maya opens a new chat with Case desk and opens the connectors picker | Salesforce reads "Uses Retail org" |
 | 2 | She sends a first message, picks EU org under Change, and writes `call salesforce_query {...}` | The fake answers the query on `kestrel-eu.my.salesforce.test` only |
-| 3 | `GET /chat/threads/{id}/connectors` as Maya | Salesforce's row has `account` EU org |
+| 3 | `GET /v1/threads/{thread_id}/connectors` as Maya | Salesforce's row has `account` EU org |
 
 Steps 1 to 3 run at 1440 and 390 wide, with screenshots in the evidence folder (`.logs/usecases/697/`).
 
@@ -40,7 +40,7 @@ Steps 1 to 3 run at 1440 and 390 wide, with screenshots in the evidence folder (
 
 | Step | Guard against a vacuous pass |
 |---|---|
-| 2 | With `PUT /chat/threads/{id}/connectors` (`api/routers/chat_connectors.py` set_connectors) dropping `accounts`, the query reaches the production org and step 2 fails |
+| 2 | With `PUT /v1/threads/{thread_id}/connectors` (`api/routers/chat_connectors.py` set_connectors) dropping `accounts`, the query reaches the production org and step 2 fails |
 | 3 | The same revert leaves the chat with no account, and step 3 fails |
 
 ## Scripts

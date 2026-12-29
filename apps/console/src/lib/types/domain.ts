@@ -526,6 +526,8 @@ export interface ReviewPlace {
 
 export interface Review {
   id: string;
+  /** The paused step of a chat approval, sent back with the decision (agents-service). */
+  approvalId?: string;
   /** Its place in the open queue, when the service sends it with the task (one call); otherwise read from /place. */
   place?: ReviewPlace;
   /** Whether the signed-in person may decide it now, by the decision route's own checks (agents-service); absent from the mock. */
@@ -752,6 +754,8 @@ export interface ReviewDecisionInput {
   reason?: string;
   /** Deciding with an option: the inputs the reviewer set, by the names the option declares; the API validates them. */
   inputs?: Record<string, unknown>;
+  /** The review's `approvalId` as the person saw it. */
+  approvalId?: string;
   /** Model validation only: conditions attached to an approval, and who is deciding (a run-as principal; unset is you). */
   conditions?: import('./model-validation').ConditionInput[];
   actingAsId?: string;

@@ -58,7 +58,7 @@ def main(argv: list[str]) -> int:
         if name == "reject":
             act.add_argument("--reason", required=True)
         if name == "approve":
-            act.add_argument("--for-chat", action="store_true", help="Allow for this chat: stop asking here")
+            act.add_argument("--for-chat", action="store_true", help="Allow for this chat")
     tr = sub.add_parser("transcript", parents=common, help="the conversation as Markdown to paste")
     tr.add_argument("--thread", required=True)
     tr.add_argument("--all-turns", action="store_true", help="every turn; the last one when left out")

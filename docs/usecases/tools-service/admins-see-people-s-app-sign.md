@@ -32,6 +32,7 @@ sheet; James's My connections card then says an admin ended it. It runs on the u
 | S3 | Priya ends James's sign-in; his row counts it refused and his My connections card says an admin ended it | ui | 3, 5 | 3 |
 | S4 | James is not offered People, and a direct visit names the permission it needs | ui | 5 | 5 |
 | S5 | The Salesforce app page loads for an admin and a viewer with no failed request | ui | 6 | 6 |
+| S6 | Priya turns Website off and on, and its page and the Apps table say so at once and in full | ui | 9, 10 | 10 |
 
 ## Preconditions
 
@@ -53,6 +54,7 @@ sheet; James's My connections card then says an admin ended it. It runs on the u
 | 7 | Priya turns Core on from its page, then presses Turn off, at 1440 and 390 | One click turns it on; Turn off opens the window naming what uses it, Turn off in it sends the request, and the app reads off |
 | 8 | Priya opens Build > Skills > From a template with Starter skills off, follows the link in the empty list, and turns the pack on, at 1440 and 390 | The empty list links to the pack's page, which Apps does not list; one click turns it on |
 | 9 | Priya presses Turn on on Website for the first time | No window opens, the request is sent and the app reads connected |
+| 10 | On Website's page Priya turns it off and on again without loading the page anew, and opens Connected apps at 390 | Knowledge sources says Website is off, then offers its source again; Turn off says knowledge is no longer updated and names no agent; in the table the words "Loads knowledge" are whole |
 
 ## Acceptance layers
 

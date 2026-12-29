@@ -10,6 +10,7 @@ gateway (unit tests); it is never what a stack with tools-service runs on.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -31,6 +32,10 @@ from ops_service_kit.http import Json
 
 from ..store.tenancy import current_team, current_tenant
 from .catalog import Catalog
+
+# How long tools-service may take to answer about every tool one save or publish asks about, a second try included:
+# a person waits for it with the page open.
+LOADING_ANSWER_S = 5.0
 
 
 class ToolsUnavailable(ApiError):
@@ -145,20 +150,34 @@ class ToolsOperations:
 
     async def loading(self, names: list[str]) -> dict[str, LoadingTool]:
         """Each of `names` tools-service says only loads knowledge, for the current team."""
+        asked: list[asyncio.Task[Json]] = []
+        unanswered = False
+        try:
+            async with asyncio.timeout(LOADING_ANSWER_S):
+                async with asyncio.TaskGroup() as group:
+                    asked = [group.create_task(self._about(n)) for n in names]
+        except* (ServiceCallError, ServiceUnreachable, TimeoutError):
+            unanswered = True
+        if unanswered:
+            raise ToolsUnavailable("The tools service cannot be reached. Try again shortly.")
         out: dict[str, LoadingTool] = {}
-        for name in names:
-            try:
-                found = cast(Json, await self.tools.get(f"/v1/tools/{segment(name)}"))
-            except ValueError:
-                continue  # no registered tool's name holds a slash
-            except (ServiceCallError, ServiceUnreachable) as e:
-                if isinstance(e, ServiceCallError) and e.status == 404:
-                    continue
-                raise ToolsUnavailable("The tools service cannot be reached. Try again shortly.") from e
-            if found.get("loadsKnowledge"):
-                why = cast(Json, found.get("unavailable") or {}).get("message")
-                out[name] = LoadingTool(str(found["access"]), str(why) if why else None)
+        for name, answer in zip(names, asked, strict=True):
+            about = answer.result()
+            if about.get("loadsKnowledge"):
+                why = cast(Json, about.get("unavailable") or {}).get("message")
+                out[name] = LoadingTool(str(about["access"]), str(why) if why else None)
         return out
+
+    async def _about(self, name: str) -> Json:
+        """What tools-service says of one tool; empty for a name it does not know."""
+        try:
+            return cast(Json, await self.tools.get(f"/v1/tools/{segment(name)}"))
+        except ValueError:
+            return {}  # no registered tool's name holds a slash
+        except ServiceCallError as e:
+            if e.status == 404:
+                return {}
+            raise
 
     async def _listed(self) -> list[OperationRef]:
         key = (current_tenant(), current_team())

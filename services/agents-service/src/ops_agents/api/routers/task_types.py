@@ -4,8 +4,8 @@ Every member of the tenant reads every type, seeded or a team's, so a workflow m
 Creating, saving and publishing one are workflow building (`workflows.create`, `workflows.edit`, `workflows.publish`)
 in the owning team; a seeded type is read-only, and a team copies it to change it.
 
-Every route answers in one request transaction (`Tx`), the seeding of the tenant's types included: they touch this
-service's database only."""
+Every route answers in one request transaction (`Tx`): they touch this service's database only. A team's first read
+saves its seeded types in a transaction of its own."""
 
 from __future__ import annotations
 

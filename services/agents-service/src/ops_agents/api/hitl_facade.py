@@ -11,7 +11,7 @@ the decision standing with `resumed_at` unset, and the next decide with the same
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, NotRequired, TypedDict, cast
@@ -19,11 +19,12 @@ from typing import Any, NotRequired, TypedDict, cast
 from langgraph.types import Command
 
 from ops_access import can
+from ops_agent_kernel import plan as planner
 from ops_agent_kernel.pii import masked
 from ops_agents.graphs.definition import WorkflowDefinition, option_declarations, option_name
 from ops_contracts.chat import ApprovalWidget, ChatMessage, LabelValue
 from ops_service_kit import narrow
-from ops_service_kit.errors import ApiError, Conflict, NotFound, ValidationFailed
+from ops_service_kit.errors import ApiError, Conflict, NotFound, Unprocessable, ValidationFailed
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
@@ -35,7 +36,7 @@ from ..store.graphs import RunJournal, ThreadRow
 from ..store.leases import LeaseHeldError
 from ..store.review_assignments import ReviewAssignments
 from ..store.review_sources import ReviewSources
-from ..store.reviews import DecisionOut, ReviewStore
+from ..store.reviews import HELPER, DecisionOut, ReviewStore
 from ..store.timers import TimerStore
 from . import engine_reviews, publish_reviews
 from .agent_input import sent_to_agent
@@ -56,7 +57,7 @@ from .option_inputs import apply_inputs, held_calls, is_blank
 from .review_sla import sla_hours
 from .review_text import describe_call, operations
 from .run_person import requester_in_record
-from .runs import Graph, config, definition, execute, graph_store, pending, resolve, resolve_rows
+from .runs import Graph, GraphsUnavailable, config, definition, execute, graph_store, pending, resolve, resolve_rows
 from .team_names import deciding_team
 from .tool_access import policy_of
 
@@ -148,6 +149,8 @@ class ChatReview(TypedDict):
     canReassign: NotRequired[bool]
     canReturn: NotRequired[bool]
     viewerApproved: NotRequired[bool]
+    # The waiting step a decision names (step_name).
+    approvalId: NotRequired[str]
 
 
 # One review as GET /reviews/{id} and a decision answer it: a paused thread step, a run's review step, a publish
@@ -163,7 +166,7 @@ _TASK_KEEP = frozenset(
     {
         "id", "runId", "threadId", "reviewId", "workflowId", "workflowVersion", "agentSlug", "caseId", "origin",
         "status", "kind", "risk", "policy", "decidingTeam", "assignee", "canDecide", "canAssign", "canReassign",
-        "canReturn", "approvalsNeeded", "viewerApproved", "actionTool", "stepName",
+        "canReturn", "approvalId", "approvalsNeeded", "viewerApproved", "actionTool", "stepName",
         "workflowName", "createdAt", "dueAt", "decidedAt", "slaMinutes", "href", "url",
     }
 )  # fmt: skip
@@ -483,9 +486,19 @@ async def interrupt_view(rt: Runtime, row: Json, interrupt: Json) -> Json:
     return {**interrupt, "payload": payload}
 
 
+def sent_by_tools(payload: ThreadPayload | Json) -> bool:
+    """Whether the call a step waits on is one tools-service sends, so its policy and its pass are asked there. An
+    agent's plan, and its question to a helper agent whose own change waits, never reach it: they are decided by the
+    same people and need no pass."""
+    tool = _get(payload.get("call"), "tool")
+    return not payload.get("nested") and (payload.get("server"), tool) != (planner.SERVER, planner.NAME)
+
+
 async def _needs_step_up(rt: Runtime, payload: ThreadPayload | Json) -> bool:
     """Approving needs a step-up when the operation asks for one (its policy's `stepUp`, which two approvers imply).
     A step with options needs one when any option's call does."""
+    if not sent_by_tools(payload):
+        return bool(payload.get("step_up"))
     raw_listed: JsonList = list(cast(JsonList, payload.get("options") or []))
     listed_options: list[Json] = [dict(o) for o in raw_listed if isinstance(o, dict)]
     calls: list[object] = [payload.get("call"), *(o.get("call") for o in listed_options)]
@@ -775,7 +788,7 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
     # The checkpoint's value as it is: a payload that is not an object fails its first read, as it did.
     payload = cast(ThreadPayload, interrupt["payload"])
     call = cast(Json, payload.get("call") or {})
-    policy = await policy_of(rt, cast(str, call["tool"])) if call.get("tool") else None
+    policy = await policy_of(rt, cast(str, call["tool"])) if call.get("tool") and sent_by_tools(payload) else None
     access = policy.access if policy else "unknown"
     two = bool(policy and policy.approvers > 1)
     due = known.due.get(str(row["id"]))
@@ -810,7 +823,7 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
     described = await describe_call(rt, call, currency=currency, money_key=money_key) if call.get("tool") else None
     customer: Json = dict(payload.get("customer") or {})
     origin: Json = {"kind": "chat", "threadId": row["id"], "agentName": agent_name} if chat else {"kind": "workflow"}
-    return {
+    view: ChatReview = {
         "origin": origin,
         "id": row["id"],
         "title": title,
@@ -853,6 +866,9 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
         # Who decides it, as check_thread_decider checks: a write's approving team, else the thread's team.
         "decidingTeam": await deciding_team(rt, cast(str | None, row.get("team_id"))),
     }
+    if chat:
+        view["approvalId"] = step_name(await drawn_step(rt, interrupt))
+    return view
 
 
 def _amount_of(proposals: list[Json]) -> float | None:
@@ -893,17 +909,51 @@ def _reasoning(payload: ThreadPayload | Json) -> list[str]:
 # What a recorded decision keeps of its step for check_thread_decider, so a repeat after the resume is checked by the
 # same rule as the decision; never part of the review a reader is sent.
 DECIDED_STEP = "decidedStep"
+# On a decision a turn took up from its helper agent: the name the caller decided it under, the helper's step.
+HELPER_APPROVAL = "helperApprovalId"
 
 
 def _decider_fields(row: Json, payload: Json) -> Json:
     """`requester` is kept because the thread's row names whoever sent its latest message, by then maybe another."""
-    kept = {k: payload[k] for k in ("ask_first", "requested_by", "reviewer_role") if payload.get(k) is not None}
+    kept = {k: payload[k] for k in ("ask_first", "requested_by", "reviewer_role", "tool") if payload.get(k) is not None}
     return {**kept, "requester": requester_of(row, payload)}
 
 
+def _of_short(d: DecisionOut) -> Json:
+    """The review of a decision carried from a helper agent's thread in the short form (ReviewStore._as_made), which
+    kept no words of the step: what a page needs to list and open it."""
+    return {
+        **d.review,
+        "origin": {"kind": "chat", "threadId": d.thread_id, "agentName": ""},
+        "id": d.thread_id,
+        "title": "A helper agent's change",
+        "customer": "",
+        "workflowId": CHAT_GRAPH,
+        "workflowName": _title(CHAT_GRAPH),
+        "agentSlug": CHAT_GRAPH,
+        "kind": "approval",
+        "risk": "low",
+        "confidence": 0.0,
+        "proposal": "",
+        "actionTool": "",
+        "approvals": [],
+        "approvalsNeeded": 1,
+        "createdAt": d.decided_at,
+        "reasoning": [],
+        "evidence": [],
+        "stepUp": False,
+        "actionFields": [],
+        # The thread's team decides it, as the full review of such a step says.
+        "decidingTeam": {"id": d.team_id, "name": None},
+    }
+
+
 def _decided(d: DecisionOut) -> Json:
-    review: Json = dict(d.review)
+    review: Json = dict(d.review) if "id" in d.review or HELPER not in d.review else _of_short(d)
     review.pop(DECIDED_STEP, None)
+    review.setdefault("id", d.thread_id)
+    # A decision stored without a name is named by the step it was recorded for.
+    review["approvalId"] = review.pop(HELPER_APPROVAL, None) or review.get("approvalId") or d.decision_id
     # A decision recorded before reviews named their origin was a workflow's: chat approvals were not listed then.
     review.setdefault("origin", {"kind": "workflow"})
     resume: Json = dict(cast(Json, review.get("resume") or {}))
@@ -959,6 +1009,8 @@ async def ask_outside(rt: Runtime, reads: ReviewReads) -> None:
         if row.get("team_id"):
             teams.add(str(row["team_id"]))
         payload = waiting["payload"]
+        if isinstance(payload, dict) and not sent_by_tools(cast(Json, payload)):
+            continue
         raw_options: list[object] = list(_get(payload, "options") or [])
         calls: list[object] = [_get(payload, "call"), *(_get(o, "call") for o in raw_options)]
         by_option: Any = _get(payload, "calls") or {}
@@ -1048,9 +1100,12 @@ async def _thread_reviews(
     resolved = await resolve_rows(rt, [t for t in capped if t.id in listed])
     for row in threads:
         d = decisions.get(row["id"])
+        # A decision stored with no view of its step has nothing a list row can show, unless it names the helper agent's
+        # thread it was made on (_of_short).
+        shown = d if d is not None and ("title" in d.review or HELPER in d.review) else None
         if row["status"] == "idle":
-            if d is not None:
-                out.append((row, None, d))
+            if shown is not None:
+                out.append((row, None, shown))
             continue
         graph = resolved.graphs[row["id"]]
         if isinstance(graph, ApiError):
@@ -1061,8 +1116,8 @@ async def _thread_reviews(
         waiting = pending(await graph.aget_state(config(row["id"])))
         if waiting and not (d and d.decision_id == waiting[0]["id"]):
             out.append((row, waiting[0], d))
-        elif d is not None:
-            out.append((row, None, d))
+        elif shown is not None:
+            out.append((row, None, shown))
     return out, resolved.versions
 
 
@@ -1290,6 +1345,87 @@ async def queue_place(
     }
 
 
+ALREADY_DECIDED = "This approval was already decided."
+
+
+async def drawn_step(rt: Runtime, interrupt: Json) -> Json:
+    """The paused step as a card or a task draws it. A turn that waits on a helper agent stored the helper's step as it
+    first paused; the helper may have stopped again, so its step of now, or the one decided last when it waits on none,
+    is read: `nested.interruptId` names it, and the sentence that quotes it says what it asks."""
+    helper = nested_thread(interrupt)
+    if helper is None:
+        return interrupt
+    try:
+        _, graph = await resolve(rt, helper)
+        waiting = pending(await graph.aget_state(config(helper)))
+    except (NotFound, Conflict, GraphsUnavailable):
+        waiting = []
+    if waiting:
+        return asking(interrupt, await drawn_step(rt, waiting[0]))
+    d = (await _decisions(rt, [helper])).get(helper)
+    return interrupt if d is None else await decided_step(rt, interrupt, _named(d))
+
+
+def _named(d: DecisionOut) -> str:
+    """The name of the step `d` decided, as a card drew it: a helper's, where the thread waited on one."""
+    return str(d.review.get(HELPER_APPROVAL) or d.decision_id)
+
+
+async def decided_step(rt: Runtime, interrupt: Json, name: str) -> Json:
+    """`interrupt`, a turn's pause on its helper, brought up to the helper's step `name`, which is decided."""
+    payload = cast(Json, interrupt["payload"])
+    nested = cast(Json, payload["nested"])
+    if name == str(nested.get("interruptId")):
+        return interrupt
+    for e in await EventLog(graph_store(rt).engine).for_threads([str(nested.get("threadId"))]):
+        if e.type == "waiting_review" and str(cast(Json, e.data).get("id")) == name:
+            return asking(interrupt, cast(Json, e.data))
+    return {**interrupt, "payload": {**payload, "nested": {**nested, "interruptId": name}}}
+
+
+def asking(interrupt: Json, step: Json) -> Json:
+    """`interrupt`, a turn's pause on its helper, brought up to the helper's `step`."""
+    payload = cast(Json, interrupt["payload"])
+    nested = cast(Json, payload["nested"])
+    head = f"Approval to run {payload.get('tool')}: "
+    needed, sentence = str(payload.get("needed") or ""), str(payload.get("needed") or "")
+    if needed.startswith(head):
+        # "<the asking call>: <the helper's name>: <what the helper's step asks>" (agent_calls).
+        sentence = f"{head}{needed.removeprefix(head).split(': ', 1)[0]}: {cast(Json, step['payload']).get('needed')}"
+    said = {"action": sentence} if payload.get("action") == needed else {}
+    named = {**nested, "interruptId": step_name(step)}
+    return {**interrupt, "payload": {**payload, "needed": sentence, **said, "nested": named}}
+
+
+def step_name(step: Json) -> str:
+    """What a decision names a drawn step by (`approvalId`): its own id, or the helper's step it stands for."""
+    if nested_thread(step) is None:
+        return str(step.get("id"))
+    return str(cast(Json, cast(Json, step["payload"])["nested"]).get("interruptId"))
+
+
+def _changed() -> Conflict:
+    return Conflict(ALREADY_DECIDED, code="approval_changed")
+
+
+async def check_latest(rt: Runtime, thread_id: str, approval_id: str, waiting: list[Json]) -> None:
+    """Refuses an `approval_id` that is not the thread's latest approval: the step it waits on, else the one decided."""
+    if waiting:
+        latest = {str(waiting[0]["id"])}
+    else:
+        d = (await _decisions(rt, [thread_id])).get(thread_id)
+        latest = {d.decision_id, cast(str, d.review.get(HELPER_APPROVAL))} if d else set[str]()
+    if approval_id not in latest:
+        raise _changed()
+
+
+def _check_same(recorded: DecisionOut, decision: str) -> None:
+    """A repeat of what a step was decided with passes; another decision is refused with what it was."""
+    option = cast(Json, recorded.review.get("resume") or {}).get("option")
+    if recorded.decision != decision and not (option and option == decision):
+        raise Conflict(f"This review was already decided: {option or recorded.decision}.", code="already_decided")
+
+
 async def get_review(rt: Runtime, thread_id: str) -> Review:
     """One thread's review, chat-agent threads included: decide serves every review-owned interrupt. A publish
     request's id (AGP-…, WFP-…) answers with that request."""
@@ -1352,12 +1488,18 @@ async def decide(
     amount: float | None = None,
     inputs: Json | None = None,
     for_chat: bool = False,
+    approval_id: str | None = None,
+    skip_stale: bool = False,
 ) -> Review:
     """Decides as `approver`, from the teams where they hold reviews.decide (any team for dev); a write whose app
     asks before changes is decided by the person who asked instead, and `for_chat` (their "Allow for this chat")
-    stops later writes of that app in the chat from asking. Records the decision,
+    is kept for the chat. Records the decision,
     then resumes the thread with it. See the module docstring for the retry contract. A publish request's id is decided
     under the publish rules instead (publish_reviews.decide).
+
+    `approval_id` names the step the caller means (step_name). A step that is neither the one waiting nor the one
+    last decided is refused, after "not found" and before who may decide it. `skip_stale` (a bulk call) refuses a repeat
+    too once the thread waits on another step, since the row it was picked from no longer shows that.
 
     A step that offers `options` (a levy case: hold, flag) is decided by one of them: the decision is recorded as
     approved with the option beside it, `inputs` (validated against the option's declaration) complete its call, and
@@ -1384,7 +1526,7 @@ async def decide(
     row = found.model_dump()
     _, graph = await resolve(rt, thread_id)
     waiting = pending(await graph.aget_state(config(thread_id)))
-    if waiting and (helper := _nested_thread(waiting[0])) is not None:
+    if waiting and (helper := nested_thread(waiting[0])) is not None:
         # The turn waits on a helper agent's call: the decision is the helper's, under the helper's checks, and this
         # turn goes on once the helper has answered (_carry_up).
         return await decide(
@@ -1397,23 +1539,37 @@ async def decide(
             amount=amount,
             inputs=inputs,
             for_chat=for_chat,
+            approval_id=approval_id,
+            skip_stale=skip_stale,
         )
     recorded = (await _decisions(rt, [thread_id])).get(thread_id)
-    if not waiting or (recorded and recorded.decision_id == waiting[0]["id"]):
+    # A step that was decided is named by its own id, and a turn that went on after its helper also by the helper's.
+    repeated = (
+        approval_id is not None
+        and recorded is not None
+        and approval_id in (recorded.decision_id, recorded.review.get(HELPER_APPROVAL))
+    )
+    if approval_id and not repeated and (not waiting or approval_id != waiting[0]["id"]):
+        raise _changed()
+    if not waiting or repeated or (recorded and recorded.decision_id == waiting[0]["id"]):
         if recorded is None:
             raise Conflict("This thread is not waiting for a decision.", code="run_not_waiting")
         # A repeat is answered, and a decision left waiting resumed, only for someone who may decide the step: the
         # paused step while it waits, else what the decision recorded of it (none on older decisions: the team rule).
-        step = cast(Json, waiting[0]["payload"]) if waiting else cast(Json, recorded.review.get(DECIDED_STEP) or {})
-        asked = None if waiting else cast(str | None, step.get("requester"))
+        current = waiting and recorded.decision_id == waiting[0]["id"]
+        if skip_stale and repeated and waiting and not current:
+            raise _changed()
+        step = cast(Json, waiting[0]["payload"]) if current else cast(Json, recorded.review.get(DECIDED_STEP) or {})
+        asked = None if current else cast(str | None, step.get("requester"))
         await check_thread_decider(rt, approver, row, step, [], requester=asked)
-        earlier: Json = dict(cast(Json, recorded.review.get("resume") or {}))
-        same = recorded.decision == decision or (earlier.get("option") and earlier["option"] == decision)
-        if not same:
-            was = earlier.get("option") or recorded.decision
-            raise Conflict(f"This review was already decided: {was}.", code="already_decided")
-        if recorded.resumed_at is None and waiting:
+        _check_same(recorded, decision)
+        # "Allow for this chat" on a card approved elsewhere: the choice is kept for this chat too.
+        if for_chat and recorded.decision == "approved" and step.get("ask_first") and step.get("tool"):
+            await graph_store(rt).allow_tool(thread_id, str(step["tool"]), now=now_iso())
+        if recorded.resumed_at is None and current:
             await _resume(rt, thread_id, recorded)
+        elif not waiting:
+            await _carry_up(rt, thread_id, recorded)
         return await get_review(rt, thread_id)
 
     interrupt = waiting[0]
@@ -1425,6 +1581,8 @@ async def decide(
         raise ValidationFailed(f"This review cannot be decided: {e}") from e
     payload = cast(ThreadPayload, {**payload, "options": declared})
     names = [str(o["name"]) for o in declared]
+    if not names and (inputs or amount is not None):
+        raise Unprocessable("This step takes no inputs.")
     if names and decision not in names:
         raise ValidationFailed(f"This review is decided with one of: {', '.join(names)}.")
     if not names and decision not in ("approved", "rejected"):
@@ -1459,11 +1617,19 @@ async def decide(
         resume["for_chat"] = True
     if call and option:
         resume["call"] = call
-    if call and rt.gateway:
+    if call and rt.gateway and sent_by_tools(payload):
         approval = await record_approval(rt, approver, thread_id, step_up_token, call=call)
         if approval["approvalToken"] is None:
             approvers = cast(JsonValue, approval["approvers"])
-            return cast(Json, await get_review(rt, thread_id)) | {"status": "in_review", "approvals": approvers}
+            # Named by the step approved: the other approver may have completed it, and the turn stopped again, by now.
+            counted: Json = {"status": "in_review", "approvals": approvers, "approvalId": interrupt["id"]}
+            # Read before the decision is looked up: a thread moves to another step only once this one is decided.
+            view = cast(Json, await get_review(rt, thread_id))
+            other = (await ReviewStore(store.engine).decisions_of(thread_id)).get(str(interrupt["id"]))
+            if other is None:
+                return view | counted
+            _check_same(other, decision)
+            return _decided(other)
         resume["approval_token"] = approval["approvalToken"]
     review = await review_view(rt, row, interrupt, datetime.now(UTC))
     # Recorded before the resume: the decision stands even if the resume fails, and a retry resumes once.
@@ -1476,12 +1642,10 @@ async def decide(
         review=cast(Json, review | {"resume": resume, DECIDED_STEP: _decider_fields(row, cast(Json, payload))}),
         step_up_ref=verified_step_up,
     )
-    recorded = (await _decisions(rt, [thread_id]))[thread_id]
+    recorded = (await ReviewStore(store.engine).decisions_of(thread_id))[str(interrupt["id"])]
     if not first:
         # Someone decided this step after it was read above. Their decision stands and is being carried out.
-        was = cast(Json, recorded.review.get("resume") or {}).get("option") or recorded.decision
-        if was != (option or recorded_as):
-            raise Conflict(f"This review was already decided: {was}.", code="already_decided")
+        _check_same(recorded, option or recorded_as)
         raise Conflict("This decision is already being sent.", code="run_active")
     await EventLog(store.engine).append(
         thread_id=thread_id,
@@ -1573,7 +1737,11 @@ def option_call(option: Json, inputs: Json | None, amount: float | None, reason:
     return apply_inputs(option, given)
 
 
-async def _resume(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
+async def _resume(
+    rt: Runtime, thread_id: str, recorded: DecisionOut, *, first: Callable[[], Awaitable[None]] | None = None
+) -> None:
+    """The thread goes on with `recorded`. `first` runs once the thread is held and still waits, so a stop after it
+    leaves a lease for the sweeper to find."""
     store, leases = graph_store(rt), rt.leases
     assert leases is not None
     attempt = recorded.attempts + 1
@@ -1585,13 +1753,29 @@ async def _resume(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
         raise Conflict(
             "A run is active on this thread; the decision is recorded and resumes after it.", code="run_active"
         ) from e
-    reviews = ReviewStore(store.engine)
-    await reviews.update_decision(thread_id, recorded.decision_id, attempts=attempt, run_id=run_id)
-    if not await store.start_run(run_id, thread_id, "resume", now_iso(), {"resume": resume}, generation=generation):
+    # Under the lease: resume only while the decided step is the one that waits.
+    try:
+        row, graph = await resolve(rt, thread_id)
+        waiting = pending(await graph.aget_state(config(thread_id)))
+        if not waiting or waiting[0]["id"] != recorded.decision_id:
+            await leases.release(thread_id, run_id)
+            return
+        if first is not None:
+            await first()
+        reviews = ReviewStore(store.engine)
+        await reviews.update_decision(thread_id, recorded.decision_id, attempts=attempt, run_id=run_id)
+        started = await store.start_run(
+            run_id, thread_id, "resume", now_iso(), {"resume": resume}, generation=generation
+        )
+    except BaseException:
+        # A decision carried from a helper has nobody who sends it again: its lease stays for the sweeper (carry_on).
+        if first is None:
+            await leases.release(thread_id, run_id)
+        raise
+    if not started:
         await leases.release(thread_id, run_id)
         raise Conflict("That resume is already running.", code="run_active")
     await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
-    row, graph = await resolve(rt, thread_id)
     status = "error"
     from . import chat_frames  # noqa: PLC0415 - chat_frames draws cards through this module
 
@@ -1604,38 +1788,98 @@ async def _resume(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
             status = cast(Json, e["data"])["status"]
     if status in ("done", "interrupted"):
         await reviews.update_decision(thread_id, recorded.decision_id, resumed_at=now_iso())
-    if status == "done":
+    if status in ("done", "error"):
+        # A helper that failed has ended too: the turn that asked it reads that and answers.
         await _carry_up(rt, thread_id, recorded)
 
 
-def _nested_thread(interrupt: Json) -> str | None:
+def nested_thread(interrupt: Json) -> str | None:
     """The helper thread a paused turn waits on (the kernel's Interrupt.nested); None for a turn's own call."""
     nested = cast(Json, interrupt.get("payload") or {}).get("nested")
     return str(cast(Json, nested).get("threadId") or "") or None if isinstance(nested, dict) else None
 
 
 async def _carry_up(rt: Runtime, thread_id: str, recorded: DecisionOut) -> None:
-    """A helper agent's turn answered after a decision: the turn that asked it, paused on that decision, goes on, so
-    its call reads the helper's answer. Recorded on the asking thread first, so a retry resumes it once."""
+    """The turn that asked a helper agent goes on once the helper has ended after `recorded`, its decision. The asking
+    thread gets the decision as it was made, with that thread's own review; what its turn is told is only to go on, so
+    its call reads the helper's answer. Safe to repeat: the decision is written once and the turn goes on once."""
     store = graph_store(rt)
     helper = await store.thread_row(thread_id)
     parent_id = helper.meta_object().get("parentThreadId") if helper is not None else None
     if helper is None or not helper.meta_object().get("calledBy") or not parent_id:
         return
     parent_id = str(parent_id)
-    _, graph = await resolve(rt, parent_id)
+    row, graph = await resolve(rt, parent_id)
     waiting = pending(await graph.aget_state(config(parent_id)))
-    if not waiting or _nested_thread(waiting[0]) != thread_id:
+    if not waiting or nested_thread(waiting[0]) != thread_id:
         return
-    if pending(await (await resolve(rt, thread_id))[1].aget_state(config(thread_id))):
-        return  # the helper paused again: the asking turn waits on that pause now
-    reviews = ReviewStore(store.engine)
-    await reviews.record_decision(
-        parent_id,
-        cast(str, waiting[0]["id"]),
-        decision="approved",
-        reason=None,
-        by=recorded.decided_by,
-        review={"resume": {"decision": "approved"}, "helperThreadId": thread_id},
+    if helper.status == "busy" or pending(await (await resolve(rt, thread_id))[1].aget_state(config(thread_id))):
+        return  # the helper works on, or paused again: the asking turn waits for its end
+    decision_id = cast(str, waiting[0]["id"])
+    earlier = (await _decisions(rt, [parent_id])).get(parent_id)
+    if earlier is not None and earlier.decision_id != decision_id:
+        earlier = None
+    try:
+        view: Json = cast(Json, await review_view(rt, row, waiting[0], datetime.now(UTC)))
+    except ApiError as e:
+        # The helper has answered, so the turn goes on; the list shows the decision in its short form (_of_short).
+        log.warning("review_view_skipped", thread=parent_id, error=e.code)
+        view = {}
+    # Who may decide it is the helper's rule, for a repeat too.
+    own: Json = {
+        HELPER: thread_id,
+        # The name the card drew: the step of the deepest helper.
+        HELPER_APPROVAL: _named(recorded),
+        DECIDED_STEP: recorded.review.get(DECIDED_STEP) or {},
+    }
+    carried = earlier or recorded.model_copy(
+        update={
+            "decision_id": decision_id,
+            "review": view | {"resume": {"decision": "approved"}} | own,
+            "attempts": 0,
+        }
     )
-    await _resume(rt, parent_id, (await _decisions(rt, [parent_id]))[parent_id])
+
+    async def copied() -> None:
+        if await ReviewStore(store.engine).record_decision(
+            parent_id,
+            decision_id,
+            decision=recorded.decision,
+            reason=recorded.reason,
+            by=recorded.decided_by,
+            review=carried.review,
+            step_up_ref=recorded.step_up_ref,
+        ):
+            await EventLog(store.engine).append(
+                thread_id=parent_id,
+                team_id=row["team_id"],
+                run_id=None,
+                type_="decided",
+                data={
+                    "decision": recorded.decision,
+                    "option": None,
+                    "decisionId": decision_id,
+                    "decidedBy": recorded.decided_by,
+                },
+            )
+
+    try:
+        await _resume(rt, parent_id, carried, first=copied)
+    except Conflict as e:
+        # Another process carries the same decision, or a run holds the thread: the turn goes on with that run, or
+        # stays open to the same decision.
+        log.info("carried_decision_waits", thread=parent_id, helper=thread_id, reason=e.code)
+
+
+async def carry_on(rt: Runtime, thread_id: str) -> str | None:
+    """After a run of `thread_id` that another process left was taken over (sweeper.recover): when it was a helper
+    agent's, or a turn that waits on one, the asking turn goes on with the helper's recorded decision. Returns the run
+    the thread itself went on in, if it did."""
+    before = (await _decisions(rt, [thread_id])).get(thread_id)
+    _, graph = await resolve(rt, thread_id)
+    waiting = pending(await graph.aget_state(config(thread_id)))
+    helper = (nested_thread(waiting[0]) if waiting else None) or thread_id
+    if (recorded := (await _decisions(rt, [helper])).get(helper)) is not None:
+        await _carry_up(rt, helper, recorded)
+    own = (await _decisions(rt, [thread_id])).get(thread_id)
+    return own.run_id if own is not None and own.run_id != (before.run_id if before else None) else None

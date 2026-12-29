@@ -248,6 +248,45 @@ await withUiStack(async (consoleUrl) => {
       check("9 Website's first turn-on is one click with no window", on?.status() === 200 && windows === 0 && /connected/.test(state ?? ''), { on: on?.status(), windows, state });
     });
 
+    const FOLLOWS = '10 Knowledge sources follows Website turned off and on without a reload, Turn off names no agent, and at 390 the table reads "Loads knowledge" whole';
+    await step(FOLLOWS, async () => {
+      const page = await priya.context().newPage();
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      await page.goto(`${CONSOLE}/data/connectors/${encodeURIComponent(WEB)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const settings = page.getByTestId('app-tab-settings');
+      const sources = async (words) => {
+        await page.getByRole('tab', { name: 'Knowledge sources' }).click();
+        const seen = await page.getByRole('tabpanel').getByText(words).first().waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        await settings.click();
+        return seen;
+      };
+      const before = await sources('Add to a knowledge base');
+      await page.getByTestId('app-off').click();
+      await page.getByTestId('app-off-none').waitFor({ timeout: 30_000 });
+      const said = (await page.getByRole('dialog').innerText()).replace(/\s+/g, ' ');
+      await page.getByTestId('app-off-confirm').click();
+      await page.getByTestId('app-settings-turn-on').waitFor({ timeout: 30_000 });
+      const off = await sources('Website is off for this team');
+      await page.getByTestId('app-settings-turn-on').click();
+      await page.getByTestId('app-off').waitFor({ timeout: 30_000 });
+      const on = await sources('Add to a knowledge base');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.goto(`${CONSOLE}/data/connectors`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const words = page.getByTestId(`app-row-${WEB}`).getByText('Loads knowledge');
+      await words.waitFor({ timeout: 60_000 });
+      const whole = await words.evaluate((e) => {
+        // The words themselves, against every box around them that cuts what does not fit.
+        const text = document.createRange();
+        text.selectNodeContents(e);
+        const { right } = text.getBoundingClientRect();
+        for (let box = e; box; box = box.parentElement) if (getComputedStyle(box).overflowX !== 'visible' && right > box.getBoundingClientRect().right + 1) return false;
+        return true;
+      });
+      await page.screenshot({ path: join(SHOTS, 'apps-website-390.png'), fullPage: true });
+      await page.close();
+      check(FOLLOWS, before && off && on && whole && /no longer updated\. No workflow uses it/.test(said), { before, off, on, whole, said });
+    });
+
     check('no page error on any screen', errors.length === 0, errors.slice(0, 5));
   } finally {
     await browser.close();

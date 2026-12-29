@@ -17,8 +17,10 @@ import { ACTIVITY } from '@/lib/nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useActivity } from '@/hooks/activity-queries';
+import { useCaseRecord } from '@/hooks/case-record-queries';
 import { useRunSetAsideEmail } from '@/hooks/engine-queries';
 import { columnFiltersOf, useListParams } from '@/hooks/use-list-params';
+import { useTeam } from '@/hooks/use-team';
 import { ACTIVITY_STATUS, activityStatus } from '@/lib/activity-status';
 import { relativeTime } from '@/lib/format';
 import type { ActivityKind, ActivityRow, ActivityStatus } from '@/lib/types/activity';
@@ -110,16 +112,24 @@ function RunAgainButton({ onClick }: { onClick: () => void }) {
 
 /**
  * Activity: everything that happened in the team, from one server list: workflow and agent runs, chats, emails received
- * and Human Task decisions. Channel, agent and workflow pages link here with `?source=<type>:<id>` instead of listing
- * their own; the Audit log stays separate.
+ * and Human Task decisions. Channel, agent and workflow pages link here with `?source=<type>:<id>`, and a case page with
+ * `?case=<id>`, instead of listing their own; the Audit log stays separate. A new address or team starts the list
+ * afresh, so Show all clears the chosen kind, status and page too, and one case's rows never stand under another's name.
  */
 export default function ActivityPage() {
-  const router = useRouter();
   const params = useSearchParams();
+  const { teamId } = useTeam();
+  return <ActivityList key={`${teamId}?${params}`} params={params} />;
+}
+
+function ActivityList({ params }: { params: ReturnType<typeof useSearchParams> }) {
+  const router = useRouter();
   // A kind's View activity names each of its channels; one source param per channel.
   const sources = params.getAll('source');
   const source = sources[0] ?? null;
   const sourceName = params.get('name');
+  const caseId = params.get('case') || undefined;
+  const narrowed = !!source || !!caseId;
   // `?kind=email&status=skipped` (a link from a channel or a test) opens the page with those filters chosen.
   const linked = React.useMemo(() => {
     const out: { kind?: string[]; status?: string[] } = {};
@@ -130,7 +140,9 @@ export default function ActivityPage() {
   const list = useListParams<{ kind?: string[]; status?: string[] }>(undefined, undefined, linked);
   const filters = list.params.filters ?? {};
   const may = useNavAllows()(ACTIVITY);
-  const query = useActivity({ page: list.params.page, pageSize: list.params.pageSize, kind: filters.kind, status: filters.status, source: sources.length ? sources : undefined }, may === true);
+  const query = useActivity({ page: list.params.page, pageSize: list.params.pageSize, kind: filters.kind, status: filters.status, source: sources.length ? sources : undefined, case: caseId }, may === true);
+  // The case by its subject; whoever may not read the case sees no name, only that the list is one case's.
+  const subject = useCaseRecord(caseId ?? '', !!caseId && may === true).data?.subject;
   const facets = query.data?.facets ?? {};
   const runAgain = useRunSetAsideEmail();
   const [again, setAgain] = React.useState<ActivityRow | null>(null);
@@ -151,13 +163,18 @@ export default function ActivityPage() {
       ) : query.isPending ? (
         <PageSkeleton statCards={0} tableRows={8} />
       ) : query.isError && !query.data ? (
-        <QueryError what="activity" onRetry={() => query.refetch()} error={query.error} retrying={query.isFetching} testId="activity-error" />
+        <QueryError what="activity" onRetry={() => query.refetch()} error={query.error} back={narrowed ? { label: 'Show all activity', href: '/govern/activity' } : undefined} retrying={query.isFetching} testId="activity-error" />
       ) : (
         <div className="flex flex-col gap-4">
-          {source && (
+          {narrowed && (
             <div className="flex items-center gap-2 text-sm" data-testid="activity-source">
               <span className="text-muted-foreground">Showing</span>
-              <Badge variant="secondary">{sourceName ?? source.split(':').slice(1).join(':')}</Badge>
+              {source && <Badge variant="secondary">{sourceName ?? source.split(':').slice(1).join(':')}</Badge>}
+              {caseId && (
+                <Badge variant="secondary" className="min-w-0 shrink">
+                  <span className="truncate">{subject ? `Case: ${subject}` : 'One case'}</span>
+                </Badge>
+              )}
               <Button asChild variant="ghost" size="sm">
                 <Link href="/govern/activity">
                   <X className="size-3.5" /> Show all
@@ -177,7 +194,7 @@ export default function ActivityPage() {
             initialColumnFilters={columnFiltersOf(linked)}
             onColumnFiltersChange={list.onColumnFiltersChange}
             serverPagination={serverPagination(list, query)}
-            emptyState={<ListEmpty icon={Activity} noun="activity" filtered={list.isFiltered || !!source} description="Runs, chats, emails received and decisions appear here as they happen." />}
+            emptyState={<ListEmpty icon={Activity} noun="activity" filtered={list.isFiltered || narrowed} description="Runs, chats, emails received and decisions appear here as they happen." />}
           />
         </div>
       )}
