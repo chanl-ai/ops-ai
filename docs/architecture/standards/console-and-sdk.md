@@ -125,7 +125,11 @@ Pattern (`sdk/python/src/ops_ai/_cli/agents.py:9`):
 from .common import client, emit, parser, refuse
 ```
 
-Check: no check yet. Needed: an import rule that `_cli/` imports no `httpx` and no `_transport`.
+Check: `scripts/check_cli_calls.py` (`cli-calls` in `make checks`) reads `cli.py` and `_cli/` and fails on an HTTP
+library's sender, the client's own transport, or `curl` and `wget`, however the address is made. A call that is known
+stands in `sdk/python/cli-calls-baseline.txt`, which only shrinks and is empty. Not covered: a call to a generated
+operation (`ops.raw.<service>.<operation>`) or a private method of the client, which go through the client; an HTTP
+library the script does not name; and a sender in another SDK module that a command calls.
 
 ## UI8 Settings pages group on the left
 

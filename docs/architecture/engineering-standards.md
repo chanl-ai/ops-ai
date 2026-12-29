@@ -70,7 +70,7 @@ Before adding anything that does one of these jobs, use the owner (`LY7`).
 
 Yes: a check in this repository fails when the rule is broken. Partial: a check exists for some services, some shapes,
 or runs only on a full CI plan or nightly. No: nothing fails today; the page says what the check should be. Counts:
-91 rules, 37 yes, 29 partial, 25 no.
+94 rules, 39 yes, 30 partial, 25 no.
 
 | Id | Rule | Check |
 |---|---|---|
@@ -136,7 +136,7 @@ or runs only on a full CI plan or nightly. No: nothing fails today; the page say
 | `UI4` | Lists page on the server through the shared parameters | yes |
 | `UI5` | Every data surface has its three states | yes |
 | `UI6` | The SDKs are generated, and both languages move together | yes |
-| `UI7` | The CLI calls the client | no |
+| `UI7` | The CLI calls the client | partial |
 | `UI8` | Settings pages group on the left | no |
 | `OB1` | Logs go through the kit | partial |
 | `OB2` | One request line with the ids and the counts | partial |
