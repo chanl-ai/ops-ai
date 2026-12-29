@@ -129,8 +129,9 @@ Check: `scripts/check_cli_calls.py` (`cli-calls` in `make checks`) reads `cli.py
 library's sender, the client's own transport, or `curl` and `wget`, however the address is made. A call that is known
 stands in `sdk/python/cli-calls-baseline.txt`, which only shrinks and is empty. Not covered: a call to a generated
 operation (`ops.raw.<service>.<operation>`) or a private method of the client, which go through the client; an HTTP
-library the script does not name; a sender in another SDK module that a command calls; and a shell line with `curl` in
-it that is put in a variable first or comes after another word.
+library the script does not name; a sender in another SDK module that a command calls; a shell line with `curl` in
+it that is put in a variable first or comes after another word; a program a person picks from a command's `choices`;
+and a client that is handed in already made.
 
 ## UI8 Settings pages group on the left
 

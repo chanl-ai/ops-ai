@@ -14,9 +14,13 @@ made: in parts, from a setting or from a variable. A direct call is one of:
     (the paging helpers there take a client method, so they are no call);
   - `curl` or `wget` as the name of a program, alone or at the start of a shell line.
 
+What only reads like one is let through: the word `curl` where a command names a choice, compares it or prints it; a
+client or a transport named as a type; and a `_t` that a class sets to a value of its own and calls nothing on.
+
 A generated operation (`ops.raw.<service>.<operation>`) goes through the client and is not counted. Not seen: a library
 that LIBRARIES does not name, a sender in another SDK module that a command calls, a shell line with `curl` in it that
-is put in a variable first or comes after another word, and a name made at run time.
+is put in a variable first or comes after another word, a program a person picks from `choices`, a client that is
+handed in already made, and a name made at run time.
 
 The calls that exist are counted per file in `sdk/python/cli-calls-baseline.txt` as `<count> <path>`, which only
 falls. The test is scripts/tests/test_check_cli_calls.py.
@@ -51,6 +55,9 @@ TRANSPORT = "ops_ai._transport"
 TRANSPORT_SENDERS = ("Transport", "AsyncTransport", "Operation", "PREFIX")
 PROGRAM = re.compile(r"^(?:\S*/)?(curl|wget)$")
 SHELL_LINE = re.compile(r"(?:^|[|;&(]\s*)(?:\S*/)?(curl|wget)\s")
+# Calls that show a word or offer it as a choice; none of them starts a program.
+WORDS = ("add_argument", "add_parser", "set_defaults", "emit", "print")
+WORD_OPTIONS = ("choices", "default", "help", "metavar", "dest")
 STARTERS = ("subprocess.", "os.system", "os.popen", "asyncio.create_subprocess")
 FIX = (
     "call a method of the client (ops.<noun>.<verb>, or ops.raw.<service>.<operation>), "
@@ -58,14 +65,19 @@ FIX = (
 )
 
 
+def _module(node: ast.ImportFrom, package: str) -> str:
+    """The full name of the module a `from ... import` in `package` reads."""
+    parts = package.split(".")
+    start = parts[: len(parts) + 1 - node.level] if node.level else []
+    return ".".join([*start, *filter(None, [node.module])])
+
+
 def scope_of(tree: ast.Module, package: str) -> Scope:
     """The names a file of `package` imports, its relative imports read as the full names they stand for."""
     scope = Scope(tree)
-    parts = package.split(".")
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.level:
-            module = ".".join([*parts[: len(parts) + 1 - node.level], *filter(None, [node.module])])
-            scope.imports.update({a.asname or a.name: f"{module}.{a.name}" for a in node.names})
+            scope.imports.update({a.asname or a.name: f"{_module(node, package)}.{a.name}" for a in node.names})
     return scope
 
 
@@ -111,19 +123,97 @@ def _loads_library(node: ast.Call, scope: Scope) -> str | None:
     return None
 
 
+def _in_types(tree: ast.Module) -> set[ast.AST]:
+    """What is written as a type (`c: httpx.Client`), which sends nothing; a call inside one still runs."""
+    types: list[ast.AST | None] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg | ast.AnnAssign):
+            types.append(node.annotation)
+        elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            types.append(node.returns)
+    out: set[ast.AST] = set()
+    while types:
+        node = types.pop()
+        if node is not None and not isinstance(node, ast.Call):
+            out.add(node)
+            types.extend(ast.iter_child_nodes(node))
+    return out
+
+
+def _own_t(tree: ast.Module, scope: Scope) -> set[ast.AST]:
+    """Each `self._t` of a class that sets it to a value of its own (`self._t = 1`). A value made from a name the file
+    does not import may be the client's transport. A call on one (`self._t.http.get`) is a name of its own and stays."""
+    out: set[ast.AST] = set()
+    for held in (n for n in ast.walk(tree) if isinstance(n, ast.ClassDef)):
+        inside = list(ast.walk(held))
+        uses = [n for n in inside if isinstance(n, ast.Attribute) and ast.unparse(n) == "self._t"]
+        sets = [
+            node.value
+            for node in inside
+            if isinstance(node, ast.Assign | ast.AnnAssign)
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            if target in uses or (node in held.body and isinstance(target, ast.Name) and target.id == "_t")
+        ]
+        own = [
+            value is not None
+            and all(n.id in scope.imports or n.id in scope.modules for n in ast.walk(value) if isinstance(n, ast.Name))
+            for value in sets
+        ]
+        if own and all(own):
+            out.update(uses)
+    return out
+
+
+def _only_a_word(node: ast.AST, tree: ast.Module, parents: dict[ast.AST, ast.AST], seen: frozenset[str]) -> bool:
+    """Whether a `curl` is only a word: offered, compared, printed or a key, there or wherever its name is read."""
+    child, parent = node, parents.get(node)
+    while isinstance(parent, ast.List | ast.Tuple | ast.Set):
+        child, parent = parent, parents.get(parent)
+    match parent:
+        case ast.Compare() | ast.MatchValue():
+            return True
+        case ast.Dict():
+            return child in parent.keys
+        case ast.Subscript():
+            return child is parent.slice
+        case ast.keyword():
+            call = parents.get(parent)
+            return parent.arg in WORD_OPTIONS and isinstance(call, ast.Call) and _called(call) in WORDS
+        case ast.Call():
+            return child is not parent.func and _called(parent) in WORDS
+        case ast.Assign(targets=[ast.Name(id=name)]) | ast.AnnAssign(target=ast.Name(id=name)):
+            reads = [
+                n for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id == name and isinstance(n.ctx, ast.Load)
+            ]
+            return (
+                name not in seen
+                and bool(reads)
+                and all(_only_a_word(read, tree, parents, seen | {name}) for read in reads)
+            )
+        case _:
+            return False
+
+
+def _called(call: ast.Call) -> str:
+    return ast.unparse(call.func).rpartition(".")[2]
+
+
 def direct_calls(source: str, package: str) -> list[tuple[int, str]]:
     """Each (line, what sends) in one file of the command line; `package` is the one the file is a module of."""
     tree = ast.parse(source)
     scope = scope_of(tree, package)
     found: set[tuple[int, str]] = set()
-    if (every := scope.imports.get("*")) and (_library(every) or _sends(every)):
-        found.update(
-            (n.lineno, every) for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.names[0].name == "*"
-        )
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+    harmless = _in_types(tree) | _own_t(tree, scope)
     for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.names[0].name == "*":
+            every = _module(node, package)
+            if _library(every) or _sends(f"{every}.*"):
+                found.add((node.lineno, f"{every}.*"))
         # The name of the program, in the call that starts it or in a list or a constant made before.
         if isinstance(node, ast.Constant) and isinstance(node.value, str) and (program := PROGRAM.match(node.value)):
-            found.add((node.lineno, program.group(1)))
+            word = node in harmless or _only_a_word(node, tree, parents, frozenset())
+            found.update([] if word else [(node.lineno, program.group(1))])
     for node in _names(tree):
         if isinstance(node, ast.Call):
             words = [c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
@@ -131,6 +221,8 @@ def direct_calls(source: str, package: str) -> list[tuple[int, str]]:
                 found.update((node.lineno, line.group(1)) for w in words if (line := SHELL_LINE.search(w)))
             if library := _loads_library(node, scope):
                 found.add((node.lineno, library))
+            continue
+        if node in harmless:
             continue
         name = scope.dotted(node)
         written = ast.unparse(node)
