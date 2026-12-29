@@ -193,11 +193,11 @@ check-paths.usecase-outputs = ^docs/usecases/.*\.(mjs|js|ts|py|sh)$$|^scripts/ch
 # Use cases: layout, doc-grade tabs, a check that can fail, red evidence (only where the private ledger is given); beyond
 # scripts/usecase-lint-baseline.txt, which only shrinks. The self-test plants one fault per rule.
 check-run.usecase-lint = $(PY) scripts/check_usecases.py
-check-paths.usecase-lint = ^docs/usecases/|^scripts/(check_usecases\.py|usecase-lint-baseline\.txt)$$
+check-paths.usecase-lint = ^docs/usecases/|^apps/(console|embed)/src/|^packages/[^/]+/src/|^scripts/(check_usecases\.py|usecase_test_ids\.py|usecase-lint-baseline\.txt)$$
 check-run.usecase-drafts-commits = $(PY) scripts/check_usecases.py --commits
 check-paths.usecase-drafts-commits = ^scripts/usecase-lint-baseline\.txt$$
 check-run.usecase-lint-self-test = $(PY) scripts/check_usecases.py --self-test
-check-paths.usecase-lint-self-test = ^scripts/check_usecases\.py$$
+check-paths.usecase-lint-self-test = ^scripts/(check_usecases|usecase_test_ids)\.py$$
 # A row the Deployed column marks safe whose script would call local addresses, skip its cleanup or touch shared state.
 check-run.usecase-deployed = $(PY) scripts/check_usecases.py --deployed
 check-paths.usecase-deployed = ^docs/usecases/|^scripts/check_usecases\.py$$|^docs/usecases/lib/deployed_guard\.py$$
