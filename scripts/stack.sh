@@ -74,7 +74,6 @@ export OPS_ENVIRONMENT=${OPS_ENVIRONMENT:-dev}
 AUTH=${OPS_STACK_AUTH:-$(cat ".run/stack.auth" 2>/dev/null || echo dev)}
 # Dev-only exception: models-service reads a connection's key from the account's provider keys
 # (Settings > Model providers) first and falls back to these settings in dev; outside dev it refuses them.
-# `openai` is the credential name make demo-model binds openai-local to.
 if [[ -n "${OPENAI_API_KEY:-}" && -z "${OPS_MODEL_PROVIDER_KEYS:-}" ]]; then
   OPS_MODEL_PROVIDER_KEYS=$(python3 -c 'import json,os; print(json.dumps({"openai": os.environ["OPENAI_API_KEY"]}))')
   export OPS_MODEL_PROVIDER_KEYS
