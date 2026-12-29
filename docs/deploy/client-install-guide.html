@@ -672,6 +672,8 @@ run = ops.workflows.run(draft[&quot;workflowId&quot;], input={&quot;customerEmai
 app&#39;s sandbox account when it has one, and with its live account otherwise
 (<a href="#apps-sign-in-methods">Tools and apps</a>).</p>
 </div>
+<p>A run that an agent starts from a chat runs the live version. It is a test run when the chat is a test, such as the one in
+an agent&#39;s Test panel, and a live run otherwise.</p>
 <p>A run keeps the version it started on. Publishing a new version changes only the runs that start after it.</p>
 <h4 id="workflows-start-a-run-in-the-console">Start a run in the console</h4>
 <ol class="steps">
@@ -1244,7 +1246,7 @@ one app and neither is set as the default, the assistant asks you which one to u
 person is allowed to reach.</li>
 <li><strong>Sandbox and live.</strong> Test runs use an account marked Sandbox. Test runs include an agent&#39;s Test panel, a draft, and
 <strong>Real</strong> on a tool&#39;s page. Live runs never use a sandbox account. If an app has no sandbox account, a test run that
-writes asks the person before it goes ahead.</li>
+writes asks the person before it goes ahead. A helper agent or a workflow that a test chat starts is a test too.</li>
 <li><strong>Reads and writes.</strong> Every tool is marked read or write. Writes run straight away until a team turns approvals on.
 After that, each write waits as a Human Task (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/human-tasks.md">Human tasks and approvals</a>).</li>
 <li><strong>Secrets.</strong> Keys and passwords that a tool sends are stored encrypted and never shown again, and they are removed
