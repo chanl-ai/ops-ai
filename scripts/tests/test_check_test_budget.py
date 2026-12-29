@@ -59,7 +59,7 @@ def test_a_change_over_its_test_budget_is_warned_about_once_and_one_within_it_is
 
     # Moved to another file, renamed, and deleted: none is new.
     write(repo, "tests/test_moved.py", python(0, 2) + python(2, 3, "test_renamed"))
-    write(repo, "src/moved.test.mjs", script(0, 2))
+    write(repo, "src/moved.test.mjs", script(0, 1) + "test('rule 1', () => ok(changed()));\n")
     (repo / "tests/test_old.py").unlink()
     (repo / "src/old.test.ts").unlink()
     commit(repo)
@@ -80,17 +80,35 @@ def test_a_change_over_its_test_budget_is_warned_about_once_and_one_within_it_is
     comments = "// test('no')\n/*\ntest('nor this', no);\n*/\n"
     write(repo, "src/new.test.ts", script(20, 21) + "for (const n of all)\n  test(`rule ${n}`, () => {});\n" + comments)
     write(repo, "src/app.py", "def test_connection(): ...\n")
+    # A file that gains nothing keeps the tests it had.
+    write(repo, "tests/test_theirs.py", python(100, 130) + "LIMIT = 1\n")
     commit(repo)
     assert "new tests: 5, budget: 5 for a small change" in check(repo)
 
-    # One more, staged and not committed yet.
+    # Every kind of file and of test counts, each one alone, once it is staged.
+    for name, text in {
+        "tests/rule_test.py": "async def test_later():\n    assert await rule(1)\n",
+        "src/rule.spec.ts": script(30, 31),
+        "src/rule.browser.tsx": "it('rule 31', () => {});\n",
+        "src/rule.test.js": "  await test.each([1, 2])(`rule %i`, () => {});\n",
+    }.items():
+        write(repo, name, text)
+        git(repo, "add", "-A")
+        assert "new tests" in (said := check(repo)) and " 6 new" in said, (name, said)
+        git(repo, "rm", "-qf", name)
+
+    # One more, staged and not committed yet. What is not staged is no part of the change.
     write(repo, "src/more.test.ts", script(30, 31))
     git(repo, "add", "-A")
+    write(repo, "src/more.test.ts", script(30, 35))
+    write(repo, "src/app.py", "x = 1\n" * 500)
     over = check(repo)
+    git(repo, "checkout", "-q", "--", ".")
     assert over.startswith("warning: ") and "6 new tests, over the budget of 5 for a small change" in over
     pull = {"GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_BASE_REF": "develop"}
     assert check(repo, **pull).startswith("::warning::")
-    assert "no budget applies" in check(repo, **pull | {"GITHUB_EVENT_NAME": "merge_group"})
+    for several in ("merge_group", "push"):
+        assert "no budget applies" in check(repo, **pull | {"GITHUB_EVENT_NAME": several})
 
     release = pull | {"GITHUB_BASE_REF": "main"}
     assert "a release is not one change" in check(repo, **release)
@@ -103,14 +121,16 @@ def test_a_change_over_its_test_budget_is_warned_about_once_and_one_within_it_is
     git(repo, "add", "-A")
     assert "over the budget of 5 for a small change" in check(repo)
 
-    # A longer change has a larger budget.
-    write(repo, "src/long.py", "x = 1\n" * 100)
-    git(repo, "add", "-A")
-    assert "new tests: 6, budget: 10 for a medium change" in check(repo)
-
-    write(repo, "src/long.py", "x = 1\n" * 500)
-    git(repo, "add", "-A")
-    assert "new tests: 6, budget: 15 for a large change" in check(repo)
+    # A longer change has a larger budget: from 100 lines, and over 400. The change holds one line outside its tests.
+    for lines, said in {
+        98: "over the budget of 5 for a small change",
+        99: "new tests: 6, budget: 10 for a medium change",
+        399: "new tests: 6, budget: 10 for a medium change",
+        400: "new tests: 6, budget: 15 for a large change",
+    }.items():
+        write(repo, "src/long.py", "x = 1\n" * lines)
+        git(repo, "add", "-A")
+        assert said in check(repo), lines
 
     # A file Python cannot walk hides no other file's tests, and a start git does not know is said and stops nothing.
     write(repo, "tests/test_deep.py", "def test_deep():\n    x = " + " + ".join(["1"] * 5000) + "\n")
@@ -126,3 +146,12 @@ def test_a_change_over_its_test_budget_is_warned_about_once_and_one_within_it_is
     git(tmp_path, "clone", "-q", "--depth", "1", f"file://{repo}", "shallow")
     git(tmp_path / "shallow", "remote", "remove", "origin")
     assert "not counted, no base to compare with" in check(tmp_path / "shallow")
+
+
+def test_a_title_that_never_ends_is_read_at_once() -> None:
+    """`test("` and many backslashes without a closing quote, as a file cut short in the middle has."""
+    read = "import check_test_budget as c; print(c.script_tests('test(\"' + chr(92) * 200_000))"
+    done = subprocess.run(
+        [sys.executable, "-c", read], cwd=ROOT / "scripts", capture_output=True, timeout=5, check=False
+    )
+    assert done.returncode == 0, done.stderr

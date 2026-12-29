@@ -51,7 +51,7 @@ SCRIPT_TESTS = re.compile(r"\.(test|spec|browser)\.[mc]?[jt]sx?$")
 # A test at the start of a line; `test.describe(` and `test.beforeEach(` hold or prepare tests and are none.
 SCRIPT_TEST = re.compile(r"^[ \t]*(?:await[ \t]+)?(?:test|it)(?:\.(?:only|skip|todo|concurrent|each))*[ \t]*[(`]", re.M)
 BLOCK_COMMENT = re.compile(r"^[ \t]*/\*.*?\*/", re.M | re.S)
-TITLE = re.compile(r"""\s*(?:(['"`])((?:\\.|(?!\1).)*)\1|([^,\n]*))""", re.S)
+TITLE = re.compile(r"""\s*(?:(['"`])((?:\\.|(?!\1)[^\\])*)\1|([^,\n]*))""", re.S)
 
 # (name, body without the name)
 Test = tuple[str, str]
