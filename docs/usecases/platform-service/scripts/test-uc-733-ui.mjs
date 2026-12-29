@@ -89,8 +89,11 @@ await withUiStack(
           const bad = new URLSearchParams(query);
           bad.set('redirect_uri', 'https://evil.example/cb');
           await page.goto(`${consoleUrl}/oauth/authorize?${bad}`, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-          await page.getByText(/return address/i).first().waitFor({ timeout: 15_000 }).catch(() => undefined);
-          const body = await page.locator('body').innerText();
+          // Read in the same look that finds it: the page asks twice, and draws its loading state between the answers.
+          const body = await page
+            .waitForFunction(() => /return address/i.test(document.body.innerText) && document.body.innerText, undefined, { timeout: 15_000 })
+            .then((found) => found.jsonValue())
+            .catch(() => page.locator('body').innerText());
           check('6 a refused request shows the reason the server gave', /return address/i.test(body) && !/Bad Request/.test(body), body.slice(0, 300));
         }
         await context.close();
