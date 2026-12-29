@@ -217,11 +217,13 @@ def problems(found: list[str], listed: str, release: str) -> list[str]:
         if what not in lines
     ]
     older = set(spent(listed, release))
-    out += [f"no longer a break, delete the line: {what}" for what in lines if what not in found and what not in older]
+    newer = {what for what, against in lines.items() if _number(against) > _number(release)}
+    gone = [what for what in lines if what not in found and what not in older and what not in newer]
+    out += [f"no longer a break, delete the line: {what}" for what in gone]
     for what, against in lines.items():
-        if what not in found or _excuses(against, release):
+        if what not in newer and (what not in found or _excuses(against, release)):
             continue
-        if _number(against) > _number(release):
+        if what in newer:
             # A copy with only old tags compares with an old release: the line is right and the tags are missing.
             why = f"which is newer than the compared {release}: {what}. Fetch the release tags: `git fetch --tags`"
         else:

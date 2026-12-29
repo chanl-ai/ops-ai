@@ -175,6 +175,12 @@ def test_a_break_passes_only_with_its_line_naming_the_release_and_a_reason() -> 
     for later, says in table:
         said = api_break.problems(found, f"{found[0]} | {later} | the route had no callers", "v1.3.0")
         assert said == [f"listed against {later}, " + says.format(what=found[0])]
+    # The old release holds no sign of the newer line's break, and the line is still a good one.
+    said = api_break.problems([], f"{found[0]} | v1.4.0 | the route had no callers", "v1.3.0")
+    assert said == [
+        f"listed against v1.4.0, which is newer than the compared v1.3.0: {found[0]}. Fetch the release "
+        "tags: `git fetch --tags`"
+    ]
     for line in (found[0], f"{found[0]} | v1.3.0 |", f"{found[0]} |  | gone"):
         assert any("release and a reason" in p for p in api_break.problems(found, line, "v1.3.0")), line
 
