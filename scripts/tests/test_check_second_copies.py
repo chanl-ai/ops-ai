@@ -441,6 +441,13 @@ def test_a_list_updated_after_the_move_has_landed_needs_no_review(
     capsys: pytest.CaptureFixture[str],
 ) -> None:  # fmt: skip
     base = os.environ["OPS_STANDARDS_BASE"]
+    # The same pull request may put a new file at the old path once the list has followed.
+    git(repo, "checkout", "-qb", "both")
+    commit(repo, "apps/n.ts", "apps/b.ts")
+    put(repo, "apps/a.ts", "export * from './n'\n")
+    commit(repo, "apps/n.ts", "apps/b.ts", reason="# Why.\n")
+    assert c.main(["--commits"], repo, moved) == 0, capsys.readouterr().out
+    git(repo, "checkout", "-q", "develop")
     updated = land(repo, "apps/n.ts", "apps/b.ts")
     assert c.main(["--commits"], repo, moved) == 0, capsys.readouterr().out
     # Another pull request from the same base follows the file too and drops a row, and lands after the first.
@@ -486,6 +493,7 @@ def test_a_new_file_where_a_moved_one_stood_stops_nobody(
 # What happened before the pull request, the list it starts from, and the row it writes instead of the first one.
 ADDED = {
     "at the path a listed file left": ("+a", ("n", "b"), "a"),
+    "at that path, the file as new as the row": ("list", ("n", "b"), "a"),
     "at a path on the way": ("+m", ("n", "b"), "m"),
     "at a path a file left and came back from": ("n>a +n", ("a", "b"), "n"),
     "in the moved file, taken from the new one at its old path": ("+a", ("a", "b"), "n"),
@@ -503,9 +511,11 @@ def test_a_row_that_no_move_explains_needs_its_reason(
             move(repo, *step.split(">"))
         elif step[0] == "-":
             (repo / f"apps/{step[1:]}.ts").unlink()
-        else:
+        elif step[0] == "+":
             put(repo, f"apps/{step[1:]}.ts", f"another {step}\n")
         monkeypatch.setenv("OPS_STANDARDS_BASE", land(repo, *(f"apps/{p}.ts" for p in listed)))
+    if not (repo / f"apps/{written}.ts").exists():
+        put(repo, f"apps/{written}.ts", "another\n")
     commit(repo, f"apps/{written}.ts", "apps/b.ts")
     assert c.main(["--commits"], repo, moved) == 1
     said = capsys.readouterr().out
