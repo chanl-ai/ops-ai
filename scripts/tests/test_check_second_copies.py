@@ -410,50 +410,86 @@ def test_a_commit_that_adds_a_row_needs_a_review_and_a_moved_file_does_not(
     assert "shallow" in capsys.readouterr().out
 
 
-def test_a_list_updated_after_the_move_has_landed_needs_no_review(
-    repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:  # fmt: skip
-    def land(*places: str) -> str:
-        """One pull request, merged: the files as they are, with a list of these places."""
-        git(repo, "checkout", "-qb", "change")
-        commit(repo, *places)
-        git(repo, "checkout", "-q", "develop")
-        git(repo, "merge", "-q", "--no-ff", "-m", "merge", "change")
-        git(repo, "branch", "-qd", "change")
-        return git(repo, "rev-parse", "HEAD")
+def land(repo: Path, *places: str) -> str:
+    """One pull request, merged: the files as they are, with a list of these places."""
+    git(repo, "checkout", "-qb", "change")
+    commit(repo, *places)
+    git(repo, "checkout", "-q", "develop")
+    git(repo, "merge", "-q", "--no-ff", "-m", "merge", "change")
+    git(repo, "branch", "-qd", "change")
+    return git(repo, "rev-parse", "HEAD")
 
+
+def move(repo: Path, old: str, new: str) -> None:
+    (repo / f"apps/{old}.ts").rename(repo / f"apps/{new}.ts")
+
+
+@pytest.fixture
+def moved(repo: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """The commit the list began at. Since then `a` moved to `m` and on to `n` in two pull requests that left the list
+    as it was, and a third pull request starts here."""
     put(repo, "apps/a.ts", "one\ntwo\nthree\n")
     began = commit(repo, "apps/a.ts", "apps/b.ts")
-    # The file moves in two pull requests that leave the list as it is; a third one follows it.
     for old, new in (("a", "m"), ("m", "n")):
-        (repo / f"apps/{old}.ts").rename(repo / f"apps/{new}.ts")
-        base = land("apps/a.ts", "apps/b.ts")
-    monkeypatch.setenv("OPS_STANDARDS_BASE", base)
-    updated = land("apps/n.ts", "apps/b.ts")
-    assert c.main(["--commits"], repo, began) == 0, capsys.readouterr().out
-    # A clone that does not reach back to the moves says so.
-    shallow = tmp_path_factory.mktemp("shallow") / "clone"
-    git(repo, "clone", "-q", "--depth", "2", f"file://{repo}", str(shallow))
-    capsys.readouterr()
-    assert c.main(["--commits"], shallow, began) == 1
-    said = capsys.readouterr().out
-    assert "NOT CHECKED" in said and began[:9] in said and "--unshallow" in said, said
-    # A new file at a path the moved one has left is no move, whether the file is gone for good or came back.
+        move(repo, old, new)
+        monkeypatch.setenv("OPS_STANDARDS_BASE", land(repo, "apps/a.ts", "apps/b.ts"))
+    return began
+
+
+def test_a_list_updated_after_the_move_has_landed_needs_no_review(
+    repo: Path, moved: str, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    base = os.environ["OPS_STANDARDS_BASE"]
+    updated = land(repo, "apps/n.ts", "apps/b.ts")
+    assert c.main(["--commits"], repo, moved) == 0, capsys.readouterr().out
+    # Another pull request from the same base follows the file too and drops a row, and lands after the first.
+    git(repo, "checkout", "-qb", "second", base)
+    commit(repo, "apps/n.ts")
+    git(repo, "merge", "-q", "-X", "ours", "-m", "merge", "develop")
     monkeypatch.setenv("OPS_STANDARDS_BASE", updated)
-    for left in ("a", "m"):
-        put(repo, f"apps/{left}.ts", f"another {left}\n")
-        commit(repo, f"apps/{left}.ts", "apps/b.ts")
-        assert c.main(["--commits"], repo, began) == 1
-        assert f"apps/{left}.ts read has no reason" in capsys.readouterr().out
-        git(repo, "reset", "-q", "--hard", updated)
-    (repo / "apps/n.ts").rename(repo / "apps/a.ts")
-    monkeypatch.setenv("OPS_STANDARDS_BASE", land("apps/a.ts", "apps/b.ts"))
-    assert c.main(["--commits"], repo, began) == 0, capsys.readouterr().out
-    put(repo, "apps/m.ts", "another\n")
-    commit(repo, "apps/m.ts", "apps/b.ts")
-    assert c.main(["--commits"], repo, began) == 1
-    assert "apps/m.ts read has no reason" in capsys.readouterr().out
+    assert c.main(["--commits"], repo, moved) == 0, capsys.readouterr().out
+    monkeypatch.setenv("OPS_STANDARDS_BASE", base)
+    git(repo, "checkout", "-q", "develop")
+    # A clone that holds only a part of the history says so, however much of it is cut.
+    for depth in range(1, 9):
+        shallow = tmp_path_factory.mktemp("shallow") / "clone"
+        git(repo, "clone", "-q", "--depth", str(depth), "--single-branch", f"file://{repo}", str(shallow))
+        whole = git(shallow, "rev-parse", "--is-shallow-repository") == "false"
+        capsys.readouterr()
+        code = c.main(["--commits"], shallow, moved)
+        said = capsys.readouterr().out
+        assert code == 0 or ("NOT CHECKED" in said and "--unshallow" in said), (depth, said)
+        assert not (whole and code), (depth, said)
+
+
+# What happened before the pull request, the list it starts from, and the row it writes instead of the first one.
+ADDED = {
+    "at the path a listed file left": ("+a", ("n", "b"), "a"),
+    "at a path on the way": ("+m", ("n", "b"), "m"),
+    "at a path a file left and came back from": ("n>a +n", ("a", "b"), "n"),
+    "in the moved file, taken from the new one at its old path": ("+a", ("a", "b"), "n"),
+    "at the path of a moved file that was deleted": ("-n +n", ("a", "b"), "n"),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("where", ADDED)
+def test_a_row_that_no_move_explains_needs_its_reason(
+    repo: Path, moved: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    happened, listed, written = ADDED[where]
+    for step in happened.split():
+        if ">" in step:
+            move(repo, *step.split(">"))
+        elif step[0] == "-":
+            (repo / f"apps/{step[1:]}.ts").unlink()
+        else:
+            put(repo, f"apps/{step[1:]}.ts", f"another {step}\n")
+        monkeypatch.setenv("OPS_STANDARDS_BASE", land(repo, *(f"apps/{p}.ts" for p in listed)))
+    commit(repo, f"apps/{written}.ts", "apps/b.ts")
+    assert c.main(["--commits"], repo, moved) == 1
+    said = capsys.readouterr().out
+    assert f"apps/{written}.ts read has no reason" in said and "awaiting maintainer review" in said, said
 
 
 def test_a_run_that_compared_nothing_fails_and_says_why(

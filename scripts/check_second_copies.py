@@ -425,7 +425,7 @@ def check(root: Path, *, update: bool = False, seed: bool = False) -> int:
     return 0
 
 
-Row = Callable[[str], str]  # a row as it is counted: a moved file's under the path the start of the reading has
+Row = Callable[[str], str]  # a row of the list as the row it is counted as
 
 
 def without_reason(before: str, after: str, row: Row) -> list[str]:
@@ -456,17 +456,10 @@ def commits(root: Path, began: str) -> int:
         return None if done.returncode else done.stdout
 
     def lacks(sha: str) -> CannotCheckError:
-        return CannotCheckError(f"this clone{shallow} lacks the commit {sha[:9]}; run `git fetch --unshallow` first")
+        more = "run `git fetch --unshallow` first" if shallow else "its history was rewritten; clone it again"
+        return CannotCheckError(f"this clone lacks the commit {sha[:9]} or a part of what follows it; {more}")
 
-    def log(since: str, until: str, *args: str) -> list[str]:
-        """The lines of a log, oldest commit first; one that cannot be read is no empty one."""
-        # Raw paths: git writes one with a letter outside ASCII in quotes otherwise.
-        read = ("-c", "core.quotePath=false", "log", "--reverse", "--topo-order", "--format=", "--name-status")
-        if (said := git(*read, f"{since}..{until}", *args)) is None:
-            raise CannotCheckError(f"git cannot read the commits {since[:9]}..{until[:9]}, so nothing was compared")
-        return [line for line in said.splitlines() if line]
-
-    shallow = " is shallow and" if (git("rev-parse", "--is-shallow-repository") or "").strip() == "true" else ""
+    shallow = (git("rev-parse", "--is-shallow-repository") or "").strip() == "true"
     start = baseline_history.history_start(began)
     if git("cat-file", "-e", f"{start}^{{commit}}") is None:
         if shallow or (git("rev-list", "--count", "HEAD") or "").strip() != "1":
@@ -474,30 +467,38 @@ def commits(root: Path, began: str) -> int:
         # verify-head's export of one commit: there is no history to read anywhere in it.
         print(f"check_second_copies: rows added to {LIST} NOT CHECKED: this checkout holds one commit and no history")
         return 0
-    if not (base := (git("merge-base", start, "HEAD") or "").strip()):
+    base = (git("merge-base", start, "HEAD") or "").strip()
+    named = git("ls-tree", "--name-only", base, LIST) if base else None
+    before = git("show", f"{base}:{LIST}") if named else None
+    if named is None or (named and before is None):
         raise lacks(start)
-    before = git("show", f"{base}:{LIST}")
     held = baseline_history.rows(before or "")
-    # The paths a file has had, by its path now, the newest first.
-    paths: dict[str, list[str]] = {}
+    # Every path one file has had, the newest first, under each of those paths. A move can land with the note alone,
+    # before the start, so this reads from the list's beginning.
+    had: dict[str, list[str]] = {}
     if git("rev-list", "-1", f"{base}..HEAD", "--", LIST) != "":  # a commit changed the list, or git cannot say
-        renames = ("-M", "--diff-filter=R")
-        # A move can land with the note alone, before the start, and the list follow it only now. Another file may
-        # stand at the path it left by now, so that path is not the moved file's any more.
-        if before is not None:
-            if git("merge-base", "--is-ancestor", began, base) is None:
-                raise lacks(began)
-            for line in log(began, base, *renames):
-                _, old, new = line.split("\t")
-                paths[new] = [new, *paths.pop(old, [old])]
-        for line in log(base, "HEAD", *renames):
-            _, old, new = line.split("\t")
-            paths[new] = [new, *paths.get(old, [old])]
+        # A history that is cut has a commit without a parent in it, and what lies before that one is not seen.
+        if git("rev-list", "--max-parents=0", f"{began}..HEAD") != "":
+            raise lacks(began)
+        # Raw paths: git writes one with a letter outside ASCII in quotes otherwise.
+        read = ("-c", "core.quotePath=false", "log", "--reverse", "--topo-order", "--format=", "--name-status", "-M")
+        if (log := git(*read, "--diff-filter=AR", f"{began}..HEAD")) is None:
+            raise lacks(began)
+        for line in filter(None, log.splitlines()):
+            _, *old, new = line.split("\t")
+            paths = had.setdefault(old[0], old) if old else []
+            # Another file stands at the new path from here on.
+            if new in (others := had.pop(new, [])):
+                others.remove(new)
+            if old:
+                paths.insert(0, new)
+                had[new] = paths
 
     def row(line: str) -> str:
+        """A row as it is counted: a moved file's under the path the list has at the start."""
         path, _, name = line.partition(" ")
-        had = [f"{p} {name}" for p in paths.get(path, [path])]
-        return next((r for r in had if r in held), had[-1])
+        paths = had.get(path, [path])
+        return next((r for p in (path, *paths) if (r := f"{p} {name}") in held), f"{paths[0]} {name}")
 
     def rows(text: str) -> Counter[str]:
         return Counter(row(line) for line in baseline_history.rows(text).elements())
