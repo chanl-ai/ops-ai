@@ -83,6 +83,14 @@ export interface UploadItem {
   error?: string;
   /** False when retrying cannot help (wrong type, too large). */
   retryable?: boolean;
+  /** Set for a file of a folder, the same each time the folder is chosen, so a second choice adds nothing twice. */
+  origin?: string;
+}
+
+/** Why a purpose does not take a file: `kind` to count by, `error` to say beside the file. */
+export interface UploadRefusal {
+  kind: 'type' | 'size' | 'empty';
+  error: string;
 }
 
 const ext = (name: string) => name.split('.').pop()?.toLowerCase() ?? '';
@@ -150,28 +158,36 @@ export function useFileUpload({ purpose, team, retentionClass, multiple, upload 
         void expirePickLists(qc);
       } catch (e) {
         const status = (e as { status?: number }).status ?? 0;
-        patch(key, { phase: 'error', error: (e as Error).message, retryable: ![400, 413, 415].includes(status) });
+        // A browser words a lost connection as a TypeError.
+        patch(key, { phase: 'error', error: e instanceof TypeError ? 'The connection was lost' : (e as Error).message, retryable: ![400, 413, 415].includes(status) });
       }
     },
     [patch, purpose, team, retentionClass, qc],
   );
 
+  const refusal = React.useCallback(
+    (file: File): UploadRefusal | undefined => {
+      const type = ext(file.name);
+      if (limit && !limit.allowedTypes.includes(type)) return { kind: 'type', error: `${type.toUpperCase() || 'This type'} is not accepted here. Accepted: ${limit.allowedTypes.map((t) => t.toUpperCase()).join(', ')}.` };
+      if (limit && file.size > limit.maxSizeMb * 1024 * 1024) return { kind: 'size', error: `Over the ${limit.maxSizeMb} MB limit` };
+      return file.size === 0 ? { kind: 'empty', error: 'The file is empty' } : undefined;
+    },
+    [limit],
+  );
+
   const add = React.useCallback(
-    (picked: File[]) => {
+    (picked: File[], originOf?: (file: File) => string | undefined) => {
       const next: UploadItem[] = [];
       for (const file of multiple ? picked : picked.slice(0, 1)) {
         const key = `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 6)}`;
-        const typeOk = !limit || limit.allowedTypes.includes(ext(file.name));
-        const sizeOk = !limit || file.size <= limit.maxSizeMb * 1024 * 1024;
-        const accepted = limit?.allowedTypes.map((t) => t.toUpperCase()).join(', ');
-        const error = !typeOk ? `${ext(file.name).toUpperCase() || 'This type'} is not accepted here. Accepted: ${accepted}.` : !sizeOk ? `Over the ${limit!.maxSizeMb} MB limit` : file.size === 0 ? 'The file is empty' : undefined;
-        next.push({ key, name: file.name, size: file.size, phase: error ? 'error' : 'hashing', progress: 0, error, retryable: !error });
+        const error = refusal(file)?.error;
+        next.push({ key, name: file.name, size: file.size, phase: error ? 'error' : 'hashing', progress: 0, error, retryable: !error, origin: originOf?.(file) });
         if (!error) sources.current.set(key, file);
       }
       setItems((xs) => (multiple ? [...xs, ...next] : next));
       for (const it of next) if (it.phase !== 'error') void run(it.key, sources.current.get(it.key)!);
     },
-    [limit, multiple, run],
+    [refusal, multiple, run],
   );
 
   const remove = React.useCallback((key: string) => {
@@ -190,7 +206,7 @@ export function useFileUpload({ purpose, team, retentionClass, multiple, upload 
     setItems([]);
   }, []);
 
-  return { items, add, remove, retry, reset, limit, limitsLoading: limits.isPending, scanning: limits.data?.scanning ?? true };
+  return { items, add, refusal, remove, retry, reset, limit, limitsLoading: limits.isPending, scanning: limits.data?.scanning ?? true };
 }
 
 // ── Watched folders ─────────────────────────────────────────────────────────

@@ -89,7 +89,7 @@ await withUiStack(async (consoleUrl) => {
     const uploads = [];
     page.on('response', (r) => r.url().includes('/v1/files/uploads') && uploads.push(`${r.request().method()} ${r.status()}`));
     await page.getByTestId('chat-attach').click();
-    await page.getByRole('dialog').locator('input[type="file"]').setInputFiles(PDF);
+    await page.getByRole('dialog').locator('input[type="file"]').first().setInputFiles(PDF);
     await page.getByRole('dialog').locator('[data-phase="ready"]').first().waitFor({ timeout: 60_000 });
     await page.getByTestId('add-documents-submit').click();
     const ready = await page.getByTestId('chat-attached-file').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);

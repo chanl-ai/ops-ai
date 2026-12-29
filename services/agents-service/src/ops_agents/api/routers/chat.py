@@ -89,7 +89,7 @@ from .. import chat_frames, chat_turns, hitl_facade
 from ..agent_calls import agent_team
 from ..agent_registry import definition_of, live_agent, pinned_definition, refuse_new_turns, registry
 from ..auth import Principal, caller_of, principal, require_asker, require_chat_change, require_chat_use
-from ..chat_attachments import ChatAttachmentReader
+from ..chat_attachments import ChatAttachmentReader, require_room
 from ..chat_budget import ensure_budget, run_answer, start_answer
 from ..chat_frames import as_read
 from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry
@@ -463,6 +463,7 @@ async def thread_agent(rt: Runtime, me: Principal, meta: Json) -> AgentDefinitio
 @router.post("/threads")
 async def create_thread(rt: Rt, me: Me, body: ChatThreadInput) -> JSONResponse:
     """Off the request transaction: it asks kb-service which bases the thread may search."""
+    require_room(body.attachments, rt.settings.chat_files_per_message)
     if body.test:
         if body.agent_id is None:
             raise Unprocessable("A test names the agent it tests.")
@@ -783,6 +784,7 @@ async def chat_turn(
     row = await _thread_row(rt, me, thread_id)
     if not body.content.strip() and not body.regenerate:
         raise ValidationFailed("Type a message first.")
+    require_room(body.attachments, rt.settings.chat_files_per_message)
     if caller == "trusted":
         turn = parse(body.overrides, "turn")
         require_choosing_kbs(me, turn.knowledge_base_ids if turn else None)

@@ -55,6 +55,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["agentId"],
         "stream": False,
     },
+    "agents_chat_limits": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/chat-targets/limits",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "agents_chat_options": {
         "body": None,
         "headers": [],
@@ -3139,6 +3148,10 @@ class Operations:
         "Chat Connectors"
         return self._t.call(SERVICE, OPERATIONS["agents_chat_connectors"], {}, {"agentId": agent_id}, {}, None)  # type: ignore[no-any-return]
 
+    def agents_chat_limits(self) -> ChatLimits:
+        "Chat Limits"
+        return self._t.call(SERVICE, OPERATIONS["agents_chat_limits"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
     def agents_chat_options(
         self,
         *,
@@ -5147,6 +5160,10 @@ class AsyncOperations:
     async def agents_chat_connectors(self, *, agent_id: str | None = None) -> ChatConnectors:
         "Chat Connectors"
         return await self._t.call(SERVICE, OPERATIONS["agents_chat_connectors"], {}, {"agentId": agent_id}, {}, None)  # type: ignore[no-any-return]
+
+    async def agents_chat_limits(self) -> ChatLimits:
+        "Chat Limits"
+        return await self._t.call(SERVICE, OPERATIONS["agents_chat_limits"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def agents_chat_options(
         self,

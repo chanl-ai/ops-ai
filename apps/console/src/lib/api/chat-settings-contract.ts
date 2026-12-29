@@ -5,6 +5,8 @@ import type { ChatConnectors, ChatOverridesPatch, ThreadSettings } from '@/lib/t
  * naming the field (`ApiError.details.field`). A message's files are uploaded through Files (`chat_attachment`).
  */
 export interface ChatSettingsApi {
+  /** How many files the console offers for one message: the number the server is set to, or 50. */
+  messageLimits(): Promise<{ filesPerMessage: number }>;
   get(threadId: string): Promise<ThreadSettings>;
   /** Merges into the thread's overrides (null clears a field, a missing one is kept); every later message starts from them. */
   save(threadId: string, patch: ChatOverridesPatch): Promise<ThreadSettings>;

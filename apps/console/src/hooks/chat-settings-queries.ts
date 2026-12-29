@@ -21,6 +21,9 @@ export function useSaveThreadSettings(threadId: string) {
   });
 }
 
+/** How many files the console offers for one message; unknown until it is read, and then the server alone decides. */
+export const useMessageLimits = (enabled = true) => useTeamQuery({ queryKey: ['chat', 'message-limits'], queryFn: () => api.chat.settings.messageLimits(), enabled });
+
 const connectorsKey = (threadId: string) => ['chat', 'connectors', threadId] as const;
 
 /** The connectors this chat may use, for the composer's picker; asked again when it opens, since sign-ins change. */

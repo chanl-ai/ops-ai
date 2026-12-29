@@ -50,7 +50,8 @@ export function PageDropTarget({ onFiles, label, disabled, className, children, 
         e.preventDefault();
         depth.current = 0;
         setOver(false);
-        void filesFromDrop(e.dataTransfer).then((files) => files.length && onFiles(files));
+        // An empty folder is handed on too, so the control that takes the files can say so.
+        void filesFromDrop(e.dataTransfer).then(onFiles);
       }}
     >
       {children}

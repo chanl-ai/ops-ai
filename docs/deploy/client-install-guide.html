@@ -1110,6 +1110,15 @@ clears the reused reads, so the next lookup reads the app afresh.</li>
 characters for that turn. This works for scanned pages, partly scanned pages, images of text and filled-in forms,
 including the typed values in a form&#39;s fields. Scans are read by OCR, so a long scan can take a moment before the
 assistant answers. If a file is longer than the limit, or could not be read, the reply tells you so in plain words.</p>
+<p>To attach a whole folder, press <strong>Attach</strong> in the chat box and then <strong>Choose a folder</strong>, or drop the folder on the
+dashed box above that button. Every file the chat takes goes in, those in subfolders too. One line says how many files
+were left out and why, and it opens to their names. Choosing the same folder again adds nothing twice. If the
+connection drops during the upload, <strong>Retry</strong> sends the files that did not arrive.</p>
+<p><strong>Attach</strong> takes up to 50 files for one message unless your administrator set another number. Files already attached
+count. From a bigger folder the first files by name are added and the others are named, so you can choose those files for your next
+message. The limit of 24,000 characters is for all files of the turn together: with many or long files, the assistant
+receives the text of the first ones and only the names of the rest, and the reply names the files it could not read in
+full.</p>
 <p>You can attach a file you uploaded or one a teammate shared in the team&#39;s files. You cannot attach a file that
 belongs to a knowledge base unless your role holds <strong>knowledge.view</strong>, the permission a knowledge search needs. The
 chat refuses a knowledge file you name on a new message. If one was attached earlier in the thread, the agent is told it

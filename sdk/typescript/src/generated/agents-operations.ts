@@ -72,6 +72,15 @@ export const agentsOperations = {
     ],
     "stream": false
   },
+  "agents_chat_limits": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/chat-targets/limits",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "agents_chat_options": {
     "body": null,
     "headers": [],

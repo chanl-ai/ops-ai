@@ -551,6 +551,10 @@ class ChatConnectors(TypedDict, closed=True):
     threadId: str
 
 
+class ChatLimits(TypedDict, closed=True):
+    filesPerMessage: int
+
+
 FollowUp: TypeAlias = str
 
 
@@ -895,6 +899,11 @@ class EnvelopeChangeWaits(TypedDict, closed=True):
 
 class EnvelopeChatConnectors(TypedDict, closed=True):
     data: ChatConnectors
+    success: Literal[True]
+
+
+class EnvelopeChatLimits(TypedDict, closed=True):
+    data: ChatLimits
     success: Literal[True]
 
 
