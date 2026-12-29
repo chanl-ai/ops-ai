@@ -129,27 +129,30 @@ def model_settings() -> ModelConnectionSettings:
         raise SystemExit(f"demo-model: {name} cannot be used as it is set; see .env.example") from None
 
 
+# Scheme, sign-in, host and port; an @ anywhere else, or a character no host name has, matches nothing.
+ADDRESS = re.compile(
+    r"(?P<scheme>https?)://(?:[^/?#@\s]*@)?"
+    r"(?P<host>[a-z0-9-]+(?:\.[a-z0-9-]+)*\.?|\[(?P<six>[0-9a-f:.]+)\])(?::(?P<port>[0-9]{1,5}))?(?:[/?#][^@]*)?",
+    re.IGNORECASE | re.ASCII,
+)
+
+
 def address(url: str | None) -> str:
     """The server of an address as it may be printed: its scheme, host and port. A path or a query can hold a token, and
     an address that cannot be read, or that has an @ out of place, can hold a password anywhere, so it is not said."""
     if not url:
         return "an address this account is not shown"
+    # Read by this pattern alone: the interpreter's own reading of an odd address differs between versions.
+    parts = ADDRESS.fullmatch(url)
     try:
-        parts = urlsplit(url)
-        host, port = parts.hostname or "", parts.port
-        if "%" in host:
-            raise ValueError
-        if "[" in parts.netloc:
-            ipaddress.ip_address(host)
-            host = f"[{host}]"
-        elif not re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.?", host):
-            raise ValueError
-        if parts.scheme not in ("http", "https") or "@" in parts.path + parts.query + parts.fragment:
-            raise ValueError
+        if parts and parts["six"]:
+            ipaddress.IPv6Address(parts["six"])
     except ValueError:
-        # The message of a split that fails can quote a piece of the address.
+        parts = None
+    if not parts or int(parts["port"] or 0) > 65535:
         return "an address that cannot be shown"
-    return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
+    port = f":{parts['port']}" if parts["port"] else ""
+    return f"{parts['scheme']}://{parts['host']}{port}".lower()
 
 
 def local(connection: dict[str, Any]) -> bool:
@@ -603,7 +606,13 @@ def kind_of(connection: dict[str, Any]) -> str:
 
 
 def same_server(held: str | None, wanted: str | None) -> bool:
-    return (held or "").rstrip("/") == (wanted or "").rstrip("/")
+    """True for one address in two spellings: a slash at its end, or letter case in its scheme and host."""
+
+    def spelled(url: str) -> str:
+        parts = re.fullmatch(r"([^:/?#]*://)([^/?#]*@)?([^/?#]*)(.*)", url.rstrip("/"), re.DOTALL)
+        return parts[1].lower() + (parts[2] or "") + parts[3].lower() + parts[4] if parts else url
+
+    return spelled(held or "") == spelled(wanted or "")
 
 
 def differs(held: dict[str, Any], target: dict[str, Any]) -> bool:

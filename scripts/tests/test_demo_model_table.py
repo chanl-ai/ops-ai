@@ -228,6 +228,23 @@ ROWS = {
         "may be paid",
     ),
     "none-none-repointed-sample-fake": (NONE, "fake", on_a_repointed_sample_fake, FAKE, "default", "->"),
+    # One address in two spellings of its host; a path in other letters is another address.
+    "set-none-host-in-capitals": (
+        {"OPENAI_API_BASE": GATEWAY.replace("gateway", "Gateway")},
+        "fake",
+        on_local(GATEWAY),
+        GATEWAY,
+        NAMED,
+        "left on",
+    ),
+    "set-none-path-in-capitals": (
+        TO_GATEWAY,
+        "fake",
+        on_local(GATEWAY.replace("/v1", "/V1")),
+        GATEWAY,
+        NAMED,
+        "moved from",
+    ),
 }
 
 

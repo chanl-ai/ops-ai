@@ -39,7 +39,8 @@ SERVERS: dict[str, dict[str, str]] = {
 # Two servers whose addresses cannot be printed, so both print as the same words.
 UNPRINTED = ["https://one.example.test/v1/t@a", "https://two.example.test/v1/t@a"]
 QUERIED = ["https://gateway.example.test/v1?tenant=1", "https://gateway.example.test/v1?tenant=2"]
-SERVERS |= {url: {"OPENAI_API_BASE": url, "OPENAI_API_TYPE": "openai"} for url in UNPRINTED + QUERIED}
+PORTS = ["https://one.example.test/v1/t@a", "https://one.example.test:8443/v1/t@a"]
+SERVERS |= {url: {"OPENAI_API_BASE": url, "OPENAI_API_TYPE": "openai"} for url in UNPRINTED + QUERIED + PORTS}
 # The server the settings name (None: none) and the key this run has. A third value marks a start that names no model,
 # as one with no server is.
 Start = tuple[str | None, str | None] | tuple[str, str | None, bool]
@@ -99,6 +100,7 @@ TURNS: dict[str, tuple[bool, list[Start]]] = {
     "persons-on-a-start-with-no-model": (True, [(GATEWAY, "word-for-gateway", True)]),
     "moved-by-a-start-with-no-model": (False, [AT_OPENAI, (GATEWAY, "word-for-gateway", True)]),
     "addresses-that-differ-in-the-query": (False, [(QUERIED[0], "word-for-one"), (QUERIED[1], None)]),
+    "two-ports-of-one-host": (False, [(PORTS[0], "word-for-one"), (PORTS[1], None)]),
     "unprinted-addresses": (False, [(UNPRINTED[0], "word-for-one"), (UNPRINTED[1], None)]),
 }
 
@@ -211,6 +213,13 @@ TABLE: dict[str, Row] = {
         {"openai": PERSONS},
         sends={"openai-local": PERSONS},
     ),
+    "the-host-in-other-letters": Row(
+        "plain",
+        {**PAID, "OPENAI_API_BASE": GATEWAY.replace("gateway", "Gateway"), "OPENAI_API_KEY": "word-gw"},
+        [("openai-local", GATEWAY, own(GATEWAY))],
+        GW_SAVED,
+        sends={"openai-local": "word-gw"},
+    ),
     "a-key-beside-an-address-alone": Row(
         "plain",
         {**TO_GATEWAY, "OPENAI_API_KEY": "word-for-openai"},
@@ -277,6 +286,23 @@ TABLE: dict[str, Row] = {
         {"openai": PERSONS},
         sends={"openai-local": PERSONS},
         says=f"this run has no key for {shown(GATEWAY)}, so it is not moved",
+    ),
+    "a-server-that-may-take-no-key": Row(
+        "up", TO_GATEWAY, [("openai-local", FAKE_AT, None)], sends={"openai-local": None}
+    ),
+    "azure-without-its-address": Row(
+        "plain",
+        {"OPENAI_API_TYPE": "azure"},
+        persons_key(),
+        {"openai": PERSONS},
+        stops=("demo-model: OPENAI_API_BASE ",),
+    ),
+    "azure-without-its-version": Row(
+        "plain",
+        {"OPENAI_API_TYPE": "azure", "OPENAI_API_BASE": AZURE},
+        persons_key(),
+        {"openai": PERSONS},
+        stops=("demo-model: OPENAI_API_VERSION ",),
     ),
     "a-name-with-no-key": Row(
         "hand",
