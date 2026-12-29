@@ -61,8 +61,8 @@ Service: `tools-service` with platform-service. Layers: api, sdk, cli, ui. Guide
 
 | Layer | Script | State |
 |---|---|---|
-| api | `tools-service/scripts/test-uc-588-api.py` | draft; steps 30-31 pass on today's routes |
-| sdk | `tools-service/scripts/test-uc-588-sdk.py` | target: waits on K1 |
+| api | `tools-service/scripts/test-uc-588-api.py` | passing |
+| sdk | `tools-service/scripts/test-uc-588-sdk.py` | passing |
 | cli | `tools-service/scripts/test-uc-588-cli.py` | draft; step 35 target: waits on L2 |
 | ui | `tools-service/scripts/test-uc-588-ui.mjs` | passing, `make usecase-test UC=uc-588 LAYER=ui` (2026-11-03) |
 

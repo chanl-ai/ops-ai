@@ -41,7 +41,7 @@ agents-service makes them, with platform-service's acting-for token when a perso
 | Layer | Script | State |
 |---|---|---|
 | api | `tools-service/scripts/test-uc-616-api.py` | passing on today's routes (D1 and S6 landed) |
-| sdk | `tools-service/scripts/test-uc-616-sdk.py` | target: waits on K1 |
+| sdk | `tools-service/scripts/test-uc-616-sdk.py` | passing |
 | ui | not written | console builder, U1 and U6 |
 
 ## Non-vacuous check
