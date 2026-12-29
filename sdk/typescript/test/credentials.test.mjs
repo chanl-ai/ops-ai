@@ -126,7 +126,9 @@ for (const [name, profile] of [
       for (const options of [{}, { baseUrl: 'https://ops.example.com' }]) {
         assert.throws(
           () => OpsAI.fromLogin('dev', options),
-          (e) => /^Profile dev is anonymous, which only a local dev stack/.test(e.message) && !e.message.includes('example.com'),
+          (e) =>
+            e.message ===
+            'Profile dev is anonymous, which only a local dev stack accepts, and one of its addresses is not local: run `opsai login` for a deployed install.',
         );
       }
     } finally {
