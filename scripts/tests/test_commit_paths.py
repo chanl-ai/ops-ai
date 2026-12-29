@@ -4,6 +4,7 @@ lands with someone else's staged work. Each case runs the tree's script in a thr
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import time
@@ -139,3 +140,81 @@ def test_a_lock_left_by_a_dead_process_is_taken_over(tmp_path: Path) -> None:
     assert done.returncode == 0 and "took over" in done.stderr, done.stderr
     assert time.monotonic() - start < 20
     assert not lock.exists()
+
+
+def test_many_waiters_on_a_dead_owners_lock_never_hold_it_together(tmp_path: Path) -> None:
+    """A waiter that had read the dead owner's pid removed the lock another one had taken over meanwhile."""
+    repo = lock_repo(tmp_path)
+    # Each look at the pid is followed by a wait, so that others act between the look and what follows from it.
+    (tmp_path / "cat").write_text('#!/bin/sh\n/bin/cat "$@"; code=$?\nsleep "0.0$(($$ % 5))"\nexit $code\n')
+    (tmp_path / "cat").chmod(0o755)
+    waiter = """
+    . scripts/commit-lock.sh
+    commit_lock_acquire waiter 2>/dev/null || exit 1
+    (set -C; : >held) 2>/dev/null || { echo "two hold the lock"; exit 1; }
+    sleep 0.02; rm held; commit_lock_release
+    """
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "COMMIT_LOCK_POLL": "0"}
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    lock = repo / ".git" / "commit.lock"
+    for _ in range(12):
+        lock.mkdir()
+        (lock / "pid").write_text(str(dead.pid), encoding="utf-8")
+        waiters = [
+            subprocess.Popen(["bash", "-c", waiter], cwd=repo, env=env, stdout=subprocess.PIPE) for _ in range(6)
+        ]
+        try:
+            said = [w.communicate(timeout=30)[0].decode() for w in waiters]
+        finally:
+            for w in waiters:
+                w.kill()
+        assert [w.returncode for w in waiters] == [0] * 6, said
+        assert not list((repo / ".git").glob("commit.lock*"))
+
+    def shell(script: str) -> int:
+        command = ["bash", "-c", f". scripts/commit-lock.sh; {script}"]
+        return subprocess.run(command, cwd=repo, capture_output=True, timeout=30, check=False).returncode
+
+    # The owner ends right after the first look, and the lock is another's at the second one.
+    lock.mkdir()
+    (lock / "pid").write_text(str(dead.pid), encoding="utf-8")
+    assert shell(f"commit_lock_left {lock}") == 0
+    assert shell(f'cat() {{ command cat "$@"; echo $$ >"$1"; }}; commit_lock_left {lock}') == 1
+    # A folder with no pid is an owner about to write it, until it is over a minute old.
+    (lock / "pid").unlink()
+    assert shell(f"commit_lock_left {lock}") == 1
+    # Left by killed ones: a folder with no pid, and beside it the guard of a waiter that was clearing it.
+    guard = repo / ".git" / "commit.lock.takeover"
+    guard.touch()
+    for left in (lock, guard):
+        os.utime(left, (time.time() - 180,) * 2)
+    take = "COMMIT_LOCK_TIMEOUT={} commit_lock_acquire waiter && commit_lock_release"
+    assert shell(take.format(5)) == 0
+    assert not list((repo / ".git").glob("commit.lock*"))
+    # The guard of a waiter that is only paused stays, however old; one of a dead waiter goes at once.
+    for owner, code in ((os.getpid(), 1), (dead.pid, 0)):
+        lock.mkdir(exist_ok=True)
+        (lock / "pid").write_text(str(dead.pid), encoding="utf-8")
+        guard.write_text(str(owner), encoding="utf-8")
+        if code:
+            os.utime(guard, (time.time() - 180,) * 2)
+        assert (shell(take.format(3)), guard.exists()) == (code, bool(code))
+
+
+def test_a_dead_owners_folder_that_holds_more_than_its_pid_stops_the_commit_at_once(tmp_path: Path) -> None:
+    repo = lock_repo(tmp_path)
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    lock = repo / ".git" / "commit.lock"
+    lock.mkdir()
+    (lock / "pid").write_text(str(dead.pid), encoding="utf-8")
+    (lock / "notes.txt").write_text("a person's", encoding="utf-8")
+    (repo / "a").write_text("a", encoding="utf-8")
+    (repo / "a.msg").write_text("docs: add a\n", encoding="utf-8")
+    argv = ["bash", "scripts/commit-paths.sh", "a.msg", "a"]
+    env = {**os.environ, "COMMIT_LOCK_TIMEOUT": "20"}
+    done = subprocess.run(argv, cwd=repo, env=env, capture_output=True, text=True, check=False)
+    assert done.returncode == 1 and "gave up" not in done.stderr, done.stderr
+    assert str(lock) in done.stderr and "notes.txt" in done.stderr and "delete the folder" in done.stderr, done.stderr
+    assert sorted(p.name for p in lock.iterdir()) == ["notes.txt", "pid"]
