@@ -1,8 +1,8 @@
 """The fair claim on engine_work and the paged run reconciler, by failure mode: one team at its cap holds back another;
 a run waiting for a person takes one of its team's slots; one team fills a worker while another waits, or a team alone
 cannot fill it; single runs that keep arriving hold a batch still; two workers take one row, or a team passes its cap
-when they claim at once (on SQL Server too); behind 5,000 rows of a team at its cap, a claimer that lost the cap check
-takes no work though another team's row waits; the reconciler sends a statement past SQL Server's 2,100 parameters; a
+when they claim at once (on SQL Server too); behind 5,000 rows of a team at its cap, a worker never reaches another
+team's row, however often it polls; the reconciler sends a statement past SQL Server's 2,100 parameters; a
 step begins while a cancel holds its run's row (SQL Server rendered no lock hint, so the second session neither waited
 nor skipped)."""
 
@@ -244,7 +244,7 @@ async def test_behind_five_thousand_rows_of_a_full_team_two_claimers_still_reach
         for start in range(0, many, 150):
             await c.execute(engine_work.insert(), team_a[start : start + 150])
         await c.execute(engine_work.insert(), [row("team_b")])
-    # Both read team_a under its cap at once; the second waits on the cap's lock, finds it full, and must go on.
+    # Both read team_a under its cap at once; the one that finds it full reaches team_b, in that claim or a later one.
     got = await asyncio.gather(*(ask(queue(engine, build, cap=1, owner=f"w{i}")) for i in range(2)))
     async with in_tenant(engine, tenant) as c:
         teams = dict(
