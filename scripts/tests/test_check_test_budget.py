@@ -72,9 +72,11 @@ def test_a_change_over_its_test_budget_is_warned_about_once_and_one_within_it_is
     # Three in Python, one of them with many inputs, and two in TypeScript, one in a loop: five, the budget. What only
     # reads like a test is none.
     inputs = "@pytest.mark.parametrize('n', range(50))\ndef test_inputs(n):\n    assert rule(n)\n"
-    # The class counts for its base, as its name does not begin with Test; its helper is no test.
+    # A class counts for its name or for its base; its helper is no test.
     held = "class Rules(unittest.TestCase):\n    def test_in_a_class(self): ...\n    def helper(self): ...\n"
-    write(repo, "tests/test_new.py", python(20, 21) + inputs + held)
+    named = "class TestRule:\n    def test_in_another(self): ...\n"
+    write(repo, "tests/test_new.py", inputs + held + named)
+    write(repo, "sdk/python/src/ops_ai/_generated/test_made.py", python(40, 60))
     comments = "// test('no')\n/*\ntest('nor this', no);\n*/\n"
     write(repo, "src/new.test.ts", script(20, 21) + "for (const n of all)\n  test(`rule ${n}`, () => {});\n" + comments)
     write(repo, "src/app.py", "def test_connection(): ...\n")
@@ -97,6 +99,7 @@ def test_a_change_over_its_test_budget_is_warned_about_once_and_one_within_it_is
     write(repo, "uv.lock", "x = 1\n" * 500)
     write(repo, "sdk/python/src/ops_ai/_generated/agents.py", "x = 1\n" * 500)
     write(repo, "tests/test_notes.py", "# a note\n" * 500)
+    write(repo, "src/notes.test.ts", "// a note\n" * 500)
     git(repo, "add", "-A")
     assert "over the budget of 5 for a small change" in check(repo)
 
@@ -115,6 +118,7 @@ def test_a_change_over_its_test_budget_is_warned_about_once_and_one_within_it_is
     assert "new tests: 6" in check(repo)
     assert "cannot be read" in check(repo, base="0" * 39 + "1")
     assert "cannot be read" in check(tmp_path / "nowhere")
+    assert "cannot be read" in check(repo, PATH="/nowhere"), "a machine without bash"
     git(repo, "rm", "-qf", "tests/test_deep.py")
 
     # A shallow copy without develop cannot tell which tests are new, and says so.
