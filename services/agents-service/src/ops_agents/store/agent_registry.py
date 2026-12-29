@@ -32,7 +32,7 @@ from ops_store.team_scope import any_team, team_visible
 
 from .base import metadata
 from .evals import eval_runs
-from .graphs import graph_threads, mine
+from .graphs import KIND, graph_threads, mine
 from .outbox import agents_outbox
 from .publish_log import AUTO_APPROVED_BY, Step, move_live, record_live, record_step
 from .tenancy import HELPER_VIEWS, OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
@@ -496,9 +496,9 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
 
     async def page(self, params: ListParams, *, since: str) -> ListPage:
         """One page of the acting team's agents, each row with its newest version's spec and `tasks_24h`, the threads
-        started on it since `since` (chats naming it and threads on its own graph, a builder's test left out). Sorted
-        by name, then the key; `search` matches name, role and slug; `availability`, `teamId` and `templateId` filter,
-        and the first two are counted."""
+        started on it since `since` (chats naming it and threads on its own graph; a builder's test and what one started
+        are left out). Sorted by name, then the key; `search` matches name, role and slug; `availability`, `teamId` and
+        `templateId` filter, and the first two are counted."""
         a, v, t = registry_agents, registry_agent_versions, graph_threads
         name, role = json_text(v.c.spec, "name"), json_text(v.c.spec, "role")
         tasks = (
@@ -513,6 +513,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                     sa.and_(t.c.graph == "agent_wrapper", json_text(t.c.meta, "agentId") == a.c.id),
                 ),
                 sa.func.coalesce(json_text(t.c.meta, "test"), "false").not_in(_TRUE),
+                sa.func.coalesce(json_text(t.c.meta, KIND), "live") != "test",
             )
             .scalar_subquery()
         )

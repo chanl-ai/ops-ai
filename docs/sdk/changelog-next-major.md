@@ -116,6 +116,7 @@ follow each route.
 
 ### agents-service
 
+- `POST /v1/threads`: `metadata.environment`. Use another key for your own value. Old form works: no.
 - `POST /v1/threads/{thread_id}/runs/stream`: `input` on an agent's thread. Send only `message`, `kb_ids` and `time_zone` (and `agent_id` on `agent_wrapper`); any other field answers 422. A workflow's thread takes its own input. Old form works: yes, with these fields. `message` is text that is not blank; `kb_ids`, when sent, is a list of ids; else 422.
 - `GET /v1/templates`: shared list contract. Read `data` and follow `pagination.hasNext`. Follow (done in the same change): tools-service `Copies.of` and the MCP `list_templates` tool (its result is the page, `data` in place of `templates`), `ops.templates.list` in both SDKs, the console gallery and plugin update review, uc-590. Old form works: no.
 - `GET /reviews` (and `GET /v1/overview`'s review counts, a task's place in its queue): rows read per source. Nothing while each source holds fewer rows than the cap. Above it, the oldest decided reviews (and, past the cap in open ones, the oldest open ones) leave the list, the view counts and the stats. Follow: none; no console screen, hand-written SDK noun or CLI verb changes. Old form works: yes, while each source is under the cap.
