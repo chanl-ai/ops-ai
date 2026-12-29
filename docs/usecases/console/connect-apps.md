@@ -100,9 +100,9 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 | Layer | Script | State |
 |---|---|---|
 | api | `console/scripts/test-uc-607-api.py` | passing |
-| sdk | `console/scripts/test-uc-607-sdk.py` | target: waits on K1 |
-| cli | `console/scripts/test-uc-607-cli.py` | target: waits on L1 |
-| ui | `console/scripts/test-uc-607-ui.mjs` | passing (2026-11-25): 42 of 42 checks. Step 19 follows the console's Add account and its required account name |
+| sdk | `console/scripts/test-uc-607-sdk.py` | passing |
+| cli | `console/scripts/test-uc-607-cli.py` | step 25 passes; step 26 open: the command exits 1 saying the app has no account yet, where the step expects the 403 |
+| ui | `console/scripts/test-uc-607-ui.mjs` | passing (2026-12-29): 38 of 38 checks. Step 19 follows the console's Add account and its required account name |
 
 ## Non-vacuous check
 
@@ -113,6 +113,5 @@ Screenshots of each screen at 1280 in light and dark go to `evidenceDir('607', '
 
 ## Setup state
 
-On 2026-11-12 the walk reads the moved pages (`/data/connectors`, `/work/connections`). Steps 0, 2, 3, 4 and 40 pass;
-steps 11 onward still read old element ids or the old tabs. Connectors is the page's title;
-on an app where each person signs in, the header and catalog card show the viewer's state and the team row shows the team's.
+The walk reads the pages where they are now (`/data/connectors`, `/work/connections`) and passes to its last step. On an
+app where each person signs in, the header and catalog card show the viewer's state and the team row shows the team's.
