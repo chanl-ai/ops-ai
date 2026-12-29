@@ -162,7 +162,7 @@ grep-provable ones in `apps/console/scripts/check-standards.mjs`.
 | 9 | Fits a phone | Chrome device toolbar at 375 px | The page scrolls sideways or text overflows its cell |
 | 10 | No console errors | Load every changed route in Chrome | Any error in the console, or a route that is not 200 |
 
-## Record page header, labels, sizes and save state (rules 24-28)
+## Record page header, labels, sizes, save state and fields (rules 24-29)
 
 | Rule | Text | Check |
 |---|---|---|
@@ -171,3 +171,4 @@ grep-provable ones in `apps/console/scripts/check-standards.mjs`.
 | 26 Sizes | Size comes from the size prop; no `h-*`, `size-*`, `px-*`, `py-*`, `text-xs` or `variant="link"` with `p-0` on a Button, Input, SelectTrigger, Switch, Checkbox or ToggleGroupItem outside `components/ui` and `components/shared` | same; `rules-baseline.json` (sizes) |
 | 27 Sections | One Section shape, one spacing scale: a bordered card with a heading is `Section` (`components/shared/surface.tsx`), not a hand-built `<section>` | `check-standards.mjs` fails a `<section>` with `rounded-lg border bg-card` outside `components/ui` and `components/shared`; `rules-baseline.json` (sections) may only shrink |
 | 28 Save state | `SaveState` is the only save wording: Saved, Unsaved, Saving…, Not saved. Saving… shows only after 300 ms and stays 600 ms (`lib/save-state-gate.ts`) | `check-standards.mjs` fails "Saving soon" and "Draft vN saved" |
+| 29 Fields | Every field has a `data-testid` named `<screen>-<field>`, and every typed field a placeholder with an example ("e.g. $250,000"), so a person sees what goes in and a browser test finds the field without counting pixels. A placeholder never replaces the label | `check-standards.mjs` fails an `Input`, `Textarea`, `SidebarInput`, `CommandInput` or `SelectTrigger` without them; `rules-baseline.json` (fields) may only shrink. It does not see a field built inside a shared component |
