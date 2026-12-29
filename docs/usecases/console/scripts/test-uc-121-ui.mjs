@@ -82,7 +82,7 @@ await withUiStack(
       await step('1 the sidebar collapses and the canvas takes the width, actions in the header', async () => {
         const box = await canvas.boundingBox();
         const header = await page.getByTestId('page-header').getByTestId('definition-problems').count();
-        const inspector = await page.getByTestId('definition-inspector').count();
+        const inspector = await page.getByTestId('step-sheet').count();
         check('1 the sidebar collapses and the canvas takes the width, actions in the header', sidebarBefore === 'expanded' && (await sidebar()) === 'collapsed' && box.width > 1200 && header === 1 && inspector === 0, { sidebarBefore, box, header, inspector });
       });
 

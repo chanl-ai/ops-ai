@@ -1,10 +1,10 @@
 // uc-403 a workflow waits for a time or date and reminds a person, ui layer:
-// docs/usecases/agents-service/wait-and-reminders.md. James saves the api script's three workflows; each run is read
+// docs/usecases/agents-service/wait-and-reminders.md. James saves the api script's three workflows and a second review; each run is read
 // from its console page: the two-second Wait shows waiting and then Done, the date Wait's two outcomes, a review's
-// reminders in Activity, and Priya (a team admin) deciding it in Human Tasks, after which no reminder follows. Platform sign-in, no
-// model call.
+// reminders in Activity, and Priya (a team admin) deciding it in Human Tasks, after which no reminder follows while
+// another review left waiting goes on getting them. Platform sign-in, no model call.
 import { check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
-import { JAMES, PASSWORD, PRIYA, as, decideInConsole, readRunPage, saveAndPublish, settled, start, until } from '../../lib/workflow_ui.mjs';
+import { JAMES, PASSWORD, PRIYA, agents, as, decideInConsole, readRunPage, saveAndPublish, settled, start, until } from '../../lib/workflow_ui.mjs';
 
 const TAG = Math.random().toString(36).slice(2, 6);
 const PAUSE = `
@@ -37,17 +37,17 @@ connections:
   - {from: {node: due, port: out}, to: {node: done, port: in}}
   - {from: {node: due, port: error}, to: {node: bad, port: in}}
 `;
-const REMIND = `
+const reviewed = (id, title) => `
 schemaVersion: 2
-id: uc403_remind_${TAG}
-name: Check the levy, reminded (uc-403 ${TAG})
+id: ${id}_${TAG}
+name: ${title}, reminded (uc-403 ${TAG})
 nodes:
   - {id: start, type: ops.trigger.request, typeVersion: 1, name: Levy}
   - id: check
     type: ops.flow.humanReview
     typeVersion: 1
-    name: Check the levy
-    parameters: {title: Check the levy ${TAG}, remindEveryHours: 0.0006}
+    name: ${title}
+    parameters: {title: ${title} ${TAG}, remindEveryHours: 0.0006}
   - {id: approved, type: ops.flow.end, typeVersion: 1, name: Approved, parameters: {outcome: approved}}
   - {id: rejected, type: ops.flow.end, typeVersion: 1, name: Rejected, parameters: {outcome: rejected}}
 connections:
@@ -55,29 +55,54 @@ connections:
   - {from: {node: check, port: approve}, to: {node: approved, port: in}}
   - {from: {node: check, port: reject}, to: {node: rejected, port: in}}
 `;
+const REMIND = reviewed('uc403_remind', 'Check the levy');
+// Left waiting to the end: its reminders show that the time for one has passed.
+const LEFT = reviewed('uc403_left', 'Check the order');
+
+const remindersOf = async (headers, workflow) =>
+  (await (await fetch(`${agents}/v1/activity?kind=reminder&source=${encodeURIComponent(`workflow:${workflow}`)}&page=1&pageSize=1`, { headers })).json()).data.pagination.total;
+/** How many reminders of a workflow Activity lists, from its pager once the page has drawn the server's own answer. */
+async function remindersShown(page, consoleUrl, workflow) {
+  const answered = page.waitForResponse((r) => /\/v1\/activity\?/.test(r.url()) && r.url().includes(workflow) && r.request().method() === 'GET' && r.ok(), { timeout: 120_000 });
+  await page.goto(`${consoleUrl}/activity?kind=reminder&source=${encodeURIComponent(`workflow:${workflow}`)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  const { total } = (await (await answered).json()).data.pagination;
+  if (total === 0) return 0;
+  await page.getByTestId('table-pager').getByText(new RegExp(`^${total} `)).waitFor({ timeout: 60_000 });
+  return total;
+}
 
 await withUiStack(
   async (consoleUrl, stack) => {
     const J = await as(JAMES);
-    const made = await Promise.all([PAUSE, DUE, REMIND].map((y) => saveAndPublish(J, y)));
-    check('0 the three workflows save and go live', made.every((m) => m.saved.status === 201 && m.live), made.map((m) => [m.id, m.saved.status, m.asked.data?.status]));
-    const [pause, due, remind] = made.map((m) => m.id);
-    await stack.startWorker();
+    const made = [];
+    for (const y of [PAUSE, DUE, REMIND, LEFT]) made.push(await saveAndPublish(J, y));
+    check('0 the four workflows save and go live', made.every((m) => m.saved.status === 201 && m.live), made.map((m) => [m.id, m.saved.status, m.asked.data?.status]));
+    const [pause, due, remind, left] = made.map((m) => m.id);
+    const worker = await stack.startWorker();
 
     const browser = await chromium.launch();
     const errors = [];
     try {
       const page = await consoleSignIn(browser, consoleUrl, JAMES, PASSWORD, errors);
-      const began = Date.now();
       const paused = await start(J, pause, {});
-      await settled(J, paused, { orWaiting: true, seconds: 10 });
+      // The worker is stopped as soon as the run waits, so the page has all the time it needs to draw the wait.
+      let waits = false;
+      for (const end = Date.now() + 60_000; !waits && Date.now() < end; await new Promise((r) => setTimeout(r, 100)))
+        waits = (await (await fetch(`${agents}/v1/runs/${paused}`, { headers: J })).json()).data?.status === 'waiting';
+      await worker.stop();
       const waitingPage = await readRunPage(page, consoleUrl, paused);
-      const finished = await settled(J, paused, { seconds: 30 });
-      const donePage = await readRunPage(page, consoleUrl, paused);
+      await stack.startWorker();
+      // The page is left alone: it follows the run to its end by itself.
+      await page.getByTestId('run-result').waitFor({ timeout: 60_000 }).catch(() => undefined);
+      const then = (await page.getByTestId('run-status').innerText()).trim();
+      const outcome = await page.getByTestId('run-result').getAttribute('data-outcome', { timeout: 5_000 }).catch(() => null);
+      const run = await settled(J, paused, { seconds: 30 });
+      const tries = run?.steps?.find((s) => s.nodeId === 'pause')?.attempts ?? [];
+      const took = Date.parse(tries.at(-1)?.finishedAt) - Date.parse(tries[0]?.startedAt);
       check(
-        '1 the two-second Wait shows waiting on its page, then Done, no sooner than two seconds after it started',
-        /waiting|running/i.test(waitingPage.status) && finished?.outcome === 'done' && donePage.outcome === 'done' && Date.now() - began >= 2000,
-        { first: waitingPage.status, then: donePage.status, outcome: donePage.outcome },
+        '1 the two-second Wait shows waiting on its page, then Done',
+        !!waits && /waiting/i.test(waitingPage.status) && !!waitingPage.waiting && /succeeded/i.test(then) && outcome === 'done' && took >= 2000,
+        { first: waitingPage.status, notice: waitingPage.waiting, then, outcome, took },
       );
 
       const past = await start(J, due, { respondBy: '2020-01-31' });
@@ -91,28 +116,32 @@ await withUiStack(
         { past: pastPage.outcome, junk: junkPage.outcome, steps: junkPage.steps.map((s) => s.nodeId) },
       );
 
-      const reminded = await start(J, remind, {});
-      const rows = async () => {
-        await page.goto(`${consoleUrl}/activity?kind=reminder`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await page.getByRole('row').nth(1).waitFor({ timeout: 30_000 }).catch(() => undefined);
-        return page.getByRole('row').filter({ hasText: `Check the levy ${TAG}` }).count();
-      };
+      const [reminded] = await Promise.all([start(J, remind, {}), start(J, left, {})]);
       // Reminders come about every two seconds; the page is read again until two are listed.
-      const two = await until(async () => ((await rows()) >= 2 ? await rows() : undefined), 40);
-      const waiting = await settled(J, reminded, { orWaiting: true, seconds: 5 });
-      check('3 a review left waiting is reminded, the reminders are listed in Activity, and the run keeps waiting', (two ?? 0) >= 2 && waiting?.status === 'waiting', { listed: two, run: waiting?.status });
+      const two = await until(async () => {
+        const shown = await remindersShown(page, consoleUrl, remind);
+        return shown >= 2 ? shown : undefined;
+      }, 90);
+      const row = await page.getByRole('row').filter({ hasText: `Check the levy ${TAG}` }).first().innerText().catch(() => '');
+      const waiting = await settled(J, reminded, { orWaiting: true, seconds: 30 });
+      check('3 a review left waiting is reminded, the reminders are listed in Activity, and the run keeps waiting', (two ?? 0) >= 2 && /Reminder/.test(row) && waiting?.status === 'waiting', { listed: two, row: row.replace(/\s+/g, ' '), run: waiting?.status });
 
       const priya = await consoleSignIn(browser, consoleUrl, PRIYA, PASSWORD, errors);
       const decided = await decideInConsole(priya, consoleUrl, waiting);
-      const approved = await settled(J, reminded, { seconds: 20 });
-      const count = await rows();
-      await new Promise((r) => setTimeout(r, 4000));
-      const later = await rows();
+      const approved = await settled(J, reminded, { seconds: 60 });
+      const count = await remindersShown(page, consoleUrl, remind);
+      // Time for a reminder has passed twice over once the review left waiting has had two more.
+      const others = await remindersOf(J, left);
+      const more = await until(async () => {
+        const now = await remindersOf(J, left);
+        return now >= others + 2 ? now : undefined;
+      }, 90);
+      const later = await remindersShown(page, consoleUrl, remind);
       const after = await readRunPage(page, consoleUrl, reminded);
       check(
         '4 Priya approves in Human Tasks, the run page shows it approved, and no reminder follows',
-        decided === 200 && approved?.outcome === 'approved' && after.outcome === 'approved' && later === count,
-        { decided, outcome: after.outcome, before: count, after: later },
+        decided === 200 && approved?.outcome === 'approved' && after.outcome === 'approved' && !!more && count >= 2 && later === count,
+        { decided, outcome: after.outcome, before: count, after: later, left: [others, more] },
       );
       check('no page errors', errors.length === 0, errors);
     } finally {

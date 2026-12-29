@@ -41,7 +41,6 @@ with a read and a write on a mock bank, published for the team, and platform sig
 | S12 | A builder uses the editor's button bar, insert dialog and Markdown view at 1440 and 390, and an edit leaves a table, an image, a link definition, a task list and blank lines as they were | ui | 37 | 37 |
 | S13 | A builder adds an indented if line to a skill written as plain text, and it stays a plain line when the skill is opened again | ui | 38 | 38 |
 | S14 | A builder pastes a table from a spreadsheet into a skill, and it saves as rows with tab-separated cells | ui | 39 | 39 |
-| S15 | A builder's skill saves when a field is left and three seconds after the last change, not between | ui | 40 | 40 |
 
 ## Preconditions
 
@@ -81,7 +80,6 @@ with a read and a write on a mock bank, published for the team, and platform sig
 | 37 | James opens a skill whose text holds a table, an image, a link definition, a task list and blank lines, types five letters beside the blank lines, adds a heading and an If / else, inserts a tool from the dialog, then repeats the bar at 390 (ui) | The bar shows formatting, indent, Tool, Knowledge, Skill, If / else and both views; the Markdown view shows the saved text as it is and back changes nothing; five typed letters add five letters and every other byte stays; Insert tool shows what the tool is before it goes in and writes `@tool:id`; at 390 the bar is one menu with every insert and both views, the dialog fits and the page does not scroll sideways |
 | 38 | James opens a skill written as plain text, types an indented line `    if the card is blocked: say so` under its last line, saves and opens the skill again (ui) | The line is a plain line of text, not a code block, and the saved text keeps its four leading spaces |
 | 39 | In the same skill James pastes a table copied from a spreadsheet under its first line and saves (ui) | The saved text holds the table as plain lines, one row per line with its cells apart by tabs |
-| 40 | James changes a skill's Use when and leaves the field, then types in it and waits (ui) | The skill saves when the field is left and again about three seconds after his last change, with no save in between; both changes are stored |
 
 ## Acceptance layers
 

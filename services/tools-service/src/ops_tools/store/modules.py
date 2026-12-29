@@ -683,6 +683,7 @@ class Module(ModuleColumns):
     plugin_tools: NotRequired[object]
     plugin_headers: NotRequired[dict[str, str]]
     plugin_off: NotRequired[str]
+    header_unsendable: NotRequired[str]
     account_missing: NotRequired[str]
     account_not_yours: NotRequired[str]
     sandbox_required: NotRequired[str]

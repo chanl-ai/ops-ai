@@ -537,8 +537,9 @@ export interface paths {
         /**
          * Users
          * @description The team's agents and workflows that use the app's tools, each with the tools it uses: what turning the app
-         *     off stops. A team admin's, as turning it off is. No request transaction: the binding is read and its
-         *     transaction ends before agents-service is asked, so nothing is held while it answers.
+         *     off stops. An agent that names a tool that only loads knowledge is not listed for it: no run is handed one. A
+         *     team admin's, as turning it off is. No request transaction: the binding is read and its transaction
+         *     ends before agents-service is asked, so nothing is held while it answers.
          */
         get: operations["apps_users"];
         put?: never;
