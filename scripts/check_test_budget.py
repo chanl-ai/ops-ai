@@ -91,7 +91,9 @@ def python_tests(text: str) -> list[Test]:
 
 
 def script_tests(text: str) -> list[Test]:
-    text = BLOCK_COMMENT.sub("", text)
+    # Looked for up to the last `*/` only: past it, each `/*` would read the rest of the file and find no end.
+    before, end, rest = text.rpartition("*/")
+    text = BLOCK_COMMENT.sub("", before + end) + rest
     starts = list(SCRIPT_TEST.finditer(text))
     out: list[Test] = []
     for i, found in enumerate(starts):

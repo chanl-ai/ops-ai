@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 # The runner's own event and base would be read as this repository's.
 ENV = {k: v for k, v in os.environ.items() if not k.startswith(("GITHUB_", "GIT_")) and k != "BASE_SHA"} | {
@@ -148,9 +150,14 @@ def test_a_change_over_its_test_budget_is_warned_about_once_and_one_within_it_is
     assert "not counted, no base to compare with" in check(tmp_path / "shallow")
 
 
-def test_a_title_that_never_ends_is_read_at_once() -> None:
-    """`test("` and many backslashes without a closing quote, as a file cut short in the middle has."""
-    read = "import check_test_budget as c; print(c.script_tests('test(\"' + chr(92) * 200_000))"
+@pytest.mark.parametrize(
+    "text",
+    ["""'test("' + chr(92) * 200_000""", """('/* ' + chr(10)) * 200_000 + 'test("a", f)'"""],
+    ids=["a title", "a comment"],
+)
+def test_a_title_or_a_comment_that_never_ends_is_read_at_once(text: str) -> None:
+    """Many backslashes without a closing quote, and many `/*` without a `*/`, as a file cut short in the middle has."""
+    read = f"import check_test_budget as c; assert len(c.script_tests({text})) == 1"
     done = subprocess.run(
         [sys.executable, "-c", read], cwd=ROOT / "scripts", capture_output=True, timeout=5, check=False
     )
