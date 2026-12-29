@@ -92,7 +92,8 @@ class Models:
             return reply(self.providers[made])
         if path.startswith("/models/providers/"):
             held = self.providers[path.rsplit("/", 1)[1]]
-            assert held["type"] != "azure-openai" or not body["baseUrl"].endswith("/v1"), "Azure takes no path"
+            no_path = not httpx.URL(body["baseUrl"]).path.strip("/")
+            assert held["type"] != "azure-openai" or no_path, "Azure takes no path"
             held.update(body)
             return reply({})
         if path == "/models/aliases" and method == "GET":
@@ -425,6 +426,7 @@ def test_a_paid_start_leaves_every_other_alias_on_the_fake(
         ("openai-local-named", {"keyRef": "their-key"}, ("default",)),
         ("openai-local-named", {"baseUrl": MINE, "keyRef": None}, ()),
         ("openai-local-named", {}, ("default", "their-alias")),
+        ("openai-local-named", {"baseUrl": "http://127.0.0.1:11434/v1", "keyRef": None}, ("default",)),
         ("fake-demo", {"baseUrl": MINE, "keyRef": None}, ("default",)),
     ):
         models = Models()
@@ -436,9 +438,11 @@ def test_a_paid_start_leaves_every_other_alias_on_the_fake(
         up(points=six)
         assert models.providers[was["id"]] == was
         code, said = checked()
-        assert (code, f"connection {name} calls {shown(was['baseUrl'])}" in said) == (1, True), said
-    # The staging gateway's connection goes back as well once its last alias has left it; with a server in the settings
-    # none does.
+        here = "127.0.0.1" in was["baseUrl"]
+        assert code == (0 if here else 1), said
+        assert (f"connection {name} calls {shown(was['baseUrl'])}" in said) is not here, said
+    # The staging gateway's connection goes back as well once its last alias has left it. With a server in the settings,
+    # or a model named, an empty one stays.
     at_staging = {"baseUrl": GATEWAY, "keyRef": "staging-gateway"}
     models.providers = {local: models.providers[local]}
     kept = models.providers["prov_openai-local-named"] = set_by_start | at_staging
@@ -448,6 +452,17 @@ def test_a_paid_start_leaves_every_other_alias_on_the_fake(
     kept.update(set_by_start)
     up(points=six, at=TO_GATEWAY)
     assert kept == set_by_start
+    empty = set_by_start | {"id": "prov_empty", "name": "openai-local-openai-compatible"}
+    models.providers["prov_empty"] = empty.copy()
+    up(default, points=(default,))
+    assert models.providers["prov_empty"] == empty
+    # An Azure connection goes back to the fake's server however its address ends.
+    empty = empty | {"type": "azure-openai", "baseUrl": AZURE, "keyRef": "staging-gateway"}
+    for path in ("/v1/", "/openai/v1"):
+        models.providers["prov_empty"] = empty.copy()
+        models.alias("default", "prov_empty", NAMED)
+        up(points=(default,), at={"OPS_MODELS_FAKE_OPENAI_URL": f"http://127.0.0.1:8746{path}"})
+        assert models.providers["prov_empty"]["baseUrl"] == "http://127.0.0.1:8746"
 
 
 def test_no_line_shows_more_of_an_address_than_its_server(

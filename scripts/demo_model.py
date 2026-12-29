@@ -48,7 +48,7 @@ from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic import ValidationError
@@ -673,7 +673,7 @@ def emptied_go_back(m: httpx.Client, alias: str, to_fake: bool) -> Generator[Non
         # connection this step took the alias from counts.
         if key == own_key_name(url) or (found["id"] == left and key in (None, STAGING_KEY_REF)):
             # An Azure connection takes an address with no path.
-            fake = FAKE if kind_of(found) == "openai-compatible" else FAKE.removesuffix("/v1")
+            fake = FAKE if kind_of(found) == "openai-compatible" else urljoin(FAKE, "/").rstrip("/")
             move(m, alias, {"baseUrl": fake, "keyRef": None}, found, found["name"])
 
 
