@@ -29,6 +29,9 @@ A script that builds `OpsAI()` and counts on `OPS_API_KEY` in the environment, o
 - TypeScript callers that give a client a person's token and an API key: calls now act as the person, as they already do in Python.
 - Local dev stacks whose saved profile holds only an address and a team, with no key or token: `from_login` and `fromLogin` raise `MissingCredential`. Add `"anonymous": true` to that profile in the sign-in file. An anonymous profile works only when every address it reaches is `127.0.0.1`, `localhost` or `::1`.
 - Code that called a route needing no credential (sign-in) through a client built with empty strings: use `OpsAI.anonymous(base_url)` in Python or `OpsAI.anonymous(baseUrl)` in TypeScript. It sends no credential and no team.
+- API callers that search a knowledge base: leave `settings`, `overrides`, `runtime` and `runAsId` out of the request. They never had an effect; a request that sets one is now refused with a 400.
+- API callers that read AI Risk projects: a project can be unrated, so `residual` may be null in the portfolio and on the project's page.
+- People who hand out tasks in the console: Tasks and Reviews offer **Assign to me** only, and an agent's page no longer offers **Save as template**.
 
 **Upgrade steps**: [the steps above](#upgrade-a-release).
 

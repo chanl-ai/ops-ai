@@ -26,6 +26,9 @@ Not released yet. Upgrade from 1.0.0 or later.
 - SDK callers: the `profile` argument is removed from `OpsAI(...)` and `new OpsAI({...})`. Use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`.
 - TypeScript callers: a client that holds a person's token and an API key sends the token and not the key, as the Python client does.
 - Command line scripts: `opsai agents list`, `opsai workflows types` and `opsai people me` print short lines for people. Add `--json` where a script reads their output; the JSON is unchanged.
+- API callers: a knowledge base search that sets `settings`, `overrides`, `runtime` or `runAsId` is refused with a 400. The four never had an effect; leave them out.
+- API callers: `residual` may be null on an AI Risk project, because a project can be unrated.
+- Console: Tasks and Reviews offer **Assign to me** only, and an agent's page no longer offers **Save as template**.
 
 **Upgrade steps**: [Upgrade to 2.0.0](upgrading.md#upgrade-to-200).
 
