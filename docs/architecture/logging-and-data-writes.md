@@ -139,7 +139,7 @@ await remove(conn, table, id=..., expect=..., by=..., audit=..., event=...)
 ### Sequence (not built)
 
 ```
-console PUT /v1/connections/{id} {revision: 4, ...}
+console PATCH /v1/apps/{app_id}/accounts/{account_id} {revision: 4, ...}
   → service store opens isolated_tx (tenant and team set)
     → change(): UPDATE ... WHERE id=? AND team visible AND revision=4 SET revision=5, updated_by, updated_at=db_now()
        0 rows → 409 stale_revision
