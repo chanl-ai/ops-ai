@@ -2,6 +2,19 @@
 # This list only shrinks: `uv run python scripts/check_second_copies.py --update` drops the copies that are gone and
 # follows a moved file. A new row needs its reason in a `#` line above it and a maintainer's approving review.
 
+apps/console/src/app/build/agents/describe/_parts/chat-builder.tsx clock
+apps/console/src/components/agents/draft-part-sheet.tsx clock
+
+apps/console/src/app/build/agents/page.tsx nameOf
+apps/console/src/app/build/skills/page.tsx nameOf
+apps/console/src/app/build/workflows/page.tsx nameOf
+apps/console/src/app/settings/policies/gates/page.tsx nameOf
+apps/console/src/components/access/members-panel.tsx nameOf
+apps/console/src/components/deployments/deployments-table.tsx nameOf
+
+apps/console/src/app/build/skills/[id]/_parts/skill-editor.tsx same
+apps/console/src/lib/api/mock/skills/index.ts same
+
 apps/console/src/app/build/skills/page.tsx withCounts
 apps/console/src/app/govern/evals/page.tsx withCounts
 apps/console/src/app/govern/reviews/page.tsx withCounts
@@ -12,20 +25,26 @@ apps/console/src/components/tools/tool-calls-view.tsx withCounts
 apps/console/src/app/chat/_parts/chat-home.tsx (unnamed)
 apps/console/src/app/chat/_parts/chat-home.tsx (unnamed)
 
+apps/console/src/app/chat/_parts/chat-workspace.tsx patchThread
+apps/console/src/components/shell/sidebar-chats.tsx patch
+
+apps/console/src/app/data/knowledge/_parts/kb-settings-tab.tsx render
+apps/console/src/components/agents/agent-model-limits-section.tsx render
+
 apps/console/src/app/data/knowledge/_parts/kb-settings-tab.tsx render
 apps/console/src/app/data/knowledge/_parts/kb-settings-tab.tsx render
 
 apps/console/src/app/data/sources/_parts/source-history-tab.tsx setRun
 apps/console/src/components/knowledge/kb-documents-tab.tsx setDoc
 
+apps/console/src/app/govern/reviews/page.tsx onEdit
+apps/console/src/app/work/tasks/page.tsx onEdit
+
 apps/console/src/components/agents/agent-publish-review-body.tsx Section
 apps/console/src/components/agents/template-review-body.tsx Section
 apps/console/src/components/reviews/model-validation.tsx Section
 apps/console/src/components/reviews/review-detail.tsx Section
 apps/console/src/components/skills/skill-review-body.tsx Section
-
-apps/console/src/components/agents/agent-settings.tsx setEnabled
-apps/console/src/components/agents/agent-settings.tsx pinVersion
 
 apps/console/src/components/agents/brief-bands.tsx chipOn
 apps/console/src/components/shared/instruction-document/node-views.tsx chipOn
@@ -126,8 +145,20 @@ apps/console/src/hooks/settings-queries.ts useSettingsWrite
 apps/console/src/hooks/chat-queries.ts useWrite
 apps/console/src/hooks/knowledge-queries.ts useWrite
 
+apps/console/src/hooks/guardrail-queries.ts useGuardrailMutation
+apps/console/src/hooks/provider-key-queries.ts useKeyWrite
+apps/console/src/hooks/secrets-queries.ts useSecretMutation
+apps/console/src/hooks/sign-in-provider-queries.ts useProviderWrite
+apps/console/src/hooks/widget-queries.ts useWidgetMutation
+
+apps/console/src/hooks/me-queries.ts settled
+apps/console/src/hooks/me-queries.ts settled
+
 apps/console/src/hooks/schedule-queries.ts useDebounced
 apps/console/src/hooks/use-debounced.ts useDebounced
+
+apps/console/src/lib/api/mock/agent-publish/index.ts agentOr404
+apps/console/src/lib/api/mock/evals/index.ts agentOr404
 
 apps/console/src/lib/api/mock/assurance/index.ts hash
 apps/console/src/lib/api/mock/evals/index.ts hash
@@ -139,6 +170,9 @@ apps/console/src/lib/api/mock/evals/index.ts liveVersionOf
 
 apps/console/src/lib/api/mock/cases/seed.ts rng
 apps/console/src/lib/api/mock/governance/catalog.ts rng
+
+apps/console/src/lib/api/mock/governance/index.ts teamName
+apps/console/src/lib/api/mock/settings/index.ts teamName
 
 apps/console/src/lib/api/mock/model-risk/index.ts bulkDecide
 apps/console/src/lib/api/mock/skills/index.ts bulkDecide
@@ -160,13 +194,6 @@ deploy/k8s/write_secrets.py _load
 services/documents-service/scripts/measure_job_load.py _module
 services/documents-service/scripts/measure_loan_packet.py _module
 
-packages/ops_documents_client/src/ops_documents_client/__init__.py DocumentsClient.document_type
-packages/ops_documents_client/src/ops_documents_client/__init__.py DocumentsClient.extraction
-packages/ops_documents_client/src/ops_documents_client/__init__.py DocumentsClient.split_now
-
-packages/ops_documents_client/src/ops_documents_client/__init__.py DocumentsClient.split
-packages/ops_documents_client/src/ops_documents_client/__init__.py DocumentsClient.purge
-
 packages/ops_documents_client/src/ops_documents_client/testing.py _needed
 packages/ops_files_client/src/ops_files_client/testing.py _needed
 
@@ -182,6 +209,9 @@ packages/ops_store/src/ops_store/dialect.py _has_other
 packages/usecase-bdd/abilities/api_route.ts (unnamed)
 scripts/agents/ui_walk.mjs (unnamed)
 
+packages/usecase-bdd/abilities/ui.ts Ui.shot
+packages/usecase-bdd/abilities/versions.ts VersionsUi.shot
+
 scripts/agents/review_context.py matches
 scripts/agents/seed_canaries.py matches
 
@@ -190,6 +220,9 @@ services/documents-service/scripts/measure_loan_packet.py _data
 
 scripts/team_isolation_probe.py id_of
 scripts/team_isolation_probe.py team_of
+
+scripts/videos/overlay.mjs unframe
+scripts/videos/overlay.mjs hideCaption
 
 sdk/python/src/ops_ai/_client.py Resource._op
 sdk/python/src/ops_ai/_client.py AsyncResource._op
@@ -202,9 +235,6 @@ sdk/python/src/ops_ai/_client.py AsyncOpsAI.from_login
 
 sdk/python/src/ops_ai/_client.py OpsAI.anonymous
 sdk/python/src/ops_ai/_client.py AsyncOpsAI.anonymous
-
-sdk/typescript/src/agents.ts Agents.references
-sdk/typescript/src/client.ts Skills.references
 
 sdk/typescript/src/words.ts Accounts.connect
 sdk/typescript/src/words.ts Accounts.test
@@ -224,6 +254,9 @@ services/agents-service/scripts/prove-graphs.py data
 services/agents-service/src/ops_agents/api/api_key_copy.py keep_in_step
 services/agents-service/src/ops_agents/api/tool_catalog_copy.py keep_in_step
 
+services/agents-service/src/ops_agents/api/routers/agent_spec.py RouteRecords.skills
+services/agents-service/src/ops_agents/api/routers/agent_spec.py RouteRecords.guardrails
+
 services/agents-service/src/ops_agents/api/routers/templates.py _copy_view
 services/documents-service/src/ops_documents/templates.py _copy_view
 
@@ -233,8 +266,10 @@ services/documents-service/src/ops_documents/templates.py _searched
 services/documents-service/scripts/seed_document_types.py sign_in
 services/kb-service/scripts/seed_demo_knowledge.py sign_in
 
-services/models-service/src/ops_models/providers.py AzureOpenAIProvider._url
-services/models-service/src/ops_models/providers.py AzureOpenAIProvider._embeddings_url
+services/documents-service/src/ops_documents/app.py create_documents_app.kept
+services/files-service/src/ops_files/app.py create_files_app.kept
+services/models-service/src/ops_models/app.py create_models_app.kept
+services/tools-service/src/ops_tools/app.py _kept
 
 services/platform-service/src/ops_platform/store/identity.py IdentityStore.team_name
 services/platform-service/src/ops_platform/store/signin.py SignInStore.team_name
@@ -244,3 +279,6 @@ services/platform-service/src/ops_platform/store/members.py _audit
 
 services/tools-service/src/ops_tools/executor.py _failure
 services/tools-service/src/ops_tools/plugins/executor.py _failure
+
+services/tools-service/src/ops_tools/modules/review_diff.py _ever_published
+services/tools-service/src/ops_tools/modules/service.py ModuleService._ever_published

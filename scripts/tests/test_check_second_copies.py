@@ -38,6 +38,35 @@ export function {name}({{ {title}, {done} }}: {{ {title}: string; {done}: () => 
   )
 }}
 """
+WALK = """
+def {0}(node, {1}):
+    {2} = [node.name] if node.name in {1} else []
+    for child in node.children:
+        {2}.extend({0}(child, {1}))
+    return {2}
+"""
+WINDOW = """
+export function {0}({{ {1}, {2} }}: Props) {{
+  const {{ data }} = useAgents({1})
+  return <List rows={{data.map((row) => ({{ {3}: row.id, at: {2} }}))}} label="Agents" />
+}}
+"""
+WINDOW_AS_CONSTANT = """
+export const {0} = ({{ {1}, {2} }}: {{ {1}: string; {2}: Date }}) => {{
+  const {{ data: found }} = useAgents({1} as string)
+  return (
+    <List rows={{found.map((row) => {{ return {{ {3}: row.id, at: {2} }} }})}} label="People" />
+  )
+}}
+"""
+MEMBER = """
+export const {0} = {{
+  async load({1}: string) {{
+    const {2} = await this.client.read(`/v1/agents/${{{1}}}`, {{ {2}: true, limit: 5 }})
+    return {2}.rows.filter((row) => row.open && row.team === {1})
+  }},
+}}
+"""
 HOOK = """
 export function {name}(id: string) {{
   const qc = useQueryClient()
@@ -83,8 +112,20 @@ def run(tree: Path, capsys: pytest.CaptureFixture[str], *flags: str) -> tuple[in
             ),
             ("apps/embed/src/finish.tsx", TSX.format(name="Finish", title="head", done="onEnd", on="Off", act="end")),
         ),
+        (
+            ("services/kb-service/src/a.py", WALK.format("names", "wanted", "out")),
+            ("packages/ops_x/src/ops_x/b.py", WALK.format("titles", "asked", "found")),
+        ),
+        (
+            ("apps/console/src/a.tsx", WINDOW.format("AgentWindow", "team", "since", "key")),
+            ("apps/console/src/b.tsx", WINDOW_AS_CONSTANT.format("PeopleWindow", "group", "from", "key")),
+        ),
+        (
+            ("apps/console/src/a.ts", MEMBER.format("agents", "id", "found")),
+            ("sdk/typescript/src/b.ts", MEMBER.format("people", "team", "found")),
+        ),
     ],
-    ids=["two services", "console and embed"],
+    ids=["two services", "console and embed", "calls itself", "a constant for a function", "an object's method"],
 )
 def test_a_copy_under_a_new_name_fails_with_both_places(
     tree: Path, capsys: pytest.CaptureFixture[str], first: tuple[str, str], second: tuple[str, str]
@@ -93,7 +134,7 @@ def test_a_copy_under_a_new_name_fails_with_both_places(
     assert run(tree, capsys)[0] == 0
     put(tree, *second)
     code, said = run(tree, capsys)
-    assert code == 1 and f"{first[0]}:2 " in said and f"{second[0]}:2 " in said, said
+    assert code == 1 and f"  {first[0]}:" in said and f"  {second[0]}:" in said, said
     assert "Keep one and use it from the others" in said
     # With the printed rows on the list the same copy passes, so an old one blocks nobody.
     with (tree / c.LIST).open("a") as listed:
@@ -126,6 +167,16 @@ def test_code_that_only_looks_alike_is_not_a_copy(tree: Path, capsys: pytest.Cap
     # Two hooks of one shape, each with its own call and its own list to refresh.
     put(tree, "apps/console/src/hooks/a.ts", HOOK.format(name="useSaveAgent", call="saveAgent", key="agentKey"))
     put(tree, "apps/console/src/hooks/b.ts", HOOK.format(name="useSaveTool", call="saveTool", key="toolKey"))
+    # The same words around another address, another SQL statement, and another key in what is sent.
+    for n, (address, table, key) in enumerate((("agents", "cases", "name"), ("tools", "files", "label"))):
+        call = f'    return self._send("POST", f"/v1/{address}/{{one}}", {{"team": team, "at": at}}, retry=retry)\n'
+        query = f'    rows = db.execute(text("SELECT id FROM {table} WHERE id = :id"), {{"id": one}}).all()\n'  # noqa: S608
+        rest = "    return [row.id for row in rows if row.id != one and row.id not in seen]\n"
+        put(tree, f"packages/ops_x/src/ops_x/{address}.py",
+            f"def send(self, one, team, at, retry):\n{call}\n\ndef read(db, one, seen):\n{query}{rest}")  # fmt: skip
+        send = f"export async function send{n}({key}: string, team: string, at: Date) {{\n"
+        send += f"  const sent = await post(client, {{ {key}, team, at }})\n  return sent.rows.map((r) => r.id)\n}}\n"
+        put(tree, f"sdk/typescript/src/{address}.ts", send)
     code, said = run(tree, capsys)
     assert code == 0, said
 
@@ -152,6 +203,38 @@ def test_a_moved_file_is_no_new_copy_and_a_copy_that_is_gone_leaves_the_list(
     assert code == 1 and "0 new copies" in said and said.count("no copy any more") == 2, said
     assert run(tree, capsys, "--update")[0] == 0 and run(tree, capsys)[0] == 0
     assert (tree / c.LIST).read_text() == c.HEADER, "a code's reason goes with its last row"
+
+
+def test_a_row_allows_only_the_code_of_its_block(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    other = WALK.format("walk", "wanted", "out")
+    put(tree, "services/kb-service/src/a.py", FIRST + other.replace("walk", "open_amounts"))
+    put(tree, "services/files-service/src/b.py", SECOND)
+    put(tree, "services/files-service/src/c.py", other)
+    rows = (
+        ("a.py open_amounts", "files-service/src/b.py still_due"),
+        ("a.py open_amounts", "files-service/src/c.py walk"),
+    )
+    blocks = [[f"services/{r}".replace("services/a.py", "services/kb-service/src/a.py") for r in b] for b in rows]
+    listed = "".join(f"\n# Reason {n}.\n" + "".join(f"{r}\n" for r in b) for n, b in enumerate(blocks, 1))
+    (tree / c.LIST).write_text(c.HEADER + listed)
+    code, said = run(tree, capsys)
+    assert code == 0, said
+    # A listed place that becomes a copy of the other block's code is a new copy there, though its row is on the list.
+    put(tree, "services/files-service/src/c.py", SECOND.replace("still_due", "walk"))
+    code, said = run(tree, capsys)
+    assert code == 1 and "  services/files-service/src/c.py:2 `walk`\n" in said and "1 new copies" in said, said
+    put(tree, "services/files-service/src/c.py", other)
+    # One of the two codes is a copy no more: its block goes with its reason, and the other one stays whole.
+    (tree / "services/files-service/src/b.py").unlink()
+    assert run(tree, capsys, "--update")[0] == 0 and run(tree, capsys)[0] == 0
+    now = (tree / c.LIST).read_text()
+    assert "# Reason 1." not in now and "# Reason 2.\n" + "\n".join(blocks[1]) in now, now
+    # A listed function with a new name is followed.
+    put(tree, "services/files-service/src/c.py", other.replace("walk", "tour"))
+    code, said = run(tree, capsys)
+    assert code == 1 and "0 new copies" in said and "c.py walk is now services/files-service/src/c.py tour" in said, (
+        said
+    )
 
 
 def test_update_never_lists_a_new_copy(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -186,12 +269,19 @@ def test_a_commit_that_adds_a_row_needs_a_review_and_a_moved_file_does_not(
     (tree / "apps/a.ts").rename(tree / "apps/moved.ts")
     commit("apps/moved.ts", "apps/b.ts")
     assert c.main(["--commits"], tree, began) == 0, capsys.readouterr().out
+    # A file that moves again, and one that comes back.
+    (tree / "apps/moved.ts").rename(tree / "apps/übrig.ts")
+    commit("apps/übrig.ts", "apps/b.ts")
+    assert c.main(["--commits"], tree, began) == 0, capsys.readouterr().out
+    (tree / "apps/übrig.ts").rename(tree / "apps/a.ts")
+    commit("apps/a.ts", "apps/b.ts")
+    assert c.main(["--commits"], tree, began) == 0, capsys.readouterr().out
     # The same function name in a file that did not move is another copy, though an old row left with it.
-    commit("apps/moved.ts", "apps/other.ts")
+    commit("apps/a.ts", "apps/other.ts")
     capsys.readouterr()
     assert c.main(["--commits"], tree, began) == 1
     said = capsys.readouterr().out
-    assert "apps/other.ts read" in said and "moved" not in said, said
+    assert "apps/other.ts" in said and "moved" not in said, said
     shallow = tmp_path_factory.mktemp("shallow") / "clone"
     subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{tree}", str(shallow)], check=True)
     assert c.main(["--commits"], shallow, began) == 1
@@ -213,6 +303,8 @@ def test_a_run_that_compared_nothing_fails_and_says_why(
         code, said = run(tree, capsys)
         assert code == 1 and f"{path} cannot be read" in said, said
         (tree / path).unlink()
+    (tree / "services/kb-service/src/.#b.py").symlink_to("nobody@here")  # an editor's lock file
+    assert run(tree, capsys)[0] == 0
     # A checkout without its node packages cannot read TypeScript.
     put(tree, "apps/console/src/a.ts", "export const one = 1\n")
     put(tree, "scripts/second_copies.mjs", c.READER.read_text())
