@@ -6,6 +6,7 @@
 # some systems (uutils coreutils) can tell two callers at once that each made the folder.
 # A waiter removes a lock whose owner is dead, then takes its turn like the others, and gives up after
 # COMMIT_LOCK_TIMEOUT seconds (default 1800). A folder with no pid counts as a dead owner's once it is over a minute old.
+# An owner that is paused for that long before it has written its pid loses the lock too, and goes on beside the next.
 # A dead owner's folder that holds anything but the pid is left as it is, and the commit stops and names it.
 # The compare-and-swap in the callers stays: someone may still commit with plain git, which does not take this lock.
 commit_lock_dir=""
