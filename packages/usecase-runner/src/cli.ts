@@ -10,7 +10,7 @@ import { findUseCase, parseRegistry, RegistryError, type UseCase } from './regis
 import { countSilentFailure, EXIT, exitFor, parseChecks, skippableLayers, summary, verdict, type Outcome } from './report.ts';
 import { BASE_URL_VAR, DB_VAR, dropDatabase, isolate, rebuildIfStale, runDatabaseName, sweepFinished } from './isolation.ts';
 import { resolveScript, USECASE_DIR } from './resolve.ts';
-import { childEnv, commandFor, pluginsRepoRefusal, runScript } from './run.ts';
+import { childEnv, commandFor, pluginsRepoRefusal, runScript, unwindsOnStop } from './run.ts';
 import { scaffold } from './scaffold.ts';
 import { extract, parsePage, runPage } from './page.ts';
 import { execFileSync } from 'node:child_process';
@@ -102,13 +102,14 @@ export async function test(
     const code = { SIGHUP: 129, SIGINT: 130 }[signal as string] ?? 143;
     // The drop is forced and starts at the stop, whatever still holds the database.
     const dropped = current ? deps.drop(root, env, current) : Promise.resolve(true);
-    // A kept run's script got the signal too (run.ts) and stops its own stack; the runner ends when it has.
-    if (env[KEEP_VAR] === '1') stopping ??= dropped.then(() => code, () => code);
+    // A kept run's script, and a ui script on a deployed app, got the signal too (run.ts) and cleans up; the runner ends
+    // when it has.
+    if (env[KEEP_VAR] === '1' || unwindsOnStop()) stopping ??= dropped.then(() => code, () => code);
     else void dropped.finally(() => process.exit(code));
   };
   for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) process.on(signal, stop);
   if (!deployed) console.log(`database ${ownedDb ? 'one per use case, each dropped after it' : env.OPS_USECASE_DB}; ports agents ${env.OPS_USECASE_AGENTS_PORT}, tools ${env.OPS_USECASE_TOOLS_PORT}, models ${env.OPS_USECASE_MODELS_PORT}, kb ${env.OPS_USECASE_KB_PORT}, files ${env.OPS_USECASE_FILES_PORT}, fake openai ${env.OPS_USECASE_FAKE_OPENAI_PORT}, platform ${env.OPS_USECASE_PLATFORM_PORT}, console ${env.OPS_USECASE_CONSOLE_PORT}`);
-  const code = await runAll(root, targets, layerArg, databaseFor, base);
+  const code = await runAll(root, targets, layerArg, databaseFor, base, () => stopping !== undefined);
   if (stopping) return await stopping;
   return code === EXIT.ok && dropFailed ? EXIT.failed : code;
 }
@@ -119,6 +120,7 @@ async function runAll(
   layerArg: string | undefined,
   databaseFor: (run: (env: NodeJS.ProcessEnv) => Promise<Outcome>) => Promise<Outcome>,
   targetEnv: NodeJS.ProcessEnv,
+  stopped: () => boolean,
 ): Promise<number> {
   // A malformed Stories table stops the run before any script, so no layer prints a pass that the exit then contradicts.
   for (const uc of targets) storiesOf(root, uc);
@@ -127,6 +129,7 @@ async function runAll(
     // On a deployed host a run with no layer named takes only the layers the Deployed cell allows.
     const layers: Layer[] = layerArg ? [layerArg as Layer] : targetEnv[BASE_URL_VAR] ? uc.deployedLayers : uc.layers;
     for (const layer of layers) {
+      if (stopped()) break;
       const r = resolveScript(root, uc, layer);
       if (r.kind === 'unavailable') {
         outcomes.push({ id: uc.id, layer, status: 'UNAVAILABLE', detail: r.reason });

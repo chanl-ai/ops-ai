@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { ensureConsoleBuild, materializeConsoleBuild, processAlive } from './console-build.ts';
 import { sidePort } from './addresses.ts';
+import { closeOnStop, runShielded, unwindingOnStop } from './deployed-stop.ts';
 import { caseDir } from './evidence.ts';
 import { BASE_URL_VAR, pgUrl } from './isolation.ts';
 import { ownConnectionPerCall } from './own-connection.ts';
@@ -554,6 +555,11 @@ export const chromium: typeof playwrightChromium = new Proxy(playwrightChromium,
     if (key === 'launch')
       return async (...args: Parameters<typeof target.launch>) => {
         const running = process.env.OPS_USECASE_CHROME_URL;
+        // On a deployed app the signals are unwindingOnStop's: Playwright's own handling exits before the script's clean-up.
+        if (process.env[BASE_URL_VAR]) {
+          const browser = running ? await target.connectOverCDP(running, { noDefaults: true }) : await target.launch({ ...args[0], handleSIGINT: false, handleSIGHUP: false, handleSIGTERM: false });
+          return watchBrowser(closeOnStop(browser));
+        }
         if (!running) return watchBrowser(await target.launch(...args));
         // noDefaults: the tabs already open keep their theme and their downloads folder. slowMo: a watched run can
         // still be slowed (WALK_SLOW_MS, VIDEO_SLOWMO).
@@ -1034,8 +1040,7 @@ export interface UiTarget {
 }
 
 function pythonLib(args: string[]): string {
-  const argv = commandFor(ROOT, 'docs/usecases/lib/ui_staging.py', 'python');
-  return execFileSync(argv[0]!, [...argv.slice(1), ...args], { cwd: ROOT, env: process.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
+  return runShielded([...commandFor(ROOT, 'docs/usecases/lib/ui_staging.py', 'python'), ...args], ROOT);
 }
 
 export function uiTarget(role: string, local: { email: string; password: string; team?: string; consoleUrl?: string } ): UiTarget {
@@ -1059,6 +1064,8 @@ export function uiTarget(role: string, local: { email: string; password: string;
   // The prefix comes from the Python harness (run_prefix), the same rule its sweep checks before deleting anything.
   const account = JSON.parse(pythonLib(['account', process.argv[1] ?? '', role])) as { email: string; password: string; team: string; prefix: string };
   const prefix = account.prefix;
+  // Said at the start: a run that is killed outright leaves its rows under this name.
+  console.log(`everything this run makes is named ${prefix}`);
   const platform = `${origin}/api/platform`;
   const token = signIn(platform, account.email, account.password);
   return {
@@ -1086,7 +1093,8 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
   // On staging nothing is started: the console is the deployed one, and the script signs in as a role account (uiTarget).
   if (process.env[BASE_URL_VAR]) {
     pythonLib(['guard', process.argv[1] ?? '']);
-    return body(process.env[BASE_URL_VAR].replace(/\/+$/, ''), { startWorker: async () => ({ stop: async () => undefined }), crashAgents: async () => undefined } as unknown as Stack);
+    const origin = process.env[BASE_URL_VAR].replace(/\/+$/, '');
+    return unwindingOnStop(() => body(origin, { startWorker: async () => ({ stop: async () => undefined }), crashAgents: async () => undefined } as unknown as Stack));
   }
   const { options, signedInAs } = resolveStack(given);
   let forgetSignIn: (() => void) | undefined;
