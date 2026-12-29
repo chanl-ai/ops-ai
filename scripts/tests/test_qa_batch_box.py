@@ -668,3 +668,12 @@ def test_of_many_batches_started_at_once_one_gets_the_box(tmp_path: Path) -> Non
         assert past.read_text() == "past\n", said
         assert sorted(b.returncode for b in batches) == [1, 3, 3, 3, 3, 3], said
         assert sum("holds the box" in s for s in said) == 5, said
+    # A lock that is made and cannot be written, as on a full disk, goes again; another batch's stays.
+    full = ["bash", "-c", 'ulimit -f 0; . "$0" up t9', str(BOX)]
+    for held, code, says in ((None, 1, "could not write"), ("t1\n", 3, "t1 holds the box")):
+        lock.unlink(missing_ok=True)
+        if held:
+            lock.write_text(held)
+        done = subprocess.run(full, env=env, capture_output=True, text=True, check=False)
+        assert done.returncode == code and says in done.stderr, done.stderr
+        assert (lock.read_text() if lock.exists() else None) == held
