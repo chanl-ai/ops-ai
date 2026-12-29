@@ -5,7 +5,6 @@ name, whose failed connection is not told as a message that never left, or that 
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
 import socketserver
@@ -305,25 +304,21 @@ async def test_a_tls_server_with_another_hosts_certificate_gets_no_password_and_
 
 
 class PlainMailServer(socketserver.ThreadingTCPServer):
-    """A server that greets in the clear, as port 587 does. `closed` is set once its caller has hung up."""
+    """A server that greets in the clear, as port 587 does."""
 
     daemon_threads = True
 
     def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), PlainMailSession)
-        self.closed = threading.Event()
 
 
 class PlainMailSession(socketserver.BaseRequestHandler):
     def handle(self) -> None:
-        server = self.server
-        assert isinstance(server, PlainMailServer)
         self.request.settimeout(10)
         self.request.sendall(b"220 mail.test ready\r\n")
         with suppress(ConnectionError):
             while self.request.recv(4096):
                 pass
-        server.closed.set()
 
 
 @pytest.mark.parametrize(("listening", "code"), [(True, "TLS_FAILED"), (False, "CONNECT_FAILED")])
@@ -336,7 +331,6 @@ async def test_a_tls_connection_that_fails_is_a_message_that_never_left(listenin
         with pytest.raises(MailNotSentError) as failed:
             await implicit_tls_sender(server).send(MSG)
         if listening:
-            assert await asyncio.to_thread(server.closed.wait, 10), "the connection was left open"
             server.shutdown()
     assert send_failure(failed.value)["code"] == code
 

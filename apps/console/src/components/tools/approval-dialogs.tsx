@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
-import { workflowOptions } from '@/hooks/options-queries';
+import { grantableWorkflowOptions } from '@/hooks/options-queries';
 import type { ApprovalRequestInput, Environment, ModuleOperation } from '@/lib/types/tool-modules';
 
 const EXPIRY: Record<Environment, number[]> = { production: [30, 90, 180, 365], test: [14, 30, 90], dev: [14, 30, 90] };
@@ -92,12 +92,13 @@ export function RequestApprovalDialog({
         <div className="grid gap-4">
           <FormField id="ra-wf" label="Workflow" error={touched ? errs.workflow : undefined}>
             <EntityPicker
-              source={workflowOptions}
+              source={grantableWorkflowOptions}
               multiple={false}
               value={workflowId ? [workflowId] : []}
               onChange={(ids) => setWorkflowId(ids[0] ?? '')}
               addLabel="Choose a workflow"
               searchPlaceholder="Search workflows"
+              emptyText="No published workflow matches."
               testId="ra-wf"
             />
           </FormField>

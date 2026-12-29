@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "An invite says when an email domain is not accepted", "description": "Inviting an address outside your allowed domains is skipped at once, and each skipped person is named with the reason.", "tag": "improved"}
