@@ -49,7 +49,7 @@ QUIET_S = 3600
 def alive(pid: int) -> bool:
     try:
         os.kill(pid, 0)
-    except ProcessLookupError:
+    except (ProcessLookupError, OverflowError):  # a number too long for a process id belongs to no process
         return False
     except PermissionError:
         return True

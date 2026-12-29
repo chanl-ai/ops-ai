@@ -118,7 +118,8 @@ export function CallsTab({ linkId }: { linkId: string }) {
             <dd className="tabular-nums">{open.latencyMs ? `${(open.latencyMs / 1000).toFixed(1)} s` : '—'}</dd>
             <dt className="text-muted-foreground">Call id</dt>
             <dd className="break-all font-mono text-xs">{open.id}</dd>
-            {open.errorMessage && (
+            {/* A refused call's reason is in its result. */}
+            {open.errorMessage && !open.denyReason && (
               <>
                 <dt className="text-muted-foreground">Error</dt>
                 <dd>{open.errorMessage}</dd>
