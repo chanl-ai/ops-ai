@@ -74,11 +74,13 @@ PROVIDER = (os.environ.get("PROVIDER") if os.environ.get("KEEP_ADMIN_CHOICE") !=
 KEY_REF = "openai"
 # The connection the sample team puts its agents' aliases on (sample_team.py): the stack's own fake, no admin's choice.
 SAMPLE_FAKE = "fake-demo"
-# The connection of an alias moved by hand while others stay on the fake through `openai-local`.
+# The connection of the aliases a run names a model for while others stay on the fake through `openai-local`.
 NAMED = f"{LOCAL}-named"
+# And the one of an alias on the fake while those this start names a model for are on `openai-local`.
+SCRIPTED = f"{LOCAL}-fake"
 # Connections the stack makes for itself: `openai-local`, those beside it, and the sample team's. Any other is a
 # person's choice, whatever its name starts with.
-STACK_OWN = (LOCAL, NAMED, SAMPLE_FAKE, f"{LOCAL}-openai-compatible", f"{LOCAL}-azure-openai")
+STACK_OWN = (LOCAL, NAMED, SCRIPTED, SAMPLE_FAKE, f"{LOCAL}-openai-compatible", f"{LOCAL}-azure-openai")
 LOCAL_NAMES = ("localhost", "host.docker.internal")
 # VIA=staging: the account's provider key that holds the model key, kept apart from `openai` so neither overwrites the
 # other, and the per-million prices the local call log meters a gateway call at (gpt-5.4-mini's, a stand-in: staging's
@@ -521,7 +523,8 @@ def need_key(models: list[str]) -> int:
     # With OPENAI_API_TYPE or OPENAI_API_BASE set the names are that server's own, so OpenAI is not asked.
     if followed is None:
         for model in dict.fromkeys(models):
-            usable(model)
+            if model != "fake":
+                usable(model)
     return 0
 
 
@@ -609,6 +612,26 @@ def differs(held: dict[str, Any], target: dict[str, Any]) -> bool:
     )
 
 
+def run_aliases() -> set[str]:
+    """The aliases this `make up` points at the same place: the paid ones of a start that names a model, else all."""
+    return set(os.environ.get("RUN_ALIASES", "").split())
+
+
+def served_beside(m: httpx.Client, connection: dict[str, Any], alias: str) -> list[dict[str, Any]]:
+    """The other aliases on the connection, which go wherever it goes."""
+    listed = listed_all(m, "/v1/models/aliases")
+    return [other for other in listed if other["providerId"] == connection["id"] and other["name"] != alias]
+
+
+def keeps_connection(m: httpx.Client, held: dict[str, Any], alias: str, to_fake: bool, model: str) -> bool:
+    """True when the connection stays where it is and the alias goes to another one: an alias this run gives no model
+    stays on the fake, where its model id is known, and one it gives a model is not taken back there by the next."""
+    # A start that names no model gives none, also where the settings name a server.
+    run = run_aliases() if to_fake or model != "fake" else set[str]()
+    others = {other["name"] for other in served_beside(m, held, alias)}
+    return bool(others & run) and alias not in run if to_fake else bool(others - run)
+
+
 def move(
     m: httpx.Client, alias: str, target: dict[str, Any], found: dict[str, Any] | None, name: str
 ) -> dict[str, Any]:
@@ -628,9 +651,8 @@ def move(
         f"(key {found.get('keyRef') or 'none'}) -> {address(target['baseUrl'])} (key {target['keyRef'] or 'none'})"
     )
     # The aliases this run points are pointed again after this one; every other one moves with the connection.
-    run = {alias, *os.environ.get("RUN_ALIASES", "").split()}
-    for other in listed_all(m, "/v1/models/aliases") if elsewhere else []:
-        if other["providerId"] == found["id"] and other["name"] not in run:
+    for other in served_beside(m, found, alias) if elsewhere else []:
+        if other["name"] not in run_aliases():
             paid = "" if is_fake(target["baseUrl"]) else ", and its calls may be paid"
             print(
                 f"alias {other['name']}: on {found['name']} too, as {other['modelId']}; it now calls "
@@ -768,14 +790,12 @@ def main() -> int:
         ours = [p for p in rows if p["id"] == PROVIDER or p.get("name") in names]
         before = next((p for p in ours if kind_of(p) == target["type"]), None)
         name = f"{PROVIDER}-{target['type']}" if ours else PROVIDER
-        # By hand one alias moves. Others on the fake through this connection would go with it, to a paid server under
-        # the fake's model ids, so the alias gets a connection of its own.
-        beside = not by_up and PROVIDER == LOCAL and before is not None and on_fake(before)
-        if beside and not at_fake(target["baseUrl"]):
-            served = (other for other in listed_all(m, "/v1/models/aliases") if other["name"] != alias)
-            if any(before and other["providerId"] == before["id"] for other in served):
-                name = NAMED
-                before = next((p for p in rows if p.get("name") == NAMED), None)
+        goes_to_fake = at_fake(target["baseUrl"])
+        leaves = PROVIDER == LOCAL and before is not None and on_fake(before) != goes_to_fake
+        if leaves and before is not None and keeps_connection(m, before, alias, goes_to_fake, model):
+            name = SCRIPTED if goes_to_fake else NAMED
+            rows = data(m.get("/v1/models/providers", params={"search": name}))["data"]
+            before = next((p for p in rows if p.get("name") == name), None)
         # A missing alias, the install's shared model and the stack's own fake are no person's choice, so an alias there
         # moves to a connection made for it. One a person pointed elsewhere has none made without CREATE=1, and neither
         # has a PROVIDER this account does not hold, which can be mistyped.

@@ -13,8 +13,7 @@ DEMO_MODEL ?= fake
 # and a reply's end does not wait on a slow extraction.
 # The chat alias the agents name stays on a reasoning model, gpt-5.4-nano: gpt-4.1-mini answered without calling
 # load_skill, so an agent's skill was never read (seed-walk check a). DEMO_MODEL stays on `default`, which reads
-# documents. The three share one provider connection, so under DEMO_MODEL=fake the other two are fake as well: one paid
-# alias would move the connection they all use.
+# documents. Under DEMO_MODEL=fake the other two are fake as well: a start that names no model is not paid.
 # A blank left by an env file's comment or an empty value is no name, and an env file's quotes are not part of one.
 DEMO_FAST_DEFAULT := gpt-4.1-mini
 DEMO_CHAT_DEFAULT := gpt-5.4-nano
@@ -27,6 +26,8 @@ else
 override DEMO_FAST_MODEL := $(or $(call model-name,$(DEMO_FAST_MODEL)),$(DEMO_FAST_DEFAULT))
 override DEMO_CHAT_MODEL := $(or $(call model-name,$(DEMO_CHAT_MODEL)),$(DEMO_CHAT_DEFAULT))
 endif
+# The aliases `make up` points at the same place: all of them at the fake, or those it puts on a named model.
+RUN_ALIASES = $(if $(filter fake,$(DEMO_MODEL)),default guardrail-check gpt-5.5 memory-extract extract bank-standard,default extract$(if $(filter-out fake,$(DEMO_FAST_MODEL)), guardrail-check memory-extract)$(if $(filter-out fake,$(DEMO_CHAT_MODEL)), gpt-5.5))
 # Warns of every alias and connection that calls somewhere other than this machine; `make health` and `make up` run it.
 MODEL_CHECK = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/model_check.py --warn
 # Said at the end of `make up`, from what the aliases are by then: every one whose calls may be paid, apart from those
@@ -98,10 +99,11 @@ up: stack-guard db-owner-guard offset-guard paid-key-guard db-up ## Compose, mig
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_mailbox_secrets.py || { $(MODEL_REPORT_ALL); exit 1; }
 	@# The stack's aliases run on the fake model, or on the one DEMO_MODEL names. Use cases and tests start their own
 	@# services and keep the fake. An alias an admin pointed at their own model in the console is left there
-	@# (KEEP_ADMIN_CHOICE). bank-standard goes back to the fake when a paid run had moved it.
+	@# (KEEP_ADMIN_CHOICE). Naming no model points bank-standard at the fake too; naming one leaves
+	@# every alias on the fake that is not in RUN_ALIASES, bank-standard among them, there.
 	@# This run's key is saved once, before the first alias; the alias steps only point the connection at its name.
 	@{ uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py --key '$(DEMO_MODEL)' && \
-		export KEEP_ADMIN_CHOICE=1 REPORT_AT_END=1 KEY_IS_SET=1 RUN_ALIASES="default guardrail-check gpt-5.5 memory-extract extract$(if $(filter fake,$(DEMO_MODEL)), bank-standard)" && \
+		export KEEP_ADMIN_CHOICE=1 REPORT_AT_END=1 KEY_IS_SET=1 RUN_ALIASES="$(RUN_ALIASES)" && \
 		MODEL='$(DEMO_MODEL)' uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \
 		ALIAS=guardrail-check MODEL='$(DEMO_FAST_MODEL)' uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \
 		ALIAS=gpt-5.5 MODEL='$(DEMO_CHAT_MODEL)' uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \

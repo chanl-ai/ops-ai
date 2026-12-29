@@ -136,6 +136,7 @@ def point(monkeypatch: pytest.MonkeyPatch, mod: Any, alias: str, model: str) -> 
 
 NONE: dict[str, str] = {}
 TO_GATEWAY = {"OPENAI_API_BASE": GATEWAY}
+HAND = {"KEEP_ADMIN_CHOICE": ""}  # make demo-model, not make up
 TO_AZURE = {"OPENAI_API_TYPE": "azure", "OPENAI_API_BASE": AZURE, "OPENAI_API_VERSION": "v1"}
 NAMED = "gpt-5.4-mini"
 
@@ -509,6 +510,46 @@ def test_the_sample_team_moves_an_alias_off_every_connection_of_the_stack_s_own(
     admin: Any = type("Admin", (), {"token": "t", "team": ""})()
     sample_team.ensure_fake_aliases({"modelAlias": "bank-assist", "modelAliases": ["default"]}, admin)
     assert models.ends_on("default") == (FAKE, "default")
+
+
+def test_a_paid_start_leaves_every_other_alias_on_the_fake(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A model named by hand, a plain start and a paid one in a row: an alias on the fake whose connection went to a
+    paid server would call a model id that server does not have. The guardrail model of the paid start is the fake."""
+    models = Models()
+    local = models.connection("openai-local", FAKE)
+    named, others = ("default", "extract"), ("bank-standard", "guardrail-check")
+    for name in (*named, *others):
+        models.alias(name, local, name)
+    scripted = {name: (FAKE, name) for name in (*named, *others)}
+    paid = scripted | dict.fromkeys(named, (OPENAI, NAMED))
+
+    def up(*on_a_model: str, points: tuple[str, ...], at: dict[str, str] = NONE) -> dict[str, tuple[str, str]]:
+        run = " ".join(on_a_model or points)
+        mod = load(monkeypatch, models, {"OPENAI_API_KEY": "made-up-word", "RUN_ALIASES": run, **at})
+        monkeypatch.setattr(mod, "usable", lambda model: None)
+        for alias in points:
+            point(monkeypatch, mod, alias, NAMED if alias in on_a_model else "fake")
+        return {name: models.ends_on(name) for name in scripted}
+
+    hand = load(monkeypatch, models, HAND | {"OPENAI_API_KEY": "made-up-word"})
+    monkeypatch.setattr(hand, "usable", lambda model: None)
+    point(monkeypatch, hand, "bank-standard", NAMED)
+    assert {name: models.ends_on(name) for name in scripted} == scripted | {"bank-standard": (OPENAI, NAMED)}
+    assert up(points=(*named, *others)) == scripted
+    for _ in range(2):
+        assert up(*named, points=(*named, "guardrail-check")) == paid
+    # An endpoint set in between takes the aliases on a named model along; a start that names none gives no other one.
+    at_gateway = scripted | dict.fromkeys(named, (GATEWAY, NAMED))
+    assert up(points=(*named, *others), at=TO_GATEWAY) == at_gateway
+    assert up(points=(*named, *others)) == scripted
+    # The same with all of them on one paid connection, as a start that named a model for each leaves it.
+    for alias in (*named, "guardrail-check"):
+        models.alias(alias, local, NAMED)
+    models.alias("bank-standard", models.connection("fake-demo", FAKE), "bank-standard")
+    models.providers[local]["baseUrl"] = OPENAI
+    assert up(*named, points=(*named, "guardrail-check")) == paid
+    every = (*named, "guardrail-check")
+    assert up(*every, points=every) == paid | {"guardrail-check": (OPENAI, NAMED)}
 
 
 def by_hand(monkeypatch: pytest.MonkeyPatch, models: Models, settings: dict[str, str] = NONE) -> Any:
