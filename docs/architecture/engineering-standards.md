@@ -70,7 +70,7 @@ Before adding anything that does one of these jobs, use the owner (`LY7`).
 
 Yes: a check in this repository fails when the rule is broken. Partial: a check exists for some services, some shapes,
 or runs only on a full CI plan or nightly. No: nothing fails today; the page says what the check should be. Counts:
-94 rules, 39 yes, 30 partial, 25 no.
+94 rules, 39 yes, 31 partial, 24 no.
 
 | Id | Rule | Check |
 |---|---|---|
@@ -151,7 +151,7 @@ or runs only on a full CI plan or nightly. No: nothing fails today; the page say
 | `SC5` | Nothing committed identifies a customer or opens a door | yes |
 | `SC6` | Tests never open a real connection | partial |
 | `TS1` | Name the failure modes, then one test each | yes |
-| `TS2` | A budget per change | no |
+| `TS2` | A budget per change | partial |
 | `TS3` | Every new test is seen failing once | yes |
 | `TS4` | Assert through the public seam | partial |
 | `TS5` | A use case per layer | yes |

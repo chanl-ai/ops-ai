@@ -23,7 +23,11 @@ Rule: a change adds at most 5 tests when small, 10 when medium and 15 when large
 file is touched, its tests that repeat a check or test a library are deleted.
 Why: every test costs run time and upkeep on every later change.
 
-Check: no check yet. Needed: a script that counts new test functions in a change against the budget on the card.
+Check: `scripts/check_test_budget.py` (`test-budget` in `make checks`) prints one warning with the count and the budget,
+and never fails. It counts new test functions in Python, JavaScript and TypeScript; one with several inputs is one, and
+a moved or renamed test is none. A change is small under 100 changed lines and large over 400, the pre-push hook's
+sizes, without the lines of test files. Not covered: a size or a budget written on the card, the written reason, use
+case scripts, `--self-test` cases and subtests, and runs that hold several changes (the merge queue, a push, a release).
 
 ## TS3 Every new test is seen failing once
 
