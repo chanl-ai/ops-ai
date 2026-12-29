@@ -9,8 +9,8 @@ policy and the mock answers are covered by uc-607, uc-266 and uc-397. Its script
 nothing runs it; this page stays for the record.
 
 Connections in the console showed sample data, so an admin could look at systems but not connect one. Connections is
-now a grid of the team's real systems, read from tools-service's
-`GET /v1/systems` through the generated SDK (`apps/console/src/lib/api/ops-sdk.ts`). Each card is one system: a
+now a grid of the team's real systems, read from tools-service
+(today `GET /v1/apps`) through the generated SDK (`apps/console/src/lib/api/ops-sdk.ts`). Each card is one system: a
 plugin, a connection with the modules that use it, or a module with no connection yet. The API joins each card, so the
 console never joins lists itself.
 
@@ -49,7 +49,7 @@ console never joins lists itself.
 |---|---|---|
 | 0 | Priya (Operations admin) creates Claims core (Core insurance) and Ledger (Finance); Sam creates Vault for Security | Three connections, 201 each |
 | 1 | Priya opens Connections | A grid; the Claims core card shows its name, category, line and how it signs in (API key) |
-| 2 | Watch the requests | `GET /v1/systems` goes to tools-service with the session token and `X-Team-Id: team_ops` |
+| 2 | Watch the requests | The list (today `GET /v1/apps`) is asked of tools-service with the session token and `X-Team-Id: team_ops` |
 | 3 | Look for Vault | Not on the grid |
 | 4 | Search "ledger", then clear it and pick Core insurance | Only Ledger, then only Claims core |
 | 5 | Open Connections at 375 px | The grid fits with no sideways scroll |

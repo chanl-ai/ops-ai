@@ -10,6 +10,7 @@
       "tests/store/test_registry_tenant_keys_migration.py",
       "tests/store/test_skill_list.py",
       "tests/store/test_threads_list.py",
+      "tests/store/test_activity_both_databases.py",
       "tests/store/test_skill_step_tools_migration.py",
       "tests/store/test_stale_saves.py",
       "tests/store/test_publish_at_once.py",
@@ -129,6 +130,7 @@
       "tests/test_statement_budget.py",
       "tests/test_access_events.py",
       "tests/test_account_links_both_databases.py",
+      "tests/test_apps_after_sign_in_both_databases.py",
       "tests/test_default_tools_first_lookup.py"
     ]
   }

@@ -10,7 +10,7 @@ connecting points: a console step is only written once the same step exists thro
 ## The list
 
 States come from runs, not from the registry. "not run" means no run since the console moved Connectors to
-`/data/connectors`, My connectors to `/settings/account/connectors` and Tools to `/data/tools`.
+`/data/connectors`, My connections to `/work/connections` and Tools to `/data/tools`.
 
 | Id | Short title | What it proves | Layers | State |
 |---|---|---|---|---|
@@ -26,7 +26,7 @@ States come from runs, not from the registry. "not run" means no run since the c
 | uc-581 | Query Salesforce seven ways | Queries page and cannot be changed by what an agent types | api, cli, ui | not run |
 | uc-627 | Connect Salesforce at the company address | A team's agents query that org | api, ui | not run |
 | uc-609 | Review a plugin update | Tools change only after a team accepts the update | api, ui | not run |
-| uc-615 | A team admin sets its own app credential | The credential is tested with the admin's account | api, sdk, cli | not run |
+| uc-615 | A team admin sets its own app credential | The credential is tested with the admin's account | api, sdk, cli | api and sdk pass; cli waits for its command |
 | uc-618 | Turn an app off | The window names who uses it; a leaver loses accounts; Replace rotates a key | api | not run |
 | uc-617 | An app that fails says why | An expired account, a run waiting for a person and an unknown host each say so | api, ui | not run |
 | uc-626 | Apps screens follow what the person may do | Each role sees only the controls it may use; Add account is a manager's | api, ui | not run |
@@ -78,7 +78,7 @@ States come from runs, not from the registry. "not run" means no run since the c
 | SDK | `ops.apps` (list, get, add_custom) and `ops.credentials`; accounts, tests and the call log through `ops.raw.tools` | Not checked call by call; the first page that needs an account step names the missing named call |
 | CLI | `opsai apps` (uc-607 steps 25 and 26 run it) | Not checked for turning an app on, adding an account or testing one |
 | MCP | The team address lists and runs read tools (uc-410) | No tool for a person's own sign-ins or a connect link; not checked further |
-| Console | uc-558 ui passes; uc-607 steps 0, 2, 3, 4 and 40 pass; the rest walk ids that moved | Re-read the element ids on `/data/connectors`, `/settings/account/connectors` and `/data/tools`, step 42 onward |
+| Console | uc-558 ui passes; uc-607 steps 0, 2, 3, 4 and 40 pass; the rest walk ids that moved | Re-read the element ids on `/data/connectors`, `/work/connections` and `/data/tools`, step 42 onward |
 
 ## Product changes the pages now follow
 

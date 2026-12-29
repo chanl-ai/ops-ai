@@ -269,7 +269,12 @@ async function walk(consoleUrl, browser, errors, mode) {
       await settle(priya);
       const crumbs = await priya.locator('header nav[aria-label=Breadcrumb] > span').count();
       seen[route] = { lit: await litRow(priya), crumbs };
+      if (route !== '/wiki') continue;
+      // The row and the trail are drawn around a page that is not found too, so the wiki's own title and rows are read.
+      const shown = (what) => what.first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      seen.wiki = { title: await shown(priya.getByTestId('page-title').filter({ hasText: /^Wiki$/ })), row: await shown(priya.locator('[data-testid^=wiki-row-]')), at: new URL(priya.url()).pathname, titles: await priya.getByTestId('page-title').allInnerTexts() };
     }
+    check('8 the wiki opens under its title and lists its pages', seen.wiki.title && seen.wiki.row, seen.wiki);
     check('8 a page reached by an old link lights its row in the right section, and the trail draws', routes.every(([r, row, section]) => row.test(seen[r].lit?.row ?? '') && section.test(seen[r].lit?.section ?? '') && seen[r].crumbs > 0), seen);
   });
 
