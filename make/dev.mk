@@ -13,6 +13,8 @@ DEMO_MODEL ?= $(if $(OPENAI_API_KEY),gpt-5.4-mini,fake)
 # documents. The three share one provider connection, so DEMO_MODEL=fake puts all of them on the fake.
 DEMO_FAST_MODEL ?= $(if $(filter fake,$(DEMO_MODEL)),fake,gpt-4.1-mini)
 DEMO_CHAT_MODEL ?= $(if $(filter fake,$(DEMO_MODEL)),fake,gpt-5.4-nano)
+# Warns of every alias and connection that calls somewhere other than this machine; `make health` runs it.
+MODEL_CHECK = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/model_check.py --warn
 
 # The converter worker (deploy/fly/Dockerfile target converter): one container per stack, named by the offset, image
 # built once. It sits on an internal network with no route out; a relay from the same image, on that network and the
@@ -151,8 +153,8 @@ restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|f
 	@$(MAKE) -s plugins-check
 	@$(STACK) health $(SVC)
 
-health: ## Probe every service, OPA and PostgreSQL; shows port, state and who owns the listener
-	@$(STACK) health
+health: ## Probe every service, OPA and PostgreSQL; shows port, state and who owns the listener; warns of models called off this machine
+	@$(STACK) health; rc=$$?; $(MODEL_CHECK); exit $$rc
 
 sample-team: ## Install the sample team (scripts/sample-team/sample-team.json) as the first admin; a second run finds it (NAME= another team, EXPECT_FOUND=1 fails on anything made)
 	@MODEL=$(DEMO_MODEL) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/sample_team.py install $(if $(NAME),--name "$(NAME)") $(if $(EXPECT_FOUND),--expect-found)
