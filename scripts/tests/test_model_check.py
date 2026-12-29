@@ -129,24 +129,16 @@ def test_every_alias_and_connection_that_is_not_on_this_machine_is_named(stack: 
     stack.providers, stack.aliases = stack.providers[:3], stack.aliases[:3]
     code, out = stack.check()
     assert (code, "every alias is on this machine (3 aliases, 3 connections)" in out) == (0, True), out
-
-
-def test_health_warns_and_keeps_its_own_result(stack: Stack) -> None:
-    stack.providers, stack.aliases = [connection("away", "https://api.example.test/v1")], [alias("default", "away")]
+    # `make health` says so too and keeps its own result.
+    stack.providers.append(connection("away", "https://api.example.test/v1"))
     command = ["make", "--no-print-directory", "health", f"OPS_MODELS_URL={stack.url}"]
     command += [f"OPS_PLATFORM_URL={stack.url}", f"OPS_RUN_DIR={stack.run_dir}"]
     for probe, passes in (("true", True), ("false", False)):
         done = subprocess.run(
-            [*command, f"STACK={probe}"],
-            cwd=ROOT,
-            env=stack.env(),
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=120,
+            [*command, f"STACK={probe}"], cwd=ROOT, env=stack.env(), capture_output=True, text=True, check=False
         )
         assert (done.returncode == 0) is passes, done.stdout + done.stderr
-        assert "not on this machine" in done.stdout, done.stdout + done.stderr
+        assert "connection away calls" in done.stdout, done.stdout + done.stderr
 
 
 @pytest.mark.parametrize("why", ["refused", "unseen", "hidden", "second-shared", "broken", "odd-address"])
@@ -159,9 +151,9 @@ def test_a_check_that_could_not_read_never_says_all_is_local(stack: Stack, why: 
     if why == "second-shared":
         stack.aliases = [alias("assistant", "second") | {"shared": True}]
         stack.shared = {"baseUrl": "http://127.0.0.1:8746/v1"}
-    # A password holding a character no address takes: the error from splitting it quotes the address.
+    # The error from an address no request can be made to quotes it.
     if why == "odd-address":
-        stack.providers = [connection("odd", "http://user:made-up\u2100word@host.example.test/v1")]
+        stack.url = "http://ana:made-up@127.0.0.1:made-up"
     stack.broken = why == "broken"
     stack.status = 403 if why == "refused" else 200
     code, out = stack.check()
