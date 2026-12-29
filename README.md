@@ -110,7 +110,8 @@ The quick start runs every service, the console and a built-in fake model on you
 | Docker with Compose, running | PostgreSQL, OPA and two test mail servers |
 | Optional: [Tesseract](https://tesseract-ocr.github.io/) | Reading scanned files; without it `make health` shows documents as `degraded` |
 
-You don't need a model key. With no `OPENAI_API_KEY` set, every model alias answers from the fake model. One stack
+You don't need a model key: every model alias answers from the fake model until you name a paid one or set
+`OPENAI_API_BASE` or `OPENAI_API_TYPE`. One stack
 runs per machine, on ports 3016, 3017, 3020, 8700 to 8770, 8799, 8181, 5477, 3025, 3143, 1025 and 8025.
 
 ```bash
@@ -130,7 +131,7 @@ them is at <http://localhost:8799>. The SDKs and the CLI take those addresses as
 them behind one address, which is the SDK's `base_url`.
 
 To stop the stack and keep your data, run `make down KEEP_DB=1`. To answer with a real model, put `OPENAI_API_KEY` in
-a `.env` file at the root and run `make up` again. Git ignores that file, and [`.env.example`](.env.example) lists
+a `.env` file at the root and run `make up DEMO_MODEL=<model id>`; the key alone changes nothing. Git ignores that file, and [`.env.example`](.env.example) lists
 the other settings.
 
 ## Three things to try

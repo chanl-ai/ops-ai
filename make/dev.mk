@@ -1,18 +1,40 @@
 # The local stack: compose (PostgreSQL, OPA), migrations, then the agents service, tools service and console in the
 # background. scripts/stack.sh is the process manager: logs in .logs/<svc>.log, pids in .run/<svc>.pid.
-.PHONY: stack-guard db-owner-guard offset-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk court-order-demo demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
+.PHONY: stack-guard db-owner-guard offset-guard paid-key-guard port-list converter-up converter-down up sample-install down restart reset-db health logs ports demo-model docs-accuracy docs-baseline sample-team sample-library sample-teams demo-walk court-order-demo demo demo-salesforce demo-salesforce-templates demo-salesforce-walk
 
 ##@ Stack (one per machine)
 
-# With no OPENAI_API_KEY there is no real model to reach, so the stack stays on the fake one.
-DEMO_MODEL ?= $(if $(OPENAI_API_KEY),gpt-5.4-mini,fake)
+# A stack calls a paid model only when one is named (DEMO_MODEL=<name>, on the command or in .env). A key is not asking:
+# with no name every alias `make up` points stays on the fake model. One set by hand (make demo-model ALIAS=builder)
+# keeps its model, and `make up` names it when its connection moves under it. Aliases following OPENAI_API_TYPE /
+# OPENAI_API_BASE call that server, and are named as maybe paid.
+DEMO_MODEL ?= fake
 # The guardrail checks and memory extraction: a non-reasoning model, so a check takes about a second rather than five
 # and a reply's end does not wait on a slow extraction.
 # The chat alias the agents name stays on a reasoning model, gpt-5.4-nano: gpt-4.1-mini answered without calling
 # load_skill, so an agent's skill was never read (seed-walk check a). DEMO_MODEL stays on `default`, which reads
-# documents. The three share one provider connection, so DEMO_MODEL=fake puts all of them on the fake.
-DEMO_FAST_MODEL ?= $(if $(filter fake,$(DEMO_MODEL)),fake,gpt-4.1-mini)
-DEMO_CHAT_MODEL ?= $(if $(filter fake,$(DEMO_MODEL)),fake,gpt-5.4-nano)
+# documents. Under DEMO_MODEL=fake the other two are fake as well: a start that names no model is not paid.
+# A blank left by an env file's comment or an empty value is no name, and an env file's quotes are not part of one.
+DEMO_FAST_DEFAULT := gpt-4.1-mini
+DEMO_CHAT_DEFAULT := gpt-5.4-nano
+model-name = $(strip $(subst ",,$(subst ',,$(1))))
+override DEMO_MODEL := $(or $(call model-name,$(DEMO_MODEL)),fake)
+ifeq ($(DEMO_MODEL),fake)
+override DEMO_FAST_MODEL := fake
+override DEMO_CHAT_MODEL := fake
+else
+override DEMO_FAST_MODEL := $(or $(call model-name,$(DEMO_FAST_MODEL)),$(DEMO_FAST_DEFAULT))
+override DEMO_CHAT_MODEL := $(or $(call model-name,$(DEMO_CHAT_MODEL)),$(DEMO_CHAT_DEFAULT))
+endif
+# The aliases `make up` points at the same place: all of them at the fake, or those it puts on a named model.
+RUN_ALIASES = $(if $(filter fake,$(DEMO_MODEL)),default guardrail-check gpt-5.5 memory-extract extract bank-standard,default extract$(if $(filter-out fake,$(DEMO_FAST_MODEL)), guardrail-check memory-extract)$(if $(filter-out fake,$(DEMO_CHAT_MODEL)), gpt-5.5))
+# Warns of every alias and connection that calls somewhere other than this machine; `make health` and `make up` run it.
+MODEL_CHECK = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/model_check.py --warn
+# Said at the end of `make up`, from what the aliases are by then: every one whose calls may be paid, apart from those
+# the paid line has named.
+# Before the paid line has been printed, the report leaves no alias out.
+MODEL_REPORT_ALL = uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py --report
+MODEL_REPORT = $(MODEL_REPORT_ALL)$(if $(filter-out fake,$(DEMO_MODEL)), default guardrail-check gpt-5.5 memory-extract extract)
 
 # The converter worker (deploy/fly/Dockerfile target converter): one container per stack, named by the offset, image
 # built once. It sits on an internal network with no route out; a relay from the same image, on that network and the
@@ -51,47 +73,58 @@ ifeq ($(origin OPS_STACK_MONO),undefined)
 endif
 up: export OPS_STACK_MONO := $(if $(strip $(MONO)),$(if $(filter 1,$(MONO)),1,0),$(OPS_STACK_MONO))
 
-up: stack-guard db-owner-guard offset-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; MONO=1 runs the Python services and the worker as one process; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
+up: stack-guard db-owner-guard offset-guard paid-key-guard db-up ## Compose, migrate every chain in place, then the services, the worker, models-service and the demo fakes; MONO=1 runs the Python services and the worker as one process; AUTH=platform signs in through platform-service; RESET=1 wipes the database first (as make reset-db); a new database gets the sample team (SAMPLE=0 skips); OPS_INFRA=external uses side containers and skips db-up/db-down; OPS_INFRA=shared (offset stacks) reuses the default stack's containers with its own database
 	@# A mistyped database name stops here, with a running stack left as it is. A shared stack makes its own below.
 	@if [ "$(OPS_INFRA)" != shared ] && [ "$(RESET)" != 1 ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --exists || exit 1; fi
 	@# Services started before their code last changed run old code: stopped here, started again after the schema step.
-	@$(STACK) stop-stale
+	@$(STACK) stop-stale || { $(MODEL_REPORT_ALL); exit 1; }
 	@# Always migrate, never drop data on its own. A chain the database holds ahead of this checkout, or one that never
 	@# ran a revision its chain now puts before its head, stops here with the chain named; only RESET=1 or make reset-db
 	@# wipes. KEEP_DATA=1 is accepted and changes nothing.
 	@if [ "$(OPS_INFRA)" = shared ]; then uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" --create --run-dir "$(OPS_RUN_DIR)" --checkout "$(ROOT)" $(if $(filter 1,$(ADOPT_DB)),--adopt) || exit 1; fi
 	@if [ "$(RESET)" = "1" ]; then $(MAKE) -s reset-db; fi
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/schema_sync.py "$(OPS_DATABASE_URL)" || { \
-		echo "make up stopped: the database does not match this checkout (above). Nothing was changed."; exit 1; }
-	@$(MAKE) -s migrate || { echo "make up stopped: a migration failed, or the database skipped a revision its chain now puts before its head (above; the lines name which). The database keeps what applied; fix the migration, or run make reset-db."; exit 1; }
+		echo "make up stopped: the database does not match this checkout (above). Nothing was changed."; $(MODEL_REPORT_ALL); exit 1; }
+	@$(MAKE) -s migrate || { echo "make up stopped: a migration failed, or the database skipped a revision its chain now puts before its head (above; the lines name which). The database keeps what applied; fix the migration, or run make reset-db."; $(MODEL_REPORT_ALL); exit 1; }
 	@# The first admin, through platform-service's bootstrap: its password is kept in .run/dev-admin.env for make sample-team.
-	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_admin.py
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_admin.py || { $(MODEL_REPORT_ALL); exit 1; }
 	@# A migration that just landed makes every process started before it stale: stopped here, started below.
-	@$(STACK) stop-stale
-	@$(STACK) up --no-worker
-	@$(MAKE) -s plugins-check
+	@$(STACK) stop-stale || { $(MODEL_REPORT_ALL); exit 1; }
+	@$(STACK) up --no-worker || { $(MODEL_REPORT_ALL); exit 1; }
+	@$(MAKE) -s plugins-check || { $(MODEL_REPORT_ALL); exit 1; }
 	@# The dev mail and bank fakes answer at this machine's private address, which moves with the network; the
 	@# egress list is brought up to date with it so mail and bank calls are not refused after a move.
-	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_egress.py
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_egress.py || { $(MODEL_REPORT_ALL); exit 1; }
 	@# Each seeded mailbox's password secret, for its team: without it tools-service refuses every read of the mailbox.
-	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_mailbox_secrets.py
+	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/dev_mailbox_secrets.py || { $(MODEL_REPORT_ALL); exit 1; }
+	@# The stack's aliases run on the fake model, or on the one DEMO_MODEL names. Use cases and tests start their own
+	@# services and keep the fake. An alias an admin pointed at their own model in the console is left there
+	@# (KEEP_ADMIN_CHOICE). Naming no model points bank-standard at the fake too; naming one leaves
+	@# every alias on the fake that is not in RUN_ALIASES, bank-standard among them, there.
+	@# This run's key is saved once, before the first alias; the alias steps only point the connection at its name.
+	@{ uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py --key '$(DEMO_MODEL)' && \
+		export KEEP_ADMIN_CHOICE=1 REPORT_AT_END=1 KEY_IS_SET=1 RUN_ALIASES="$(RUN_ALIASES)" && \
+		MODEL='$(DEMO_MODEL)' uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \
+		ALIAS=guardrail-check MODEL='$(DEMO_FAST_MODEL)' uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \
+		ALIAS=gpt-5.5 MODEL='$(DEMO_CHAT_MODEL)' uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \
+		ALIAS=memory-extract MODEL='$(DEMO_FAST_MODEL)' uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \
+		ALIAS=extract MODEL='$(DEMO_MODEL)' uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py$(if $(filter fake,$(DEMO_MODEL)), && \
+		ALIAS=bank-standard MODEL=fake uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py); } || { $(MODEL_REPORT_ALL); $(MODEL_CHECK); exit 1; }
 	@# The worker keeps a mailbox tools-service refused (no secret, or a mail host not yet on the egress list) aside until
-	@# the record changes, so it starts only now, after both seeds.
-	@$(STACK) start worker
-	@# The stack's agents and workflow reads run on a real OpenAI model (DEMO_MODEL picks it, DEMO_MODEL=fake keeps
-	@# the fake). Use cases and tests start their own services and keep the fake. An alias an admin pointed at their
-	@# own model in the console is left there (KEEP_ADMIN_CHOICE).
-	@{ export KEEP_ADMIN_CHOICE=1; \
-		MODEL=$(DEMO_MODEL) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \
-		ALIAS=guardrail-check MODEL=$(DEMO_FAST_MODEL) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \
-		ALIAS=gpt-5.5 MODEL=$(DEMO_CHAT_MODEL) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \
-		ALIAS=memory-extract MODEL=$(DEMO_FAST_MODEL) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py && \
-		ALIAS=extract MODEL=$(DEMO_MODEL) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py; }
-	@$(STACK) health
+	@# the record changes, so it starts only after both seeds, and after the aliases are where this run wants them.
+	@$(STACK) start worker || { $(MODEL_REPORT_ALL); $(MODEL_CHECK); exit 1; }
+	$(if $(filter-out fake,$(DEMO_MODEL)),@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py --paid default guardrail-check gpt-5.5 memory-extract extract || { $(MODEL_REPORT_ALL); $(MODEL_CHECK); exit 1; })
+	@$(STACK) health || { $(MODEL_REPORT); $(MODEL_CHECK); exit 1; }
 	@# Every member role has an account that signs in, so a walk or a use case as any role never needs a manual seed.
 	@# A warning, not a stop: a stack started with its own seed file or everyone as admin holds other roles by design.
 	@$(MAKE) -s seed-roles ENV=local || echo "make up: a member role cannot sign in with its seeded account (lines above); walks as that role will fail"
-	@$(MAKE) -s sample-install
+	@$(MAKE) -s sample-install || { $(MODEL_REPORT); $(MODEL_CHECK); exit 1; }
+	@$(MODEL_REPORT)
+	@$(MODEL_CHECK)
+
+# Before the stack is touched: a named model with no key would start everything and fail at the first answer.
+paid-key-guard:
+	$(if $(filter-out fake,$(DEMO_MODEL)),@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/demo_model.py --need-key '$(DEMO_MODEL)' '$(DEMO_FAST_MODEL)' '$(DEMO_CHAT_MODEL)')
 
 # A new database gets the sample team once, so a fresh clone has people, knowledge and agents to try, and the demo
 # policy library in team Platform where the signed-in dev admin sees it; the markers go with the database (make reset-db
@@ -151,11 +184,11 @@ restart: ## Restart the services `make up` started (SVC=agents|worker|tools|kb|f
 	@$(MAKE) -s plugins-check
 	@$(STACK) health $(SVC)
 
-health: ## Probe every service, OPA and PostgreSQL; shows port, state and who owns the listener
-	@$(STACK) health
+health: ## Probe every service, OPA and PostgreSQL; shows port, state and who owns the listener; warns of models called off this machine
+	@$(STACK) health; rc=$$?; $(MODEL_CHECK); exit $$rc
 
 sample-team: ## Install the sample team (scripts/sample-team/sample-team.json) as the first admin; a second run finds it (NAME= another team, EXPECT_FOUND=1 fails on anything made)
-	@MODEL=$(DEMO_MODEL) uv run --quiet --project $(ROOT) python $(ROOT)/scripts/sample_team.py install $(if $(NAME),--name "$(NAME)") $(if $(EXPECT_FOUND),--expect-found)
+	@MODEL='$(DEMO_MODEL)' uv run --quiet --project $(ROOT) python $(ROOT)/scripts/sample_team.py install $(if $(NAME),--name "$(NAME)") $(if $(EXPECT_FOUND),--expect-found)
 
 sample-library: ## Install the demo policy library (scripts/sample-team/library/library.json) in team Platform as the platform dev role; a second run finds it (EXPECT_FOUND=1 fails on anything made)
 	@uv run --quiet --project $(ROOT) python $(ROOT)/scripts/sample_library.py $(if $(EXPECT_FOUND),--expect-found)

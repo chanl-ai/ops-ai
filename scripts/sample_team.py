@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
+from demo_model import SAMPLE_FAKE, STACK_OWN, install_connection, model_settings, pointed_elsewhere, shared_address
 from dev_egress import HOSTS, host_ip, private_address
 from own_upload import own_upload_url
 
@@ -1172,7 +1173,7 @@ def ensure_templates(builder: Session, templates: list[dict[str, Any]]) -> None:
             say("MADE", what, f"v{t['version']}")
 
 
-FAKE_PROVIDER = "fake-demo"
+FAKE_PROVIDER = SAMPLE_FAKE
 # Priced as a small hosted model, so the call log's cost column reads as it would for a real one.
 FAKE_PRICE = {"inputPerMillion": "0.25", "outputPerMillion": "2.00"}
 
@@ -1207,7 +1208,7 @@ def ensure_fake_aliases(fakes: dict[str, Any], admin: Session) -> None:
             say("FOUND", f"model provider {FAKE_PROVIDER}", fake_url)
         provider = str(found["id"])
         # The connections the dev stack itself points aliases at; any other one is an admin's choice.
-        own = {provider, *(str(p["id"]) for p in providers if p.get("name") == "openai-local")}
+        own = {provider, *(str(p["id"]) for p in providers if p.get("name") in STACK_OWN)}
         aliases = [fakes["modelAlias"]]
         if model == "fake":
             aliases += fakes.get("modelAliases", [])
@@ -1221,6 +1222,15 @@ def ensure_fake_aliases(fakes: dict[str, Any], admin: Session) -> None:
             current = None
             if versions.status_code != 404:
                 current = items(data(m.get("/v1/models/aliases", params={"ids": alias})))[0]
+            if current is not None and current.get("shared") and alias != fakes["modelAlias"]:
+                where = shared_address(m)
+                if pointed_elsewhere(where, install_connection(model_settings())):
+                    say(
+                        "SKIP",
+                        f"model alias {alias}",
+                        "it calls neither the fake nor the settings' server: left, may be paid",
+                    )
+                    continue
             if current is None or current.get("shared"):
                 data(m.post("/v1/models/aliases", json={"name": alias, "kind": "chat", **wanted}))
                 say("MADE", f"model alias {alias}", f"on {FAKE_PROVIDER}")
