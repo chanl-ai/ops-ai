@@ -151,10 +151,21 @@ def test_many_takers_never_pass_a_mutex_left_by_a_killed_one_together(tmp_path: 
         assert sorted(t.returncode for t in takers) == [0, 1, 1, 1, 1, 1], said
         assert sorted(p.name for p in tmp_path.iterdir()) == ["find", "lock"]
 
-    env["BOX_LOCK_PAUSE"] = "1"
+    # Left by a taker killed while it was clearing an old mutex: both go.
+    (tmp_path / "lock").unlink()
+    for left in (mutex, tmp_path / "lock.mutex.takeover"):
+        left.touch()
+        os.utime(left, (time.time() - 180,) * 2)
+    alone = take("qa-alone")
+    assert alone.wait(timeout=30) == 0, alone.communicate()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["find", "lock"]
+
+    env["BOX_LOCK_PAUSE"] = "3"
     (tmp_path / "lock").write_text(f"old {NOW - 3600} run\n")
     slow = take("qa-slow")
-    while not mutex.exists():
+    deadline = time.monotonic() + 20
+    while not (mutex.exists() and mutex.stat().st_size):
+        assert time.monotonic() < deadline, "the mutex was never made"
         time.sleep(0.01)
     mutex.write_text("another taker's\n")
     slow.communicate(timeout=30)

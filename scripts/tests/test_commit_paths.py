@@ -167,3 +167,23 @@ def test_many_waiters_on_a_dead_owners_lock_never_hold_it_together(tmp_path: Pat
         said = [w.communicate(timeout=30)[0].decode() for w in waiters]
         assert [w.returncode for w in waiters] == [0] * 6, said
         assert not list((repo / ".git").glob("commit.lock*"))
+
+    def shell(script: str) -> int:
+        command = ["bash", "-c", f". scripts/commit-lock.sh; {script}"]
+        return subprocess.run(command, cwd=repo, capture_output=True, timeout=30, check=False).returncode
+
+    # The owner ends right after the first look, and the lock is another's at the second one.
+    lock.mkdir()
+    (lock / "pid").write_text(str(dead.pid), encoding="utf-8")
+    assert shell(f"commit_lock_left {lock}") == 0
+    assert shell(f'cat() {{ command cat "$@"; echo $$ >"$1"; }}; commit_lock_left {lock}') == 1
+    # A folder with no pid is an owner about to write it, until it is over a minute old.
+    (lock / "pid").unlink()
+    assert shell(f"commit_lock_left {lock}") == 1
+    # Left by killed ones: a folder with no pid, and beside it the guard of a waiter that was clearing it.
+    guard = repo / ".git" / "commit.lock.takeover"
+    guard.touch()
+    for left in (lock, guard):
+        os.utime(left, (time.time() - 180,) * 2)
+    assert shell("COMMIT_LOCK_TIMEOUT=5 commit_lock_acquire waiter && commit_lock_release") == 0
+    assert not list((repo / ".git").glob("commit.lock*"))

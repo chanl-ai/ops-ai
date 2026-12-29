@@ -82,7 +82,9 @@ mkdir -p "$(dirname "$file")" || { echo "box-lock: could not create $(dirname "$
 # The mutex: a file the shell creates only when it is not there (noclobber, O_EXCL); the mkdir command of some systems
 # (uutils coreutils) can succeed for two callers at once. It holds its taker's mark, and only that taker removes it at
 # the end. One over a minute old was left by a killed taker: it is removed by one waiter at a time (<mutex>.takeover) and
-# after a second look, so that nobody removes the one another taker has made since.
+# after a second look, so that a taker that waited does not remove the one another has made since. A guard over a minute
+# old was left by a taker killed at that point and is removed with no guard of its own: only there, in the same few
+# milliseconds, can two still clear at once.
 mutex="$file.mutex"
 guard="$mutex.takeover"
 mark="$$ $RANDOM$RANDOM"

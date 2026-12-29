@@ -24,7 +24,9 @@ commit_lock_left() {
 commit_lock_old() { [ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }
 
 # Removes a dead owner's lock, one waiter at a time (<lock>.takeover) and after a second look: a waiter that saw the dead
-# owner a moment ago must not remove the lock another one has made since. Fails when it removed nothing.
+# owner a moment ago must not remove the lock another one has made since. A guard over a minute old was left by a waiter
+# killed at that point and is removed with no guard of its own: only there, in the same few milliseconds, can two still
+# clear at once. Fails when it removed nothing.
 commit_lock_clear() {
   local dir=$1 tag=$2 guard=$1.takeover owner gone=1
   if (set -C; echo $$ >"$guard") 2>/dev/null; then
