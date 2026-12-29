@@ -18,6 +18,7 @@ import { createRequire } from 'node:module';
 // The SDK's own renewal (sdk/typescript/src/transport.ts): a 401 renews the session once from its refresh token. Needs
 // `pnpm --dir sdk/typescript build`, which `make stg-deploy` runs before this walk.
 import { Transport } from '../../sdk/typescript/dist/transport.js';
+import { refusal, route } from '../../scripts/route_name.mjs';
 import { chatDetail, readDetail, readIsComplete, removals, renewingFetch, sweepStale } from './smoke_support.mjs';
 
 const { chromium } = createRequire(new URL('../../packages/usecase-runner/package.json', import.meta.url))('playwright');
@@ -42,7 +43,7 @@ const check = (name, ok, detail) => {
 };
 const data = async (r) => {
   const body = await r.json().catch(() => ({}));
-  if (body.data === undefined) throw new Error(`${r.url} answered ${r.status}: ${JSON.stringify(body).slice(0, 300)}`);
+  if (body.data === undefined) throw new Error(refusal(r, body));
   return body.data;
 };
 
@@ -211,7 +212,7 @@ async function walk() {
   check(
     'a file uploads through the URL files-service hands out, and completes clean',
     put.status < 300 && done.file?.scanStatus !== 'pending',
-    { put: put.status, uploadUrl: ticket.uploadUrl, file: done.file },
+    { put: put.status, scan: done.file?.scanStatus },
   );
 
   // A workflow published and run on the workflow worker: a request trigger, a Set step and an If choosing the end.
@@ -313,7 +314,7 @@ async function walk() {
     const refused = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('response', (r) => {
-      if (r.url().includes('/api/') && r.status() >= 400) refused.push(`${r.status()} ${r.url()}`);
+      if (r.url().includes('/api/') && r.status() >= 400) refused.push(`${r.status()} ${route(r.url())}`);
     });
     await page.goto(`${origin}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     await page.getByLabel('Work email').fill(email);

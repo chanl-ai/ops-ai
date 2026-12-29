@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import posixpath
+import re
 import shutil
 import socket
 import subprocess
@@ -703,10 +705,29 @@ def test_walk_runs_the_walk_in_the_box_under_the_lock_and_copies_its_evidence_ba
     calls = log.read_text()
     walk = calls.index("env ROUTES=/work /tools AS=admin WIDTHS=390 bash -c")
     assert (
-        -1 < calls.find("VERB=take OWNER=qa") < calls.find("tar -xz -C") < walk < calls.index("walk-bin/ui_walk.mjs")
+        -1
+        < calls.find("VERB=take OWNER=qa")
+        < calls.find("tar -xz -C")
+        < walk
+        < calls.index("node .logs/agents/walk-bin/")
     ), calls
     with tarfile.open(shipped) as t:
-        assert {"ui_walk.mjs", "project_profile.mjs"} <= set(t.getnames()), t.getnames()
+        t.extractall(tmp_path / "packed", filter="data")
+    packed = tmp_path / "packed"
+    started = re.search(r"node \S*walk-bin/(\S+)", calls)
+    assert started, calls
+    needed, missing = [started[1]], []
+    for name in needed:
+        if not (packed / name).is_file():
+            missing.append(name)
+            continue
+        for imported in re.findall(r"""(?:from|import)\s*\(?\s*['"](\.[^'"]+)['"]""", (packed / name).read_text()):
+            path = posixpath.normpath(posixpath.join(posixpath.dirname(name), imported))
+            if path not in needed:
+                needed.append(path)
+    assert missing == [], (
+        f"imported by the walker and not packed; packed: {sorted(p.name for p in packed.rglob('*.mjs'))}"
+    )
     copied = list(here.glob(".logs/agents/box-walk-ops-ai-box-1-*/report.md"))
     assert len(copied) == 1 and copied[0].read_text() == "OK /work admin 390\n", out.stdout
     assert (copied[0].parent / "run.log").read_text().strip() == "OK /work admin 390"

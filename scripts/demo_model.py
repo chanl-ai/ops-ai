@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from route_name import refusal
 
 from ops_models.connection_settings import ModelConnectionSettings
 from ops_models.seed import install_connection
@@ -69,9 +70,7 @@ PRICES: dict[str, tuple[str, str]] = {
 
 def data(r: httpx.Response) -> Any:
     if r.status_code >= 400:
-        raise SystemExit(
-            f"demo-model: {r.request.method} {r.request.url.path} answered {r.status_code}: {r.text[:300]}"
-        )
+        raise SystemExit(f"demo-model: {refusal(r)}")
     return r.json()["data"]
 
 

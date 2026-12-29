@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from route_name import route
 
 from ops_service_kit.settings import Settings
 
@@ -260,8 +261,8 @@ def service_for(path: str) -> str:
     if len(held) == 1:
         return held[0]
     if held:
-        raise Refused(f"api: {bare} is in {' and '.join(held)}; name one with SVC=")
-    raise Refused(f"api: no service's OpenAPI document holds {bare}; name one with SVC=")
+        raise Refused(f"api: {route(bare)} is in {' and '.join(held)}; name one with SVC=")
+    raise Refused(f"api: no service's OpenAPI document holds {route(bare)}; name one with SVC=")
 
 
 def call_api(args: argparse.Namespace) -> int:
@@ -279,7 +280,7 @@ def call_api(args: argparse.Namespace) -> int:
         if r.status_code != 401 or attempt == 1:
             break
     acting = f", {team}" if team else ""
-    print(f"{args.method.upper()} {svc}{args.path} as {args.role} ({email}{acting}): {r.status_code}")
+    print(f"{args.method.upper()} {svc}{route(args.path)} as {args.role} ({email}{acting}): {r.status_code}")
     try:
         print(json.dumps(r.json(), indent=2))
     except ValueError:

@@ -7,6 +7,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium, requireStagingOrigin } from '@ops-ai/usecase-runner/harness';
 
+import { route } from '../../../scripts/route_name.mjs';
+
 const origin = requireStagingOrigin(process.env.STG_ORIGIN);
 const out = process.env.OUT ?? '.';
 mkdirSync(out, { recursive: true });
@@ -15,7 +17,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
 let bad = [];
 let errors = [];
 page.on('response', (r) => {
-  if (r.status() >= 400 && r.url().startsWith(origin)) bad.push(`${r.status()} ${r.url().replace(origin, '').slice(0, 110)}`);
+  if (r.status() >= 400 && r.url().startsWith(origin)) bad.push(`${r.status()} ${route(r.url()).slice(0, 110)}`);
 });
 page.on('pageerror', (e) => errors.push(e.message.slice(0, 160)));
 

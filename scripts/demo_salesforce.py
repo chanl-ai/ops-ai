@@ -34,6 +34,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
+from route_name import refusal
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN = ROOT / os.environ.get("OPS_RUN_DIR", ".run")
@@ -110,9 +111,7 @@ def read_env(path: Path) -> dict[str, str]:
 
 def data(r: httpx.Response, what: str, ok: tuple[int, ...] = (200, 201)) -> Any:
     if r.status_code not in ok:
-        raise SystemExit(
-            f"FAIL  {what}: {r.request.method} {r.request.url.path} answered {r.status_code}: {r.text[:300]}"
-        )
+        raise SystemExit(f"FAIL  {what}: {refusal(r)}")
     return r.json().get("data") if r.content else None
 
 

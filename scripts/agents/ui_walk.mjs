@@ -23,6 +23,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { loadProfile, plain } from './project_profile.mjs';
+import { route } from '../route_name.mjs';
 
 const args = process.argv.slice(2);
 const verbose = args.includes('--verbose');
@@ -293,7 +294,7 @@ export async function inspect(page, url, { settleMs = 800, member = false, narro
   // A navigation the page itself cancels (a redirect after sign-in) is not a failed request.
   const onReqFailed = (r) => {
     const why = r.failure()?.errorText ?? '';
-    if (why !== 'net::ERR_ABORTED') failed.push(`failed ${new URL(r.url()).pathname} ${why}`.trim());
+    if (why !== 'net::ERR_ABORTED') failed.push(`failed ${route(r.url())} ${why}`.trim());
   };
   page.on('pageerror', onErr);
   page.on('console', onConsole);
@@ -452,8 +453,8 @@ async function walk() {
         const page = await ctx.newPage();
         // A sign-in that never leaves the login page says only "timeout"; the calls that failed say why.
         const signInFailed = [];
-        const onSignInResponse = (r) => r.status() >= 400 && signInFailed.push(`${r.status()} ${r.url()}`);
-        const onSignInFailed = (r) => signInFailed.push(`${r.failure()?.errorText ?? 'failed'} ${r.url()}`);
+        const onSignInResponse = (r) => r.status() >= 400 && signInFailed.push(`${r.status()} ${route(r.url())}`);
+        const onSignInFailed = (r) => signInFailed.push(`${r.failure()?.errorText ?? 'failed'} ${route(r.url())}`);
         page.on('response', onSignInResponse);
         page.on('requestfailed', onSignInFailed);
         try {
