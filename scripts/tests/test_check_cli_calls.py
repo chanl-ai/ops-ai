@@ -32,6 +32,11 @@ DIRECT = {
     "every name of a library through another module": "from .._transport.httpx import *\n",
     "a transport of its own": "from .._transport import Transport\ndef go(c):\n    return Transport(c)\n",
     "a relative import of the module": "from .. import _transport\ndef go(c, op):\n    return _transport._url(c, op)\n",
+    "a transport through the client's module": "from ops_ai._client import Transport\nTransport(None)\n",
+    "a transport as a part of the client's module": (
+        "from .. import _client\ndef go(c):\n    return _client.Transport(c)\n"
+    ),
+    "a waiting transport under another name": "from .._client import AsyncTransport as T\nT(None)\n",
     "a program named before": "import subprocess\ncmd = ['curl', '-s', 'x']\nsubprocess.run(cmd)\n",
     "another program": "import subprocess\nsubprocess.run(['curl', '-s', 'x'])\n",
     "a program by its path": "import subprocess\nsubprocess.run(['/usr/bin/wget', 'x'])\n",
@@ -44,6 +49,7 @@ DIRECT = {
     "a program in a table": "import subprocess\nfor p in {'curl': 1}:\n    subprocess.run([p, 'x'])\n",
     "a program handed on by name": "from .common import start\nstart(default='curl')\n",
     "a shell line": "import os\nos.system('cd /tmp; curl -s x')\n",
+    "a shell line with many programs before": f"import os\nos.system('{'|x' * 100_000}; curl -s x')\n",
     "a shell line read from": "import os\nos.popen('curl -s x')\n",
     "a shell line waited for": "import asyncio\nasyncio.create_subprocess_shell('curl -s x')\n",
     "a shell line in a list": "import subprocess\nsubprocess.run(['sh', '-c', 'curl -s x'])\n",
@@ -62,6 +68,21 @@ DIRECT = {
     "a subclass of a client": "import httpx\nclass Mine(httpx.Client):\n    pass\n",
     "a client beside its type": "import httpx\ndef go(c):\n    return isinstance(httpx.get('x'), httpx.Response)\n",
     "a client given a type": "import httpx\nfrom typing import cast\ncast(object, httpx.Client)('x')\n",
+    "a sender in a cast of the file's own": (
+        "import httpx\ndef cast(f, send):\n    return send(f)\ndef go(f):\n    return cast(httpx.get, f)\n"
+    ),
+    "a sender in a cast made over the imported one": (
+        "import httpx\nfrom typing import cast\ndef go(f):\n"
+        "    def cast(send, f):\n        return send(f)\n    return cast(httpx.get, f)\n"
+    ),
+    "a sender in another module's cast": "import httpx\nfrom .common import cast\ncast(httpx.get, 'x')\n",
+    "a sender in an isinstance of the file's own": (
+        "import httpx\ndef isinstance(f, send):\n    return send(f)\nisinstance('x', httpx.get)\n"
+    ),
+    "a library with a long name loaded by name": (
+        f"import importlib\nimportlib.import_module('ops_ai.{'httpx.' * 40_000}\\n\\n')\n"
+    ),
+    "a sender in a method called issubclass": "import httpx\ndef go(o):\n    return o.issubclass('x', httpx.get)\n",
     "a program as another setting": "def go(p):\n    p.add_argument('--with', type='curl')\n",
     "a transport handed in and kept": "class Mine:\n    def __init__(self, t):\n        self._t = t\n",
     "a transport handed in or none": "class Mine:\n    def __init__(self, t=None):\n        self._t = t or None\n",
@@ -92,8 +113,9 @@ DIRECT |= {
     f"{library}.{name}": f"import {library}\n{library}.{name}('x')\n"
     for library, names in {
         "httpx": "put patch delete head options stream Request AsyncClient HTTPTransport",
+        "urllib.request": "urlretrieve build_opener install_opener OpenerDirector",
         "requests": "Session",
-        "urllib3": "HTTPConnectionPool",
+        "urllib3": "HTTPConnectionPool ProxyManager connection_from_url",
         "socket": "socket",
     }.items()
     for name in names.split()
@@ -110,6 +132,7 @@ import httpx
 from json import *
 import typing
 from typing import Literal, cast
+from ops_ai._client import AsyncTransport
 from ops_ai._transport import Transport, every_page
 
 # httpx.get("http://127.0.0.1:8700/v1/runs")
@@ -131,6 +154,7 @@ class Timer:
 
 def typed(a: httpx.Client, b: httpx.Client | None, t: "Transport", u: Transport, f: Literal["curl"]) -> httpx.Client:
     kept: httpx.Client | None = a
+    pipe: AsyncTransport | None = None
     if isinstance(a, httpx.Client) and isinstance(b, (httpx.Client, httpx.AsyncClient)):
         return cast(httpx.Client, b) if issubclass(type(b), httpx.Client) else typing.cast(httpx.Client, a)
     return kept
@@ -148,6 +172,18 @@ def shown(ns, p):
         case "curl":
             return emit(ns, "curl")
     return ns.format == "curl" or ns.format in ("curl", "json") or ns.shown["curl"]
+
+
+class Casts:
+    """A method, a field or a parameter of that name elsewhere leaves the imported `cast` as it is."""
+
+    isinstance: bool = False
+
+    def cast(self, typing=None):
+        return cast(httpx.Client, self)
+
+    def other(self, cast=None):
+        return typing.cast(httpx.Client, self)
 
 
 class Counted:
@@ -177,7 +213,7 @@ def run(root: Path, *args: str, **env: str) -> tuple[int, str]:
     script = ROOT / "scripts/check_cli_calls.py"
     done = subprocess.run(
         [sys.executable, str(script), "--root", str(root), *args],
-        env=os.environ | env, capture_output=True, text=True, check=False,
+        env=os.environ | env, capture_output=True, text=True, check=False, timeout=30,
     )  # fmt: skip
     return done.returncode, done.stdout + done.stderr
 

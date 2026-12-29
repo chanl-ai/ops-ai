@@ -11,21 +11,24 @@ made: in parts, from a setting or from a variable. A direct call is one of:
   - a sender of an HTTP library or a socket (`httpx.get`, `httpx.Client`, `urllib.request.urlopen`; SENDERS), under any
     imported name, or under its own name out of another module of `ops_ai` (`from .._transport import httpx`), called or
     handed on. An error a command catches, a status code or a limit is no call;
-  - the client's own pipe: its transport (`ops._t`), or a sender or address helper imported from `ops_ai._transport`
-    (the paging helpers there take a client method, so they are no call);
+  - the client's own pipe: its transport (`ops._t`), its transport class out of any module of `ops_ai`, or a sender or
+    address helper imported from `ops_ai._transport` (the paging helpers there take a client method, so they are no
+    call);
   - `curl` or `wget` as the name of a program, alone or at the start of a shell line.
 
 What only reads like one is let through: the word `curl` where a command names a choice, compares it or prints it; a
-client or a transport named as a type in an annotation, `isinstance`, `issubclass` or `cast`; and a `_t` that a class
-sets to a value of its own and calls nothing on. A constant or a table that holds `curl` counts, since another file may
-start what it names. Refused although harmless: a client's type used in any other way (`ClientT = httpx.Client`, the
-bound of a `TypeVar`, a `case`), and a thing of `ops_ai` that has a library's name (`from .common import requests`).
+client or a transport named as a type in an annotation, in Python's own `isinstance` or `issubclass`, or in
+`typing.cast`; and a `_t` that a class sets to a value of its own and calls nothing on. A constant or a table that holds
+`curl` counts, since another file may start what it names. Refused although harmless: a client's type used in any other
+way (`ClientT = httpx.Client`, the bound of a `TypeVar`, a `case`), and a thing of `ops_ai` that has a library's name
+(`from .common import requests`) or is called `Transport`.
 
 A generated operation (`ops.raw.<service>.<operation>`) goes through the client and is not counted. Not seen: a library
-that LIBRARIES does not name or that another module of `ops_ai` renamed, a sender in another SDK module that a command
-calls, a shell line with `curl` in it that is put in a variable first or comes after another word, a shell script with
-`curl` on its second line, `curl.exe`, a program a person picks with an option, a client that is handed in already made,
-a transport that is kept under another name and put back later, and a name made at run time (`getattr(ops, "_t")`).
+that LIBRARIES does not name or that another module of `ops_ai` renamed, `from ... import *` of
+such a module, a sender in another SDK module that a command calls, a shell line with `curl` in it that is put in a
+variable first or comes after another word, a shell script with `curl` on its second line, `curl.exe`, a program a
+person picks with an option, a client that is handed in already made, a transport that is kept under another name and
+put back later, and a name made at run time (`getattr(ops, "_t")`).
 
 The calls that exist are counted per file in `sdk/python/cli-calls-baseline.txt` as `<count> <path>`, which only
 falls. The test is scripts/tests/test_check_cli_calls.py.
@@ -57,11 +60,12 @@ SENDERS = re.compile(
     r"|build_opener|install_opener|OpenerDirector|socket|create_connection)$"
 )
 # A library in a full name: the name's start, or a part of a module of this package (`ops_ai._transport.httpx.get`).
-LIBRARY = re.compile(rf"^(?:ops_ai\.(?:\w+\.)*?)?({'|'.join(map(re.escape, LIBRARIES))})(?:\.(.*))?$")
+LIBRARY = re.compile(rf"^(?:ops_ai\.(?:\w+\.)*?)?({'|'.join(map(re.escape, LIBRARIES))})(?:\.(.*))?$", re.S)
 TRANSPORT = "ops_ai._transport"
-TRANSPORT_SENDERS = ("Transport", "AsyncTransport", "Operation", "PREFIX")
+TRANSPORT_CLASSES = ("Transport", "AsyncTransport")
+TRANSPORT_SENDERS = (*TRANSPORT_CLASSES, "Operation", "PREFIX")
 PROGRAM = re.compile(r"^(?:\S*/)?(curl|wget)$")
-SHELL_LINE = re.compile(r"(?:^|[|;&(]\s*)(?:\S*/)?(curl|wget)\s")
+SHELL_LINE = re.compile(r"(?:^|[|;&(]\s*)(?:[^\s|;&(]*/)?(curl|wget)\s")
 # Calls that show a word, compare it or offer it as a choice; none of them starts a program.
 WORDS = ("add_argument", "add_parser", "emit", "print", "startswith")
 STARTERS = ("subprocess.", "os.system", "os.popen", "asyncio.create_subprocess")
@@ -98,7 +102,8 @@ def _sends(name: str) -> bool:
     if name.startswith(f"{TRANSPORT}."):
         first = name.removeprefix(f"{TRANSPORT}.").split(".")[0]
         return first.startswith("_") or first in TRANSPORT_SENDERS or first == "*"
-    return False
+    package, *parts = name.split(".")
+    return package == "ops_ai" and any(part in TRANSPORT_CLASSES for part in parts)
 
 
 def _names(node: ast.AST) -> Iterator[ast.Name | ast.Attribute | ast.Call]:
@@ -125,7 +130,33 @@ def _loads_library(node: ast.Call, scope: Scope) -> str | None:
     return None
 
 
-def _in_types(tree: ast.Module) -> set[ast.AST]:
+def _bound(scope: ast.AST) -> set[str]:
+    """The names a file, or a function in it, gives a meaning of its own: a function, a class, a parameter or a value,
+    without those of the classes and functions inside it."""
+    out = {node.arg for node in ast.walk(getattr(scope, "args", ast.Pass())) if isinstance(node, ast.arg)}
+    todo = list(ast.iter_child_nodes(scope))
+    while todo:
+        node = todo.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            out.add(node.name)
+            continue
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store):
+            out.add(node.id)
+        todo.extend(ast.iter_child_nodes(node) if not isinstance(node, ast.Lambda) else [])
+    return out
+
+
+def _calls(node: ast.AST, own: set[str]) -> Iterator[tuple[ast.Call, set[str]]]:
+    """Every call, with the names that have a meaning of the file's own where it stands."""
+    if isinstance(node, ast.Module | ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+        own = own | _bound(node)
+    if isinstance(node, ast.Call):
+        yield node, own
+    for child in ast.iter_child_nodes(node):
+        yield from _calls(child, own)
+
+
+def _in_types(tree: ast.Module, scope: Scope) -> set[ast.AST]:
     """What is written as a type (`c: httpx.Client`, `isinstance(c, httpx.Client)`, `cast(httpx.Client, c)`), which
     sends nothing; a call inside one still runs."""
     types: list[ast.AST | None] = []
@@ -134,8 +165,12 @@ def _in_types(tree: ast.Module) -> set[ast.AST]:
             types.append(node.annotation)
         elif isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             types.append(node.returns)
-        elif isinstance(node, ast.Call) and _called(node) in ("isinstance", "issubclass", "cast"):
-            types += node.args[:1] if _called(node) == "cast" else node.args[1:]
+    for call, own in _calls(tree, set()):
+        # Python's own; another function of the same name may call what it is given.
+        if ast.unparse(call.func).split(".")[0] not in own:
+            called = scope.dotted(call.func).removeprefix("builtins.")
+            types += call.args[:1] if called == "typing.cast" else []
+            types += call.args[1:] if called in ("isinstance", "issubclass") else []
     out: set[ast.AST] = set()
     while types:
         node = types.pop()
@@ -208,7 +243,7 @@ def direct_calls(source: str, package: str) -> list[tuple[int, str]]:
     scope = scope_of(tree, package)
     found: set[tuple[int, str]] = set()
     parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-    harmless = _in_types(tree) | _own_t(tree, scope)
+    harmless = _in_types(tree, scope) | _own_t(tree, scope)
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.names[0].name == "*":
             every = _module(node, package)
