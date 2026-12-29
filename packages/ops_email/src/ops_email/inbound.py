@@ -92,8 +92,8 @@ class MailboxNotConfiguredError(RuntimeError):
 
 class MailboxRefusedError(RuntimeError):
     """The mailbox's own setup is refused: its secret cannot be used in its team, its host is not on the egress list,
-    or its connection details are incomplete. Every read is refused the same way until the mailbox is changed, so the
-    caller stops reading it until then rather than asking again."""
+    or its connection details are incomplete. Every read is refused the same way until a person changes one of them, so
+    the caller leaves the mailbox alone for a while rather than asking on every pass."""
 
 
 class CursorRefusedError(RuntimeError):

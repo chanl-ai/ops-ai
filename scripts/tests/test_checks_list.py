@@ -56,6 +56,7 @@ REQUIRED = {
     "changelog-entries", "console-standards", "known-traps", "downgrades", "token-lifetime", "cross-service",
     "standards", "service-standards", "service-standards-self-test", "typecheck-packages", "typecheck-models-service",
     "typecheck-documents-service", "typecheck-files-service", "typecheck-kb-service", "typecheck-agents-service",
+    "second-copies", "second-copies-commits",
 }  # fmt: skip
 
 

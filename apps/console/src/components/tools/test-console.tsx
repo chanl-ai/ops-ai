@@ -217,10 +217,9 @@ export function TestConsole({
     onRun({ operation: op.name, contextId: ctx ? ctx.id : NO_CONTEXT, target, input, simulateApproval: simulateApproval || undefined, confirmed: confirmed || undefined });
   }
   // A Real run as the owner (no workflow's approval involved) that the gateway holds for the person's yes.
-  // A tool the team gave to a reviewer is held for one: the person's yes would only be refused again.
-  const heldForReviewer = result?.denyReason === 'approval_token_missing' && op?.answer === BY_REVIEWER;
-  const asksPerson = target === 'sandbox' && (ctx ? ctx.id : NO_CONTEXT) === NO_CONTEXT && result?.denyReason === 'approval_token_missing' && !heldForReviewer;
-
+  const held = heldFor(result, op);
+  const heldForReviewer = held === BY_REVIEWER;
+  const asksPerson = target === 'sandbox' && (ctx ? ctx.id : NO_CONTEXT) === NO_CONTEXT && held === 'person';
 
   return (
     <div className={stacked ? 'grid gap-4' : 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'}>
@@ -297,18 +296,30 @@ export function TestConsole({
             {asksPerson && op && (
               <AskBeforeRun key={result.callId} op={op} input={sent.current} running={running} onYes={() => onRun({ operation: op.name, contextId: NO_CONTEXT, target, input: sent.current, confirmed: true })} />
             )}
-            {heldForReviewer && (
-              <Alert>
-                <UserCheck className="size-4" />
-                <AlertTitle>A reviewer answers this tool</AlertTitle>
-                <AlertDescription>Your team asks a reviewer before this tool changes anything, so the run is held. Nothing was sent.</AlertDescription>
-              </Alert>
-            )}
+            {heldForReviewer && <HeldForReviewer />}
             {!asksPerson && <ResultBody result={result} op={op} running={running} onSimulate={() => run(true)} />}
           </>
         )}
       </Section>
     </div>
+  );
+}
+
+/**
+ * Whose yes a held run waits for, or null when it was not held. A tool the team gave to a reviewer waits for one: the
+ * yes of the person who pressed Run would only be refused again.
+ */
+export const heldFor = (result: { denyReason?: string | null } | null | undefined, op: ModuleOperation | undefined): 'person' | typeof BY_REVIEWER | null =>
+  result?.denyReason !== 'approval_token_missing' ? null : op?.answer === BY_REVIEWER ? BY_REVIEWER : 'person';
+
+/** What a run held for a reviewer shows in place of the ask-first card. */
+export function HeldForReviewer() {
+  return (
+    <Alert data-testid="held-for-reviewer">
+      <UserCheck className="size-4" />
+      <AlertTitle>A reviewer answers this tool</AlertTitle>
+      <AlertDescription>Your team asks a reviewer before this tool changes anything, so the run is held. Nothing was sent.</AlertDescription>
+    </Alert>
   );
 }
 

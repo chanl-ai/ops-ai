@@ -6,7 +6,6 @@ import { SearchX, ShieldCheck, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { PageLayout } from '@/components/page-layout';
-import { BuilderOnly } from '@/components/shared/builder-only';
 import { EmptyState } from '@/components/shared/empty-state';
 import { QueryError } from '@/components/shared/query-states';
 import { RecordSkeleton } from '@/components/shared/record-skeleton';
@@ -17,6 +16,7 @@ import { appliedNowSentence, looserSentence } from '@/components/tools/staged-te
 import { RestTool } from '@/components/tools/rest-tool';
 import { baseOfApp, draftOf, patchOf, ToolAddress, ToolWorkbench, type WorkbenchDraft } from '@/components/tools/tool-workbench';
 import { Button } from '@/components/ui/button';
+import { useCan, useCanBuild } from '@/hooks/me-queries';
 import { useToolRow } from '@/hooks/queries';
 import { useSetModuleConnection, useTestModule, useToolModule, useUpdateOperation } from '@/hooks/tool-module-queries';
 import { ApiError } from '@/lib/api/contract';
@@ -32,6 +32,8 @@ export default function OperationWorkbenchPage() {
   const usedBy = useToolRow(name);
   const test = useTestModule();
   const update = useUpdateOperation();
+  const teamEdits = useCanBuild('tools');
+  const mayAnswer = useCan('approvals', 'manage') === true;
   const [policyOpen, setPolicyOpen] = React.useState(false);
   const [inputErrors, setInputErrors] = React.useState<Record<string, string>>({});
   const [saveProblems, setSaveProblems] = React.useState<string[]>([]);
@@ -118,12 +120,11 @@ export default function OperationWorkbenchPage() {
       },
     );
 
-  const policy = (
-    <BuilderOnly area="tools">
-      <Button variant="outline" onClick={() => setPolicyOpen(true)} data-testid="workbench-policy">
-        <ShieldCheck className="size-4" /> Access and approval
-      </Button>
-    </BuilderOnly>
+  // The sheet holds the tool's settings and, for a write, the team's own answer, which approvals.manage alone changes.
+  const policy = ((m.canEdit ?? teamEdits) || (mayAnswer && op.access === 'write')) && (
+    <Button variant="outline" onClick={() => setPolicyOpen(true)} data-testid="workbench-policy">
+      <ShieldCheck className="size-4" /> Access and approval
+    </Button>
   );
   const run = {
     onRun: (input: ModuleTestInput) => test.mutate({ id: m.id, ...input }),
@@ -162,7 +163,7 @@ export default function OperationWorkbenchPage() {
           stagedCall={stagedCall}
           inputErrors={inputErrors}
           canEdit={m.canEdit}
-          extraActions={m.canEdit === false ? undefined : policy}
+          extraActions={policy}
           {...run}
         />
       ) : (
@@ -186,10 +187,10 @@ export default function OperationWorkbenchPage() {
         stagedCall={stagedCall}
         inputErrors={inputErrors}
         canEdit={m.canEdit}
-        extraActions={m.canEdit === false ? undefined : policy}
+        extraActions={policy}
       />
       )}
-      <OperationSheet policyOnly op={policyOpen ? op : null} base={base} stagedCall={stagedCall} staged={m.pendingChanges.filter((c) => c.operation === op.name)} reviewOpen={m.versions.some((v) => v.status === 'in_review')} onOpenChange={setPolicyOpen} saving={update.isPending} onSave={(p) => stage(p)} />
+      <OperationSheet policyOnly canEdit={m.canEdit} op={policyOpen ? op : null} base={base} stagedCall={stagedCall} staged={m.pendingChanges.filter((c) => c.operation === op.name)} reviewOpen={m.versions.some((v) => v.status === 'in_review')} onOpenChange={setPolicyOpen} saving={update.isPending} onSave={(p) => stage(p)} />
     </>
   );
 }

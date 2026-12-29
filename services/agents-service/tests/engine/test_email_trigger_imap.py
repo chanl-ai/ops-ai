@@ -53,7 +53,8 @@ def deliver(to: str, n: int) -> None:
 
 
 class FakeTools:
-    """tools-service's /v1/mailboxes, answered from GreenMail; `fail_wait` makes /wait answer 502."""
+    """tools-service's /v1/mailboxes, answered from GreenMail; `fail_wait` makes /wait answer as it does for a
+    connection that broke off."""
 
     def __init__(self, user: str) -> None:
         self.user = user
@@ -74,7 +75,7 @@ class FakeTools:
         src = self.source(body["folder"])
         if request.url.path == "/v1/mailboxes/wait":
             if self.fail_wait:
-                return httpx.Response(502, json={"success": False, "error": {"code": "mailbox_unreachable"}})
+                return httpx.Response(422, json={"success": False, "error": {"code": "mailbox_unreachable"}})
             return httpx.Response(
                 200, json={"success": True, "data": {"changed": await src.wait(body["cursor"], body["seconds"])}}
             )

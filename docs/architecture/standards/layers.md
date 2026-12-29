@@ -154,9 +154,32 @@ Today (`services/agents-service/src/ops_agents/store/agent_registry.py:191`, `gu
 Pattern (`packages/ops_store/src/ops_store/outbox.py:115`): one `Relay` delivers every service's outbox; each service
 passes its table and its send function.
 
-Check: review, with `scripts/agents/review_context.py` listing the new public surface of a change. The console has
-`check-standards.mjs` rule 16 (one component per job). Needed: a duplicate-code ratchet over `services/*/src` with
-today's count as the ceiling.
+Check: `scripts/check_second_copies.py` (`second-copies` in `make checks`), a ratchet over
+`scripts/second-copies-baseline.txt`. It reads every named function, method and component in Python, TypeScript and
+JavaScript under `services/`, `packages/`, `apps/`, `sdk/`, `builtin-plugins/`, `scripts/` and `deploy/`, and compares
+them across all of these. The same code under another name fails with both places, also when its arguments, locals, state
+setters, callback props, types, comments, literals or ALL-CAPS constants differ. Three kinds of literal make it other
+code: an address that begins with `/` or `http`, SQL written in capitals, and `None`, `True`, `False`, `null`, `true` and
+`false`. A listed copy that is gone, a file that moved, and a listed function with a new name or a class around it in the
+same file, its old name gone from there, print a note to run `--update` and fail nothing; a new name in a new file fails.
+An added row, a new name too, fails without its reason in a `#` line of its block, and with it waits for a maintainer's
+review. A row that an earlier list had without a reason, its file not moved since, needs the review alone, so a
+removal can be reverted. The check runs in `make verify`, on a pull request and in the merge queue; the push hook does not run it. It does not cover:
+
+- a copy that was edited, or that calls something of another name: a copied helper is found, a function that calls the
+  helper by its new name is not;
+- a function written another way: a loop and a comprehension, or the sync and the async form of one job;
+- functions of a line or two (under 28 syntax nodes), such as the `owner_team` lookups above, and a callback written in
+  place under 60, which is read as part of the function it stands in;
+- code outside a function: a type, a class's fields, a table of values, a block of SQL;
+- a copy between Python and TypeScript, and two different ways to do one job;
+- a new copy under the path and name of a row that is out of date, under its name in a new file once the old file is
+  gone, or in its file under a new name once the listed function is gone: a row holds no code, so run `--update` when a note asks for it;
+- tests, fixtures, migrations, experiments, generated code, and copies between the console's component library files;
+- the folders beside those seven, such as `plugins/` and `docs/usecases/`.
+
+Review covers those, with `scripts/agents/review_context.py` listing the new public surface of a change. The console also
+has `check-standards.mjs` rule 16 (one component per job).
 
 ## LY8 Names say what the module does
 

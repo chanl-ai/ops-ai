@@ -63,11 +63,15 @@ class FakeGraph:
     def __init__(self, secret: str = "s3cret", roles: tuple[str, ...] = ("Mail.Read", "Mail.Send")) -> None:
         self.secret, self.roles = secret, list(roles)
         self.tokens = 0
+        # What the token endpoint answers instead of a token, when set.
+        self.token_status: int | None = None
         self.sent: list[dict[str, Any]] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         url = request.url
         if url.host == "login.microsoftonline.com":
+            if self.token_status is not None:
+                return httpx.Response(self.token_status)
             form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
             good = url.path == f"/{MS_TENANT}/oauth2/v2.0/token" and form.get("client_id") == CLIENT
             if not good or form.get("client_secret") != self.secret:
@@ -241,3 +245,21 @@ async def test_a_cursor_reads_only_the_mailbox_it_came_from_and_only_on_graph(st
     codes = [(r.status_code, r.json()["error"]["code"]) for r in (other, *forged)]
     assert codes == [(422, "cursor_refused")] * 3, [r.text for r in (other, *forged)]
     assert graph.tokens == tokens, "a refused cursor asks Microsoft for no token"
+
+
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(400, "mailbox_sign_in_refused"), (401, "mailbox_sign_in_refused"), (429, "mailbox_unreachable"),
+     (503, "mailbox_unreachable")],
+)  # fmt: skip
+async def test_only_refused_app_credentials_read_as_a_refused_sign_in(
+    engine: AsyncEngine, tenant: str, status: int, code: str
+) -> None:
+    await allow_and_store(engine, tenant)
+    graph = FakeGraph()
+    graph.token_status = status
+    app = app_for(engine, graph)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as c:
+        body = {"connection": connection(), "now": True}
+        r = await c.post("/v1/mailboxes/read", json=body, headers=headers(tenant))
+    assert (r.status_code, r.json()["error"]["code"]) == (422, code), r.text

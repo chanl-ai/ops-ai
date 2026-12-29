@@ -1,7 +1,7 @@
 """send_reply sends through the mail provider settings pick, by failure mode: a call that reports sent while
 no provider is configured, a reply that never reaches the provider, a mail server that is down for a moment read
-as a final failure, an address the server refuses reported without the reason, and a server that goes silent after
-taking the message reported as not sent."""
+as a final failure, an address the server refuses reported without the reason, a message some of its people were
+refused reported as sent to all, and a server that goes silent after taking the message reported as not sent."""
 
 from __future__ import annotations
 
@@ -54,11 +54,13 @@ async def test_the_acknowledgement_hands_its_message_to_the_same_provider() -> N
 
 
 class FakeSmtp:
-    """A mail server that takes every message, or answers the recipient with `refusal`, or takes the message and never
-    says so (`silent`), or answers the taken message with `taken`."""
+    """A mail server that takes every message, or answers a recipient whose address holds `refused` with `refusal`,
+    or takes the message and never says so (`silent`), or answers the taken message with `taken`."""
 
-    def __init__(self, refusal: str | None = None, *, silent: bool = False, taken: str = "250 taken") -> None:
-        self.refusal, self.silent, self.taken = refusal, silent, taken
+    def __init__(
+        self, refusal: str | None = None, *, refused: str = "", silent: bool = False, taken: str = "250 taken"
+    ) -> None:
+        self.refusal, self.refused, self.silent, self.taken = refusal, refused, silent, taken
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         def say(line: str) -> None:
@@ -66,7 +68,7 @@ class FakeSmtp:
 
         say("220 mail.test")
         while line := (await reader.readline()).decode().strip():
-            if line.startswith("rcpt") and self.refusal:
+            if line.startswith("rcpt") and self.refusal and self.refused in line:
                 say(self.refusal)
             elif line == "data":
                 say("354 go on")
@@ -81,7 +83,9 @@ class FakeSmtp:
         writer.close()
 
 
-async def _acknowledge(server: FakeSmtp | None, monkeypatch: pytest.MonkeyPatch, rig: tuple[Any, ...]) -> Any:
+async def _acknowledge(
+    server: FakeSmtp | None, monkeypatch: pytest.MonkeyPatch, rig: tuple[Any, ...], to: str = REPLY["to"]
+) -> Any:
     """The gateway's error for one acknowledgement sent through `server`, or through a port nothing listens on."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -93,7 +97,7 @@ async def _acknowledge(server: FakeSmtp | None, monkeypatch: pytest.MonkeyPatch,
     async with serve_gateway(*rig) as g:
         key = "run1:ack:1:1"
         run = {"thread": g.thread, "step": key, "act": "workflow:claims"}
-        body = {"tool": "send_acknowledgement", "input": REPLY, "key": key, "runContext": run}
+        body = {"tool": "send_acknowledgement", "input": REPLY | {"to": to}, "key": key, "runContext": run}
         r = await g.client.post("/v1/calls", json=body, headers=service_headers(tenant, team="team_ops"))
     if listening:
         listening.close()
@@ -119,6 +123,15 @@ async def test_an_address_the_mail_server_refuses_fails_once_with_the_reason(
 ) -> None:
     error = await _acknowledge(FakeSmtp("550 5.1.1 No such person here"), monkeypatch, rig)
     assert not never_sent(error) and "No such person here" in error["message"], error
+
+
+async def test_a_message_the_server_took_for_some_of_its_people_names_the_others_and_is_not_sent_again(
+    monkeypatch: pytest.MonkeyPatch, rig: tuple[Any, ...]
+) -> None:
+    server = FakeSmtp("550 5.1.1 No such person here", refused="bo@")
+    error = await _acknowledge(server, monkeypatch, rig, to="ana@example.com, bo@example.com")
+    assert "bo@example.com" in error["message"] and "No such person here" in error["message"], error
+    assert "ana@example.com" not in error["message"] and sent_and_unanswered(error), error
 
 
 async def test_a_mail_server_silent_after_taking_the_message_leaves_the_send_uncertain(

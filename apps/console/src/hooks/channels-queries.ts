@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
+import { PICK_LIST } from '@/lib/pick-lists';
 import type { MailboxInput, MailboxPatch } from '@/lib/types/channels';
 import { useTeamQuery } from './team-query';
 
@@ -12,7 +13,7 @@ const ck = {
   one: (id: string) => ['channels', 'mailboxes', 'one', id] as const,
 };
 
-export const useMailboxes = (search = '') => useTeamQuery({ queryKey: ck.list(search), queryFn: () => api.channels.mailboxes(search) });
+export const useMailboxes = (search = '') => useTeamQuery({ queryKey: ck.list(search), meta: PICK_LIST, queryFn: () => api.channels.mailboxes(search) });
 
 export const useMailbox = (id: string) => useTeamQuery({ queryKey: ck.one(id), queryFn: () => api.channels.mailbox(id), enabled: !!id, retry: false });
 

@@ -7,7 +7,8 @@ import { AlertTriangle, CheckCircle2, GitCompareArrows, KeyRound } from 'lucide-
 import { toast } from 'sonner';
 
 import { useCan, useCanBuild } from '@/hooks/me-queries';
-import { BY_REVIEWER, useToolAnswer, type ToolAnswer } from '@/hooks/policy-queries';
+import { BY_REVIEWER, entryOf, useToolAnswer, type ToolAnswer } from '@/hooks/policy-queries';
+import { ReviewerRoleSelect } from '@/components/access/reviewer-role-select';
 import { BuilderFieldset } from '@/components/shared/builder-only';
 import { DetailSheet, type DetailSheetNavigation } from '@/components/shared/detail-sheet';
 import { FormField } from '@/components/shared/form-field';
@@ -84,6 +85,7 @@ export function OperationSheet({
   onSave,
   saving,
   policyOnly,
+  canEdit,
   staged = [],
   reviewOpen,
 }: {
@@ -98,6 +100,8 @@ export function OperationSheet({
   saving: boolean;
   /** Opened from the workbench, which edits the call and the input itself: the sheet keeps the policy. */
   policyOnly?: boolean;
+  /** The module's own flag: whether this person may change its tools. The team's permission without one. */
+  canEdit?: boolean;
   /** The operation's staged changes: each field they name carries a marker until the version is decided. */
   staged?: OperationChange[];
   /** A version of the module waits for Security's review. */
@@ -111,14 +115,29 @@ export function OperationSheet({
     setInputErrors({});
   }, [op, appBase]);
   const mine = useToolAnswer(op?.name ?? '');
-  const mayAnswer = useCan('settings', 'manage') === true;
+  // The tool whose reviewer was asked for before any role was named.
+  const [roleAskedFor, setRoleAskedFor] = React.useState<string | null>(null);
+  // A save writes every answer of the team again, so it waits until the saved ones are read.
+  const mayAnswer = useCan('approvals', 'manage') === true && mine.known;
   // The PATCH route needs tools:edit, so the editor does too; a viewer reads the fields.
-  const mayEdit = useCanBuild('tools');
+  const teamEdits = useCanBuild('tools');
+  const mayEdit = canEdit ?? teamEdits;
   if (!op || !d) return <DetailSheet open={false} onOpenChange={onOpenChange} title="">{null}</DetailSheet>;
 
   const write = d.access === 'write';
   // Two approvers means a person approves every call, so the switch cannot turn per-call approval off.
   const twoApprovers = write && d.approvers === 2;
+  const answered = mine.entry?.answer ?? (op.answerSource === 'tool' && op.answer ? op.answer : 'app');
+  const reviewerRole = mine.entry?.reviewerRole ?? mine.teamRole;
+  const roleAsked = roleAskedFor === op.name;
+  const saveAnswer = (next: ToolAnswer | null) =>
+    mine
+      .save(next)
+      .then(() => {
+        setRoleAskedFor(null);
+        toast.success('Saved the answer for this tool');
+      })
+      .catch((e: Error) => toast.error('Couldn’t save the answer for this tool', { description: e.message }));
   const patch: OperationPatch = {};
   if (d.description.trim() !== op.description) patch.description = d.description;
   const nextBinding = d.bound ? d.binding : null;
@@ -346,8 +365,8 @@ export function OperationSheet({
           </Alert>
         )}
 
-        <BuilderFieldset area="tools">
         <Section title="Limits and approval">
+          <BuilderFieldset area="tools" canEdit={canEdit}>
           <div className="grid gap-3 sm:grid-cols-2">
             <FormField id="op-access" label="Access" action={marks.access ? <Staged text={marks.access} /> : undefined} hint="Whether a call changes data. Any change is a major version.">
               {/* A write waits for approval until its switch says it runs at once; a read made a write starts waiting. */}
@@ -370,18 +389,19 @@ export function OperationSheet({
               </FormField>
             )}
           </div>
+          </BuilderFieldset>
+          {/* Saved under approvals.manage, which a role may hold without tools.edit: outside the editor's fieldsets. */}
           {write && (
             <div className="mt-3" data-testid="op-tool-answer">
               <FormField id="op-tool-answer" label="When an agent calls this tool" action={marks.answer ? <Staged text={marks.answer} /> : undefined} hint={`${twoApprovers ? 'Two different people approve every call, as the operation’s approval policy requires. ' : ''}Your team’s answer for this tool alone. It wins over the app’s and the team’s, and a team admin changes it. A plugin’s tools are set here too. Right now: ${answerText(op)}.`}>
                 <Select
-                  value={mine.entry?.answer ?? (op.answerSource === 'tool' && op.answer ? op.answer : 'app')}
+                  value={roleAsked ? BY_REVIEWER : answered}
                   disabled={!mayAnswer || mine.pending || twoApprovers}
-                  onValueChange={(v) =>
-                    mine
-                      .save(v === 'app' ? null : { answer: v as ToolAnswer['answer'], reviewerRole: v === BY_REVIEWER ? (mine.entry?.reviewerRole ?? mine.teamRole) : undefined })
-                      .then(() => toast.success('Saved the answer for this tool'))
-                      .catch((e: Error) => toast.error('Couldn’t save the answer for this tool', { description: e.message }))
-                  }
+                  onValueChange={(v) => {
+                    // A reviewer answer names a role: with none to start from, it is saved once one is chosen below.
+                    if (v === BY_REVIEWER && !reviewerRole) setRoleAskedFor(op.name);
+                    else void saveAnswer(v === 'app' ? null : entryOf({ answer: v as ToolAnswer['answer'], reviewerRole }));
+                  }}
                 >
                   <SelectTrigger id="op-tool-answer" className="w-full">
                     <SelectValue />
@@ -394,8 +414,15 @@ export function OperationSheet({
                   </SelectContent>
                 </Select>
               </FormField>
+              {(roleAsked || answered === BY_REVIEWER) && (
+                <div className="mt-2 flex flex-col gap-1">
+                  <ReviewerRoleSelect value={reviewerRole} onChange={(role) => void saveAnswer({ answer: BY_REVIEWER, reviewerRole: role })} disabled={!mayAnswer || mine.pending || twoApprovers} testId="op-tool-answer-role" className="w-full" />
+                  {roleAsked && <p className="text-xs text-muted-foreground">Choose the role that reviews. Nothing is saved until you do.</p>}
+                </div>
+              )}
             </div>
           )}
+          <BuilderFieldset area="tools" canEdit={canEdit}>
           {write && (
             <div className="mt-3 grid gap-3 sm:grid-cols-2" data-testid="op-approval-controls">
               <FormField id="op-approvers" label="Approvals per call" action={marks.approvers ? <Staged text={marks.approvers} /> : undefined} hint="Two approvers apply at once. Going back to one is a major version that Security reviews.">
@@ -418,8 +445,8 @@ export function OperationSheet({
               </div>
             </div>
           )}
+          </BuilderFieldset>
         </Section>
-        </BuilderFieldset>
 
         <Section title="Gateway handling">
           <KeyValues

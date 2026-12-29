@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { ThemeProvider } from 'next-themes';
-import { MutationCache, QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 
 import { AppToaster } from '@/components/shared/app-toaster';
 import { UiFeedback } from '@/components/shared/ui-feedback';
@@ -11,7 +11,7 @@ import { useSession } from '@/hooks/auth-queries';
 import { buildCommit, buildTag, cacheSetting, queriesNeedTeam, uiFeedback } from '@/lib/api';
 import { isUnreachable, retryRead, retryReadOnMount } from '@/lib/api/unreachable';
 import { teamStore } from '@/lib/api/team-context';
-import { expirePickLists } from '@/lib/pick-lists';
+import { listsExpireAfterWrites } from '@/lib/pick-lists';
 import { cacheBuster, cacheOn, MAX_AGE_MS, openSavedQueries, wipeSavedQueries } from '@/lib/query-cache';
 
 const BUSTER = cacheBuster(buildTag, buildCommit);
@@ -52,8 +52,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [client] = React.useState(
     () =>
       new QueryClient({
-        // On a refusal too: a write of several calls can make its record and fail on a later call.
-        mutationCache: new MutationCache({ onSettled: (_data, _error, _input, _result, _mutation, { client }) => expirePickLists(client) }),
+        mutationCache: listsExpireAfterWrites(),
         defaultOptions: {
           queries: {
             // Reads only: mutations keep their default of no retry, so a decision or a save is never sent twice.
