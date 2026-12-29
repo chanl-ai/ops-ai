@@ -837,9 +837,9 @@ def proxy() -> Generator[str]:
     public URL is `<origin>/api/<service>`, so a script sets those before starting the services (Caddy waits for an
     upstream that is not up yet). Needs docker.
 
-    The services listen on 127.0.0.1 only. Docker Desktop carries host.docker.internal there from its own network; on
-    Linux that name is the bridge's address, where nothing listens, so the container joins the machine's network
-    instead and is told to listen on 127.0.0.1 too."""
+    The services listen on 127.0.0.1 only. Docker on a Mac carries host.docker.internal there from its own
+    network; Docker Engine on Linux gives that name the bridge's address, where nothing listens, so there the container
+    joins the machine's network instead and is told to listen on 127.0.0.1 too."""
     from ops_service_kit import harness_containers
 
     # A container is a local process too; _start's refusal does not see it, because docker starts it.
@@ -853,23 +853,31 @@ def proxy() -> Generator[str]:
         raise SystemExit(f"FAIL port {PROXY_PORT} is already in use; stop that process or set OPS_USECASE_PROXY_PORT")
     if not shutil.which("docker"):
         raise SystemExit(f"FAIL the proxy runs {CADDY_IMAGE} in docker, and there is no docker on PATH")
+    with tempfile.TemporaryDirectory(prefix="uc-proxy-") as folder:
+        yield from _caddy(harness_containers.run, Path(folder))
+
+
+def _caddy(run: Callable[[list[str]], subprocess.CompletedProcess[str]], folder: Path) -> Generator[str]:
     caddyfile = ROOT / "deploy" / "fly" / "Caddyfile"
-    if sys.platform == "linux":
-        host, network = "127.0.0.1", ["--network", "host", "-e", f"OPS_PUBLIC_PORT={PROXY_PORT}"]
-        options, routes = "\n{\n", caddyfile.read_text()
-        if routes.count(options) != 1:
-            raise SystemExit(f"FAIL {caddyfile} has no single block of global options to set default_bind in")
-        caddyfile = Path(tempfile.mkdtemp(prefix="uc-proxy-")) / "Caddyfile"
-        caddyfile.write_text(routes.replace(options, f"{options}\tdefault_bind {host}\n"))
-    else:
-        host = "host.docker.internal"
-        network = ["-p", f"127.0.0.1:{PROXY_PORT}:8080", "--add-host", f"{host}:host-gateway"]
-    # An area this run did not start has port 0 or nothing on its port: its route fails, and never reaches another stack.
+    routes = caddyfile.read_text()
+    # An area this run did not start has nothing on its port: its route fails, and never reaches another stack.
     ports = {
         "PLATFORM": PLATFORM_PORT, "AGENTS": AGENTS_PORT, "TOOLS": TOOLS_PORT, "KB": KB_PORT, "FILES": FILES_PORT,
         "DOCUMENTS": DOCUMENTS_PORT, "MODELS": MODELS_PORT, "CONSOLE": CONSOLE_PORT,
     }  # fmt: skip
-    started = harness_containers.run(
+    if unknown := set(re.findall(r"\{\$OPS_UPSTREAM_(\w+)", routes)) - set(ports):
+        raise SystemExit(f"FAIL {caddyfile} routes {sorted(unknown)}, and proxy() has no port of this run for it")
+    if sys.platform == "linux":
+        host, network = "127.0.0.1", ["--network", "host", "-e", f"OPS_PUBLIC_PORT={PROXY_PORT}"]
+        options = "\n{\n"
+        if routes.count(options) != 1:
+            raise SystemExit(f"FAIL {caddyfile} has no single block of global options to set default_bind in")
+        caddyfile = folder / "Caddyfile"
+        caddyfile.write_text(routes.replace(options, f"{options}\tdefault_bind {host}\n"))
+    else:
+        host = "host.docker.internal"
+        network = ["-p", f"127.0.0.1:{PROXY_PORT}:8080", "--add-host", f"{host}:host-gateway"]
+    started = run(
         [
             *network,
             *("-v", f"{caddyfile}:/etc/caddy/Caddyfile:ro"),
