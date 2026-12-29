@@ -23,6 +23,7 @@ A script that builds `OpsAI()` and counts on `OPS_API_KEY` in the environment, o
 
 - SDK callers: pass the credential and the address to the client, or ask for the saved sign-in with `OpsAI.from_login()` in Python or `OpsAI.fromLogin()` in TypeScript. `OpsAI()` and `new OpsAI()` raise `MissingCredential`.
 - SDK callers that kept the key in the environment: read it yourself and pass it. No SDK reads `OPS_BASE_URL`, `OPS_API_KEY`, `OPS_TOKEN`, `OPS_TEAM` or `OPS_PROFILE` to build a client. `OPS_CONFIG` still says where the sign-in file is.
+- SDK callers whose address holds a user name or a password, as in `https://name:password@...`: both clients and `opsai` now refuse it, as they do an address that cannot be read. Take the login out of the address and pass the key as `api_key=` in Python, `apiKey` in TypeScript or `OPS_API_KEY` for `opsai`.
 - SDK callers that named a profile: use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`. The `profile` argument is gone from both constructors.
 - Scripts that read the output of `opsai agents list`, `opsai workflows types` or `opsai people me`: add `--json`. Without it the three print short lines for people; with it the JSON is the same as before.
 - TypeScript callers that give a client a person's token and an API key: calls now act as the person, as they already do in Python.

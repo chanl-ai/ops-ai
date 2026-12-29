@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -137,10 +137,10 @@ test('a ui run takes over a stale build lock instead of waiting out 15 minutes',
   const appDir = join(root, 'apps/console');
   mkdirSync(join(appDir, 'node_modules/.cache'), { recursive: true });
   writeFileSync(join(appDir, 'tsconfig.json'), '{}');
-  // No program is on the PATH, so a build fails at once rather than the run waiting; its log names the build's key.
+  // No program is on the PATH, so a build fails at once rather than the run waiting.
   const build = () => ensureConsoleBuild(root, {}, { PATH: join(root, 'no-programs') }, join(root, 'logs'));
   await assert.rejects(build());
-  const lock = join(appDir, 'node_modules/.cache', readdirSync(join(root, 'logs'))[0]!.replace(/\.log$/, '.lock'));
+  const lock = join(appDir, 'node_modules/.cache/console-build-checkout.lock');
   oldLock(lock, 60_000);
   await assert.rejects(build());
   assert.ok(!existsSync(lock), 'the run releases the lock it took over');
@@ -155,13 +155,23 @@ const ADDRESSES = [
 const standIns = Object.fromEntries(ADDRESSES.map((name) => [name, placeholder(name)]));
 const CHAT = { NEXT_PUBLIC_OPS_CHAT_API_URL: 'http://127.0.0.1:4001' };
 
-/** Stands in for `pnpm exec next build`: records the call and writes the NEXT_PUBLIC values it was given as the build. */
+/**
+ * Stands in for `pnpm exec next build` and the SDK's `pnpm run build`: records the call; the SDK's dist is its source, and
+ * the console's build is the NEXT_PUBLIC values it was given and the dist it found.
+ */
 const FAKE_PNPM = `#!${process.execPath}
-const { appendFileSync, mkdirSync, writeFileSync } = require('node:fs');
+const { appendFileSync, copyFileSync, existsSync, mkdirSync, writeFileSync } = require('node:fs');
 appendFileSync(process.env.CALLS, process.argv.slice(2).join(' ') + '\\n');
+if (process.argv[2] === 'run') {
+  mkdirSync('dist', { recursive: true });
+  copyFileSync('src/client.ts', 'dist/index.js');
+  process.exit(0);
+}
 mkdirSync(process.env.OPS_CONSOLE_DIST_DIR, { recursive: true });
 const given = Object.entries(process.env).filter(([name]) => name.startsWith('NEXT_PUBLIC_'));
 writeFileSync(process.env.OPS_CONSOLE_DIST_DIR + '/values.json', JSON.stringify(Object.fromEntries(given)));
+const sdk = '../../sdk/typescript/dist/index.js';
+if (existsSync(sdk)) copyFileSync(sdk, process.env.OPS_CONSOLE_DIST_DIR + '/sdk.js');
 `;
 
 function fakeConsole() {
@@ -206,5 +216,39 @@ test("a run's copy of the build holds its own addresses and an empty one for eac
   const app = fakeConsole();
   materializeConsoleBuild(app.root, await app.build(CHAT), '.next-run', CHAT);
   assert.deepEqual(app.values('.next-run'), { ...Object.fromEntries(ADDRESSES.map((name) => [name, ''])), ...CHAT });
+  app.remove();
+});
+
+/** A console whose TypeScript SDK has `files`, each holding '1'. */
+function withSdk(files: string[]) {
+  const app = fakeConsole();
+  const sdk = join(app.root, 'sdk/typescript');
+  for (const folder of ['src/generated', 'test', 'dist']) mkdirSync(join(sdk, folder), { recursive: true });
+  for (const file of [...files, 'dist/index.js']) writeFileSync(join(sdk, file), '1');
+  return { ...app, sdk, builtFrom: (dist: string) => readFileSync(join(app.root, 'apps/console', dist, 'sdk.js'), 'utf8') };
+}
+
+test('a change in the TypeScript SDK makes a new console build that holds the change, whatever its files\' dates', async () => {
+  const files = ['src/client.ts', 'src/generated/agents.ts', 'package.json', 'tsconfig.json'];
+  const app = withSdk(files);
+  const builds = [(await app.build(CHAT)).dist];
+  assert.equal(app.builtFrom(builds[0]!), '1');
+  for (const file of files) {
+    writeFileSync(join(app.sdk, file), '2');
+    // Older than the dist, as a synced checkout's files are.
+    utimesSync(join(app.sdk, file), 1, 1);
+    builds.push((await app.build(CHAT)).dist);
+    assert.equal(app.builtFrom(builds.at(-1)!), '2', file);
+  }
+  assert.equal(new Set(builds).size, files.length + 1, builds.join(' '));
+  writeFileSync(join(app.sdk, 'test/client.test.mjs'), '2');
+  assert.equal((await app.build(CHAT)).dist, builds.at(-1), 'a file the build does not read keeps the build');
+  app.remove();
+});
+
+test('two console builds at one moment never write the SDK while the other reads it', async () => {
+  const app = withSdk(['src/client.ts']);
+  await Promise.all([app.build(CHAT), app.build({ ...CHAT, NEXT_PUBLIC_OPS_CACHE: 'off' })]);
+  assert.deepEqual(app.calls(), ['run build', 'exec next build', 'run build', 'exec next build']);
   app.remove();
 });

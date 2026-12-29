@@ -10,7 +10,7 @@ import os
 import sys
 from typing import Any, cast
 
-from ops_ai._config import profile_values, save_profile
+from ops_ai._config import profile_values, refuse_login_in, save_profile
 
 from .common import dev_sign_in, emit, parser, refuse, sign_in, team_of
 
@@ -38,6 +38,7 @@ def _login(ns: argparse.Namespace) -> int:
             raise ValueError(
                 "opsai login needs the Ops AI address: --base-url, OPS_BASE_URL, or one saved in the profile"
             )
+        refuse_login_in(base)  # before a password is asked for
         email = ns.email or input("Work email: ").strip()
         password = sys.stdin.readline().rstrip("\n") if ns.password_stdin else getpass.getpass("Password: ")
         session = sign_in(base, services, email, password)

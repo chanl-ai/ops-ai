@@ -2,6 +2,7 @@
  * The one place a call goes out: the base URL per service, the key and team headers, the `{success, data}` envelope,
  * typed errors and retries. The raw operations and the resource modules call through it.
  */
+import { refuseLoginIn, withoutAddress } from './address.js';
 import { ServerError, errorFor } from './errors.js';
 
 export type Service = 'platform' | 'agents' | 'tools' | 'kb' | 'files' | 'documents';
@@ -132,6 +133,7 @@ export class Transport {
 
   /** Under the saved file's lock when there is one: the pair another program saved, else a refresh, saved before release. */
   private async newPair(s: Session): Promise<number> {
+    const url = `${this.base('platform')}/v1/auth/refresh`;
     const unlock = await s.saved?.lock();
     try {
       if (s.saved) {
@@ -144,15 +146,17 @@ export class Transport {
         }
         s.saved.checkCanKeep();
       }
-      const base = this.config.services?.platform ?? `${this.config.baseUrl.replace(/\/$/, '')}/api/platform`;
-      const r = await this.fetch(`${base.replace(/\/$/, '')}/v1/auth/refresh`, {
-        method: 'POST',
-        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken: s.refreshToken }),
-        ...(s.saved ? { signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS) } : {}),
+      const data = await withoutAddress(url, async () => {
+        const r = await this.fetch(url, {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken: s.refreshToken }),
+          ...(s.saved ? { signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS) } : {}),
+        });
+        if (r.status !== 200) return undefined;
+        return ((await r.json()) as { data: { token: string; refreshToken: string } }).data;
       });
-      if (r.status !== 200) return SIGNED_OUT;
-      const data = ((await r.json()) as { data: { token: string; refreshToken: string } }).data;
+      if (!data) return SIGNED_OUT;
       s.accessToken = data.token;
       s.refreshToken = data.refreshToken;
       s.onRenew?.(data.token, data.refreshToken);
@@ -162,8 +166,16 @@ export class Transport {
     }
   }
 
+  /** A service's own address, else its place under the origin. Checked on each use: the settings can be changed after the
+   * client is made. */
+  private base(service: Service): string {
+    const own = this.config.services?.[service];
+    refuseLoginIn(this.config.baseUrl, own);
+    return (own ?? `${this.config.baseUrl.replace(/\/$/, '')}/api/${service}`).replace(/\/$/, '');
+  }
+
   url(service: Service, op: Operation, path: Record<string, unknown> = {}, query: Record<string, unknown> = {}): string {
-    const base = this.config.services?.[service] ?? `${this.config.baseUrl.replace(/\/$/, '')}/api/${service}`;
+    const base = this.base(service);
     let route = op.path;
     for (const name of op.pathParams) {
       const value = path[name];
@@ -176,7 +188,7 @@ export class Transport {
       for (const item of Array.isArray(v) ? v : [v]) qs.append(k, String(item));
     }
     const q = qs.toString();
-    return `${base.replace(/\/$/, '')}${route}${q ? `?${q}` : ''}`;
+    return `${base}${route}${q ? `?${q}` : ''}`;
   }
 
   async call(service: Service, op: Operation, args: CallArgs = {}): Promise<unknown> {
@@ -196,7 +208,8 @@ export class Transport {
       let response: Response;
       try {
         const limit = AbortSignal.timeout(args.timeoutMs ?? this.config.timeoutMs);
-        response = await this.fetch(url, { ...init, signal: args.signal ? AbortSignal.any([args.signal, limit]) : limit });
+        const signal = args.signal ? AbortSignal.any([args.signal, limit]) : limit;
+        response = await withoutAddress(url, () => this.fetch(url, { ...init, signal }));
       } catch (e) {
         if (attempt + 1 >= attempts || args.signal?.aborted) throw e;
         await sleep(backoff(attempt));
@@ -212,7 +225,7 @@ export class Transport {
         await sleep(backoff(attempt));
         continue;
       }
-      return result(response);
+      return withoutAddress(url, () => result(response));
     }
   }
 
@@ -223,15 +236,20 @@ export class Transport {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(args.body);
     }
-    let response = await this.fetch(this.url(service, op, args.path, args.query), init);
+    let url = '';
+    const send = () => {
+      url = this.url(service, op, args.path, args.query);
+      return withoutAddress(url, () => this.fetch(url, init));
+    };
+    let response = await send();
     for (let renewed = 0; response.status === 401 && renewed < RENEWED; ) {
       const how = await this.renew(headers);
       if (!how) break;
       renewed += how;
-      response = await this.fetch(this.url(service, op, args.path, args.query), init);
+      response = await send();
     }
     if (!response.ok || !response.body) {
-      await result(response);
+      await withoutAddress(url, () => result(response));
       return;
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -239,7 +257,7 @@ export class Transport {
     let event: Partial<ServerEvent> = {};
     let data: string[] = [];
     for (;;) {
-      const { value, done } = await reader.read();
+      const { value, done } = await withoutAddress(url, () => reader.read());
       if (done) break;
       buffer += value;
       let nl: number;

@@ -57,9 +57,10 @@ on `wait`, a failed run comes back as an ordinary object, and code that only che
 
 `new OpsAI({ apiKey, baseUrl, team })` uses only the options you pass. It reads no `OPS_*` variables, and with no
 credential it throws `MissingCredential`. Code that keeps its key in the environment reads it itself:
-`new OpsAI({ apiKey: process.env.OPS_API_KEY, baseUrl: process.env.OPS_BASE_URL })`. On an install with no proxy in
-front, pass `services: { agents: '<address>', ... }` with each area's own address. Calls time out after 30 seconds, and
-`timeoutMs` and `maxRetries` change that.
+`new OpsAI({ apiKey: process.env.OPS_API_KEY, baseUrl: process.env.OPS_BASE_URL })`. An address that holds a user name
+or a password, as in `https://name:password@...`, or that cannot be read is refused with an error: the key goes in
+`apiKey`. On an install with no proxy in front, pass `services: { agents: '<address>', ... }` with each area's own
+address. Calls time out after 30 seconds, and `timeoutMs` and `maxRetries` change that.
 
 `OpsAI.fromLogin('builder')` reads the sign-in `opsai login` saved under that name, and `OpsAI.fromLogin()` reads the
 current one (Node only). A `baseUrl` or `team` passed as its second argument wins over the saved one. When a saved

@@ -10,12 +10,14 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from ipaddress import IPv6Address
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from ._saved_file import file_lock, write_private
 from .errors import MissingCredential, Unauthorized
@@ -95,6 +97,49 @@ def _address(profile: dict[str, Any]) -> tuple[Any, Any]:
 def _session_id(refresh_token: str) -> str | None:
     session, dot, _ = refresh_token.partition(".")
     return session if dot else None
+
+
+class LoginInAddress(ValueError):
+    """An address holds a user name or a password, or cannot be read. Its text repeats no part of the address."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "The address of Ops AI holds a user name or a password, or cannot be read. Correct it where it is set "
+            "(base_url= or services=; for opsai --base-url, OPS_BASE_URL or the saved profile) and pass the key as "
+            "api_key= (OPS_API_KEY for opsai), or sign in."
+        )
+
+
+# Blanks a client drops from the front of an address; `urlsplit` drops them from Python 3.11.4 on.
+_BLANKS = "".join(map(chr, range(33)))
+
+
+def _check_brackets(netloc: str) -> None:
+    """Raises `ValueError` when brackets hold anything but one IPv6 address, or stand anywhere but round the host.
+    `urlsplit` checks this in later Python releases only."""
+    if "[" in netloc or "]" in netloc:
+        host = re.fullmatch(r"\[([^\[\]]*)\](?::[0-9]*)?", netloc.rpartition("@")[2])
+        IPv6Address(host[1] if host else "")
+
+
+def _holds_login(address: str) -> bool:
+    try:
+        parts = urlsplit(address.lstrip(_BLANKS))
+        _check_brackets(parts.netloc)
+        _ = parts.port  # raises when it is no number, as a password without its @ is
+        if parts.scheme in ("http", "https") and parts.netloc:
+            return bool(parts.username or parts.password)
+    except ValueError:
+        return True  # what cannot be read may be a password, and the error of the reader would quote it
+    # No web address: what stands before an @ may be a password.
+    return "@" in address
+
+
+def refuse_login_in(*addresses: str | None) -> None:
+    """Raises `LoginInAddress` when one of them holds a user name or a password, which every request and log would carry
+    beside the key, or cannot be read."""
+    if any(address and _holds_login(address) for address in addresses):
+        raise LoginInAddress
 
 
 class CannotSave(ValueError):
@@ -187,6 +232,9 @@ class Config:
     timeout: float = 30.0
     max_retries: int = 2
 
+    def __post_init__(self) -> None:
+        refuse_login_in(self.base_url, *self.services.values())
+
     @classmethod
     def explicit(
         cls,
@@ -275,8 +323,8 @@ def _require_local(name: str, addresses: list[str]) -> None:
     for address in addresses:
         if address and urlparse(address).hostname not in LOCAL_HOSTS:
             raise MissingCredential(
-                f"Profile {name} is anonymous, which only a local dev stack accepts, and {address} is not local: "
-                "run `opsai login` for a deployed install."
+                f"Profile {name} is anonymous, which only a local dev stack accepts, and one of its addresses is "
+                "not local: run `opsai login` for a deployed install."
             )
 
 
@@ -309,6 +357,8 @@ def login_config(
     services = {**(saved.get("services") or {}), **(services or {})}
     base_url = base_url or saved.get("baseUrl")
     if anonymous:
+        # First, so an address that holds a login is told how to be corrected.
+        refuse_login_in(base_url, *services.values())
         _require_local(name, [base_url or "", *services.values()])
     session = None
     if token and saved.get("refreshToken"):
