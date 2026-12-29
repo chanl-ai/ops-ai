@@ -190,11 +190,11 @@ this table.
 
 | New | Allowed when |
 |---|---|
-| Package | The [service map](../service-map.md#packages) says what goes in one: code with none of one service's rules, used by two or more services or by another project |
-| Service | It owns records and an API that no service has, and changes for reasons of its own; or it runs code that must hold fewer rights than any running service |
+| Package | Its logic makes sense without our routes, tenants and tables. One service as its user is enough when someone outside could use it. It installs and is tested alone, gets its settings and database handed in, and imports no service |
+| Service | It holds secrets no other service may hold, runs untrusted code, has to scale apart, or has to be released apart. Otherwise a service that exists hosts the package |
 
-Why: a service adds a process and a port to every install and, when it has a database, a login and a migration chain; a
-package adds a boundary that every later change has to cross.
+Why: logic inside a service can't be used by anyone else, while a service adds a process and a port to every install
+and, when it has a database, a login and a migration chain.
 
 Today: four packages have one service as their only user: `ops_engine` (agents-service), `ops_extract`
 (documents-service), `ops_signin` (platform-service) and `ops_storage` (files-service). `ops_checkpointer` is used by
@@ -206,7 +206,6 @@ Pattern:
 | Kept or made | Reason |
 |---|---|
 | `packages/ops_sources` | kb-service and files-service read a source through one loop |
-| `services/files-service` and `services/documents-service` | One keeps bytes safe, the other reads what they say; each owns its records and changes for its own reasons |
 | `services/runner-service` | Runs Python a team wrote, with no network, no secrets and no database |
 | Reviews, cases and triggers | No service of their own: agents-service has them ([service map](../service-map.md#services)) |
 
