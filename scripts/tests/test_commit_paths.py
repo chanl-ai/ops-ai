@@ -9,6 +9,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -94,7 +96,7 @@ def lock_repo(tmp_path: Path) -> Path:
     return repo
 
 
-def test_concurrent_commits_queue_and_both_land(tmp_path: Path) -> None:
+def two_commits_at_once_queue_and_both_land(tmp_path: Path) -> None:
     repo = lock_repo(tmp_path)
     procs = []
     for name in ("a", "b"):
@@ -109,6 +111,16 @@ def test_concurrent_commits_queue_and_both_land(tmp_path: Path) -> None:
         ["git", "rev-list", "--count", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
     ).stdout.strip()
     assert count == "3", count
+
+
+def test_concurrent_commits_queue_and_both_land(tmp_path: Path) -> None:
+    two_commits_at_once_queue_and_both_land(tmp_path)
+
+
+@pytest.mark.usefixtures("mkdir_accepts_an_existing_folder")
+def test_concurrent_commits_queue_when_mkdir_accepts_an_existing_folder(tmp_path: Path) -> None:
+    """Both commits held the lock at once, and the second was refused because HEAD had moved under it."""
+    two_commits_at_once_queue_and_both_land(tmp_path)
 
 
 def test_a_lock_left_by_a_dead_process_is_taken_over(tmp_path: Path) -> None:
