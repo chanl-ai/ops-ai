@@ -1,1 +1,1 @@
-{"date": "2026-12-28", "title": "Turning off Website names the workflows that stop", "description": "Turn off names the workflows whose steps use an app that loads knowledge, and no agents. Delete says such steps stop, and lists no tools.", "tag": "fix"}
+{"date": "2026-12-28", "title": "Turning off Website names the workflows that stop", "description": "For an app that only loads knowledge, Turn off names the workflows that use it, not agents. Delete warns their steps stop.", "tag": "fix"}

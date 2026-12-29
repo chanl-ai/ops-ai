@@ -1,1 +1,1 @@
-{"date": "2026-12-28", "title": "A step can use an app's second account", "description": "A step that loads knowledge with another account is published, even when a setting of the app's default account can't be sent.", "tag": "fix"}
+{"date": "2026-12-28", "title": "A step can use an app's second account", "description": "A workflow step that loads knowledge through another account now publishes and runs, even when a setting on the default account is broken.", "tag": "fix"}
