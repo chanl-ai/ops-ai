@@ -27,6 +27,8 @@ async function upload(J, name, text) {
   return (await data(await fetch(`${files}/v1/files/uploads/${ticket.fileId}/complete`, { method: 'POST', headers: J }))).file;
 }
 
+const sectionOf = (sheet, title) => sheet.getByRole('heading', { name: title, exact: true }).locator('xpath=ancestor::section[1]');
+
 await withUiStack(
   async (consoleUrl) => {
     const jToken = await tokenFor('j.richardson@harborpine.example');
@@ -57,7 +59,7 @@ await withUiStack(
       const asked = [];
       page.on('request', (r) => r.url().startsWith(`${files}/v1/files?`) && asked.push(new URL(r.url()).searchParams));
 
-      // Step 1: the list from files-service, its count, and no hold actions for a builder.
+      // Step 1: the list from files-service and its count.
       await page.goto(`${consoleUrl}/files`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByText(`used-${TAG}.txt`).first().waitFor({ timeout: 120_000 });
       const allTab = await page.getByText(/^All · \d+/).first().innerText();
@@ -65,7 +67,6 @@ await withUiStack(
       check('the list and its All count come from files-service', allTab.trim() === `All · ${served.viewCounts.all}` && served.viewCounts.all >= 3 && asked.length > 0, { allTab, all: served.viewCounts.all, asked: asked.map(String) });
       // files-service scopes the list to one team, so no Team column; the sheet below names it, not its id.
       check('the list draws no Team column on files-service', !(await page.getByRole('columnheader', { name: /^Team/ }).count()));
-      check('a builder sees no legal hold action', (await page.getByRole('button', { name: /legal hold/i }).count()) === 0);
 
       // Step 2: search runs on the server.
       await page.getByPlaceholder('Search names, uploaders or digests…').fill(`spare-${TAG}`);
@@ -81,8 +82,11 @@ await withUiStack(
       const sheet = page.getByTestId('file-sheet');
       await sheet.getByText(`Chat message ${TAG}`).waitFor({ timeout: 30_000 }).catch(() => undefined);
       const del = sheet.getByRole('button', { name: 'Delete' });
-      const detailsText = await sheet.innerText();
+      // The Details section only: the key under Storage holds the team's id.
+      const detailsText = await sectionOf(sheet, 'Details').innerText();
       check('the sheet names the team and says the file was not scanned', /team\s*Operations/i.test(detailsText) && !detailsText.includes('team_ops') && /scan\s*Not scanned/i.test(detailsText) && !/scanning is off/.test(detailsText), detailsText.replace(/\s+/g, ' ').slice(0, 400));
+      // D59: a builder holds files.manage in the team, which opens legal holds and the storage location.
+      check('a builder is offered the legal hold and sees where the file is stored', (await sheet.getByRole('button', { name: 'Legal hold' }).count()) === 1 && (await sectionOf(sheet, 'Storage').count()) === 1);
       check('the sheet names the chat message that uses it and disables Delete', (await sheet.getByText(`Chat message ${TAG}`).count()) > 0 && (await del.isDisabled()), { disabled: await del.isDisabled().catch(() => null) });
 
       // Step 4: download through the service.
@@ -102,12 +106,16 @@ await withUiStack(
       const gone = await fetch(`${files}/v1/files/${spare.id}`, { headers: J });
       check('an unused file is deleted', gone.status === 404 && (await page.getByText(`spare-${TAG}.txt`).count()) === 0, gone.status);
 
-      // Step 5b: Upload on the page takes a new file under a purpose the person chooses, and the list shows it.
+      // Step 5b: Upload on the page offers the purposes storage accepts uploads for, and the list shows the new file.
+      const accepted = (await data(await fetch(`${files}/v1/files/limits`, { headers: J }))).perPurpose.map((l) => l.purpose);
       await page.goto(`${consoleUrl}/files`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await page.getByTestId('files-upload').click();
       const up = page.getByRole('dialog');
       await up.getByTestId('add-documents-purpose').click();
-      await page.getByRole('option', { name: 'Knowledge source' }).click();
+      const option = page.getByRole('option', { name: 'Chat attachment' });
+      await option.waitFor({ timeout: 30_000 });
+      const offered = await page.getByRole('option').allInnerTexts();
+      await option.click();
       const offersPick = await up.getByText('Or pick from Files').count();
       // Unique content: an upload with the bytes of a stored file reuses that file instead of adding one.
       const named = `upload-${TAG}.txt`;
@@ -119,7 +127,17 @@ await withUiStack(
       const listed = await page.getByText(named).first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const all = (await data(await fetch(`${files}/v1/files?page=1&pageSize=50`, { headers: J }))).data ?? [];
       const stored = all.filter((f) => f.name === named);
-      check('Upload on Files takes a new file under the chosen purpose and lists it', listed && offersPick === 0 && stored[0]?.purpose === 'knowledge_source', { listed, offersPick, stored: stored.map((f) => [f.name, f.purpose]), newest: all.map((f) => f.name).slice(0, 3) });
+      check('Upload on Files takes a new file under the chosen purpose and lists it', listed && offersPick === 0 && accepted.includes('chat_attachment') && offered.length === accepted.length && stored[0]?.purpose === 'chat_attachment', { listed, offersPick, offered, accepted, stored: stored.map((f) => [f.name, f.purpose]), newest: all.map((f) => f.name).slice(0, 3) });
+
+      // Step 5c: a viewer of the team opens the same file. Upload and the hold answer to one permission read, so once
+      // Upload shows, a missing Legal hold is a refusal and not a read still under way.
+      const ravi = await signIn('r.menon@harborpine.example');
+      await ravi.page.goto(`${consoleUrl}/files?file=${held.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const rSheet = ravi.page.getByTestId('file-sheet');
+      await sectionOf(rSheet, 'Details').waitFor({ timeout: 60_000 });
+      await ravi.page.getByTestId('files-upload').waitFor({ state: 'attached', timeout: 60_000 });
+      const viewerSees = { hold: await rSheet.getByRole('button', { name: 'Legal hold' }).count(), storage: await sectionOf(rSheet, 'Storage').count() };
+      check('a viewer sees neither the legal hold nor where the file is stored', viewerSees.hold === 0 && viewerSees.storage === 0, viewerSees);
 
       // Step 6: an admin of the team places a hold.
       const priya = await signIn('p.shah@harborpine.example');
@@ -134,15 +152,15 @@ await withUiStack(
       const detail = await data(await fetch(`${files}/v1/files/${held.id}`, { headers: J }));
       check('an admin places a legal hold and the view counts it', detail.legalHold?.reason === `LH-${TAG}` && (await priya.page.getByText(/Under legal hold · 1/).count()) > 0, detail.legalHold);
 
-      // The storage section is for admins of the file's team, names the backend by what it is, and the footer fits a phone.
-      const storage = await pSheet.getByRole('heading', { name: 'Storage' }).locator('xpath=ancestor::section[1]').innerText().catch(() => '');
+      // The storage section names the backend by what it is, and the footer fits a phone.
+      const storage = await sectionOf(pSheet, 'Storage').innerText().catch(() => '');
       await priya.page.setViewportSize({ width: 400, height: 900 });
       const nav = await pSheet.getByTestId('detail-sheet-nav').boundingBox();
       await priya.page.setViewportSize({ width: 1440, height: 1000 });
-      check('the storage section names the team admins and the local disk', /admins of this file’s team/.test(storage) && /backend\s*Local disk/i.test(storage) && !/Azure/.test(storage), storage.replace(/\s+/g, ' ').slice(0, 300));
+      check('the storage section names the local disk', /backend\s*Local disk/i.test(storage) && !/Azure/.test(storage), storage.replace(/\s+/g, ' ').slice(0, 300));
       check('the sheet footer keeps prev and next inside a 400 px screen', !!nav && nav.x >= 0 && nav.x + nav.width <= 400, nav);
 
-      check('no page or console errors', [...errors, ...priya.errors].length === 0, [...errors, ...priya.errors]);
+      check('no page or console errors', [...errors, ...ravi.errors, ...priya.errors].length === 0, [...errors, ...ravi.errors, ...priya.errors]);
     } finally {
       await browser.close();
     }
