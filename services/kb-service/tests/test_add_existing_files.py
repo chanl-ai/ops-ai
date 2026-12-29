@@ -99,6 +99,10 @@ async def test_both_add_routes_refuse_the_same_files(engine: AsyncEngine, tenant
             by_base = await client.post(f"/v1/knowledge-bases/{kb['id']}/documents", json={"fileIds": [fid]})
             for r in (by_source, by_base):
                 assert (r.status_code, r.json()["error"]["code"]) == refused, r.text
+        ours = await stored(fake, files, tenant, "ours.pdf", RATES)
+        for names in ({ours: "a\x00b.pdf"}, {"fil_9999": "a.pdf"}):
+            r = await client.post(f"/v1/knowledge-bases/{kb['id']}/documents", json={"fileIds": [ours], "names": names})
+            assert r.status_code == 400, r.text
         assert data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["sources"] == []
 
 

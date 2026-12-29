@@ -4016,7 +4016,7 @@ class KnowledgeService:
             source_id = str(created["id"])
         try:
             added = await self.add_files(who, source_id, file_ids, names)
-        except (UnknownFile, Conflict, ServiceUnavailable):
+        except (UnknownFile, Conflict, ServiceUnavailable, ValidationFailed):
             # Files records a reference against the source, so it is made before the check; a refused first add must
             # not leave the base an empty documents source.
             if made:
