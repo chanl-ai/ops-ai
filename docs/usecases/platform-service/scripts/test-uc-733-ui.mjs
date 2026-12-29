@@ -108,12 +108,18 @@ await withUiStack(
       await context.addInitScript((s) => localStorage.setItem('ops-platform-session', JSON.stringify(s)), session);
       const page = await context.newPage();
       await page.goto(`${consoleUrl}/settings/account/security`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const disconnect = page.locator('[data-testid^="disconnect-"]').first();
-      await disconnect.waitFor({ timeout: 30_000 }).catch(() => undefined);
-      const box = await disconnect.boundingBox();
-      check('8 Disconnect is on screen at 390 without scrolling sideways', !!box && box.x >= 0 && box.x + box.width <= 390, box);
-      const row = await page.locator('tr', { has: disconnect }).innerText().catch(() => '');
-      check('8 last use reads Never before the assistant renews', /Never/.test(row), row);
+      // Found and measured in one look: each redraw of the page puts a new button in place of the one found before.
+      const shown = await page
+        .waitForFunction(() => {
+          const button = document.querySelector('[data-testid^="disconnect-"]');
+          if (!button) return false;
+          const { left, right } = button.getBoundingClientRect();
+          return { left, right, row: button.closest('tr')?.innerText ?? '' };
+        }, undefined, { timeout: 30_000 })
+        .then((found) => found.jsonValue())
+        .catch(() => null);
+      check('8 Disconnect is on screen at 390 without scrolling sideways', !!shown && shown.right > shown.left && shown.left >= 0 && shown.right <= 390, shown);
+      check('8 last use reads Never before the assistant renews', /Never/.test(shown?.row ?? ''), shown?.row);
       await page.screenshot({ path: join(SHOTS, 'uc-733-connected-phone.png') });
       await context.close();
     } finally {
