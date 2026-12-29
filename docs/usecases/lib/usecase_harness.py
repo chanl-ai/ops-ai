@@ -853,14 +853,26 @@ def proxy() -> Generator[str]:
         raise SystemExit(f"FAIL port {PROXY_PORT} is already in use; stop that process or set OPS_USECASE_PROXY_PORT")
     if not shutil.which("docker"):
         raise SystemExit(f"FAIL the proxy runs {CADDY_IMAGE} in docker, and there is no docker on PATH")
+    _pull_caddy()
     with tempfile.TemporaryDirectory(prefix="uc-proxy-") as folder:
         yield from _caddy(harness_containers.run, Path(folder))
+
+
+def _pull_caddy() -> None:
+    """Fetches the proxy's image when this machine does not have it: `docker run` would fetch it inside the limit on the
+    container's start, and once. Three tries end within 7 minutes, inside the 10 a use case has."""
+    if subprocess.run(["docker", "image", "inspect", CADDY_IMAGE], capture_output=True, check=False).returncode == 0:
+        return
+    retry = [str(ROOT / "scripts" / "retry-network.sh"), "-n", "3", "-s", "10", "-t", "120", "-l", "caddy pull", "--"]
+    if subprocess.run([*retry, "docker", "pull", CADDY_IMAGE], check=False).returncode != 0:
+        raise SystemExit(f"FAIL docker could not pull {CADDY_IMAGE} for the proxy")
 
 
 def _caddy(run: Callable[[list[str]], subprocess.CompletedProcess[str]], folder: Path) -> Generator[str]:
     caddyfile = ROOT / "deploy" / "fly" / "Caddyfile"
     routes = caddyfile.read_text()
-    # An area this run did not start has nothing on its port: its route fails, and never reaches another stack.
+    # Every area gets its use-case port, or port 1 when it has none, so no route falls back to the Caddyfile's default,
+    # the usual stack's port. The route of an area this run did not start fails while nothing else listens on that port.
     ports = {
         "PLATFORM": PLATFORM_PORT, "AGENTS": AGENTS_PORT, "TOOLS": TOOLS_PORT, "KB": KB_PORT, "FILES": FILES_PORT,
         "DOCUMENTS": DOCUMENTS_PORT, "MODELS": MODELS_PORT, "CONSOLE": CONSOLE_PORT,
