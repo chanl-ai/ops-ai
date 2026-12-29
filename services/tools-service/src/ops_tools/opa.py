@@ -13,7 +13,11 @@ from pathlib import Path
 import httpx
 from pydantic import BaseModel, ConfigDict
 
+from ops_service_kit.errors import ServiceUnavailable
 from ops_service_kit.http import JsonValue
+from ops_service_kit.logging import get_logger
+
+log = get_logger("ops_tools.opa")
 
 DECISION = "/v1/data/ops/gateway/decision"
 # The id OPA's file watch gives the mounted policy (compose: /policy/gateway.rego); writing under the same id replaces
@@ -131,6 +135,19 @@ class OpaClient:
         return policy_hash(str(r.json()["result"]["raw"]))
 
     async def decide(self, query: dict[str, JsonValue]) -> Decision:
+        """OPA's decision. An OPA that does not answer, or answers 5xx, decides nothing: the call is refused as an
+        outage (`ServiceUnavailable`), which may be tried again, and not as a decision against it."""
+        try:
+            return await self._decided(query)
+        except httpx.HTTPError as e:
+            if isinstance(e, httpx.HTTPStatusError) and not e.response.is_server_error:
+                raise
+            log.warning("policy_engine_unreachable", error=type(e).__name__)
+            raise ServiceUnavailable(
+                "The rules for tool calls could not be checked, so this call was not run. Please try again."
+            ) from e
+
+    async def _decided(self, query: dict[str, JsonValue]) -> Decision:
         decision = await self._decide(query)
         # OPA serves data.ops from the mounted policy folder too, and a file-watch reload of that folder replaces
         # data.ops, dropping the key written at start; every approved write would then read as unsigned. Only when the

@@ -161,6 +161,10 @@ class Gateway:
     decisions: Decisions = field(default_factory=Decisions)
     # Whose review rows the gateway checks a mint's approvers against.
     reviews: RecordedApprovals | None = None
+    # The policy engine as the gateway asks it.
+    opa: OpaClient | None = None
+    # The team's approval rules as the gateway reads them.
+    rules: WriteApprovals | None = None
 
     async def call(
         self,
@@ -208,22 +212,22 @@ async def build_gateway(
     """The gateway in process. `platform` is the client the runner's platform tools call (AI Risk faked at its HTTP
     edge, say); `own_requests` replaces the policy where everyone may decide their own request."""
     async with httpx.AsyncClient(base_url=OPA_URL) as opa_http:
-        log = TenantReadLog(engine)
+        log, opa = TenantReadLog(engine), OpaClient(opa_http)
         clock = Clock()
         mail = MemorySender()
         decisions = Decisions()
-        reviews = RecordedApprovals(engine)
+        reviews, rules = RecordedApprovals(engine), write_approvals()
         runner = LocalToolRunner(load_catalog(SEED), mail, decisions=decisions)
         if platform is not None:
             runner.platform = platform  # pyright: ignore[reportAttributeAccessIssue]
         app = create_gateway_app(
             clock=clock.read,
-            opa=OpaClient(opa_http),
+            opa=opa,
             registry=ToolRegistry(load_catalog(SEED)),
             log=log,
             runner=runner,
             review_key=REVIEW_KEY,
-            write_approvals=write_approvals(),
+            write_approvals=rules,
             review_approvals=reviews,
             own_requests=own_requests or OwnRequests(cast(Any, EveryoneDecides())),
         )
@@ -233,7 +237,7 @@ async def build_gateway(
                 transport=httpx.ASGITransport(app=app), base_url="http://gateway", auth=ServiceAuthHeader()
             ) as client,
         ):
-            yield Gateway(client, log, new_id("gth"), clock, mail, decisions, reviews)
+            yield Gateway(client, log, new_id("gth"), clock, mail, decisions, reviews, opa, rules)
 
 
 @pytest.fixture
