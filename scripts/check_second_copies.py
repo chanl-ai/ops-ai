@@ -17,14 +17,14 @@ gone from it, stops nobody: a note asks for `--update`, which takes the row off 
 name in a new file fails. A copy that has to stay gets its row by hand with the reason in a `#` line of its block.
 `--commits` reads the list's history (scripts/baseline_history.py): a row added there, a function's new name too, fails
 without that reason, and with it needs a maintainer's approving review on the pull request. A row that an earlier list
-had, its file not moved since, needs the review and no reason, so a removal can be reverted; a file that git shows as
-renamed needs neither.
+had without a reason, its file not moved since, needs the review and no reason, so a removal can be reverted; a file
+that git shows as renamed needs neither.
 
 It runs with the list of checks (`make checks`): in `make verify`, on a pull request and in the merge queue. The commit
 hook runs that list only with OPS_FULL_HOOK set, and the push hook does not run this check.
 
   uv run python scripts/check_second_copies.py            # needs `pnpm install`, for TypeScript's parser
-  uv run python scripts/check_second_copies.py --update   # drop the rows of copies that are gone, follow the moved
+  uv run python scripts/check_second_copies.py --update   # drop the rows of gone copies, follow a move or a new name
   uv run python scripts/check_second_copies.py --seed     # the first list, for a checkout with none
   uv run python scripts/check_second_copies.py --commits  # rows added since the list began; `make checks-history`
 """
@@ -441,21 +441,22 @@ def check(root: Path, *, update: bool = False, seed: bool = False) -> int:
 Row = Callable[[str], str]  # a row of the list as the row it is counted as
 
 
+def counted(text: str, row: Row) -> tuple[Counter[str], Counter[str]]:
+    """Every row of the list `text`, and the ones in a block with no `#` line of words."""
+    every: Counter[str] = Counter()
+    bare: Counter[str] = Counter()
+    for block in _paragraphs(text):
+        rows = [row(line) for line in block if not line.startswith("#")]
+        notes = [n for n in block if n.startswith("#") and n.strip("# ") and n not in HEADER.splitlines()]
+        every.update(rows)
+        bare.update([] if notes else rows)
+    return every, bare
+
+
 def without_reason(before: str, after: str, row: Row, stood: Callable[[str], int]) -> list[str]:
     """The rows `after` has and `before` has not, in a block with no `#` line of words, beyond what `stood` counts of
     the row in an earlier list: the revert of a change that removed a copy brings its rows as they were."""
-
-    def read(text: str) -> tuple[Counter[str], Counter[str]]:
-        every: Counter[str] = Counter()
-        bare: Counter[str] = Counter()
-        for block in _paragraphs(text):
-            rows = [row(line) for line in block if not line.startswith("#")]
-            notes = [n for n in block if n.startswith("#") and n.strip("# ") and n not in HEADER.splitlines()]
-            every.update(rows)
-            bare.update([] if notes else rows)
-        return every, bare
-
-    (was, was_bare), (now, now_bare) = read(before), read(after)
+    (was, was_bare), (now, now_bare) = counted(before, row), counted(after, row)
     added = (line for line in now if now[line] > was[line] and now_bare[line] > was_bare[line])
     return sorted(line for line in added if now[line] > stood(line))
 
@@ -530,11 +531,12 @@ def commits(root: Path, began: str) -> int:
 
     # No list at the start: this branch brings the first one, whose rows are the copies of that day.
     def stood(line: str) -> int:
-        """How often the newest earlier list that has the row holds it, its file not moved since; else 0."""
+        """How often the newest earlier list that has the row holds it without a reason, its file not moved since."""
         for sha in [*(git("rev-list", f"{began}..{base}", "--", LIST) or "").split(), began]:
-            if count := baseline_history.rows(git("show", f"{sha}:{LIST}") or "")[line]:
+            every, plain = counted(git("show", f"{sha}:{LIST}") or "", str)
+            if every[line]:
                 renames = (git(*log_of, "--diff-filter=R", f"{sha}..HEAD") or "").splitlines()
-                return 0 if line.partition(" ")[0] in {r.split("\t")[1] for r in renames if r} else count
+                return 0 if line.partition(" ")[0] in {r.split("\t")[1] for r in renames if r} else plain[line]
         return 0
 
     after = git("show", f"HEAD:{LIST}") or ""
@@ -548,7 +550,7 @@ def commits(root: Path, began: str) -> int:
 def main(argv: list[str], root: Path = ROOT, began: str = LIST_BEGAN) -> int:
     parser = argparse.ArgumentParser(description="fail on a second copy of a function or component")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--update", action="store_true", help="drop the rows of copies that are gone, follow moved files")
+    mode.add_argument("--update", action="store_true", help="drop the rows of gone copies, follow a move or a new name")
     mode.add_argument("--seed", action="store_true", help="write the first list")
     mode.add_argument("--commits", action="store_true", help="fail on an added row without a reason or a review")
     args = parser.parse_args(argv)

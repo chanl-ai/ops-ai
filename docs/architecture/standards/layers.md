@@ -163,8 +163,8 @@ code: an address that begins with `/` or `http`, SQL written in capitals, and `N
 `false`. A listed copy that is gone, a file that moved, and a listed function with a new name or a class around it in the
 same file, its old name gone from there, print a note to run `--update` and fail nothing; a new name in a new file fails.
 An added row, a new name too, fails without its reason in a `#` line of its block, and with it waits for a maintainer's
-review. A row that an earlier list had, its file not moved since, needs the review alone, so a removal can be reverted. The check runs in
-`make verify`, on a pull request and in the merge queue; the push hook does not run it. It does not cover:
+review. A row that an earlier list had without a reason, its file not moved since, needs the review alone, so a
+removal can be reverted. The check runs in `make verify`, on a pull request and in the merge queue; the push hook does not run it. It does not cover:
 
 - a copy that was edited, or that calls something of another name: a copied helper is found, a function that calls the
   helper by its new name is not;

@@ -502,6 +502,19 @@ def test_a_first_row_put_back_needs_no_new_reason_and_any_other_does(
     assert c.main(["--commits"], repo, began) == 1 and "a.ts read has no reason" in capsys.readouterr().out
 
 
+def test_a_row_put_back_without_the_reason_it_had_needs_one(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    began = commit(repo, "apps/a.ts", "apps/b.ts")
+    commit(repo, "apps/a.ts", "apps/b.ts", "apps/e.ts", reason="# Why it stays.\n")
+    monkeypatch.setenv("OPS_STANDARDS_BASE", commit(repo, "apps/a.ts", "apps/b.ts"))
+    monkeypatch.setenv("OPS_STANDARDS_REVIEW", "approved")
+    commit(repo, "apps/a.ts", "apps/b.ts", "apps/e.ts")
+    assert c.main(["--commits"], repo, began) == 1
+    said = capsys.readouterr().out
+    assert "apps/e.ts read has no reason" in said and said.count("has no reason") == 1, said
+
+
 def test_a_row_put_back_after_the_list_followed_its_file_needs_no_new_reason(
     repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
