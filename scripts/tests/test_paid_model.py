@@ -152,13 +152,13 @@ def test_a_run_that_fails_ends_in_one_line_of_its_own(
     ("own", "taken"), [((), True), (("OPENAI_API_BASE=https://gateway.example.test/v1",), False)], ids=["none", "own"]
 )
 def test_a_worktree_with_a_server_of_its_own_takes_no_key_from_the_main_checkout(
-    own: tuple[str, ...], taken: bool, tmp_path: Path
+    checkout: Path, own: tuple[str, ...], taken: bool, tmp_path: Path
 ) -> None:
     (tmp_path / ".env").write_text(f"OPENAI_API_KEY={KEY}\n")
-    args = ["OPENAI_API_KEY=", f"STACK_HOME={tmp_path}", f"ROOT={ROOT}", *own]
+    args = ["OPENAI_API_KEY=", f"STACK_HOME={tmp_path}", f"ROOT={checkout}", *own]
     show = 'include make/env.mk\nshow:\n\t@echo "$(if $(strip $(OPENAI_API_KEY)),taken,none)"\n'
     done = subprocess.run(
-        ["make", "-f", "-", "show", *args[1:]], cwd=ROOT, input=show, capture_output=True, text=True, check=False,
+        ["make", "-f", "-", "show", *args[1:]], cwd=checkout, input=show, capture_output=True, text=True, check=False,
         env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
     )  # fmt: skip
     assert done.stdout.split()[-1:] == ["taken" if taken else "none"], done.stdout + done.stderr

@@ -266,7 +266,7 @@ ROWS = {
     ),
     # One address in two spellings of its host; a path in other letters is another address.
     "set-none-host-in-capitals": (
-        {"OPENAI_API_BASE": GATEWAY.replace("gateway", "Gateway")},
+        {"OPENAI_API_BASE": GATEWAY.replace("https://gateway", "HTTPS://Gateway")},
         "fake",
         on_local(GATEWAY),
         GATEWAY,
@@ -419,6 +419,7 @@ def test_no_line_shows_more_of_an_address_than_its_server(
         "https://ana:made/up@host.example.test",
         "https://ana:5#made-up@host.example.test",
         "https://made-up\uff20host.example.test",
+        "https://\u212aost.example.test",  # a sign that is the letter k once letter case is left out
         "https://ana made-up/v1",
         "made-up@host.example.test",
         "https://[::1%25made-up]:8700/v1",

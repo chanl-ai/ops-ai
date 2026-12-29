@@ -304,6 +304,13 @@ TABLE: dict[str, Row] = {
         {"openai": PERSONS},
         stops=("demo-model: OPENAI_API_VERSION ",),
     ),
+    "a-blank-key-is-none": Row(
+        "up",
+        {**PAID, "OPENAI_API_KEY": "  "},
+        persons_key(),
+        {"openai": PERSONS},
+        stops=("OPENAI_API_KEY is not set",),
+    ),
     "a-name-with-no-key": Row(
         "hand",
         named("nobody", OPENAI_API_KEY="word-not-for-it"),
