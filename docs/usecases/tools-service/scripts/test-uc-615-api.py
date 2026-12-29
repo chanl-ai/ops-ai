@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from apps_walk import account_path, apps_stack
+from several_accounts import code_of
 from usecase_harness import check, data, finish
 
 APP = "plugin:test.person"
@@ -75,9 +76,9 @@ with apps_stack({"OPS_CONSOLE_URL": "https://console.acme.test"}, ops_ai_apps={"
         )
     )
     check(
-        "4 the builder is refused making an app credential and picking one for the account (403 each); none is made",
-        not_made.status_code == 403
-        and not_picked.status_code == 403
+        "4 the builder is refused making an app credential and picking one for the account (403 role_required each); none "
+        "is made",
+        [(r.status_code, code_of(r)) for r in (not_made, not_picked)] == [(403, "role_required")] * 2
         and before.status_code == 200
         and own in before.text
         and data(after) == data(before),
