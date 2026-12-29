@@ -1,10 +1,11 @@
 """The second copy check, by failure mode: a copy under a new name let through, generated code and test data reported,
-code that only looks alike reported, a moved file taken for a new copy, a row added with no review, and a run that
-compared nothing passing."""
+code that only looks alike reported, a change of a listed block that stops somebody who added no copy or lets a new one
+through, a row added with no reason or no review, and a run that compared nothing passing."""
 
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -82,7 +83,8 @@ export function {name}(id: string) {{
 @pytest.fixture
 def tree(tmp_path: Path) -> Path:
     """An empty checkout with an empty list."""
-    (tmp_path / "scripts").mkdir()
+    for folder in c.READ:
+        (tmp_path / folder).mkdir()
     (tmp_path / c.LIST).write_text(c.HEADER)
     return tmp_path
 
@@ -124,8 +126,19 @@ def run(tree: Path, capsys: pytest.CaptureFixture[str], *flags: str) -> tuple[in
             ("apps/console/src/a.ts", MEMBER.format("agents", "id", "found")),
             ("sdk/typescript/src/b.ts", MEMBER.format("people", "team", "found")),
         ),
+        (
+            ("apps/console/src/components/ui/window.tsx", WINDOW.format("AgentWindow", "team", "since", "key")),
+            ("apps/console/src/components/agents.tsx", WINDOW.format("PeopleWindow", "group", "from", "key")),
+        ),
     ],
-    ids=["two services", "console and embed", "calls itself", "a constant for a function", "an object's method"],
+    ids=[
+        "two services",
+        "console and embed",
+        "calls itself",
+        "a constant for a function",
+        "an object's method",
+        "the component library and the product",
+    ],
 )
 def test_a_copy_under_a_new_name_fails_with_both_places(
     tree: Path, capsys: pytest.CaptureFixture[str], first: tuple[str, str], second: tuple[str, str]
@@ -186,67 +199,124 @@ def test_code_that_only_looks_alike_is_not_a_copy(tree: Path, capsys: pytest.Cap
     assert code == 0, said
 
 
-def test_a_moved_file_is_no_new_copy_and_a_copy_that_is_gone_leaves_the_list(
-    tree: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    put(tree, "services/kb-service/src/a.py", FIRST)
-    put(tree, "services/files-service/src/b.py", SECOND)
-    (tree / c.LIST).unlink()
-    assert run(tree, capsys, "--seed")[0] == 0
-    listed = (tree / c.LIST).read_text()
-    (tree / c.LIST).write_text(listed.replace("\n\nservices", "\n\n# The reason.\nservices"))
-
-    (tree / "services/kb-service/src/a.py").rename(tree / "services/kb-service/src/moved.py")
-    code, said = run(tree, capsys)
-    assert code == 1 and "0 new copies" in said and "a.py open_amounts is now services/kb-service/src/moved.py" in said
-    assert run(tree, capsys, "--update")[0] == 0 and run(tree, capsys)[0] == 0
-    now = (tree / c.LIST).read_text()
-    assert "moved.py open_amounts" in now and "a.py open_amounts" not in now and "# The reason." in now, now
-
-    (tree / "services/files-service/src/b.py").unlink()
-    code, said = run(tree, capsys)
-    assert code == 1 and "0 new copies" in said and said.count("no copy any more") == 2, said
-    assert run(tree, capsys, "--update")[0] == 0 and run(tree, capsys)[0] == 0
-    assert (tree / c.LIST).read_text() == c.HEADER, "a code's reason goes with its last row"
+CODE = """
+def {name}(db, one):
+    rows = db.read(one).{code}()
+    return [row.id for row in rows if row.state and row.id != one and row.amount > 3]
+"""
 
 
-def test_a_row_allows_only_the_code_of_its_block(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    other = WALK.format("walk", "wanted", "out")
-    put(tree, "services/kb-service/src/a.py", FIRST + other.replace("walk", "open_amounts"))
-    put(tree, "services/files-service/src/b.py", SECOND)
-    put(tree, "services/files-service/src/c.py", other)
-    rows = (
-        ("a.py open_amounts", "files-service/src/b.py still_due"),
-        ("a.py open_amounts", "files-service/src/c.py walk"),
-    )
-    blocks = [[f"services/{r}".replace("services/a.py", "services/kb-service/src/a.py") for r in b] for b in rows]
-    listed = "".join(f"\n# Reason {n}.\n" + "".join(f"{r}\n" for r in b) for n, b in enumerate(blocks, 1))
-    (tree / c.LIST).write_text(c.HEADER + listed)
-    code, said = run(tree, capsys)
-    assert code == 0, said
-    # A listed place that becomes a copy of the other block's code is a new copy there, though its row is on the list.
-    put(tree, "services/files-service/src/c.py", SECOND.replace("still_due", "walk"))
-    code, said = run(tree, capsys)
-    assert code == 1 and "  services/files-service/src/c.py:2 `walk`\n" in said and "1 new copies" in said, said
-    put(tree, "services/files-service/src/c.py", other)
-    # One of the two codes is a copy no more: its block goes with its reason, and the other one stays whole.
-    (tree / "services/files-service/src/b.py").unlink()
-    assert run(tree, capsys, "--update")[0] == 0 and run(tree, capsys)[0] == 0
-    now = (tree / c.LIST).read_text()
-    assert "# Reason 1." not in now and "# Reason 2.\n" + "\n".join(blocks[1]) in now, now
-    # A listed function with a new name is followed.
-    put(tree, "services/files-service/src/c.py", other.replace("walk", "tour"))
-    code, said = run(tree, capsys)
-    assert code == 1 and "0 new copies" in said and "c.py walk is now services/files-service/src/c.py tour" in said, (
-        said
-    )
+def row(place: str) -> str:
+    """`a:f` as the list writes it: the function f in the file a."""
+    file, name = place.split(":")
+    return f"services/kb-service/src/{file}.py {name}"
 
 
-def test_update_never_lists_a_new_copy(tree: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    put(tree, "services/kb-service/src/a.py", FIRST)
-    put(tree, "services/files-service/src/b.py", SECOND)
-    assert run(tree, capsys, "--update")[0] == 1
-    assert (tree / c.LIST).read_text() == c.HEADER
+def write(tree: Path, places: str) -> None:
+    """The files of `a:f=x b:g=x`: the function f with the code x in a, the function g with the same code in b. `a:=` is
+    a file with no function in it, and a file that is not named is deleted."""
+    folder = tree / "services/kb-service/src"
+    for old in folder.glob("*.py"):
+        old.unlink()
+    put(tree, "services/kb-service/src/other.py", "")
+    for place in places.split():
+        where, code = place.split("=")
+        file, name = where.split(":")
+        with (folder / f"{file}.py").open("a") as out:
+            out.write(CODE.format(name=name, code=code) if name else "")
+
+
+def listing(blocks: str) -> str:
+    """The list for `a:f b:g / c:h d:h`, each block with its number as its reason."""
+    parts = [b.split() for b in blocks.split("/")] if blocks else []
+    return c.HEADER + "".join(f"\n# Reason {b[0]}\n" + "".join(f"{row(p)}\n" for p in b[1:]) for b in parts)
+
+
+# What the list holds, the code now, the exit code, what is said, and the list after `--update`.
+CHANGES = {
+    "nothing changed": ("1 a:f b:g", "a:f=x b:g=x", 0, "", "1 a:f b:g"),
+    "all edited alike": ("1 a:f b:g", "a:f=y b:g=y", 0, "", "1 a:f b:g"),
+    "one of three deleted": ("1 a:f b:g c:h", "a:f=x b:g=x", 0, "gone c:h", "1 a:f b:g"),
+    "one of three edited": ("1 a:f b:g c:h", "a:f=x b:g=x c:h=y", 0, "gone c:h", "1 a:f b:g"),
+    "one of two deleted": ("1 a:f b:g", "a:f=x b:=", 0, "gone a:f, gone b:g", ""),
+    "two of four deleted": ("1 a:f b:g c:h d:i", "a:f=x b:g=x", 0, "gone c:h, gone d:i", "1 a:f b:g"),
+    "two of three deleted": ("1 a:f b:g c:h", "a:f=x", 0, "gone a:f, gone b:g, gone c:h", ""),
+    "all edited apart": ("1 a:f b:g", "a:f=y b:g=z", 0, "gone a:f, gone b:g", ""),
+    "two branches each dropped one": ("1 a:f", "a:f=x b:= c:=", 0, "gone a:f", ""),
+    "two branches each dropped one and a new pair": (
+        "1 b:g", "a:= b:g=x c:h=y d:i=y", 1,
+        "gone b:g, new c:h, new d:i", "",
+    ),
+    "one of two equal rows": ("1 a:f a:f b:g", "a:f=x b:g=x", 0, "gone a:f", "1 a:f b:g"),
+    "file moved": ("1 a:f b:g", "m:f=x b:g=x", 0, "moved a:f m:f", "1 m:f b:g"),
+    "both files moved": ("1 a:f b:g", "m:f=x n:g=x", 0, "moved a:f m:f, moved b:g n:g", "1 m:f n:g"),
+    "equal rows moved": ("1 a:f a:f b:g", "m:f=x m:f=x b:g=x", 0, "moved a:f m:f, moved a:f m:f", "1 m:f m:f b:g"),
+    "a file of two blocks moved": (
+        "1 a:f b:g / 2 a:h c:i", "m:f=x m:h=y b:g=x c:i=y", 0,
+        "moved a:f m:f, moved a:h m:h", "1 m:f b:g / 2 m:h c:i",
+    ),
+    "one moved and one dropped": ("1 a:f b:g c:h", "m:f=x b:g=x", 0, "moved a:f m:f, gone c:h", "1 m:f b:g"),
+    "moved and edited": ("1 a:f b:g", "m:f=y b:g=x", 0, "gone a:f, gone b:g", ""),
+    "moved to another file, the old one stays": (
+        "1 a:f b:g c:h", "a:= m:f=x b:g=x c:h=x", 1,
+        "gone a:f, new m:f", "1 b:g c:h",
+    ),
+    "renamed": ("1 a:f b:g", "a:k=x b:g=x", 1, "named a:f a:k", "1 a:k b:g"),
+    "all renamed": ("1 a:f b:g", "a:k=x b:l=x", 1, "gone a:f, gone b:g, new a:k, new b:l", ""),
+    "moved and renamed": ("1 a:f b:g", "m:k=x b:g=x", 1, "named a:f m:k", "1 m:k b:g"),
+    "third copy": ("1 a:f b:g", "a:f=x b:g=x c:h=x", 1, "new c:h", "1 a:f b:g"),
+    "third copy of a listed name": ("1 a:f b:g", "a:f=x a:f=x b:g=x", 1, "new a:f", "1 a:f b:g"),
+    "moved with a new copy in it": ("1 a:f b:g", "m:f=x m:k=x b:g=x", 1, "moved a:f m:f, new m:k", "1 m:f b:g"),
+    "moved with a new copy of the same name": (
+        "1 a:f b:g", "m:f=x m:f=x b:g=x", 1,
+        "moved a:f m:f, new m:f", "1 m:f b:g",
+    ),
+    "moved with a new copy elsewhere": ("1 a:f b:g", "m:f=x b:g=x c:h=x", 1, "moved a:f m:f, new c:h", "1 m:f b:g"),
+    "moved with an unlisted code in it": (
+        "1 a:f b:g", "m:f=x b:g=x m:k=y c:h=y", 1,
+        "moved a:f m:f, new c:h, new m:k", "1 m:f b:g",
+    ),
+    "one deleted, one written elsewhere": (
+        "1 a:f b:g c:h", "a:= b:g=x c:h=x d:i=x", 1,
+        "gone a:f, new d:i", "1 b:g c:h",
+    ),
+    "split into two codes": ("1 a:f b:g c:h d:i", "a:f=x b:g=x c:h=y d:i=y", 0, "", "1 a:f b:g c:h d:i"),
+    "one place joins another block": (
+        "1 a:f b:g / 2 c:h d:i e:j", "a:f=y b:g=x c:h=y d:i=y e:j=y", 1,
+        "gone a:f, gone b:g, new a:f", "2 c:h d:i e:j",
+    ),
+    "two blocks become one": (
+        "1 a:f b:g / 2 c:h d:i e:j", "a:f=y b:g=y c:h=y d:i=y e:j=y", 1,
+        "gone a:f, gone b:g, new a:f, new b:g", "2 c:h d:i e:j",
+    ),
+    "one row in two blocks": ("1 a:f b:g / 2 a:f c:h", "a:f=x a:f=y b:g=x c:h=y", 0, "", "1 a:f b:g / 2 a:f c:h"),
+    "one block of a shared row is gone": (
+        "1 a:f b:g / 2 a:f c:h", "a:f=y c:h=y b:=", 0,
+        "gone a:f, gone b:g", "2 a:f c:h",
+    ),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("change", CHANGES)
+def test_a_listed_block_changes(tree: Path, capsys: pytest.CaptureFixture[str], change: str) -> None:
+    """Nobody is stopped when no copy was added; a new copy and a new name stop, and `--update` lists no new copy."""
+    listed, now, code, said, left = CHANGES[change]
+    write(tree, now)
+    (tree / c.LIST).write_text(listing(listed))
+    got, out = run(tree, capsys)
+    lines = out.splitlines()
+    heard = [f"gone {n.partition(' is no copy')[0]}" for n in lines if "is no copy of its block's code any more" in n]
+    for old, new in re.findall(r"^(\S+ \S+) is now (\S+ \S+);", out, re.MULTILINE):
+        heard.append(f"{'moved' if old.split()[1] == new.split()[1] else 'named'} {old} {new}")
+    heard += [f"new {path} {name}" for path, name in re.findall(r"^  (\S+):\d+ `(\S+)`$", out, re.MULTILINE)]
+    wanted = [" ".join([kind, *map(row, places)]) for kind, *places in (w.split() for w in said.split(", ") if w)]
+    assert (got, sorted(heard)) == (code, sorted(wanted)), out
+    assert ("--update" in out) == any(kind in said for kind in ("gone", "moved", "named")), out
+    # Lowered once, the list says no more than what is new, and a second time changes nothing.
+    assert run(tree, capsys, "--update")[0] == ("new" in said), out
+    assert (tree / c.LIST).read_text() == listing(left)
+    got, out = run(tree, capsys, "--update")
+    assert got == ("new" in said) and (tree / c.LIST).read_text() == listing(left), out
 
 
 def test_a_commit_that_adds_a_row_needs_a_review_and_a_moved_file_does_not(
@@ -258,8 +328,8 @@ def test_a_commit_that_adds_a_row_needs_a_review_and_a_moved_file_does_not(
     monkeypatch.delenv("OPS_STANDARDS_BASE", raising=False)
     monkeypatch.setenv("OPS_STANDARDS_REVIEW", "required")
 
-    def commit(*places: str, name: str = "read") -> str:
-        (tree / c.LIST).write_text(c.HEADER + "\n" + "".join(f"{p} {name}\n" for p in places))
+    def commit(*places: str, name: str = "read", reason: str = "") -> str:
+        (tree / c.LIST).write_text(f"{c.HEADER}\n{reason}" + "".join(f"{p} {name}\n" for p in places))
         for args in (
             ("add", "scripts", "apps"),
             ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "list"),
@@ -281,14 +351,28 @@ def test_a_commit_that_adds_a_row_needs_a_review_and_a_moved_file_does_not(
     (tree / "apps/übrig.ts").rename(tree / "apps/a.ts")
     commit("apps/a.ts", "apps/b.ts")
     assert c.main(["--commits"], tree, began) == 0, capsys.readouterr().out
-    # The same function name in a file that did not move is another copy, though an old row left with it.
-    commit("apps/a.ts", "apps/other.ts")
+    # A row is added with no reason: a review does not help, and the list's own header or an empty line is no reason.
     capsys.readouterr()
+    for reason in ("", "#\n", c.HEADER.splitlines()[-1] + "\n"):
+        commit("apps/a.ts", "apps/b.ts", "apps/other.ts", reason=reason)
+        for review in ("approved", "deferred", "required"):
+            monkeypatch.setenv("OPS_STANDARDS_REVIEW", review)
+            assert c.main(["--commits"], tree, began) == 1
+            said = capsys.readouterr().out
+            assert "apps/other.ts read has no reason" in said and "a.ts read has no" not in said, said
+    # The reason comes in a later commit, and the review decides again.
+    commit("apps/a.ts", "apps/b.ts", "apps/other.ts", reason="# Why it stays.\n")
+    monkeypatch.setenv("OPS_STANDARDS_REVIEW", "approved")
+    assert c.main(["--commits"], tree, began) == 0, capsys.readouterr().out
+    monkeypatch.setenv("OPS_STANDARDS_REVIEW", "required")
+    capsys.readouterr()
+    # The same function name in a file that did not move is another copy, though an old row left with it.
+    commit("apps/a.ts", "apps/other.ts", reason="# Why it stays.\n")
     assert c.main(["--commits"], tree, began) == 1
     said = capsys.readouterr().out
     assert "apps/other.ts read" in said and "moved" not in said, said
     # Another copy in a listed file is a new row as well, though the file has as many as before.
-    commit("apps/a.ts", "apps/b.ts", name="write")
+    commit("apps/a.ts", "apps/b.ts", name="write", reason="# Why it stays.\n")
     assert c.main(["--commits"], tree, began) == 1
     assert "apps/a.ts write" in capsys.readouterr().out
     shallow = tmp_path_factory.mktemp("shallow") / "clone"
@@ -303,6 +387,11 @@ def test_a_run_that_compared_nothing_fails_and_says_why(
     code, said = run(tree, capsys)
     assert code == 1 and "nothing was compared" in said, said
     put(tree, "services/kb-service/src/a.py", FIRST)
+    (tree / "sdk").rmdir()
+    for flags in ((), ("--update",)):
+        code, said = run(tree, capsys, *flags)
+        assert code == 1 and "NOT CHECKED" in said and "sdk" in said, said
+    (tree / "sdk").mkdir()
     (tree / c.LIST).write_text(f"{c.HEADER}<<<<<<< HEAD\n")
     code, said = run(tree, capsys)
     assert code == 1 and f"{c.LIST}:4 is not a" in said, said

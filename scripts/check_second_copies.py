@@ -10,12 +10,16 @@ callbacks, is a copy, and a call to another address is none. What the check does
 docs/architecture/standards/layers.md.
 
 What is there today is in scripts/second-copies-baseline.txt: a row `<path> <function>` for each place, and the places
-that are the same code in one block. A place that is not listed in its code's block fails. A row whose place is no copy
-any more, or whose file moved, fails until `--update` takes it off or follows the file; it follows a function with a
-new name too, while another place of its block stays as it is. `--update` never adds a row. A copy that has to stay
-gets its row by hand with the reason in a `#` line above it. `--commits` reads the list's history
-(scripts/baseline_history.py): a row added there, a function's new name too, needs a maintainer's approving review on
-the pull request; a file that git shows as renamed does not.
+that are the same code in one block. A place that is not listed in its code's block fails, and so does a listed function
+with a new name. A row whose place is no copy any more, or whose file moved, stops nobody: a note asks for `--update`,
+which takes the row off or follows the file. It follows a new name too, while another place of its block stays as it is,
+and never adds a row. A copy that has to stay gets its row by hand with the reason in a `#` line of its block.
+`--commits` reads the list's history (scripts/baseline_history.py): a row added there, a function's new name too, fails
+without that reason, and with it needs a maintainer's approving review on the pull request; a file that git shows as
+renamed needs neither.
+
+It runs with the list of checks (`make checks`): in `make verify`, on a pull request and in the merge queue. The commit
+hook runs that list only with OPS_FULL_HOOK set, and the push hook does not run this check.
 
   uv run python scripts/check_second_copies.py            # needs `pnpm install`, for TypeScript's parser
   uv run python scripts/check_second_copies.py --update   # drop the rows of copies that are gone, follow the moved
@@ -226,8 +230,12 @@ def _scripts(root: Path, paths: list[str]) -> list[Found]:
 def _files(root: Path) -> list[str]:
     """The code a person writes, by path from the root."""
     out: list[str] = []
+
+    def unread(e: OSError) -> None:
+        raise CannotCheckError(f"the folder {e.filename} cannot be read ({e.strerror}), so its code was not compared")
+
     for top in READ:
-        for folder, inner, names in os.walk(root / top):
+        for folder, inner, names in os.walk(root / top, onerror=unread):
             here = Path(folder).relative_to(root).as_posix()
             inner[:] = [d for d in inner if d not in LEFT_OUT and d[0] != "." and f"{here}/{d}" not in LEFT_OUT_PATHS]
             for name in names:
@@ -325,18 +333,20 @@ def compare(root: Path, found: list[list[Place]], listed: list[list[str]]) -> Co
                 block[place.row] -= 1
             else:
                 waiting.append(place)
-        new: list[Place] = []
-        for place in waiting:
-            gone = [row for row in (+block).elements() if row not in rows]
-            was = next((row for row in gone if follows(row, place, any_name=False)), None)
-            was = was or next(
-                (row for row in gone if len(waiting) < len(group) and follows(row, place, any_name=True)), None
-            )
-            if was is None or best is None:
-                new.append(place)
-            else:
-                block[was] -= 1
-                result.moved[best].append((was, place.row))
+        new = waiting
+        # A row goes to a place of its own name first: a file that moved, before a function with a new name.
+        for any_name in (False, True):
+            if best is None or (any_name and len(waiting) == len(group)):
+                break
+            unmatched, new = new, list[Place]()
+            for place in unmatched:
+                gone = (row for row in (+block).elements() if row not in rows)
+                was = next((row for row in gone if follows(row, place, any_name=any_name)), None)
+                if was is None:
+                    new.append(place)
+                else:
+                    block[was] -= 1
+                    result.moved[best].append((was, place.row))
         if new:
             result.new.append((new, [p for p in group if p not in new]))
     result.gone = [+block for block in left]
@@ -393,16 +403,45 @@ def check(root: Path, *, update: bool = False, seed: bool = False) -> int:
         file.write_text(rewritten(text, result))
         print(f"check_second_copies: {len(moved)} rows renamed, {len(gone)} dropped from {LIST}")
     problems = [advice(new, old) for new, old in result.new]
+    notes: list[str] = []
     if not update:
         lower = "run `uv run python scripts/check_second_copies.py --update` and commit the list"
-        problems += [f"{old} is now {new}; {lower}" for old, new in moved]
-        problems += [f"{row} is no copy any more; {lower}" for row in gone]
+        for old, now in moved:
+            if old.partition(" ")[2] == now.partition(" ")[2]:
+                notes.append(f"{old} is now {now}; {lower}")
+            else:
+                problems.append(f"{old} is now {now}; {lower}, with the reason in a `#` line of the row's block")
+        notes += [f"{row} is no copy of its block's code any more; {lower}" for row in gone]
+    if problems or notes:
+        print("\n".join(problems + notes))
+    stale = f"; {len(notes)} rows to update" if notes else ""
     if problems:
-        print("\n".join(problems))
-        print(f"check_second_copies: {len(result.new)} new copies, {len(problems) - len(result.new)} rows to update")
+        renamed = len(problems) - len(result.new)
+        print(f"check_second_copies: {len(result.new)} new copies, {renamed} functions with a new name{stale}")
         return 1
-    print(f"check_second_copies: no new copy; {sum(map(len, found))} listed places of {len(found)} functions")
+    print(f"check_second_copies: no new copy; {sum(map(len, found))} listed places of {len(found)} functions{stale}")
     return 0
+
+
+def without_reason(before: str, after: str, first: dict[str, str]) -> list[str]:
+    """The rows `after` has and `before` has not, in a block with no `#` line of words. `first` has the path of a
+    renamed file as `before` writes it."""
+
+    def read(text: str) -> tuple[Counter[str], Counter[str]]:
+        every: Counter[str] = Counter()
+        bare: Counter[str] = Counter()
+        for block in _paragraphs(text):
+            rows = [line for line in block if not line.startswith("#")]
+            notes = [n for n in block if n.startswith("#") and n.strip("# ") and n not in HEADER.splitlines()]
+            for row in rows:
+                path, _, name = row.partition(" ")
+                key = f"{first.get(path, path)} {name}"
+                every[key] += 1
+                bare[key] += not notes
+        return every, bare
+
+    (was, was_bare), (now, now_bare) = read(before), read(after)
+    return sorted(row for row in now if now[row] > was[row] and now_bare[row] > was_bare[row])
 
 
 def commits(root: Path, began: str) -> int:
@@ -441,9 +480,14 @@ def commits(root: Path, began: str) -> int:
             out[f"{first.get(path, path)} {name}"] += 1
         return out
 
-    rises = baseline_history.problems(root, began, [LIST], rows)
-    print("\n".join(rises) if rises else baseline_history.outcome("check_second_copies"))
-    return 1 if rises else 0
+    base = (git("merge-base", start, "HEAD") or start).strip()
+    before = git("show", f"{base}:{LIST}")
+    # No list at the start: this branch brings the first one, whose rows are the copies of that day.
+    bare = [] if before is None else without_reason(before, git("show", f"HEAD:{LIST}") or "", first)
+    failed = [f"{row} has no reason; say in a `#` line of its block in {LIST} why the copy stays" for row in bare]
+    failed += baseline_history.problems(root, began, [LIST], rows)
+    print("\n".join(failed) if failed else baseline_history.outcome("check_second_copies"))
+    return 1 if failed else 0
 
 
 def main(argv: list[str], root: Path = ROOT, began: str = LIST_BEGAN) -> int:
@@ -451,7 +495,7 @@ def main(argv: list[str], root: Path = ROOT, began: str = LIST_BEGAN) -> int:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--update", action="store_true", help="drop the rows of copies that are gone, follow moved files")
     mode.add_argument("--seed", action="store_true", help="write the first list")
-    mode.add_argument("--commits", action="store_true", help="fail on a row a commit added without a review")
+    mode.add_argument("--commits", action="store_true", help="fail on an added row without a reason or a review")
     args = parser.parse_args(argv)
     try:
         if args.commits:
