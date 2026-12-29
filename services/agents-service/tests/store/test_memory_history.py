@@ -17,13 +17,14 @@ from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_agents.store import memories as memories_module
 from ops_agents.store.base import metadata
 from ops_agents.store.memories import ACTIVE, Memories, MemoryMatch, agent_memories, memory_audit
 from ops_agents.store.tenancy import current_tenant, tenant_scope, tenant_tx
 from ops_service_kit.ids import new_id, now_iso
+from ops_store.database import open_database
 
 FULL_TEXT_MIGRATION = Path(__file__).resolve().parents[2] / "migrations" / "versions" / "0085_memory_full_text.py"
 ODBC = {"driver": "ODBC Driver 18 for SQL Server", "TrustServerCertificate": "yes"}
@@ -62,7 +63,7 @@ def memory_tables(url: sa.URL) -> None:
 
 
 @pytest.fixture(scope="module")
-def mssql_url() -> Iterator[sa.URL]:
+def mssql_url() -> Iterator[str]:
     """A scratch SQL Server database holding the memory tables, dropped afterwards."""
     master = mssql("master", "mssql+pyodbc")
     if master is None:
@@ -75,7 +76,7 @@ def mssql_url() -> Iterator[sa.URL]:
     assert url is not None
     try:
         memory_tables(url)
-        yield url
+        yield url.render_as_string(hide_password=False)
     finally:
         with admin.connect() as c:
             c.execute(sa.text(f"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE"))
@@ -84,14 +85,16 @@ def mssql_url() -> Iterator[sa.URL]:
 
 
 @pytest.fixture(params=["postgresql", "mssql"])
-def db_url(request: pytest.FixtureRequest) -> str | sa.URL:
+def db_url(request: pytest.FixtureRequest) -> str:
     """Each database the store runs on; both fixtures migrate synchronously, so they are asked for outside the loop."""
     return request.getfixturevalue("database_url" if request.param == "postgresql" else "mssql_url")
 
 
 @pytest.fixture
-async def engine(db_url: str | sa.URL) -> AsyncIterator[AsyncEngine]:
-    e = create_async_engine(db_url, pool_size=12)
+async def engine(db_url: str) -> AsyncIterator[AsyncEngine]:
+    """The database as the service opens it: ten saves wait on one lock at once, and on SQL Server only that handle
+    has a thread for every connection. On Python's own few, the waiting saves leave none for the one they wait for."""
+    e = open_database(db_url)
     yield e
     await e.dispose()
 
