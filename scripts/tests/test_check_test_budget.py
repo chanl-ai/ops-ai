@@ -33,7 +33,7 @@ def commit(repo: Path) -> None:
 
 
 def check(repo: Path, base: str = "", **env: str) -> str:
-    """The one line the check prints; it never fails."""
+    """The one line the check prints; it never fails, whatever it is given."""
     script = [sys.executable, str(ROOT / "scripts/check_test_budget.py"), "--root", str(repo), "--base", base]
     done = subprocess.run(script, env=ENV | env, capture_output=True, text=True, check=False)
     assert done.returncode == 0 and done.stdout.count("\n") == 1, done.stdout + done.stderr
@@ -72,12 +72,11 @@ def test_a_change_over_its_test_budget_is_warned_about_once_and_one_within_it_is
     # Three in Python, one of them with many inputs, and two in TypeScript, one in a loop: five, the budget. What only
     # reads like a test is none.
     inputs = "@pytest.mark.parametrize('n', range(50))\ndef test_inputs(n):\n    assert rule(n)\n"
-    write(repo, "tests/test_new.py", python(20, 21) + inputs + "class TestRule:\n    def test_in_a_class(self): ...\n")
-    write(
-        repo,
-        "src/new.test.ts",
-        script(20, 21) + "for (const n of all)\n  test(`rule ${n}`, () => {});\n// test('no')\n",
-    )
+    # The class counts for its base, as its name does not begin with Test; its helper is no test.
+    held = "class Rules(unittest.TestCase):\n    def test_in_a_class(self): ...\n    def helper(self): ...\n"
+    write(repo, "tests/test_new.py", python(20, 21) + inputs + held)
+    comments = "// test('no')\n/*\ntest('nor this', no);\n*/\n"
+    write(repo, "src/new.test.ts", script(20, 21) + "for (const n of all)\n  test(`rule ${n}`, () => {});\n" + comments)
     write(repo, "src/app.py", "def test_connection(): ...\n")
     commit(repo)
     assert "new tests: 5, budget: 5 for a small change" in check(repo)
@@ -91,16 +90,31 @@ def test_a_change_over_its_test_budget_is_warned_about_once_and_one_within_it_is
     assert check(repo, **pull).startswith("::warning::")
     assert "no budget applies" in check(repo, **pull | {"GITHUB_EVENT_NAME": "merge_group"})
 
+    release = pull | {"GITHUB_BASE_REF": "main"}
+    assert "a release is not one change" in check(repo, **release)
+
+    # What a tool writes, and the tests' own lines, make no change longer.
+    write(repo, "uv.lock", "x = 1\n" * 500)
+    write(repo, "sdk/python/src/ops_ai/_generated/agents.py", "x = 1\n" * 500)
+    write(repo, "tests/test_notes.py", "# a note\n" * 500)
+    git(repo, "add", "-A")
+    assert "over the budget of 5 for a small change" in check(repo)
+
     # A longer change has a larger budget.
     write(repo, "src/long.py", "x = 1\n" * 100)
     git(repo, "add", "-A")
     assert "new tests: 6, budget: 10 for a medium change" in check(repo)
+
+    write(repo, "src/long.py", "x = 1\n" * 500)
+    git(repo, "add", "-A")
+    assert "new tests: 6, budget: 15 for a large change" in check(repo)
 
     # A file Python cannot walk hides no other file's tests, and a start git does not know is said and stops nothing.
     write(repo, "tests/test_deep.py", "def test_deep():\n    x = " + " + ".join(["1"] * 5000) + "\n")
     git(repo, "add", "-A")
     assert "new tests: 6" in check(repo)
     assert "cannot be read" in check(repo, base="0" * 39 + "1")
+    assert "cannot be read" in check(tmp_path / "nowhere")
     git(repo, "rm", "-qf", "tests/test_deep.py")
 
     # A shallow copy without develop cannot tell which tests are new, and says so.

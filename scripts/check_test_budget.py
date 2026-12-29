@@ -1,5 +1,6 @@
-"""Warns when a change adds more tests than its budget (docs/architecture/standards/testing.md, TS2). One line, and it
-always exits 0: more tests need a written reason, which a person reads.
+"""Warns when a change adds more tests than its budget (docs/architecture/standards/testing.md, TS2). One line, and
+exit 0 whatever the change holds: more tests need a written reason, which a person reads. Only an option it does not
+know is an error.
 
   python3 scripts/check_test_budget.py [--base REF] [--root DIR]
 
@@ -21,6 +22,9 @@ The change is what is staged or committed since --base; without it the start is 
 $BASE_SHA (origin/develop when unset), so what a merge of develop brought is not counted. Nothing is counted, and the
 line says why, without a base to compare with (a shallow copy), and for a merge queue run, a push or a release, which
 hold several changes. The test is scripts/tests/test_check_test_budget.py.
+
+check_test_ownership.py has a counter of its own, for one commit: it reads the added lines beside that commit's message,
+so a moved test is new to it. This one reads a whole change.
 """
 
 from __future__ import annotations
@@ -180,17 +184,19 @@ def main(argv: list[str]) -> int:
     if several := several_changes():
         print(f"check-test-budget: {several} is not one change, so no budget applies")
         return 0
-    base = resolve_base(args.root, args.base)
-    if not base:
-        print("check-test-budget: not counted, no base to compare with (git fetch origin develop, with its history)")
-        return 0
+    base = args.base
     try:
+        base = resolve_base(args.root, base)
+        if not base:
+            print(
+                "check-test-budget: not counted, no base to compare with (git fetch origin develop, with its history)"
+            )
+            return 0
         new, kind = new_tests(args.root, base), size(args.root, base)
     except Exception as err:  # whatever a file holds, this only warns and never stops a change
         why = " ".join(str(err).split())[:200]
-        print(
-            f"check-test-budget: not counted, the change since {base[:9]} cannot be read: {type(err).__name__}: {why}"
-        )
+        since = f" since {base[:9]}" if base else ""
+        print(f"check-test-budget: not counted, the change{since} cannot be read: {type(err).__name__}: {why}")
         return 0
     budget = BUDGET[kind]
     if len(new) > budget:

@@ -69,7 +69,7 @@ Before adding anything that does one of these jobs, use the owner (`LY7`).
 ## Every rule and its check
 
 Yes: a check in this repository fails when the rule is broken. Partial: a check exists for some services, some shapes,
-or runs only on a full CI plan or nightly. No: nothing fails today; the page says what the check should be. Counts:
+only warns, or runs only on a full CI plan or nightly. No: nothing fails today; the page says what the check should be. Counts:
 94 rules, 39 yes, 31 partial, 24 no.
 
 | Id | Rule | Check |
