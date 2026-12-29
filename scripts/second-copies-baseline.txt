@@ -1,0 +1,246 @@
+# Functions and components that are the same code in more than one place: `<path> <function>`, one block for each code.
+# This list only shrinks: `uv run python scripts/check_second_copies.py --update` drops the copies that are gone and
+# follows a moved file. A new row needs its reason in a `#` line above it and a maintainer's approving review.
+
+apps/console/src/app/build/skills/page.tsx withCounts
+apps/console/src/app/govern/evals/page.tsx withCounts
+apps/console/src/app/govern/reviews/page.tsx withCounts
+apps/console/src/components/access/members-panel.tsx withCounts
+apps/console/src/components/knowledge/knowledge-changes-queue.tsx withCounts
+apps/console/src/components/tools/tool-calls-view.tsx withCounts
+
+apps/console/src/app/chat/_parts/chat-home.tsx (unnamed)
+apps/console/src/app/chat/_parts/chat-home.tsx (unnamed)
+
+apps/console/src/app/data/knowledge/_parts/kb-settings-tab.tsx render
+apps/console/src/app/data/knowledge/_parts/kb-settings-tab.tsx render
+
+apps/console/src/app/data/sources/_parts/source-history-tab.tsx setRun
+apps/console/src/components/knowledge/kb-documents-tab.tsx setDoc
+
+apps/console/src/components/agents/agent-publish-review-body.tsx Section
+apps/console/src/components/agents/template-review-body.tsx Section
+apps/console/src/components/reviews/model-validation.tsx Section
+apps/console/src/components/reviews/review-detail.tsx Section
+apps/console/src/components/skills/skill-review-body.tsx Section
+
+apps/console/src/components/agents/agent-settings.tsx setEnabled
+apps/console/src/components/agents/agent-settings.tsx pinVersion
+
+apps/console/src/components/agents/brief-bands.tsx chipOn
+apps/console/src/components/shared/instruction-document/node-views.tsx chipOn
+
+apps/console/src/components/channels/hub/channel-table.tsx cell
+apps/console/src/components/channels/hub/live-places.tsx cell
+
+apps/console/src/components/chat/tool-call-card.tsx stateOf
+apps/console/src/lib/api/mock/cases/index.ts stateOf
+
+apps/console/src/components/chat/widget-layout.tsx text
+apps/console/src/components/chat/widgets/kind-view.tsx cellText
+
+apps/console/src/components/deployments/deployment-meta.tsx ChannelBadge
+apps/console/src/components/tools/module-meta.tsx ModuleTypeBadge
+
+apps/console/src/components/evals/eval-case-dialog.tsx submit
+apps/console/src/components/skills/skill-test-dialog.tsx submit
+
+apps/console/src/components/files/file-reads.tsx NoFieldsRead
+apps/console/src/components/files/file-reads.tsx ValuesHidden
+
+apps/console/src/components/files/watch-folder-dialog.tsx shown
+apps/console/src/components/sources/add-source-wizard.tsx shown
+
+apps/console/src/components/integrations/integration-meta.tsx IntegrationStatusBadge
+apps/console/src/components/status-badges.tsx CaseStatusBadge
+apps/console/src/components/tools/module-meta.tsx ApprovalStateBadge
+
+apps/console/src/components/knowledge/knowledge-meta.tsx KbHealthBadge
+apps/console/src/components/knowledge/knowledge-meta.tsx ItemStatusBadge
+
+apps/console/src/components/knowledge/knowledge-meta.tsx SourceStatusBadge
+apps/console/src/components/knowledge/knowledge-meta.tsx SensitivityBadge
+
+apps/console/src/components/knowledge/test-sheet.tsx patch
+apps/console/src/components/risk/risk-ask-sheet.tsx patch
+
+apps/console/src/components/prompts/prompt-diff.tsx (unnamed)
+apps/console/src/components/skills/skill-meta.tsx (unnamed)
+
+apps/console/src/components/risk/assessment-tab.tsx newAssessmentId
+apps/console/src/components/risk/draft-page.tsx newDraftId
+apps/console/src/components/risk/inventory-add-dialog.tsx newProjectId
+apps/console/src/components/risk/new-project-dialog.tsx newProjectId
+apps/console/src/components/risk/risk-edit-sheet.tsx newRiskId
+apps/console/src/components/risk/send-sign-off-button.tsx newReviewId
+
+apps/console/src/components/risk/policy-library-page.tsx tabs
+apps/console/src/components/risk/project-hub-page.tsx tabs
+
+apps/console/src/components/risk/portfolio-page.tsx cell
+apps/console/src/components/risk/portfolio-page.tsx cell
+
+apps/console/src/components/shared/builder-only.tsx list
+apps/console/src/components/shared/query-states.tsx list
+
+apps/console/src/components/shared/entity-picker.tsx onScroll
+apps/console/src/components/shared/search-select.tsx onScroll
+
+apps/console/src/components/shared/full-title.tsx (unnamed)
+apps/console/src/components/shared/table-cells.tsx (unnamed)
+
+apps/console/src/components/shared/instruction-document/instruction-document.tsx frame
+apps/console/src/components/shared/rich-text-editor/rich-text-editor.tsx frame
+
+apps/console/src/components/shared/setting/key-value-editor.tsx set
+apps/console/src/components/tools/input-schema-editor.tsx set
+
+apps/console/src/components/skills/skill-meta.tsx splitSections
+apps/console/src/lib/api/mock/skills/generate.ts splitSections
+
+apps/console/src/components/skills/skill-meta.tsx joinSections
+apps/console/src/lib/api/mock/skills/generate.ts joinSections
+
+apps/console/src/components/status-badges.tsx AccessBadge
+apps/console/src/components/tools/module-meta.tsx ApprovalStatusBadge
+
+apps/console/src/components/status-badges.tsx span
+apps/console/src/lib/api/mock/chat/scripts.ts span
+
+apps/console/src/components/tasks/task-regions.ts words
+apps/console/src/components/workflows/definition-editor/node-form.tsx spoken
+
+apps/console/src/hooks/account-queries.ts usePolicyWrite
+apps/console/src/hooks/instruction-sections.ts useWriteList
+apps/console/src/hooks/workspace-team-queries.ts useTeamWrite
+
+apps/console/src/hooks/account-queries.ts useAccountWrite
+apps/console/src/hooks/knowledge-change-queries.ts useChangeWrite
+
+apps/console/src/hooks/case-queries.ts useWrite
+apps/console/src/hooks/file-queries.ts useFileWrite
+apps/console/src/hooks/file-queries.ts useWatchWrite
+apps/console/src/hooks/governance-queries.ts useAccessWrite
+apps/console/src/hooks/settings-queries.ts useSettingsWrite
+
+apps/console/src/hooks/chat-queries.ts useWrite
+apps/console/src/hooks/knowledge-queries.ts useWrite
+
+apps/console/src/hooks/schedule-queries.ts useDebounced
+apps/console/src/hooks/use-debounced.ts useDebounced
+
+apps/console/src/lib/api/mock/assurance/index.ts hash
+apps/console/src/lib/api/mock/evals/index.ts hash
+apps/console/src/lib/api/mock/model-risk/index.ts hash
+apps/console/src/lib/api/mock/skills/index.ts hash
+
+apps/console/src/lib/api/mock/assurance/index.ts liveAgentVersion
+apps/console/src/lib/api/mock/evals/index.ts liveVersionOf
+
+apps/console/src/lib/api/mock/cases/seed.ts rng
+apps/console/src/lib/api/mock/governance/catalog.ts rng
+
+apps/console/src/lib/api/mock/model-risk/index.ts bulkDecide
+apps/console/src/lib/api/mock/skills/index.ts bulkDecide
+apps/console/src/lib/api/mock/templates/index.ts bulkDecide
+
+builtin-plugins/ops_plugin_sharepoint/files.py glob_to_regex
+packages/ops_ingest/src/ops_ingest/rules.py glob_to_regex
+
+deploy/database/mssql.py alembic_sql
+deploy/database/schema.py Checkout.alembic_sql
+
+deploy/fly/smoke.mjs data
+deploy/fly/staging/bytes_survive.mjs data
+
+deploy/fly/staging/apps.py _read_pairs
+scripts/dev_admin.py read
+
+deploy/k8s/write_secrets.py _load
+services/documents-service/scripts/measure_job_load.py _module
+services/documents-service/scripts/measure_loan_packet.py _module
+
+packages/ops_documents_client/src/ops_documents_client/__init__.py DocumentsClient.document_type
+packages/ops_documents_client/src/ops_documents_client/__init__.py DocumentsClient.extraction
+packages/ops_documents_client/src/ops_documents_client/__init__.py DocumentsClient.split_now
+
+packages/ops_documents_client/src/ops_documents_client/__init__.py DocumentsClient.split
+packages/ops_documents_client/src/ops_documents_client/__init__.py DocumentsClient.purge
+
+packages/ops_documents_client/src/ops_documents_client/testing.py _needed
+packages/ops_files_client/src/ops_files_client/testing.py _needed
+
+packages/ops_store/src/ops_store/dialect.py _json_text_pg
+packages/ops_store/src/ops_store/dialect.py _json_fragment_pg
+
+packages/ops_store/src/ops_store/dialect.py _json_text_length_other
+packages/ops_store/src/ops_store/dialect.py _array_length_other
+
+packages/ops_store/src/ops_store/dialect.py _has_mssql
+packages/ops_store/src/ops_store/dialect.py _has_other
+
+packages/usecase-bdd/abilities/api_route.ts (unnamed)
+scripts/agents/ui_walk.mjs (unnamed)
+
+scripts/agents/review_context.py matches
+scripts/agents/seed_canaries.py matches
+
+scripts/demo_model.py data
+services/documents-service/scripts/measure_loan_packet.py _data
+
+scripts/team_isolation_probe.py id_of
+scripts/team_isolation_probe.py team_of
+
+sdk/python/src/ops_ai/_client.py Resource._op
+sdk/python/src/ops_ai/_client.py AsyncResource._op
+
+sdk/python/src/ops_ai/_client.py OpsAI.__init__
+sdk/python/src/ops_ai/_client.py AsyncOpsAI.__init__
+
+sdk/python/src/ops_ai/_client.py OpsAI.from_login
+sdk/python/src/ops_ai/_client.py AsyncOpsAI.from_login
+
+sdk/python/src/ops_ai/_client.py OpsAI.anonymous
+sdk/python/src/ops_ai/_client.py AsyncOpsAI.anonymous
+
+sdk/typescript/src/agents.ts Agents.references
+sdk/typescript/src/client.ts Skills.references
+
+sdk/typescript/src/words.ts Accounts.connect
+sdk/typescript/src/words.ts Accounts.test
+
+services/agents-service/scripts/check_openapi.py main
+services/documents-service/scripts/check_openapi.py main
+services/files-service/scripts/check_openapi.py main
+services/kb-service/scripts/check_openapi.py main
+services/models-service/scripts/check_openapi.py main
+services/platform-service/scripts/check_openapi.py main
+services/runner-service/scripts/check_openapi.py main
+services/tools-service/scripts/check_openapi.py main
+
+services/agents-service/scripts/prove-chat.py data
+services/agents-service/scripts/prove-graphs.py data
+
+services/agents-service/src/ops_agents/api/api_key_copy.py keep_in_step
+services/agents-service/src/ops_agents/api/tool_catalog_copy.py keep_in_step
+
+services/agents-service/src/ops_agents/api/routers/templates.py _copy_view
+services/documents-service/src/ops_documents/templates.py _copy_view
+
+services/agents-service/src/ops_agents/api/routers/templates.py _searched
+services/documents-service/src/ops_documents/templates.py _searched
+
+services/documents-service/scripts/seed_document_types.py sign_in
+services/kb-service/scripts/seed_demo_knowledge.py sign_in
+
+services/models-service/src/ops_models/providers.py AzureOpenAIProvider._url
+services/models-service/src/ops_models/providers.py AzureOpenAIProvider._embeddings_url
+
+services/platform-service/src/ops_platform/store/identity.py IdentityStore.team_name
+services/platform-service/src/ops_platform/store/signin.py SignInStore.team_name
+
+services/platform-service/src/ops_platform/store/keys.py _audit
+services/platform-service/src/ops_platform/store/members.py _audit
+
+services/tools-service/src/ops_tools/executor.py _failure
+services/tools-service/src/ops_tools/plugins/executor.py _failure

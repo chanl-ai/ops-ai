@@ -1,0 +1,418 @@
+"""Fails on a second copy of a function or component, in Python, TypeScript and JavaScript (standard LY7: one owner
+per job).
+
+Every function of product code and scripts is read by its language's own parser (`ast` here, TypeScript's in
+second_copies.mjs) and written as a shape: its tree, with its arguments, locals and inner functions numbered as they
+first appear, and its own name, types, comments, literals and constants left out. The names it uses from outside stay:
+free names, members, and keys and arguments given by name. Two functions of FLOOR nodes or more with one shape are
+the same code. So a component under a new name, with other names for its state and its callbacks, is a copy, and the
+same query on another table is none. What the check does not see is listed under LY7 in
+docs/architecture/standards/layers.md.
+
+What is there today is in scripts/second-copies-baseline.txt: a row `<path> <function>` for each place, and the places
+that are the same code in one block. A place that is not listed fails. A row whose place is no copy any more, or whose
+file moved, fails until `--update` takes it off or follows the file; `--update` never adds a row. A copy that has to
+stay gets its rows by hand with the reason in a `#` line above them, and `--commits` reads the list's history
+(scripts/baseline_history.py): a row added there, other than for a file git shows as renamed, needs a maintainer's
+approving review on the pull request.
+
+  uv run python scripts/check_second_copies.py            # needs `pnpm install`, for TypeScript's parser
+  uv run python scripts/check_second_copies.py --update   # drop the rows of copies that are gone, follow moved files
+  uv run python scripts/check_second_copies.py --seed     # the first list, for a checkout with none
+  uv run python scripts/check_second_copies.py --commits  # rows added since the list began; `make checks-history`
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import baseline_history
+
+ROOT = Path(__file__).resolve().parents[1]
+LIST = "scripts/second-copies-baseline.txt"
+LIST_BEGAN = "0000000000000000000000000000000000000000"
+READER = Path(__file__).with_name("second_copies.mjs")
+TIMEOUT_S = 120
+# Nodes of a function's tree; under it are the short wrappers many files hold alike.
+FLOOR = 30
+# A callback written in place is read with the function it stands in, and by itself only when it is long.
+INLINE_FLOOR = 60
+READ = ("services", "packages", "apps", "sdk", "builtin-plugins", "scripts", "deploy")
+SCRIPTS = (".ts", ".tsx", ".js", ".jsx", ".mjs")
+# Folders left out at any depth, beside the ones whose name starts with a dot: installed, built, generated or test code.
+LEFT_OUT = {
+    "node_modules", "dist", "generated", "_generated", "migrations", "fixtures", "tests", "__tests__", "experiments",
+}  # fmt: skip
+LEFT_OUT_PATHS = {"sdk/typescript/test"}
+TEST_FILE = re.compile(r"^(test_.*|.*_test|conftest)\.py$|\.(test|spec)\.\w+$|\.d\.ts$")
+GENERATED = re.compile(r"\bdo not edit\b.{0,20}$|@generated\b", re.IGNORECASE)
+# A component library's own files: they are taken as they come and repeat each other.
+LIBRARY = ("apps/console/src/components/ui/", "apps/console/src/components/ai-elements/")
+HEADER = """\
+# Functions and components that are the same code in more than one place: `<path> <function>`, one block for each code.
+# This list only shrinks: `uv run python scripts/check_second_copies.py --update` drops the copies that are gone and
+# follows a moved file. A new row needs its reason in a `#` line above it and a maintainer's approving review.
+"""
+
+
+class CannotCheckError(Exception):
+    """The check could not read what it needs, so it says why and fails; it never passes unread."""
+
+
+@dataclass(frozen=True, order=True)
+class Place:
+    path: str
+    line: int
+    name: str
+
+    @property
+    def row(self) -> str:
+        return f"{self.path} {self.name}"
+
+    def __str__(self) -> str:
+        return f"{self.path}:{self.line} `{self.name}`"
+
+
+@dataclass(frozen=True)
+class Found:
+    place: Place
+    shape: str
+    around: Place | None  # the function it stands in
+
+
+Function = ast.FunctionDef | ast.AsyncFunctionDef
+# Fields that say nothing about what the code does.
+SILENT = {"annotation", "returns", "type_comment", "type_params", "ctx", "kind"}
+
+
+def _bound(fn: Function) -> set[str]:
+    """The names a function gives itself: arguments, what it assigns, and functions and classes inside it."""
+    out: set[str] = set()
+    for node in ast.walk(fn):
+        if isinstance(node, ast.arg):
+            out.add(node.arg)
+        elif isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            out.add(node.id)
+        elif isinstance(node, Function | ast.ClassDef | ast.ExceptHandler) and node is not fn and node.name:
+            out.add(node.name)
+    return out
+
+
+def _is_text(node: ast.AST) -> bool:
+    return isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str)
+
+
+def _shape(fn: Function) -> tuple[int, str]:
+    """The size of a function's tree and the tree as text, as second_copies.mjs writes one."""
+    order = dict.fromkeys(_bound(fn), "")
+    out: list[str] = []
+    seen = size = 0
+
+    def name(text: str) -> str:
+        nonlocal seen
+        if text not in order:
+            return "#" if text.isupper() else text
+        if not order[text]:
+            order[text] = f"${seen}"
+            seen += 1
+        return order[text]
+
+    def walk(node: ast.AST) -> None:
+        nonlocal size
+        size += 1
+        if isinstance(node, ast.Name):
+            out.append(name(node.id))
+            return
+        if isinstance(node, ast.Constant):
+            known = node.value is None or isinstance(node.value, bool)
+            out.append(f"#{node.value if known else type(node.value).__name__}")
+            return
+        # A variable with a type hint is the same assignment as one without.
+        out.append(f"({'Assign' if isinstance(node, ast.AnnAssign) else type(node).__name__}")
+        for field, value in ast.iter_fields(node):
+            if field in SILENT or (node is fn and field in {"name", "decorator_list"}):
+                continue
+            if isinstance(value, str):
+                own = isinstance(node, ast.arg | Function | ast.ClassDef | ast.ExceptHandler)
+                out.append(name(value) if own else f".{value}")
+            elif isinstance(value, ast.AST):
+                walk(value)
+            elif isinstance(value, list):
+                for item in cast(list[object], value):
+                    if not isinstance(item, ast.AST):
+                        out.append(str(item))
+                    elif not _is_text(item):
+                        walk(item)
+        out.append(")")
+
+    walk(fn)
+    return size, " ".join(out)
+
+
+def _python(root: Path, path: str) -> Iterator[Found]:
+    try:
+        tree = ast.parse((root / path).read_text("utf-8-sig"))
+    except (SyntaxError, ValueError) as e:
+        raise CannotCheckError(f"{path} cannot be read as Python: {e}") from e
+
+    def look(node: ast.AST, inside: str, around: Place | None) -> Iterator[Found]:
+        for child in ast.iter_child_nodes(node):
+            label, held = inside, around
+            if isinstance(child, Function | ast.ClassDef):
+                label = f"{inside}{child.name}."
+            if isinstance(child, Function):
+                size, text = _shape(child)
+                if size >= FLOOR:
+                    held = Place(path, child.lineno, label[:-1])
+                    yield Found(held, hashlib.sha256(text.encode()).hexdigest()[:16], around)
+            yield from look(child, label, held)
+
+    yield from look(tree, "", None)
+
+
+def _scripts(root: Path, paths: list[str]) -> list[Found]:
+    try:
+        done = subprocess.run(
+            ["node", str(READER), str(FLOOR), str(INLINE_FLOOR)],
+            cwd=root,
+            input="\n".join(paths),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=TIMEOUT_S,
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise CannotCheckError(f"the TypeScript reader did not finish: {e}") from e
+    if done.returncode:
+        said = [line for line in done.stderr.splitlines() if "Error: " in line] or ["no output"]
+        hint = "; run `pnpm install`, then this check again" if "Cannot find module" in said[0] else ""
+        raise CannotCheckError(f"the TypeScript reader failed: {said[0].partition('Error: ')[2] or said[0]}{hint}")
+    out: list[Found] = []
+    for line in done.stdout.splitlines():
+        path, at, name, shape, around = json.loads(line)
+        out.append(Found(Place(path, at, name), shape, Place(path, *around) if around else None))
+    return out
+
+
+def _files(root: Path) -> list[str]:
+    """The code a person writes, by path from the root."""
+    out: list[str] = []
+    for top in READ:
+        for folder, inner, names in os.walk(root / top):
+            here = Path(folder).relative_to(root).as_posix()
+            inner[:] = [d for d in inner if d not in LEFT_OUT and d[0] != "." and f"{here}/{d}" not in LEFT_OUT_PATHS]
+            for name in names:
+                if name.endswith((".py", *SCRIPTS)) and not TEST_FILE.search(name) and _written(Path(folder, name)):
+                    out.append(f"{here}/{name}")
+    return sorted(out)
+
+
+def _written(file: Path) -> bool:
+    """Whether a person writes the file: its first lines do not say a script does."""
+    with file.open(encoding="utf-8", errors="replace") as lines:
+        return not any(GENERATED.search(line) for _, line in zip(range(3), lines, strict=False))
+
+
+def copies(root: Path) -> list[list[Place]]:
+    """The places that hold the same code, a list for each code."""
+    files = _files(root)
+    if not files:
+        raise CannotCheckError("no code was found to read, so nothing was compared")
+    scripts = [f for f in files if f.endswith(SCRIPTS)]
+    with ThreadPoolExecutor(1) as beside:
+        reading = beside.submit(_scripts, root, scripts) if scripts else None
+        found = [f for path in files if path.endswith(".py") for f in _python(root, path)]
+        found += reading.result() if reading else []
+    groups: dict[str, list[Found]] = defaultdict(list)
+    for f in found:
+        groups[f.shape].append(f)
+    groups = {shape: fs for shape, fs in groups.items() if len(fs) > 1}
+    held = {f.place: shape for shape, fs in groups.items() for f in fs}
+    out: list[list[Place]] = []
+    for fs in groups.values():
+        # A function inside a copied one is copied with it, and is not named again.
+        outer = {held.get(f.around) if f.around else None for f in fs}
+        library = all(f.place.path.startswith(LIBRARY) for f in fs)
+        if not library and (len(outer) > 1 or None in outer):
+            out.append(sorted(f.place for f in fs))
+    return sorted(out)
+
+
+@dataclass
+class Compared:
+    new: list[tuple[list[Place], list[Place]]]  # the unlisted places of one code, and the listed ones
+    moved: list[tuple[str, str]]  # (listed row, the row it is now)
+    gone: Counter[str]
+
+
+def blocks_of(text: str) -> list[list[str]]:
+    """The list's rows by block. A line that is no row fails: a conflict marker would otherwise read as one."""
+    out: list[list[str]] = [[]]
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            out.append([])
+        elif not line.startswith("#"):
+            path, _, name = line.partition(" ")
+            if not path.startswith(tuple(f"{r}/" for r in READ)) or not name or name != name.strip():
+                raise CannotCheckError(f"{LIST}:{number} is not a `<path> <function>` row: {line}")
+            out[-1].append(line)
+    return [b for b in out if b]
+
+
+def compare(root: Path, found: list[list[Place]], listed: list[list[str]]) -> Compared:
+    left = Counter(r for block in listed for r in block)
+    gone = left - Counter(p.row for group in found for p in group)
+    result = Compared([], [], gone)
+    for group in found:
+        new: list[Place] = []
+        for place in group:
+            if left[place.row]:
+                left[place.row] -= 1
+                continue
+            # The row of a file that is gone, for the same function: the file moved. `--commits` asks git.
+            was = next(
+                (r for r in gone.elements() if r.endswith(f" {place.name}") and not (root / r.split(" ")[0]).exists()),
+                None,
+            )
+            if was is None:
+                new.append(place)
+            else:
+                gone[was] -= 1
+                result.moved.append((was, place.row))
+        if new:
+            result.new.append((new, [p for p in group if p not in new]))
+    result.gone = +gone
+    return result
+
+
+def rewritten(text: str, moved: list[tuple[str, str]], gone: Counter[str]) -> str:
+    """The list without the gone rows and with the moved ones renamed; a block left with no row goes with its note."""
+    drop, follow = gone.copy(), list(moved)
+    kept: list[str] = []
+    for block in re.split(r"\n\s*\n", text.strip("\n")):
+        lines: list[str] = []
+        for line in block.splitlines():
+            now = next((pair for pair in follow if pair[0] == line), None)
+            if drop[line]:
+                drop[line] -= 1
+            elif now is not None:
+                follow.remove(now)
+                lines.append(now[1])
+            else:
+                lines.append(line)
+        had, has = (any(not n.startswith("#") for n in ls) for ls in (block.splitlines(), lines))
+        if has or not had:
+            kept.append("\n".join(lines))
+    return "\n\n".join(kept) + "\n"
+
+
+def advice(new: list[Place], old: list[Place]) -> str:
+    places = "\n".join([*(f"  {p}" for p in new), *(f"  {p}, on the list" for p in old)])
+    return (
+        f"The same code is in more than one place:\n{places}\n"
+        "  Keep one and use it from the others: extend it where they differ, and move it to a package or a shared "
+        "component when one may not import the other.\n"
+        f"  If each has to stay, add to {LIST}, under a `#` line with the reason (a maintainer's review accepts it):\n"
+        + "\n".join(f"    {p.row}" for p in new)
+    )
+
+
+def check(root: Path, *, update: bool = False, seed: bool = False) -> int:
+    file = root / LIST
+    if seed and file.exists():
+        raise CannotCheckError(f"{LIST} exists; `--update` lowers it")
+    if not seed and not file.is_file():
+        raise CannotCheckError(f"{LIST} is missing; take it back from the base branch")
+    text = "" if seed else file.read_text()
+    listed = blocks_of(text)
+    found = copies(root)
+    if seed:
+        file.write_text(HEADER + "".join("\n" + "".join(f"{p.row}\n" for p in g) for g in found))
+        print(f"check_second_copies: wrote {sum(map(len, found))} places of {len(found)} functions to {LIST}")
+        return 0
+    result = compare(root, found, listed)
+    if update and (result.moved or result.gone):
+        file.write_text(rewritten(text, result.moved, result.gone))
+        print(f"check_second_copies: {len(result.moved)} rows renamed, {result.gone.total()} dropped from {LIST}")
+    problems = [advice(new, old) for new, old in result.new]
+    if not update:
+        lower = "run `uv run python scripts/check_second_copies.py --update` and commit the list"
+        problems += [f"{old} is now {new}; {lower}" for old, new in result.moved]
+        problems += [f"{row} is no copy any more; {lower}" for row in result.gone.elements()]
+    if problems:
+        print("\n".join(problems))
+        print(f"check_second_copies: {len(result.new)} new copies, {len(problems) - len(result.new)} rows to update")
+        return 1
+    print(f"check_second_copies: no new copy; {sum(map(len, found))} listed places of {len(found)} functions")
+    return 0
+
+
+def commits(root: Path, began: str) -> int:
+    """The history check: a row added since the list began, unless git shows its file as the renamed file of a row."""
+
+    def git(*args: str) -> str | None:
+        done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=False)
+        return None if done.returncode else done.stdout
+
+    start = baseline_history.history_start(began)
+    if git("cat-file", "-e", f"{start}^{{commit}}") is None:
+        if (git("rev-list", "--count", "HEAD") or "1").strip() != "1":
+            raise CannotCheckError(f"this clone lacks the commit {start[:9]}; run `git fetch --unshallow` first")
+        if (git("rev-parse", "--is-shallow-repository") or "").strip() == "true":
+            raise CannotCheckError(f"this clone is shallow and lacks {start[:9]}; run `git fetch --unshallow` first")
+        # verify-head's export of one commit: there is no history to read anywhere in it.
+        print(f"check_second_copies: rows added to {LIST} NOT CHECKED: this checkout holds one commit and no history")
+        return 0
+    first: dict[str, str] = {}
+    if git("log", "-1", "--format=%H", f"{start}..HEAD", "--", LIST):
+        renames = git("log", "--reverse", "--format=", "--name-status", "-M", "--diff-filter=R", f"{start}..HEAD") or ""
+        for line in renames.splitlines():
+            if line:
+                _, old, new = line.split("\t")
+                first[new] = first.pop(old, old)
+
+    def rows(text: str) -> Counter[str]:
+        """The list's rows, each file under the path it had when the reading starts."""
+        out: Counter[str] = Counter()
+        for row in baseline_history.rows(text).elements():
+            path, _, name = row.partition(" ")
+            out[f"{first.get(path, path)} {name}"] += 1
+        return out
+
+    rises = baseline_history.problems(root, began, [LIST], rows)
+    print("\n".join(rises) if rises else baseline_history.outcome("check_second_copies"))
+    return 1 if rises else 0
+
+
+def main(argv: list[str], root: Path = ROOT, began: str = LIST_BEGAN) -> int:
+    parser = argparse.ArgumentParser(description="fail on a second copy of a function or component")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--update", action="store_true", help="drop the rows of copies that are gone, follow moved files")
+    mode.add_argument("--seed", action="store_true", help="write the first list")
+    mode.add_argument("--commits", action="store_true", help="fail on a row a commit added without a review")
+    args = parser.parse_args(argv)
+    try:
+        if args.commits:
+            return commits(root, began)
+        return check(root, update=args.update, seed=args.seed)
+    except CannotCheckError as e:
+        print(f"check_second_copies: NOT CHECKED: {e}")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

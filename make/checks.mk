@@ -237,6 +237,13 @@ check-paths.typecheck-packages = ^packages/.*(\.pyi?|/tests-typecheck-baseline\.
 $(foreach s,$(TYPED_SERVICES),$(eval check-run.typecheck-$(s) = $$(MAKE) -C services/$(s) typecheck))
 $(foreach s,$(TYPED_SERVICES),$(eval check-paths.typecheck-$(s) = ^services/$(s)/.*\.pyi?$$$$|^services/$(s)/tests-typecheck-baseline\.txt$$$$|^scripts/check_tests_typecheck\.py$$$$|^services/$(s)/pyproject\.toml$$$$|^pyproject\.toml$$$$))
 
+# The same function or component in a second place, under any name (LY7), beyond scripts/second-copies-baseline.txt,
+# which only shrinks. It reads files alone, so a shallow checkout is enough; TypeScript's parser comes with
+# `pnpm install`.
+CHECKS += second-copies
+check-run.second-copies = $(PY) scripts/check_second_copies.py
+check-paths.second-copies = ^(services|packages|apps|sdk|builtin-plugins|scripts|deploy)/.*\.(py|tsx?|jsx?|mjs)$$|^scripts/second-copies-baseline\.txt$$
+
 # STAGED=1 runs a check only when a staged path can change its result. STAGED_FILES names a file of staged paths, one
 # a line (verify-staged.sh passes its own, read from the commit's index); unset, the index is read.
 checks-staged = $(if $(STAGED_FILES),cat $(STAGED_FILES),git diff --cached --name-only --diff-filter=ACMRD)
