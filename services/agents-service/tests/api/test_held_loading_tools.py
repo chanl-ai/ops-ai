@@ -1,16 +1,28 @@
 """A tool that only loads knowledge, held by an agent, a skill or a workflow, by failure mode: what holds one is refused
 when it is saved or published, its run is handed the tool, and an agent that does not hold one can be given it; a
 workflow is published with a step whose call the team would be refused; a reference added to an agent takes the tool it
-holds away; and a template that needs its app's own loading tool cannot be installed or updated."""
+holds away; a template that needs its app's own loading tool cannot be installed or updated; and a slow or failing
+tools-service holds a publish for a minute, or one that does not say whether calls are refused stops it."""
 
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import Any, cast
 
 import httpx
 import pytest
 
-from ops_agents.activities.tool_directory import CatalogTools, OperationRef, ToolDirectory, ToolsOperations, grants_for
+from ops_agents.activities import tool_directory
+from ops_agents.activities.tool_directory import (
+    CatalogTools,
+    LoadingTool,
+    OperationRef,
+    ToolDirectory,
+    ToolsOperations,
+    ToolsUnavailable,
+    grants_for,
+)
 from ops_agents.store.tenancy import current_tenant
 from ops_identity import ServiceClient, dev_service_signer
 from ops_service_kit.settings import Settings
@@ -110,6 +122,33 @@ async def test_what_already_holds_a_loading_tool_still_saves_and_publishes_and_n
 
         given = await save_agent(c, "ag_branch", {"toolIds": ["lookup_customer", LOADS]})
         assert (given.status_code, given.json()["error"]["code"]) == (422, "spec_invalid"), given.text
+
+
+async def test_a_question_tools_service_does_not_answer_is_refused_soon_and_an_older_answer_reads_as_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tool_directory, "LOADING_ANSWER_S", 0.5)
+    answers: dict[str, Any] = {}
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        found = answers[request.url.path.rsplit("/", 1)[-1]]
+        await asyncio.sleep(5 if found is None else 0.2)
+        return found if isinstance(found, httpx.Response) else httpx.Response(200, json={"data": found})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://tools")
+    tools = ToolsOperations(ServiceClient(client, dev_service_signer(), "agents", "tools", tenant=lambda: "t_1"))
+    # A tools-service from before it said whether calls are refused: the step is published, as it was then.
+    answers |= {"web_get_page": {"access": "read", "loadsKnowledge": True}, "gone": httpx.Response(404, json={})}
+    assert await tools.loading(["web_get_page", "gone"]) == {"web_get_page": LoadingTool("read", None)}
+    # Asked together: one after another, three answers of 0.2 s would not fit in the 0.5 s.
+    answers |= {n: {"access": "read", "loadsKnowledge": True} for n in ("a", "b", "c")}
+    assert set(await tools.loading(["a", "b", "c"])) == {"a", "b", "c"}
+    for silent in (None, httpx.Response(500, json={})):
+        answers |= {"a": silent, "b": silent, "c": silent}
+        started_at = time.monotonic()
+        with pytest.raises(ToolsUnavailable):
+            await tools.loading(["a", "b", "c"])
+        assert time.monotonic() - started_at < 1
 
 
 @pytest.mark.parametrize("kind", ["agent", "skill"])

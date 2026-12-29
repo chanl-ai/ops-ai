@@ -501,7 +501,8 @@ sync, a preview, a picker or a watched folder, and runs for those while the app 
 agent or the assistant, not in the workflow editor, not on the team's MCP address, and the app's page does not list or
 count it. A workflow step or an outside caller that names one still runs it, with the rights they have. An agent or a
 skill that names one can be saved, and a template that needs one can be installed, but the agent is not handed the
-tool. A workflow that names one can be sent to publish only while the app is on and the tool is not taken out
+tool. A skill from such a template can be added only to an agent that already names the tool. A workflow that names one can
+be sent to publish only while the app is on and the tool is not taken out
 ([how to add it back](apps-setup.md#add-a-loading-tool-back)). To let agents use the same system, give the
 plugin a tool that takes its own inputs: Salesforce's `list_articles` and `get_article`
 are named by a source, take no `source`, and stay tools for agents.

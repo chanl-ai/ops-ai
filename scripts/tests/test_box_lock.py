@@ -4,8 +4,12 @@ checkout under each other and each reported the other's results."""
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import time
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "box-lock.sh"
@@ -50,8 +54,7 @@ def test_a_taker_must_name_itself(tmp_path: Path) -> None:
     assert not (tmp_path / "lock").exists()
 
 
-def test_two_takers_of_a_stale_lock_cannot_both_win(tmp_path: Path) -> None:
-    """Both read the stale lock, the second deleted the first one's fresh lock, and both printed taken."""
+def one_of_two_takers_of_a_stale_lock_wins(tmp_path: Path) -> None:
     lock(tmp_path, "take", "old")
     env = {**os.environ, "VERB": "take", "LOCK_FILE": str(tmp_path / "lock"), "NOW": str(NOW + 3600)}
     env["BOX_LOCK_PAUSE"] = "0.6"
@@ -72,6 +75,22 @@ def test_two_takers_of_a_stale_lock_cannot_both_win(tmp_path: Path) -> None:
         t.stdin.close()
     codes = sorted(t.wait() for t in takers)
     assert codes == [0, 1], codes
+    # Refused because the other holds the box, not because the two writes collided.
+    refused = next(t for t in takers if t.returncode == 1)
+    assert refused.stderr is not None
+    error = refused.stderr.read()
+    assert "box held by qa-" in error, error
+
+
+def test_two_takers_of_a_stale_lock_cannot_both_win(tmp_path: Path) -> None:
+    """Both read the stale lock, the second deleted the first one's fresh lock, and both printed taken."""
+    one_of_two_takers_of_a_stale_lock_wins(tmp_path)
+
+
+@pytest.mark.usefixtures("mkdir_accepts_an_existing_folder")
+def test_two_takers_cannot_both_win_when_mkdir_accepts_an_existing_folder(tmp_path: Path) -> None:
+    """Both takers were let through to read the stale lock together, and both were told the box was theirs."""
+    one_of_two_takers_of_a_stale_lock_wins(tmp_path)
 
 
 def test_a_fresh_run_lock_is_refused_even_to_the_same_owner_but_a_hold_is_kept(tmp_path: Path) -> None:
@@ -108,3 +127,59 @@ def test_a_box_without_its_folder_is_locked_quietly_and_a_lock_that_cannot_be_wr
     out = lock(box, "take", "builder-a")
     assert out.returncode == 1 and "could not write" in out.stderr, (out.stdout, out.stderr)
     assert "box locked" not in out.stdout
+
+
+def test_many_takers_never_pass_a_mutex_left_by_a_killed_one_together(tmp_path: Path) -> None:
+    """A taker that had seen the old mutex removed the one another had just made, and both were told the box was
+    theirs; and a taker removed at its end whatever mutex was there."""
+    mutex = tmp_path / "lock.mutex"
+    # Each look at the mutex's age is followed by a wait, so that others act between the look and the removal.
+    (tmp_path / "find").write_text(f'#!/bin/sh\n{shutil.which("find")} "$@"\nsleep "0.$(($$ % 4))"\n')
+    (tmp_path / "find").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "VERB": "take"}
+    env |= {"LOCK_FILE": str(tmp_path / "lock"), "NOW": str(NOW), "BOX_LOCK_PAUSE": "0.2"}
+
+    def take(owner: str) -> subprocess.Popen[bytes]:
+        return subprocess.Popen(["bash", "-c", SCRIPT.read_text()], env={**env, "OWNER": owner}, stderr=subprocess.PIPE)
+
+    for _ in range(6):
+        (tmp_path / "lock").write_text(f"old {NOW - 3600} run\n")
+        mutex.touch()
+        os.utime(mutex, (time.time() - 180,) * 2)
+        takers = [take(f"qa-{n}") for n in range(6)]
+        said = [t.communicate(timeout=30)[1].decode() for t in takers]
+        assert sorted(t.returncode for t in takers) == [0, 1, 1, 1, 1, 1], said
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["find", "lock"]
+
+    # Left by a taker killed while it was clearing an old mutex: both go.
+    (tmp_path / "lock").unlink()
+    for left in (mutex, tmp_path / "lock.mutex.takeover"):
+        left.touch()
+        os.utime(left, (time.time() - 180,) * 2)
+    alone = take("qa-alone")
+    assert alone.wait(timeout=30) == 0, alone.communicate()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["find", "lock"]
+
+    # A mutex that is made and cannot be written, as on a full disk, is taken away again, and `release` says so at once.
+    full = f"ulimit -f 0; {SCRIPT.read_text()}"
+    begun = time.monotonic()
+    failed = subprocess.run(
+        ["bash", "-c", full],
+        env=env | {"VERB": "release", "OWNER": "qa-alone"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode == 1 and "could not write" in failed.stderr, failed
+    assert time.monotonic() - begun < 10 and not mutex.exists() and (tmp_path / "lock").exists()
+
+    env["BOX_LOCK_PAUSE"] = "3"
+    (tmp_path / "lock").write_text(f"old {NOW - 3600} run\n")
+    slow = take("qa-slow")
+    deadline = time.monotonic() + 20
+    while not (mutex.exists() and mutex.stat().st_size):
+        assert time.monotonic() < deadline, "the mutex was never made"
+        time.sleep(0.01)
+    mutex.write_text("another taker's\n")
+    slow.communicate(timeout=30)
+    assert mutex.read_text() == "another taker's\n"

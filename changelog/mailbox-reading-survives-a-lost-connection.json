@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "Mailboxes keep reading after a lost connection", "description": "A dropped connection or a busy mail server no longer stops a mailbox. After a refused sign-in, a new secret takes up to 15 minutes.", "tag": "fix"}

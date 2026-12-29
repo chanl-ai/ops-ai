@@ -193,11 +193,11 @@ check-paths.usecase-outputs = ^docs/usecases/.*\.(mjs|js|ts|py|sh)$$|^scripts/ch
 # Use cases: layout, doc-grade tabs, a check that can fail, red evidence (only where the private ledger is given); beyond
 # scripts/usecase-lint-baseline.txt, which only shrinks. The self-test plants one fault per rule.
 check-run.usecase-lint = $(PY) scripts/check_usecases.py
-check-paths.usecase-lint = ^docs/usecases/|^scripts/(check_usecases\.py|usecase-lint-baseline\.txt)$$
+check-paths.usecase-lint = ^docs/usecases/|^apps/(console|embed)/src/|^packages/[^/]+/src/|^scripts/(check_usecases\.py|usecase_test_ids\.py|usecase-lint-baseline\.txt)$$
 check-run.usecase-drafts-commits = $(PY) scripts/check_usecases.py --commits
 check-paths.usecase-drafts-commits = ^scripts/usecase-lint-baseline\.txt$$
 check-run.usecase-lint-self-test = $(PY) scripts/check_usecases.py --self-test
-check-paths.usecase-lint-self-test = ^scripts/check_usecases\.py$$
+check-paths.usecase-lint-self-test = ^scripts/(check_usecases|usecase_test_ids)\.py$$
 # A row the Deployed column marks safe whose script would call local addresses, skip its cleanup or touch shared state.
 check-run.usecase-deployed = $(PY) scripts/check_usecases.py --deployed
 check-paths.usecase-deployed = ^docs/usecases/|^scripts/check_usecases\.py$$|^docs/usecases/lib/deployed_guard\.py$$
@@ -237,6 +237,15 @@ check-paths.typecheck-packages = ^packages/.*(\.pyi?|/tests-typecheck-baseline\.
 $(foreach s,$(TYPED_SERVICES),$(eval check-run.typecheck-$(s) = $$(MAKE) -C services/$(s) typecheck))
 $(foreach s,$(TYPED_SERVICES),$(eval check-paths.typecheck-$(s) = ^services/$(s)/.*\.pyi?$$$$|^services/$(s)/tests-typecheck-baseline\.txt$$$$|^scripts/check_tests_typecheck\.py$$$$|^services/$(s)/pyproject\.toml$$$$|^pyproject\.toml$$$$))
 
+# The same function or component in a second place, under any name (LY7), beyond scripts/second-copies-baseline.txt,
+# which only shrinks. `second-copies` reads files alone, so a shallow checkout is enough for it; TypeScript's parser comes
+# with `pnpm install`. `second-copies-commits` reads the commits that added a row, so it needs the history since the list began.
+CHECKS += second-copies second-copies-commits
+check-run.second-copies = $(PY) scripts/check_second_copies.py
+check-paths.second-copies = ^(services|packages|apps|sdk|builtin-plugins|scripts|deploy)/.*\.(py|tsx?|jsx?|mjs)$$|^scripts/second-copies-baseline\.txt$$
+check-run.second-copies-commits = $(PY) scripts/check_second_copies.py --commits
+check-paths.second-copies-commits = ^scripts/second-copies-baseline\.txt$$
+
 # STAGED=1 runs a check only when a staged path can change its result. STAGED_FILES names a file of staged paths, one
 # a line (verify-staged.sh passes its own, read from the commit's index); unset, the index is read.
 checks-staged = $(if $(STAGED_FILES),cat $(STAGED_FILES),git diff --cached --name-only --diff-filter=ACMRD)
@@ -259,6 +268,7 @@ checks: ## Every check on the one list (CHECKS), each run to the end and the fai
 # OPS_STANDARDS_REVIEW: `required` fails a rise in a baseline, `approved` passes it, `deferred` prints it as not checked.
 CHECKS_HISTORY = access-exceptions-commits portable-store-commits config-literals-commits typed-boundaries-commits console-baselines-commits \
   tests-typecheck-commits ratchet-history usecase-drafts-commits
+CHECKS_HISTORY += second-copies-commits
 # The review is the one given, else the one GitHub holds for this branch's pull request (`required` when it cannot be
 # read), so a rise fails here unless a maintainer approved it. `make verify` runs this too.
 checks-history: export OPS_STANDARDS_REVIEW = $(or $(REVIEW_GIVEN),$(shell $(PY) scripts/check_review_approval.py --local))
@@ -279,6 +289,18 @@ check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 # title this change retired or renamed that a reader page still names. Compared with the change's own base ($BASE_SHA in CI).
 check-run.docs-impact = $(PY) scripts/check_docs_impact.py
 check-paths.docs-impact = ^packages/ops_access/src/ops_access/policies\.py$$|^scripts/check_docs_impact\.py$$
+# A command of `opsai` that sends a request itself instead of calling the client (UI7), beyond
+# sdk/python/cli-calls-baseline.txt, which only shrinks. The first reads files only, so any copy will do; the second reads the list's history.
+CHECKS += cli-calls cli-calls-commits
+CHECKS_HISTORY += cli-calls-commits
+check-run.cli-calls = $(PY) scripts/check_cli_calls.py
+check-paths.cli-calls = ^sdk/python/src/ops_ai/(cli\.py$$|_cli/)|^sdk/python/cli-calls-baseline\.txt$$|^scripts/(check_cli_calls|check_config_literals|baseline_history)\.py$$
+check-run.cli-calls-commits = $(PY) scripts/check_cli_calls.py --commits
+check-paths.cli-calls-commits = ^sdk/python/cli-calls-baseline\.txt$$
+# More new tests than the change's budget (TS2). It warns and never fails.
+CHECKS += test-budget
+check-run.test-budget = $(PY) scripts/check_test_budget.py
+check-paths.test-budget = (^|/)(test_[^/]*|[^/]*_test)\.py$$|\.(test|spec|browser)\.[mc]?[jt]sx?$$|^scripts/((check_test_budget|check_test_ownership|check_migration_parents|push_gate)\.py|ci-own-base\.sh)$$
 # The client guide page and the install guide are what docs/guide/ builds; `node scripts/docs/build_guide.mjs` writes them.
 # Pre-commit compares them only when a built page or its builder is staged, since the page of a guide change is built and
 # committed after the text; a tree without node packages leaves it to CI, which compares on every change.

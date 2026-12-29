@@ -623,6 +623,21 @@ test('a page run that printed its own FAIL line and exited 1 is counted as one f
   assert.deepEqual({ summary, saved }, { summary: '0 passed, 1 failed', saved: '0 passed, 1 failed' });
 });
 
+test('a page stack that stops leaves its whole trace in the log, and no line of the trace counts as a check', async () => {
+  const run = await runAndRead('cli', (root) => {
+    mkdirSync(join(root, 'docs/usecases/lib'), { recursive: true });
+    writeFileSync(join(root, 'docs/usecases/agents-service/chat-page.md'), '# Chat\n\n| Id | `uc-001` |\n|---|---|\n\n## Steps\n\n### 1. A person asks\n\n```bash tab="CLI"\ntrue\n```\n');
+    const trace = ['the first line', 'FAIL a line of the trace', ...[3, 4, 5, 6, 7, 8].map((n) => `line ${n}`)];
+    mkdirSync(join(root, 'packages/ops_plugins'), { recursive: true });
+    writeFileSync(join(root, 'docs/usecases/lib/page_stack.py'), `import sys\nsys.exit(${JSON.stringify(trace.join('\n'))})\n`);
+  });
+  // The failure's own line keeps only the last five; the lines before them are printed above it, indented.
+  assert.match(run.printed, /^  the first line$/m);
+  assert.match(run.printed, /^  FAIL a line of the trace$/m);
+  const { summary, saved } = counts(run);
+  assert.deepEqual({ summary, saved }, { summary: '0 passed, 1 failed', saved: '0 passed, 1 failed' });
+});
+
 // A green run has to mean the script's own checks passed. The harness checks things for itself (the console's
 // tsconfig is as the run found it); those lines must not stand in for a script's checks.
 test('a check the harness makes for itself prints HOUSE, never counts as the script\'s, and still fails the run when it fails', () => {

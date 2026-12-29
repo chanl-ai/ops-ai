@@ -123,8 +123,13 @@ class Walk:
         return dict((data(r) or {}).get("health") or {"status": f"http {r.status_code}", "text": r.text[:200]})
 
     def sign_in(self, role: str, app: str, account: str, user: str) -> int:
-        """Plays a person's browser through the fake's sign-in page for their own account on `account`."""
+        """Signs the role's person in on `account` as the fake's `user`: their own account, started and finished."""
         started = self.kept(self.gw.post(f"{account_path(app, account)}/sign-in", headers=self.who[role], json={}))
+        return self.finish_sign_in(role, started, user).status_code
+
+    def finish_sign_in(self, role: str, started: httpx.Response, user: str) -> httpx.Response:
+        """Plays the person's browser from `started`, any answer that holds an `authorizeUrl`, through the fake's
+        sign-in page as `user`, and hands back what comes of it; returns that last answer."""
         url = (data(started) or {}).get("authorizeUrl", "") if started.status_code == 200 else ""
         back = self.m["sign_in"](url, user) if url else {}
         done = self.kept(
@@ -134,7 +139,9 @@ class Walk:
                 json={"state": back.get("state", ""), "code": back.get("code", "")},
             )
         )
-        return done.status_code
+        if done.status_code != 200:
+            print(f"sign-in for {user}: start {started.status_code} {started.text[:200]}; done {done.text[:200]}")
+        return done
 
     def call(
         self, tool: str, *, team: str = "team_ops", args: dict[str, Any] | None = None, acting_for: str | None = None

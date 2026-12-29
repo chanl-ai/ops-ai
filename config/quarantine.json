@@ -2,86 +2,22 @@
   "about": "Use cases a run may fail without failing the merge queue. A quarantined use case still runs and its failure is printed; it just does not gate. Each entry needs an owner, the number of the GitHub issue that tracks the fix, and an expiry date at most 30 days after it was added. A whole-use-case entry covers every layer; a layer entry covers only that layer. An entry covers its use case until its date has passed, then the use case gates again, and the nightly run (and `make quarantine CHECK=1`) reports it, warned 3 days before, so nothing stays here without someone fixing or deleting it. Edit with `make quarantine ADD=<id> OWNER=<name> UNTIL=<date> WHY=<reason> ISSUE=<number>` or `make quarantine REMOVE=<id>`.",
   "entries": [
     {
-      "id": "uc-450:ui",
-      "owner": "release-mgr",
-      "expires": "2026-12-30",
-      "reason": "red in the nightlies of 12-10 to 12-13: the ui script refuses to start, the staging-host guard wants STG_ORIGIN and the nightly sets none; card: bugs-console; owner to fix or remove; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 770,
-      "added": "2026-11-30",
-      "card": "The nightly gives quarantined use cases what they need or they are deleted with a reason"
-    },
-    {
-      "id": "uc-105",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 781,
-      "added": "2026-12-03",
-      "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
-    },
-    {
       "id": "uc-112",
       "owner": "ops-release",
       "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-28, extended to the 30-day cap: step 3 wants no team id in the file sheet, and the key in its Storage section holds one; step 5b picks Knowledge source, and the upload dialog offers only purposes that have a limit; see its card",
       "issue": 783,
       "added": "2026-12-03",
       "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
     },
     {
-      "id": "uc-170",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 785,
-      "added": "2026-12-03",
-      "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
-    },
-    {
-      "id": "uc-248",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 789,
-      "added": "2026-12-03",
-      "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
-    },
-    {
-      "id": "uc-403",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 794,
-      "added": "2026-12-03",
-      "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
-    },
-    {
-      "id": "uc-486",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03: the fifty-step workflow routes a line through a step and reroutes slower than 300 ms on the CI runner; red 12-21, green 12-23, waiting for a second green, extended to the 30-day cap; see its card",
-      "issue": 795,
-      "added": "2026-12-03",
-      "keep_when_touched": true,
-      "card": "Fifty-step workflow routes a line through a step and reroutes slowly"
-    },
-    {
       "id": "uc-508",
       "owner": "ops-release",
       "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
+      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; cause not known: every step passed on a local run on 2026-12-28; see its card",
       "issue": 796,
       "added": "2026-12-03",
       "card": "Quarantined ui use cases that time out on a step or exit 1 on the CI runner get a fixed wait on the real signal, not a longer timeout"
-    },
-    {
-      "id": "uc-516",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; see its card",
-      "issue": 798,
-      "added": "2026-12-03",
-      "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
     },
     {
       "id": "uc-723",
@@ -91,15 +27,6 @@
       "issue": 800,
       "added": "2026-12-03",
       "card": "Quarantined ui use cases whose assertions may be stale against the decided rules are checked against the rules, then the script or the product is fixed"
-    },
-    {
-      "id": "uc-733",
-      "owner": "ops-release",
-      "expires": "2027-01-02",
-      "reason": "nightly red on develop, 2026-12-03; still red 2026-12-23, extended to the 30-day cap; ui step 8: a press on Disconnect can be lost while the connected assistants table redraws; see its card",
-      "issue": 801,
-      "added": "2026-12-03",
-      "card": "Quarantined use cases whose api script crashes or errors pass or are deleted with a reason"
     },
     {
       "id": "uc-567:api",

@@ -65,7 +65,7 @@ export interface ToolCallRow {
   approvalTokenId?: string;
   decision?: 'allow' | 'deny';
   denyReason?: string;
-  /** A failed call: the gateway's code (e.g. `CONNECT_FAILED`, `UPSTREAM_TIMEOUT`), its message and the side it broke on. */
+  /** A failed or refused call: the gateway's code (e.g. `CONNECT_FAILED`, `TOOL_NOT_ADDED`) and its message; for a failed one, the side it broke on. */
   errorCode?: string;
   errorMessage?: string;
   failureSide?: 'ours' | 'upstream';

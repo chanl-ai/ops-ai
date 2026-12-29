@@ -29,6 +29,7 @@ from ops_service_kit.ids import input_hash, new_id, now_iso
 from ops_service_kit.logging import get_logger
 from ops_store.retry import try_again
 
+from ..activities.gateway import TEST
 from ..store.engine import DatabaseError, EngineTransactions
 from ..store.events import EventLog
 from ..store.graphs import StoredThread
@@ -38,6 +39,7 @@ from .auth import Principal, caller_of, person_email
 from .deps import Runtime
 from .engine_runs import REGISTRY, start_run
 from .event_log import REVIEW_KINDS
+from .run_kind import handed_on, kind_of
 from .run_person import run_email
 from .runs import as_thread_team, config, execute, graph_store, pending, require_graphs, resolve
 from .workflow_registry import registry, thread_pin
@@ -521,6 +523,7 @@ class ChildRuns:
             **(meta or {}),
             "parentThreadId": parent_thread_id,
             "parentRunId": parent_run_id,
+            **await handed_on(store, parent),
         }
         row, created = await store.open_thread(
             new_id("gth"),
@@ -641,6 +644,7 @@ class ChildRuns:
         step whose present attempt has a run still open: one attempt, one run at a time."""
         parent = await graph_store(self.rt).thread_row(parent_thread_id)
         meta = parent.meta_object() if parent is not None else {}
+        kind = await kind_of(graph_store(self.rt), parent) if parent is not None else TEST
         chat, step = await self._chat_of(parent), current_step()
         tx = EngineTransactions(self.rt.db)
         runs = RunStore(tx)
@@ -651,7 +655,8 @@ class ChildRuns:
                 into,
                 stored,
                 team_id=(parent.team_id if parent is not None else "") or "local",
-                mode="live",
+                # The live version, in the kind of the chat that asks: a test chat starts a test run.
+                mode="test" if kind == TEST else "live",
                 input=arguments,
                 run_key=run_key,
                 # A chat turn starts it as its person, through the agent; an unattended run as the agent alone.

@@ -1,12 +1,12 @@
 """uc-564, sdk layer: docs/usecases/tools-service/a-team-turns-on-the-salesforce.md, story S10 (step 43).
 The Apps stack (docs/usecases/lib/apps_walk.py) and its fake system: the header-key desk is on for the team
-account, and a builder signed in through the Python SDK lists the app's tools and runs one Mock and Real with the
-SDK's layer in the screen's words (K1) over the tool page's run route (P1). No model call."""
+account, and a builder signed in through the Python SDK lists the app's tools and runs one Mock and Real with
+the SDK's `ops.tools` over the tool page's run route. No model call."""
 
 from __future__ import annotations
 
 from apps_layer import attempt
-from apps_walk import apps_stack, signed_sdk, target
+from apps_walk import apps_stack, signed_sdk
 from usecase_harness import check, finish
 
 APP = "plugin:test.header-key"
@@ -32,7 +32,7 @@ with apps_stack() as w:
         and after_mock == sent
         and real is not None
         and (real.get("output") or {}).get("record", {}).get("id") == "rec-1042",
-        (target("P1 and K1"), {"listed": listed, "mocked": mocked, "real": real}),
+        {"listed": listed, "mocked": mocked, "real": real},
     )
 
 finish()

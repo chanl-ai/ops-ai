@@ -41,7 +41,7 @@ from ops_service_kit.settings import Settings
 from ops_store import isolation
 
 from .environments import TEST
-from .gateway_calls import MCP, WRITES, Allowed, CallRequest, GatewayCalls, Outcome, Run
+from .gateway_calls import MCP, WRITES, Allowed, CallRequest, GatewayCalls, Outcome, Refused, Run
 from .knowledge_tools import KnowledgeGrant
 from .mcp_tools import PLATFORM, PlatformTools
 from .modules.directory import Directory, Sees, Team
@@ -222,6 +222,9 @@ class McpAdapter:
             return await self.platform.prompts(who=who.principal, team=who.team.id)
 
         out = await self._platform_call(ctx, "prompts/list", {}, run)
+        if _is_outage(out):
+            # An empty list would tell the assistant that there are no skills.
+            raise MCPError(code=types.INTERNAL_ERROR, message=_said(out))
         output: Any = out.output if isinstance(out, Allowed) and out.ok else {}
         found = cast(list[Any], cast(Json, output).get("prompts") or [])
         return types.ListPromptsResult(prompts=[types.Prompt.model_validate(p) for p in found])
@@ -238,7 +241,7 @@ class McpAdapter:
             return types.GetPromptResult.model_validate(out.output)
         # The protocol has no error result for a prompt, so a refusal or a missing skill is its error message; any
         # other exception reaches the client as "Internal server error" and hides what to fix.
-        raise MCPError(code=types.INVALID_PARAMS, message=_said(out))
+        raise MCPError(code=types.INTERNAL_ERROR if _is_outage(out) else types.INVALID_PARAMS, message=_said(out))
 
     async def _call_tool(self, ctx: Any, params: Any) -> types.CallToolResult:
         who = _caller(ctx)
@@ -351,6 +354,11 @@ def _refused_tool(message: str, code: str) -> types.CallToolResult:
         structured_content={"code": code, "status": 403, "message": message},
         is_error=True,
     )
+
+
+def _is_outage(outcome: Outcome) -> bool:
+    """Whether the gateway could not decide the call, which says nothing about the call or its arguments."""
+    return isinstance(outcome, Refused) and outcome.status >= 500
 
 
 def _said(outcome: Outcome) -> str:

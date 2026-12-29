@@ -15,6 +15,7 @@ import json
 import os
 import random
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -832,9 +833,13 @@ CADDY_IMAGE = "caddy:2.11.9"
 @contextmanager
 def proxy() -> Generator[str]:
     """The install's one public origin, as compose, k8s and Fly serve it: the real deploy/fly/Caddyfile in Caddy's
-    image on the use-case proxy port, routing /api/platform/ and /api/tools/ to this run's services. Yields the
-    origin; a service's public URL is `<origin>/api/<service>`, so a script sets those before starting the services
-    (Caddy waits for an upstream that is not up yet). Needs docker."""
+    image on the use-case proxy port, each route to this run's own port for that area. Yields the origin; a service's
+    public URL is `<origin>/api/<service>`, so a script sets those before starting the services (Caddy waits for an
+    upstream that is not up yet). Needs docker.
+
+    The services listen on 127.0.0.1 only. Docker on a Mac carries host.docker.internal there from its own
+    network; Docker Engine on Linux gives that name the bridge's address, where nothing listens, so there the container
+    joins the machine's network instead and is told to listen on 127.0.0.1 too."""
     from ops_service_kit import harness_containers
 
     # A container is a local process too; _start's refusal does not see it, because docker starts it.
@@ -846,14 +851,58 @@ def proxy() -> Generator[str]:
         )
     if not _port_free(PROXY_PORT):
         raise SystemExit(f"FAIL port {PROXY_PORT} is already in use; stop that process or set OPS_USECASE_PROXY_PORT")
-    host = "host.docker.internal"
-    started = harness_containers.run(
+    if not shutil.which("docker"):
+        raise SystemExit(f"FAIL the proxy runs {CADDY_IMAGE} in docker, and there is no docker on PATH")
+    _pull_caddy()
+    with tempfile.TemporaryDirectory(prefix="uc-proxy-") as folder:
+        yield from _caddy(harness_containers.run, Path(folder))
+
+
+def _pull_caddy() -> None:
+    """Fetches the proxy's image when this machine does not have it: `docker run` would fetch it inside the limit on the
+    container's start, and once. Three tries end within 7 minutes; the shortest limit a use case run has is 10
+    (scripts/usecase_batch.py)."""
+    from ops_service_kit import harness_containers
+
+    limit = harness_containers.START_TIMEOUT_S
+    try:
+        held = subprocess.run(["docker", "image", "inspect", CADDY_IMAGE], capture_output=True, timeout=limit, check=False)
+    except subprocess.TimeoutExpired:
+        raise SystemExit(f"FAIL docker did not answer within {limit} s; restart it") from None
+    if held.returncode == 0:
+        return
+    retry = [str(ROOT / "scripts" / "retry-network.sh"), "-n", "3", "-s", "10", "-t", "120", "-l", "caddy pull", "--"]
+    if subprocess.run([*retry, "docker", "pull", CADDY_IMAGE], check=False).returncode != 0:
+        raise SystemExit(f"FAIL docker could not pull {CADDY_IMAGE} for the proxy")
+
+
+def _caddy(run: Callable[[list[str]], subprocess.CompletedProcess[str]], folder: Path) -> Generator[str]:
+    caddyfile = ROOT / "deploy" / "fly" / "Caddyfile"
+    routes = caddyfile.read_text()
+    # Every area gets its use-case port, or port 1 when it has none, so no route falls back to the Caddyfile's default,
+    # the usual stack's port. The route of an area this run did not start fails while nothing else listens on that port.
+    ports = {
+        "PLATFORM": PLATFORM_PORT, "AGENTS": AGENTS_PORT, "TOOLS": TOOLS_PORT, "KB": KB_PORT, "FILES": FILES_PORT,
+        "DOCUMENTS": DOCUMENTS_PORT, "MODELS": MODELS_PORT, "CONSOLE": CONSOLE_PORT,
+    }  # fmt: skip
+    if unknown := set(re.findall(r"\{\$OPS_UPSTREAM_(\w+)", routes)) - set(ports):
+        raise SystemExit(f"FAIL {caddyfile} routes {sorted(unknown)}, and proxy() has no port of this run for it")
+    if sys.platform == "linux":
+        host, network = "127.0.0.1", ["--network", "host", "-e", f"OPS_PUBLIC_PORT={PROXY_PORT}"]
+        options = "\n{\n"
+        if routes.count(options) != 1:
+            raise SystemExit(f"FAIL {caddyfile} has no single block of global options to set default_bind in")
+        caddyfile = folder / "Caddyfile"
+        caddyfile.write_text(routes.replace(options, f"{options}\tdefault_bind {host}\n"))
+    else:
+        host = "host.docker.internal"
+        network = ["-p", f"127.0.0.1:{PROXY_PORT}:8080", "--add-host", f"{host}:host-gateway"]
+    started = run(
         [
-            *("-p", f"127.0.0.1:{PROXY_PORT}:8080", "--add-host", f"{host}:host-gateway"),
-            *("-v", f"{ROOT / 'deploy' / 'fly' / 'Caddyfile'}:/etc/caddy/Caddyfile:ro"),
-            *("-e", f"OPS_UPSTREAM_PLATFORM={host}:{PLATFORM_PORT}", "-e", f"OPS_UPSTREAM_TOOLS={host}:{TOOLS_PORT}"),
-            *("-e", f"OPS_UPSTREAM_CONSOLE={host}:{CONSOLE_PORT}", CADDY_IMAGE),
-            *("caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"),
+            *network,
+            *("-v", f"{caddyfile}:/etc/caddy/Caddyfile:ro"),
+            *(arg for area, port in ports.items() for arg in ("-e", f"OPS_UPSTREAM_{area}={host}:{port or 1}")),
+            *(CADDY_IMAGE, "caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"),
         ]
     )
     if started.returncode != 0:
@@ -1182,12 +1231,21 @@ def post_saml_form(api: httpx.Client, page: str) -> httpx.Response:
     )
 
 
+def first(found: Any, missing: str) -> Any:
+    """The first of `found`. With none, a plain error naming what was missing: a bare next() inside a stack's context
+    manager ends as "generator raised StopIteration", which names nothing."""
+    for one in found:
+        return one
+    raise RuntimeError(f"setup: {missing}")
+
+
 def approve_tool_review(gw: httpx.Client, module_id: str, headers: dict[str, str]) -> dict[str, Any]:
     """Approves the module's open review in agents-service's Reviews as `headers` (a Security approver), as Human Tasks
     would; Reviews applies it in tools-service. The module is read as `gw` (its own team): the approver acts in
     Security, which does not read another team's modules. Returns the module's detail afterwards."""
     module = data(gw.get(f"/v1/tool-modules/{module_id}"))
-    waiting = next(v for v in module["versions"] if v["status"] == "in_review")
+    states = [v["status"] for v in module["versions"]]
+    waiting = first((v for v in module["versions"] if v["status"] == "in_review"), f"tool module {module_id} has no version in review, only {states}")
     with httpx.Client(base_url=f"http://127.0.0.1:{AGENTS_PORT}", timeout=30) as reviews:
         decided = reviews.post(
             f"/v1/publish-requests/{waiting['reviewId']}/decision", json={"decision": "approved"}, headers=headers
@@ -1400,7 +1458,7 @@ def publish_bank_module(gw: httpx.Client, host: str) -> str:
             },
         )
     )
-    hold = next(o for o in made["operations"] if o["name"] == "place_hold")
+    hold = first((o for o in made["operations"] if o["name"] == "place_hold"), f"the bank module holds no place_hold, only {[o['name'] for o in made['operations']]}")
     policy = {"approvers": 1, "stepUp": True, "approvalMode": "reviewer"}
     data(gw.patch(f"/v1/tool-modules/{made['id']}/operations/{hold['id']}", json=policy))
     # The levy demo's webhook runs at once, as reimport_bank_module.py sets it.

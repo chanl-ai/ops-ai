@@ -113,6 +113,9 @@ case "${1:-}" in
     member=${1:?member folder, e.g. packages/ops_store}
     shift
     client_image
+    # One package volume per uv.lock: `uv sync` removes what its own lock does not name, so a branch with another lock
+    # would take packages from under a run still going. Nothing removes a volume whose lock is no longer used.
+    venv=ops-mssql-venv-$(python3 -c 'import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],"rb").read()).hexdigest()[:12])' "$ROOT/uv.lock")
     # deploy/database/mssql_remote.sh points the run at the shared Fly server through its proxy: OPS_MSSQL_ADDR is
     # that address as the client container sees it, OPS_MSSQL_PASSWORD_FILE the file holding its SA password.
     if [ -n "${OPS_MSSQL_PASSWORD_FILE:-}" ]; then pw=$(cat "$OPS_MSSQL_PASSWORD_FILE")
@@ -143,7 +146,7 @@ case "${1:-}" in
     verify_tree "$src" "$ROOT"
     # The password goes in by name from this process's environment, so it is not on docker's command line.
     # `sed -u` passes each masked line on as it arrives: into a pipe it would otherwise hold many minutes of output.
-    MSSQL_SA_PASSWORD="$pw" docker run --rm --name "$run" -v "$src":/src -v ops-mssql-venv:/venv -v ops-mssql-uvcache:/root/.cache/uv \
+    MSSQL_SA_PASSWORD="$pw" docker run --rm --name "$run" -v "$src":/src -v "$venv":/venv -v ops-mssql-uvcache:/root/.cache/uv \
       -e MSSQL_SA_PASSWORD -e OPS_MSSQL_SERVER="$addr" -e OPS_TEST_HANG_SECONDS ${extra[@]+"${extra[@]}"} \
       -e OPS_DATABASE_URL="postgresql+asyncpg://ops:ops@host.docker.internal:$PG_PORT/$db" \
       -e OPS_TEST_DATABASE_URL="postgresql+asyncpg://ops:ops@host.docker.internal:$PG_PORT/$db" -w "/src/$member" "$CLIENT" \

@@ -316,7 +316,8 @@ function startStack(root: string, page: Page, layer: Layer, config: string, env:
     };
     child.stdout.on('data', read);
     child.stderr.on('data', (c: Buffer) => (seen += c.toString()));
-    child.on('close', (c) => reject(new Error(`the page's stack stopped before it was ready (exit ${c}): ${seen.trim().split('\n').slice(-5).join(' / ')}`)));
+    // The whole trace goes along for the saved log, indented so that none of its lines reads as a check's verdict.
+    child.on('close', (c) => reject(new Error(`the page's stack stopped before it was ready (exit ${c}): ${seen.trim().split('\n').slice(-5).join(' / ')}`, { cause: seen.trim().replace(/^/gm, '  ') })));
   });
 }
 
@@ -353,6 +354,7 @@ export async function runPage(root: string, path: string, layer: Layer, env: Nod
     try {
       stack = await startStack(root, page, layer, config, tabEnv);
     } catch (e) {
+      if (typeof (e as Error).cause === 'string') say((e as Error).cause as string);
       say(`FAIL ${tab} stack for ${page.path}: ${(e as Error).message}`);
       code = 1;
       closeConfig();

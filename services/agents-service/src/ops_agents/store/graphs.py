@@ -214,6 +214,11 @@ class RunJournal(BaseModel):
     events: list[dict[str, JsonValue]]
 
 
+# The metadata key of a started thread that holds its kind (api/run_kind.py). Only the server writes it
+# (routers.graphs.SERVER_META).
+KIND: Final = "environment"
+
+
 def mine(table: sa.Table) -> sa.ColumnElement[bool]:
     """The tenant filter in the query itself, for SQLite; on PostgreSQL RLS applies it as well."""
     return table.c.tenant_id == current_tenant()

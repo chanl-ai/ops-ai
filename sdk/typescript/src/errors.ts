@@ -162,6 +162,19 @@ export class MissingCredential extends Error {
   }
 }
 
+/** An address holds a user name or a password, or cannot be read. Its text repeats no part of the address. The Python
+ * SDK says the same with its own names (`LoginInAddress` in _config.py): change them together. */
+export class LoginInAddress extends Error {
+  constructor() {
+    super(
+      'The address of Ops AI holds a user name or a password, or cannot be read. Correct it where it is set ' +
+        '(baseUrl or services; for opsai --base-url, OPS_BASE_URL or the saved profile) and pass the key as ' +
+        'apiKey (OPS_API_KEY for opsai), or sign in.',
+    );
+    this.name = 'LoginInAddress';
+  }
+}
+
 /** More than one agent has the name, so none is picked. `matches` holds each one (its id and name); pass the id. */
 export class AmbiguousName extends Error {
   constructor(

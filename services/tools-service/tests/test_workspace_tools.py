@@ -117,6 +117,7 @@ async def test_an_invites_answer_names_who_was_invited_and_who_was_skipped_and_n
         "skipped": [
             {"id": "mem_3", "reason": "already_invited", "email": "kim@bank.test"},
             {"id": "mem_2", "reason": "already_member", "email": "ana@bank.test"},
+            {"id": "", "reason": "domain_not_allowed", "email": "lee@elsewhere.test"},
         ],
         "invites": [{"memberId": "mem_1", "email": "sam@bank.test", "token": "inv_one_use"}],
     }
@@ -132,6 +133,7 @@ async def test_an_invites_answer_names_who_was_invited_and_who_was_skipped_and_n
         "notInvited": [
             {"email": "kim@bank.test", "memberId": "mem_3", "reason": "was invited before and hasn't joined yet"},
             {"email": "ana@bank.test", "memberId": "mem_2", "reason": "is already a member"},
+            {"email": "lee@elsewhere.test", "reason": "has an email domain this workspace does not accept"},
         ],
         "link": INVITE_LINK,
     }

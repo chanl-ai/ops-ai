@@ -504,13 +504,13 @@ Existing routes keep their shape; new fields are additive.
 | `PATCH .../operations/{op}` | Adds kind settings, query rows, body kind, output schema; references checked at save | tools.edit |
 | `GET .../operations/{op}/variables` | Names the picker may offer, with types and where each is set; no secret values | tools.view |
 | `POST .../operations/{op}/resolve` | `{input, environment, draft?}` to the prepared request, secrets masked, every problem named; sends and logs nothing | tools.view |
-| `GET`, `POST /v1/connections` | List with used-by counts; create a draft | connections.view, connections.create |
-| `GET`, `PATCH`, `DELETE /v1/connections/{id}` | Detail per environment, secret fields as set or not; delete is 409 `connection_in_use` while used | connections.view, edit, delete |
-| `PUT /v1/connections/{id}/environments/{env}` | One environment's settings; secret values only from a person's token | connections.edit |
-| `POST /v1/connections/{id}/test` | Egress check, token fetch where the kind has one, optional probe; each step's result and time | connections.run |
-| `POST /v1/connections/{id}/authorize` | Returns the sign-in address; stores state and PKCE verifier for 10 minutes | connections.edit, or own for a person |
-| `GET /v1/oauth/callback` | The browser returns with code and state; state is single-use, expires in 10 minutes and names who started; the one route authenticated by state instead of a token | the person who started |
-| `POST /v1/connections/{id}/disconnect` | Revokes at the server when it offers revocation and deletes the token | connections.edit, or own |
+| `GET`, `POST /v1/apps` | List the apps; add one | connections.view, connections.manage |
+| `GET`, `POST /v1/apps/{app_id}/accounts` | The accounts a tool may use; add one | connections.view, connections.manage |
+| `GET`, `PATCH`, `DELETE /v1/apps/{app_id}/accounts/{account_id}` | Detail, secret fields as set or not, one row with a sandbox flag; delete is 409 `connection_in_use` while used | connections.view, connections.manage |
+| `POST /v1/apps/{app_id}/accounts/{account_id}/test` | Reads the account's test address signed in; stores the result and time | connections.manage, or own for a person |
+| `POST /v1/apps/{app_id}/accounts/{account_id}/sign-in` | Returns the sign-in address; stores state and PKCE verifier for 10 minutes | connections.manage, or own for a person |
+| `POST /v1/sign-ins/complete` | The console's return page hands back the code and state; state is single-use, expires in 10 minutes and names who started | the person who started |
+| `POST /v1/apps/{app_id}/accounts/{account_id}/sign-out`, `DELETE /v1/me/accounts/{account_id}` | Ends the team's sign-in; ends the person's own | connections.manage; own |
 | `POST /v1/calls` | Unchanged contract; reads the environment from the run context and logs the connection, environment and whose token | as today |
 
 ### Data
@@ -633,20 +633,21 @@ sequenceDiagram
   participant C as Console
   participant T as tools-service
   participant A as Authorisation server
-  P->>C: Connection page, Connect (Test, shared with team)
-  C->>T: POST /v1/connections/{id}/authorize {environment: test, for: team}
-  T->>T: can(connections, edit), hosts on the egress list
+  P->>C: App page, sign in the team's account
+  C->>T: POST /v1/apps/{app_id}/accounts/{account_id}/sign-in {account: team}
+  T->>T: can(connections, manage), hosts on the egress list
   T->>T: state and PKCE verifier stored, 10 min, bound to P
   T-->>C: authorizeUrl (code_challenge S256, state, scope, resource)
   C->>P: browser goes to A
   P->>A: sign in and consent
-  A-->>P: redirect to /v1/oauth/callback?code&state
-  P->>T: GET /v1/oauth/callback?code&state
+  A-->>P: redirect to the console's return page with code and state
+  P->>C: the return page opens
+  C->>T: POST /v1/sign-ins/complete {state, code}
   T->>T: state found, unused, unexpired, same person, mark used
   T->>A: POST token: code, verifier, client secret, resource (egress client)
   A-->>T: access token, refresh token, expires_in, scope
   T->>T: encrypt and store in connection_tokens, status healthy, audit
-  T-->>P: redirect to the connection page, Connected
+  T-->>C: the account, signed in
 ```
 
 ### Sequence: a call that resolves values and refreshes a token

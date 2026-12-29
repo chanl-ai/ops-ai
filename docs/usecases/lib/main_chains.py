@@ -42,7 +42,7 @@ import time  # noqa: E402
 from typing import Any  # noqa: E402
 
 from fake_bank_https import HOST, fake_bank  # noqa: E402
-from usecase_harness import local_url, in_team, dev_user, approve_tool_review, check, data, save_agent, new_agent  # noqa: E402
+from usecase_harness import first, local_url, in_team, dev_user, approve_tool_review, check, data, save_agent, new_agent  # noqa: E402
 
 SECURITY = dev_user("Nadia Petrov", team="team_security")
 TEAM = in_team("team_ops")
@@ -76,7 +76,7 @@ def publish_bank_module(
         )
         ops = data(added)["operations"]
     if approval:
-        op_id = next(o["id"] for o in ops if o["name"] == write)
+        op_id = first((o["id"] for o in ops if o["name"] == write), f"the module holds no operation {write}, only {[o['name'] for o in ops]}")
         patched = gw.patch(f"/v1/tool-modules/{mid}/operations/{op_id}", json={"approvers": 1, "requiresApproval": True}, headers=headers)
         check("setup: the write's approval switch is on with one approver", patched.status_code == 200, patched.text[:200])
     data(gw.post(f"/v1/tool-modules/{mid}/reviews", json={"note": "main chains"}, headers=headers))
@@ -88,7 +88,8 @@ def publish_bank_module(
         from usecase_harness import AGENTS_PORT
 
         shown = data(gw.get(f"/v1/tool-modules/{mid}", headers=headers))
-        waiting = next(v for v in shown["versions"] if v["status"] == "in_review")
+        states = [v["status"] for v in shown["versions"]]
+        waiting = first((v for v in shown["versions"] if v["status"] == "in_review"), f"tool module {mid} has no version in review, only {states}")
         with httpx.Client(base_url=local_url(AGENTS_PORT), timeout=30) as reviews:
             decided = reviews.post(f"/v1/publish-requests/{waiting['reviewId']}/decision", json={"decision": "approved"}, headers=security)
         check(f"the review of {mid} is approved (200)", decided.status_code == 200, decided.text[:300])

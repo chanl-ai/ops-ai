@@ -179,8 +179,21 @@ case "$cmd" in
     ;;
   up)
     tag=${1:?tag}; shift
-    [ ! -e "$LOCK" ] || { echo "busy: qa batch $(cat "$LOCK") holds the box" >&2; exit 3; }
-    echo "$tag" >"$LOCK"
+    # The shell makes the lock only when there is none (noclobber, O_EXCL), so of several batches one gets the box.
+    made="" got=""
+    set -C
+    { made=1; (echo "$tag" >&3) && got=1; } 2>/dev/null 3>"$LOCK" || true
+    set +C
+    if [ -z "$got" ]; then
+      # Made here and not written, on a full disk for one: it goes again. A lock that was there is another batch's.
+      [ -z "$made" ] || rm -f "$LOCK"
+      if [ -n "$made" ] || [ ! -e "$LOCK" ]; then
+        echo "qa-batch: could not write $LOCK; the box is not locked" >&2
+        exit 1
+      fi
+      echo "busy: qa batch $(cat "$LOCK") holds the box" >&2
+      exit 3
+    fi
     git fetch -q origin develop
     base=$(git rev-parse origin/develop)
     echo "base $base"

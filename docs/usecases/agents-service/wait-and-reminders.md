@@ -21,18 +21,18 @@ The stack is agents-service with a workflow worker polling every 0.2 seconds; no
 
 | # | Step | Expected |
 |---|---|---|
-| 0 | Save and publish three workflows: a two-second Wait, a Wait until `$.input.respondBy`, a review reminded about every two seconds | All live |
-| 1 | Start the two-second Wait | The run reads waiting, then ends `done` no sooner than two seconds after it started |
+| 0 | Save and publish a two-second Wait, a Wait until `$.input.respondBy` and a review reminded about every two seconds (at the ui layer two such reviews) | All live |
+| 1 | Start the two-second Wait | The run reads waiting, then ends `done`; at the api layer the Wait step took no less than two seconds by its own times. At the ui layer the worker is stopped while the run waits, and the open run page turns to Succeeded by itself once a worker runs again |
 | 2 | Start the date Wait with `2020-01-31`, then with `next Friday` | The first ends `due` at once; the second ends `not_a_date`, its step output naming `next Friday` |
-| 3 | Start the reminded review and leave it | At least two reminder rows in Activity (`kind=reminder`), waiting, and the run still waiting |
-| 4 | Decide the review, then wait four seconds | The run ends approved and no reminder is added |
+| 3 | Start two reminded reviews and leave them | At least two reminder rows of the first in Activity (`kind=reminder`), waiting, and its run still waiting |
+| 4 | Decide the first review, then wait until the other has two more reminders | The first run ends approved and has no reminder more than when it was decided |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
 | api | `agents-service/scripts/test-uc-403-api.py` | passing |
-| ui | `agents-service/scripts/test-uc-403-ui.mjs` | passing (2026-10-28): each run's page shows the Wait, the date outcomes and the approval; reminders are read from Activity; an admin decides in Human Tasks |
+| ui | `agents-service/scripts/test-uc-403-ui.mjs` | passing: each run's page shows the Wait, the date outcomes and the approval; reminders are read from Activity; an admin decides in Human Tasks |
 
 ## Non-vacuous check
 

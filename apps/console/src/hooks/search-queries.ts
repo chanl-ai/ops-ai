@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { usePagedQuery } from '@/hooks/paged-query';
 import { api } from '@/lib/api';
+import { KEEPS_LISTS } from '@/lib/pick-lists';
 import type { SearchHit } from '@/lib/types/search';
 import { useTeamQuery } from './team-query';
 
@@ -27,5 +28,5 @@ export const useRecentSearches = (enabled: boolean) => useTeamQuery({ queryKey: 
 
 export function useVisitSearchHit() {
   const qc = useQueryClient();
-  return useMutation({ mutationFn: (hit: SearchHit) => api.search.visit(hit), onSuccess: () => qc.invalidateQueries({ queryKey: ['search', 'recent'] }) });
+  return useMutation({ meta: KEEPS_LISTS, mutationFn: (hit: SearchHit) => api.search.visit(hit), onSuccess: () => qc.invalidateQueries({ queryKey: ['search', 'recent'] }) });
 }

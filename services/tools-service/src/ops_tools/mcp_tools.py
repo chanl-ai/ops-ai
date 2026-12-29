@@ -101,6 +101,7 @@ def _invite(args: Json) -> tuple[str, Json]:
 NOT_INVITED = {
     "already_member": "is already a member",
     "already_invited": "was invited before and hasn't joined yet",
+    "domain_not_allowed": "has an email domain this workspace does not accept",
 }
 # A reason this version does not know: what is certain of anyone skipped.
 NOT_INVITED_OTHER = "was not invited"

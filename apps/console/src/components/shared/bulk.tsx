@@ -12,6 +12,18 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import type { BulkResult } from '@/lib/types/domain';
 
+/** The services' skip reasons in words. A reason not listed here is shown as it came. */
+const SKIPPED: Record<string, string> = {
+  already_member: 'Already a member',
+  already_invited: 'Already invited',
+  domain_not_allowed: 'This workspace does not accept that email domain',
+  last_admin: 'A team keeps at least one admin',
+  links_own_session: 'An admin links their own company sign-in, from their own session',
+  not_affected: 'Does not need a new invite',
+  not_found: 'No longer in this team',
+  not_linked: 'Has no company sign-in to unlink',
+};
+
 /**
  * Reports a bulk result honestly: one success toast for what changed, and a warning that names every
  * skipped item and why, so a partial success never reads as a full one.
@@ -24,7 +36,7 @@ export function toastBulk(result: BulkResult, verb: string, noun: string, label:
     for (const s of result.skipped) byReason.set(s.reason, [...(byReason.get(s.reason) ?? []), label(s.id)]);
     toast.warning(`${result.skipped.length} skipped`, {
       description: [...byReason]
-        .map(([reason, names]) => `${reason}: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`)
+        .map(([reason, names]) => `${SKIPPED[reason] ?? reason}: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`)
         .join('\n'),
       duration: 8000,
     });

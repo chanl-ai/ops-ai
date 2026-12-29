@@ -93,8 +93,8 @@ Before adding anything that does one of these jobs, use the owner (`LY7`).
 ## Every rule and its check
 
 Yes: a check in this repository fails when the rule is broken. Partial: a check exists for some services, some shapes,
-or runs only on a full CI plan or nightly. No: nothing fails today; the page says what the check should be. Counts:
-95 rules, 39 yes, 29 partial, 27 no.
+only warns, or runs only on a full CI plan or nightly. No: nothing fails today; the page says what the check should be. Counts:
+95 rules, 39 yes, 31 partial, 25 no.
 
 | Id | Rule | Check |
 |---|---|---|
@@ -161,7 +161,7 @@ or runs only on a full CI plan or nightly. No: nothing fails today; the page say
 | `UI4` | Lists page on the server through the shared parameters | yes |
 | `UI5` | Every data surface has its three states | yes |
 | `UI6` | The SDKs are generated, and both languages move together | yes |
-| `UI7` | The CLI calls the client | no |
+| `UI7` | The CLI calls the client | partial |
 | `UI8` | Settings pages group on the left | no |
 | `OB1` | Logs go through the kit | partial |
 | `OB2` | One request line with the ids and the counts | partial |
@@ -176,7 +176,7 @@ or runs only on a full CI plan or nightly. No: nothing fails today; the page say
 | `SC5` | Nothing committed identifies a customer or opens a door | yes |
 | `SC6` | Tests never open a real connection | partial |
 | `TS1` | Name the failure modes, then one test each | yes |
-| `TS2` | A budget per change | no |
+| `TS2` | A budget per change | partial |
 | `TS3` | Every new test is seen failing once | yes |
 | `TS4` | Assert through the public seam | partial |
 | `TS5` | A use case per layer | yes |

@@ -81,10 +81,12 @@ class GatewayMailSource:
 
 
 def refused_for_good(e: ServiceCallError) -> bool:
-    """A refusal of the mailbox itself (403 secret_refused or egress_denied, 422 mailbox_incomplete, any other 4xx),
-    which asking again cannot change: not a timeout, a rate limit or a cursor the source no longer takes."""
+    """A refusal of the mailbox itself (403 secret_refused or egress_denied, 422 mailbox_sign_in_refused or
+    mailbox_incomplete, any other 4xx), which asking again cannot change: not a timeout, a rate limit, a mail server
+    that could not be reached or a cursor the source no longer takes."""
     status = e.status or 0
-    return 400 <= status < 500 and status not in (408, 409, 429) and e.code != "cursor_refused"
+    passing = e.code in ("mailbox_unreachable", "cursor_refused")
+    return 400 <= status < 500 and status not in (408, 409, 429) and not passing
 
 
 def is_idle(source: MailSource) -> TypeGuard[IdleSource]:

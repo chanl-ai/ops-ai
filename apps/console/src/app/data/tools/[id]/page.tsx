@@ -329,9 +329,11 @@ export default function ModulePage() {
                     <p className="text-sm text-muted-foreground">
                       Each workflow calls only the operations its approval names, until it expires. Decided by {m.ownerTeam}; never by the person who asked.
                     </p>
-                    <Button size="sm" variant="outline" disabled={m.status === 'draft'} onClick={() => setRequestOpen(true)}>
-                      <Plus className="size-4" /> Request approval
-                    </Button>
+                    {canBuild && (
+                      <Button size="sm" variant="outline" disabled={m.status === 'draft'} onClick={() => setRequestOpen(true)} data-testid="access-request">
+                        <Plus className="size-4" /> Request approval
+                      </Button>
+                    )}
                   </div>
                   {m.approvals.length ? (
                     <ApprovalsTable
@@ -344,7 +346,7 @@ export default function ModulePage() {
                       onDecide={(a, decision) => (decision === 'rejected' ? setRejecting(a) : setApproving(a))}
                     />
                   ) : (
-                    <EmptyState icon={KeyRound} title="No workflow is approved" description={m.status === 'draft' ? 'Request a security review first; then workflows can ask for operations.' : 'A workflow asks for the operations it needs, and the owner team approves them with an expiry.'} action={m.status === 'draft' ? undefined : { label: 'Request approval', onClick: () => setRequestOpen(true) }} />
+                    <EmptyState icon={KeyRound} title="No workflow is approved" description={m.status === 'draft' ? 'Request a security review first; then workflows can ask for operations.' : 'A workflow asks for the operations it needs, and the owner team approves them with an expiry.'} action={m.status === 'draft' || !canBuild ? undefined : { label: 'Request approval', onClick: () => setRequestOpen(true) }} />
                   )}
                 </div>
               )}

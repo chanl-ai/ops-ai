@@ -3,6 +3,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { BASE_URL_VAR } from './isolation.ts';
 import { KEEP_VAR, passSignalsTo } from './watch.ts';
 
 const MODEL_KEYS = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY'];
@@ -77,6 +78,12 @@ export function commandFor(root: string, path: string, runtime: 'python' | 'node
     : [process.execPath, abs];
 }
 
+/** Whether a ui script on a deployed app is running: on a stop it cleans up after itself (deployed-stop.ts). */
+let unwinding = false;
+export function unwindsOnStop(): boolean {
+  return unwinding;
+}
+
 export function runScript(argv: string[], env: NodeJS.ProcessEnv, cwd: string): Promise<{ code: number | null; output: string }> {
   return new Promise((resolve) => {
     const child = spawn(argv[0]!, argv.slice(1), { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -88,8 +95,15 @@ export function runScript(argv: string[], env: NodeJS.ProcessEnv, cwd: string): 
     child.stdout.on('data', (c: Buffer) => relay(c, process.stdout));
     child.stderr.on('data', (c: Buffer) => relay(c, process.stderr));
     child.on('error', (e) => resolve({ code: 127, output: `${output}\nFAIL could not start ${argv[0]}: ${e.message}` }));
-    // A kept run (watch.ts) ends on the signal this process gets: its script closes its page and stops its stack.
-    const forget = env[KEEP_VAR] === '1' ? passSignalsTo(child) : () => undefined;
-    child.on('close', (code) => (forget(), resolve({ code, output })));
+    // A kept run (watch.ts) ends on the signal this process gets: its script closes its page and stops its stack. A ui
+    // script on a deployed app puts back what it changed and deletes what it made; a Python one is not sent the signal a
+    // terminal already gave it, since a second one cuts its clean-up short.
+    unwinding = Boolean(env[BASE_URL_VAR]) && argv[0] === process.execPath;
+    const forget = env[KEEP_VAR] === '1' || unwinding ? passSignalsTo(child) : () => undefined;
+    child.on('close', (code) => {
+      forget();
+      unwinding = false;
+      resolve({ code, output });
+    });
   });
 }

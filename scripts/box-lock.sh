@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs inside a box (piped by scripts/sprite-lane.sh): one owner drives the box at a time. The lock file holds
 # "<owner> <epoch seconds> <kind>" by the box's clock; kind is `run` (taken for one command, given back when it ends)
-# or `hold` (make box-lock, kept until make box-unlock). Every read-decide-write happens under a mutex directory, so two
-# takers of a stale lock cannot both win.
+# or `hold` (make box-lock, kept until make box-unlock). Every read-decide-write happens under a mutex file, so of
+# several takers of a stale lock one wins.
 #   VERB=take|renew|put|release|show|runs|guard OWNER=<name> [KIND=run|hold] [LOCK_FILE=~/box/lock] [NOW=<epoch>] bash -s <box-lock.sh
 # guard: read-only, BUSY=<qa-batch-box.sh busy's line> NAME=<box>: exit 2 naming the holder and what holds the box while
 # it is busy or another owner's lock is fresh (sprite-lane.sh asks it before up, reset, branch, base, stop, sleep, walk).
@@ -79,16 +79,38 @@ case "${VERB:-}" in
 esac
 [[ "$owner" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "box-lock: name the owner, e.g. OWNER=builder-roles" >&2; exit 2; }
 mkdir -p "$(dirname "$file")" || { echo "box-lock: could not create $(dirname "$file"); the box is not locked" >&2; exit 1; }
-# The mutex: mkdir is atomic. One left by a killed taker is removed after a minute.
+# The mutex: a file the shell creates only when it is not there (noclobber, O_EXCL); the mkdir command of some systems
+# (uutils coreutils) can succeed for two callers at once. It holds its taker's mark, and only that taker removes it at
+# the end. One over a minute old counts as left behind, so a taker that is killed loses it, and so does one that is only
+# paused for over a minute, which then goes on beside the next. It is removed by one waiter at a time (<mutex>.takeover)
+# and after a second look, so that a taker that waited does not remove the one another has made since. A guard over a
+# minute old, of a waiter killed or paused at that point, is removed with no guard of its own, and then two can clear at
+# once.
 mutex="$file.mutex"
+guard="$mutex.takeover"
+mark="$$ $RANDOM$RANDOM"
+old() { [[ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; }
 got=
 for _ in $(seq 300); do
-  mkdir "$mutex" 2>/dev/null && { got=1; break; }
-  if [[ -n "$(find "$mutex" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; then rmdir "$mutex" 2>/dev/null; fi
+  made=
+  set -C
+  { made=1; (echo "$mark" >&3) && got=1; } 2>/dev/null 3>"$mutex"
+  set +C
+  [[ -z "$got" ]] || break
+  # Made here and not written, on a full disk for one: it goes again, and nobody waits for it.
+  [[ -z "$made" ]] || { rm -f "$mutex"; echo "box-lock: could not write $mutex" >&2; exit 1; }
+  if old "$mutex"; then
+    if (set -C; : >"$guard") 2>/dev/null; then
+      if old "$mutex"; then rm -f "$mutex" 2>/dev/null || rmdir "$mutex" 2>/dev/null || true; fi
+      rm -f "$guard"
+    elif old "$guard"; then
+      rm -f "$guard"
+    fi
+  fi
   sleep 0.1
 done
 [[ -n "$got" ]] || { echo "box-lock: could not get $mutex" >&2; exit 1; }
-trap 'rmdir "$mutex" 2>/dev/null' EXIT
+trap 'if [[ "$(cat "$mutex" 2>/dev/null)" == "$mark" ]]; then rm -f "$mutex"; fi' EXIT
 
 case "$VERB" in
   runs)

@@ -1,8 +1,9 @@
 """The gateway decides a call before it is made and is the one minter of approval tokens, by failure mode: a decision
 sends the write or logs it, a minted token runs a write twice, the person who asked approves their own write while the
 two-person rule is on, a step that already sent its write gets a token for another one, a service other than agents
-decides or mints, a token names an approver no review recorded, and a mint that names no asker skips the own-request
-rule. Rig: test_calls' gateway and fake bank, where the team asks a reviewer before a write."""
+decides or mints, a token names an approver no review recorded, a mint that names no asker skips the own-request
+rule, and a policy engine that is away reads as a refusal. Rig: test_calls' gateway and fake bank, where the team asks
+a reviewer before a write."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ from ops_policy.approval import Binding, mint_approval
 from ops_service_kit.errors import ServiceUnavailable
 from ops_service_kit.ids import input_hash
 from ops_tools.approvals import AgentsReviewApprovals, RecordedReview
+from ops_tools.opa import OpaClient
 
 from .conftest import RECORDED_REVIEW, REVIEW_KEY, EveryoneDecides, service_headers
 from .test_asker_token_recheck import ASKER, acting_for_asker
@@ -64,6 +66,22 @@ async def test_decide_says_a_write_waits_for_a_person_and_sends_nothing(gateway:
     assert not gateway.received, "a decision never reaches the system"
     logged = await gateway.client.get("/v1/executions", params={"tool": gateway.tool("place_hold")})
     assert logged.json()["data"]["data"] == [], "a decision writes no call row"
+
+
+async def test_a_call_nobody_could_decide_is_not_answered_as_refused(
+    gateway: Gateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def away(self: OpaClient, query: Any) -> Any:
+        raise httpx.ReadTimeout("the policy engine is away")
+
+    monkeypatch.setattr(OpaClient, "_decide", away)
+    asked = await gateway.client.post(
+        "/v1/calls/decide",
+        json=call_body(gateway, ARGS, "s1"),
+        headers=service_headers(gateway.tenant, scopes=APPROVE, team=BANK_TEAM),
+    )
+    approved = await approve(gateway, ARGS, "s1", [REVIEWER])
+    assert (asked.status_code, approved.status_code) == (503, 503), (asked.text, approved.text)
 
 
 async def test_a_minted_token_lets_the_write_through_once(gateway: Gateway) -> None:

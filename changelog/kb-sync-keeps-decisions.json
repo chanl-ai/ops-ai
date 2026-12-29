@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "A sync no longer overwrites your decision",
+  "description": "A change approved or rejected while a sync runs keeps that decision.",
+  "tag": "fix"
+}
