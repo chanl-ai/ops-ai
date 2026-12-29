@@ -204,26 +204,39 @@ def {name}(db, one):
     rows = db.read(one).{code}()
     return [row.id for row in rows if row.state and row.id != one and row.amount > 3]
 """
+NESTED = """
+def {name}(db, one):
+    def kept(rows, most):
+        rows = [row for row in rows if row.state and row.id != one]
+        return [row.id for row in rows if row.amount > most and row.at]
+    return kept(db.read(one).nested(), 3)
+"""
+# A callback written in place, of 28 to 60 nodes, and one above that.
+SHORT = "on{name}((row) => {{ if (row.open && row.id !== one) kept.push({{ id: row.id, at: row.at, by: row.by }}) }})\n"
+LONG = SHORT.replace(
+    "{{ if", "{{ if (row.late) late.push({{ id: row.id, at: row.at, by: row.by, team: row.team }}); if"
+)
+WRITTEN = {"nested": NESTED, "short": SHORT, "long": LONG}
 
 
 def row(place: str) -> str:
-    """`a:f` as the list writes it: the function f in the file a."""
+    """`a:f` as the list writes it: the function f in the file a; a name with a dot is the whole name of the file."""
     file, name = place.split(":")
-    return f"services/kb-service/src/{file}.py {name}"
+    return f"services/kb-service/src/{file if '.' in file else f'{file}.py'} {name}"
 
 
 def write(tree: Path, places: str) -> None:
     """The files of `a:f=x b:g=x`: the function f with the code x in a, the function g with the same code in b. `a:=` is
     a file with no function in it, and a file that is not named is deleted."""
     folder = tree / "services/kb-service/src"
-    for old in folder.glob("*.py"):
+    for old in folder.glob("*.*"):
         old.unlink()
     put(tree, "services/kb-service/src/other.py", "")
     for place in places.split():
         where, code = place.split("=")
         file, name = where.split(":")
-        with (folder / f"{file}.py").open("a") as out:
-            out.write(CODE.format(name=name, code=code) if name else "")
+        with (folder / (file if "." in file else f"{file}.py")).open("a") as out:
+            out.write(WRITTEN.get(code, CODE).format(name=name, code=code) if name else "")
 
 
 def listing(blocks: str) -> str:
@@ -298,6 +311,10 @@ CHANGES = {
         "1 a:f b:g / 2 a:f c:h", "a:f=y c:h=y b:=", 0,
         "gone a:f, gone b:g", "2 a:f c:h",
     ),
+    "a function inside a listed one": ("1 a:f b:g", "a:f=nested b:g=nested", 0, "", "1 a:f b:g"),
+    "short and long callbacks in place": (
+        "", "a.ts:A=short b.ts:B=short c.ts:C=long d.ts:D=long", 1, "new c.ts:(unnamed), new d.ts:(unnamed)", "",
+    ),
 }  # fmt: skip
 
 
@@ -315,7 +332,7 @@ def test_a_listed_block_changes(tree: Path, capsys: pytest.CaptureFixture[str], 
     heard += [f"new {path} {name}" for path, name in re.findall(r"^  (\S+):\d+ `(\S+)`$", out, re.MULTILINE)]
     wanted = [" ".join([kind, *map(row, places)]) for kind, *places in (w.split() for w in said.split(", ") if w)]
     assert (got, sorted(heard)) == (code, sorted(wanted)), out
-    assert ("--update" in out) == any(kind in said for kind in ("gone", "moved", "named")), out
+    assert ("--update" in out) == any(kind in said.split() for kind in ("gone", "moved", "named")), out
     # Lowered once, the list says no more than what is new, and a second time changes nothing.
     assert run(tree, capsys, "--update")[0] == ("new" in said), out
     assert (tree / c.LIST).read_text() == listing(left)
@@ -323,66 +340,120 @@ def test_a_listed_block_changes(tree: Path, capsys: pytest.CaptureFixture[str], 
     assert got == ("new" in said) and (tree / c.LIST).read_text() == listing(left), out
 
 
-def test_a_commit_that_adds_a_row_needs_a_review_and_a_moved_file_does_not(
-    tree: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:  # fmt: skip
+@pytest.fixture
+def repo(tree: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The checkout as a repository, judged as a pull request that has no review."""
     for name in [n for n in os.environ if n.startswith("GIT_")]:  # a hook's own repository
         monkeypatch.delenv(name)
     monkeypatch.delenv("OPS_STANDARDS_BASE", raising=False)
     monkeypatch.setenv("OPS_STANDARDS_REVIEW", "required")
+    git(tree, "init", "-q", "-b", "develop")
+    return tree
 
-    def commit(*places: str, name: str = "read", reason: str = "") -> str:
-        (tree / c.LIST).write_text(f"{c.HEADER}\n{reason}" + "".join(f"{p} {name}\n" for p in places))
-        for args in (
-            ("add", "scripts", "apps"),
-            ("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "list"),
-        ):
-            subprocess.run(["git", *args], cwd=tree, check=True)
-        done = subprocess.run(["git", "rev-parse", "HEAD"], cwd=tree, check=True, capture_output=True, text=True)
-        return done.stdout.strip()
 
-    subprocess.run(["git", "init", "-q"], cwd=tree, check=True)
-    put(tree, "apps/a.ts", "one\ntwo\nthree\n")
-    began = commit("apps/a.ts", "apps/b.ts")
-    (tree / "apps/a.ts").rename(tree / "apps/moved.ts")
-    commit("apps/moved.ts", "apps/b.ts")
-    assert c.main(["--commits"], tree, began) == 0, capsys.readouterr().out
+def git(repo: Path, *args: str) -> str:
+    named = ("-c", "user.name=t", "-c", "user.email=t@t")
+    return subprocess.run(["git", *named, *args], cwd=repo, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(repo: Path, *places: str, name: str = "read", reason: str = "") -> str:
+    """Commits the files as they are, with a list of these places."""
+    (repo / c.LIST).write_text(f"{c.HEADER}\n{reason}" + "".join(f"{p} {name}\n" for p in places))
+    git(repo, "add", "scripts", "apps")
+    git(repo, "commit", "-qm", "list")
+    return git(repo, "rev-parse", "HEAD")
+
+
+def test_a_commit_that_adds_a_row_needs_a_review_and_a_moved_file_does_not(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    put(repo, "apps/a.ts", "one\ntwo\nthree\n")
+    began = commit(repo, "apps/a.ts", "apps/b.ts")
+    (repo / "apps/a.ts").rename(repo / "apps/moved.ts")
+    commit(repo, "apps/moved.ts", "apps/b.ts")
+    assert c.main(["--commits"], repo, began) == 0, capsys.readouterr().out
     # A file that moves again, and one that comes back.
-    (tree / "apps/moved.ts").rename(tree / "apps/übrig.ts")
-    commit("apps/übrig.ts", "apps/b.ts")
-    assert c.main(["--commits"], tree, began) == 0, capsys.readouterr().out
-    (tree / "apps/übrig.ts").rename(tree / "apps/a.ts")
-    commit("apps/a.ts", "apps/b.ts")
-    assert c.main(["--commits"], tree, began) == 0, capsys.readouterr().out
+    (repo / "apps/moved.ts").rename(repo / "apps/übrig.ts")
+    commit(repo, "apps/übrig.ts", "apps/b.ts")
+    assert c.main(["--commits"], repo, began) == 0, capsys.readouterr().out
+    (repo / "apps/übrig.ts").rename(repo / "apps/a.ts")
+    commit(repo, "apps/a.ts", "apps/b.ts")
+    assert c.main(["--commits"], repo, began) == 0, capsys.readouterr().out
     # A row is added with no reason: a review does not help, and the list's own header or an empty line is no reason.
     capsys.readouterr()
     for reason in ("", "#\n", c.HEADER.splitlines()[-1] + "\n"):
-        commit("apps/a.ts", "apps/b.ts", "apps/other.ts", reason=reason)
+        commit(repo, "apps/a.ts", "apps/b.ts", "apps/other.ts", reason=reason)
         for review in ("approved", "deferred", "required"):
             monkeypatch.setenv("OPS_STANDARDS_REVIEW", review)
-            assert c.main(["--commits"], tree, began) == 1
+            assert c.main(["--commits"], repo, began) == 1
             said = capsys.readouterr().out
             assert "apps/other.ts read has no reason" in said and "a.ts read has no" not in said, said
     # The reason comes in a later commit, and the review decides again.
-    commit("apps/a.ts", "apps/b.ts", "apps/other.ts", reason="# Why it stays.\n")
+    commit(repo, "apps/a.ts", "apps/b.ts", "apps/other.ts", reason="# Why it stays.\n")
     monkeypatch.setenv("OPS_STANDARDS_REVIEW", "approved")
-    assert c.main(["--commits"], tree, began) == 0, capsys.readouterr().out
+    assert c.main(["--commits"], repo, began) == 0, capsys.readouterr().out
     monkeypatch.setenv("OPS_STANDARDS_REVIEW", "required")
     capsys.readouterr()
     # The same function name in a file that did not move is another copy, though an old row left with it.
-    commit("apps/a.ts", "apps/other.ts", reason="# Why it stays.\n")
-    assert c.main(["--commits"], tree, began) == 1
+    commit(repo, "apps/a.ts", "apps/other.ts", reason="# Why it stays.\n")
+    assert c.main(["--commits"], repo, began) == 1
     said = capsys.readouterr().out
     assert "apps/other.ts read" in said and "moved" not in said, said
     # Another copy in a listed file is a new row as well, though the file has as many as before.
-    commit("apps/a.ts", "apps/b.ts", name="write", reason="# Why it stays.\n")
-    assert c.main(["--commits"], tree, began) == 1
+    commit(repo, "apps/a.ts", "apps/b.ts", name="write", reason="# Why it stays.\n")
+    assert c.main(["--commits"], repo, began) == 1
     assert "apps/a.ts write" in capsys.readouterr().out
     shallow = tmp_path_factory.mktemp("shallow") / "clone"
-    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{tree}", str(shallow)], check=True)
+    subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{repo}", str(shallow)], check=True)
     assert c.main(["--commits"], shallow, began) == 1
     assert "shallow" in capsys.readouterr().out
+
+
+def test_a_list_updated_after_the_move_has_landed_needs_no_review(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:  # fmt: skip
+    def land(*places: str) -> str:
+        """One pull request, merged: the files as they are, with a list of these places."""
+        git(repo, "checkout", "-qb", "change")
+        commit(repo, *places)
+        git(repo, "checkout", "-q", "develop")
+        git(repo, "merge", "-q", "--no-ff", "-m", "merge", "change")
+        git(repo, "branch", "-qd", "change")
+        return git(repo, "rev-parse", "HEAD")
+
+    put(repo, "apps/a.ts", "one\ntwo\nthree\n")
+    began = commit(repo, "apps/a.ts", "apps/b.ts")
+    # The file moves in two pull requests that leave the list as it is; a third one follows it.
+    for old, new in (("a", "m"), ("m", "n")):
+        (repo / f"apps/{old}.ts").rename(repo / f"apps/{new}.ts")
+        base = land("apps/a.ts", "apps/b.ts")
+    monkeypatch.setenv("OPS_STANDARDS_BASE", base)
+    updated = land("apps/n.ts", "apps/b.ts")
+    assert c.main(["--commits"], repo, began) == 0, capsys.readouterr().out
+    # A clone that does not reach back to the moves says so.
+    shallow = tmp_path_factory.mktemp("shallow") / "clone"
+    git(repo, "clone", "-q", "--depth", "2", f"file://{repo}", str(shallow))
+    capsys.readouterr()
+    assert c.main(["--commits"], shallow, began) == 1
+    said = capsys.readouterr().out
+    assert "NOT CHECKED" in said and began[:9] in said and "--unshallow" in said, said
+    # A new file at a path the moved one has left is no move, whether the file is gone for good or came back.
+    monkeypatch.setenv("OPS_STANDARDS_BASE", updated)
+    for left in ("a", "m"):
+        put(repo, f"apps/{left}.ts", f"another {left}\n")
+        commit(repo, f"apps/{left}.ts", "apps/b.ts")
+        assert c.main(["--commits"], repo, began) == 1
+        assert f"apps/{left}.ts read has no reason" in capsys.readouterr().out
+        git(repo, "reset", "-q", "--hard", updated)
+    (repo / "apps/n.ts").rename(repo / "apps/a.ts")
+    monkeypatch.setenv("OPS_STANDARDS_BASE", land("apps/a.ts", "apps/b.ts"))
+    assert c.main(["--commits"], repo, began) == 0, capsys.readouterr().out
+    put(repo, "apps/m.ts", "another\n")
+    commit(repo, "apps/m.ts", "apps/b.ts")
+    assert c.main(["--commits"], repo, began) == 1
+    assert "apps/m.ts read has no reason" in capsys.readouterr().out
 
 
 def test_a_run_that_compared_nothing_fails_and_says_why(
