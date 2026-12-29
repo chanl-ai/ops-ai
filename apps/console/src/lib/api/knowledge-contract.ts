@@ -62,7 +62,7 @@ export interface KnowledgeApi {
     /** A titled text written in the console, indexed in the base's pages source; the same title saves its next version. */
     addPage(id: string, input: { title: string; text: string }): Promise<DocumentRow>;
     /** Files already in Files (each the team's and scanned clean), added to the base's documents source and synced. */
-    addDocuments(id: string, fileIds: string[]): Promise<{ sourceId: string; files: { fileId: string; name: string }[]; run: SyncRun }>;
+    addDocuments(id: string, fileIds: string[], names?: Record<string, string>): Promise<{ sourceId: string; files: { fileId: string; name: string; replaced?: boolean; beside?: string | null }[]; run: SyncRun }>;
     bulkRefresh(ids: string[]): Promise<BulkResult>;
     bulkRemove(ids: string[]): Promise<BulkResult>;
   };
@@ -75,7 +75,7 @@ export interface KnowledgeApi {
     remove(id: string): Promise<void>;
     sync(id: string, opts?: SyncOptions): Promise<SyncRun>;
     /** Adds files already in Files (the team's, scanned clean) to a file source by id; the next sync indexes them. */
-    addFiles(id: string, fileIds: string[]): Promise<{ fileId: string; name: string }[]>;
+    addFiles(id: string, fileIds: string[], names?: Record<string, string>): Promise<{ fileId: string; name: string; replaced?: boolean }[]>;
     /** Writes one item into a typed text or push source by its name, indexed at once; the same content is unchanged. */
     putItem(id: string, input: WrittenItemInput): Promise<WrittenItem>;
     /** Stops a running sync or rebuild between two items. */
