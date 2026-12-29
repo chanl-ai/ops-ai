@@ -179,8 +179,12 @@ case "$cmd" in
     ;;
   up)
     tag=${1:?tag}; shift
-    [ ! -e "$LOCK" ] || { echo "busy: qa batch $(cat "$LOCK") holds the box" >&2; exit 3; }
-    echo "$tag" >"$LOCK"
+    # The shell makes the lock only when there is none (noclobber, O_EXCL), so of several batches one gets the box.
+    if ! (set -C; echo "$tag" >"$LOCK") 2>/dev/null; then
+      [ -e "$LOCK" ] || { echo "qa-batch: could not write $LOCK; the box is not locked" >&2; exit 1; }
+      echo "busy: qa batch $(cat "$LOCK") holds the box" >&2
+      exit 3
+    fi
     git fetch -q origin develop
     base=$(git rev-parse origin/develop)
     echo "base $base"

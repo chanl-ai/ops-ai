@@ -644,3 +644,27 @@ def test_busy_counts_an_interpreter_running_a_use_case_script_and_not_a_viewer_o
             if proc:
                 proc.kill()
                 proc.wait()
+
+
+def test_of_many_batches_started_at_once_one_gets_the_box(tmp_path: Path) -> None:
+    """Two that looked together both saw no lock, and the later one wrote its name over the other's."""
+    # The stand-in git writes down who got as far as the fetch and ends the batch there; its lock stays.
+    (tmp_path / "git").write_text('#!/bin/sh\necho past >>"$PAST"\nexit 1\n')
+    (tmp_path / "git").chmod(0o755)
+    lock, past, start = tmp_path / "lock", tmp_path / "past", tmp_path / "start"
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "PAST": str(past)}
+    env |= {"QA_REPO": str(tmp_path), "QA_LOCK": str(lock)}
+    many = 'until [ -e "$0" ]; do :; done; . "$1" up "$2"'
+    for _ in range(20):
+        for left in (lock, past, start):
+            left.unlink(missing_ok=True)
+        batches = [
+            subprocess.Popen(["bash", "-c", many, str(start), str(BOX), f"t{n}"], env=env, stderr=subprocess.PIPE)
+            for n in range(6)
+        ]
+        time.sleep(0.05)
+        start.touch()
+        said = [b.communicate(timeout=30)[1].decode() for b in batches]
+        assert past.read_text() == "past\n", said
+        assert sorted(b.returncode for b in batches) == [1, 3, 3, 3, 3, 3], said
+        assert sum("holds the box" in s for s in said) == 5, said

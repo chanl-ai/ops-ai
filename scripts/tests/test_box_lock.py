@@ -4,7 +4,9 @@ checkout under each other and each reported the other's results."""
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -125,3 +127,35 @@ def test_a_box_without_its_folder_is_locked_quietly_and_a_lock_that_cannot_be_wr
     out = lock(box, "take", "builder-a")
     assert out.returncode == 1 and "could not write" in out.stderr, (out.stdout, out.stderr)
     assert "box locked" not in out.stdout
+
+
+def test_many_takers_never_pass_a_mutex_left_by_a_killed_one_together(tmp_path: Path) -> None:
+    """A taker that had seen the old mutex removed the one another had just made, and both were told the box was
+    theirs; and a taker removed at its end whatever mutex was there."""
+    mutex = tmp_path / "lock.mutex"
+    # Each look at the mutex's age is followed by a wait, so that others act between the look and the removal.
+    (tmp_path / "find").write_text(f'#!/bin/sh\n{shutil.which("find")} "$@"\nsleep "0.$(($$ % 4))"\n')
+    (tmp_path / "find").chmod(0o755)
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "VERB": "take"}
+    env |= {"LOCK_FILE": str(tmp_path / "lock"), "NOW": str(NOW), "BOX_LOCK_PAUSE": "0.2"}
+
+    def take(owner: str) -> subprocess.Popen[bytes]:
+        return subprocess.Popen(["bash", "-c", SCRIPT.read_text()], env={**env, "OWNER": owner}, stderr=subprocess.PIPE)
+
+    for _ in range(6):
+        (tmp_path / "lock").write_text(f"old {NOW - 3600} run\n")
+        mutex.touch()
+        os.utime(mutex, (time.time() - 180,) * 2)
+        takers = [take(f"qa-{n}") for n in range(6)]
+        said = [t.communicate(timeout=30)[1].decode() for t in takers]
+        assert sorted(t.returncode for t in takers) == [0, 1, 1, 1, 1, 1], said
+        assert sorted(p.name for p in tmp_path.iterdir()) == ["find", "lock"]
+
+    env["BOX_LOCK_PAUSE"] = "1"
+    (tmp_path / "lock").write_text(f"old {NOW - 3600} run\n")
+    slow = take("qa-slow")
+    while not mutex.exists():
+        time.sleep(0.01)
+    mutex.write_text("another taker's\n")
+    slow.communicate(timeout=30)
+    assert mutex.read_text() == "another taker's\n"

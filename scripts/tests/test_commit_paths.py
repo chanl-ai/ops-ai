@@ -4,6 +4,7 @@ lands with someone else's staged work. Each case runs the tree's script in a thr
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import time
@@ -139,3 +140,30 @@ def test_a_lock_left_by_a_dead_process_is_taken_over(tmp_path: Path) -> None:
     assert done.returncode == 0 and "took over" in done.stderr, done.stderr
     assert time.monotonic() - start < 20
     assert not lock.exists()
+
+
+def test_many_waiters_on_a_dead_owners_lock_never_hold_it_together(tmp_path: Path) -> None:
+    """A waiter that had read the dead owner's pid removed the lock another one had taken over meanwhile."""
+    repo = lock_repo(tmp_path)
+    # Each look at the pid is followed by a wait, so that others act between the look and what follows from it.
+    (tmp_path / "cat").write_text('#!/bin/sh\n/bin/cat "$@"; code=$?\nsleep "0.0$(($$ % 5))"\nexit $code\n')
+    (tmp_path / "cat").chmod(0o755)
+    waiter = """
+    . scripts/commit-lock.sh
+    commit_lock_acquire waiter 2>/dev/null || exit 1
+    (set -C; : >held) 2>/dev/null || { echo "two hold the lock"; exit 1; }
+    sleep 0.02; rm held; commit_lock_release
+    """
+    env = {**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "COMMIT_LOCK_POLL": "0"}
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    lock = repo / ".git" / "commit.lock"
+    for _ in range(12):
+        lock.mkdir()
+        (lock / "pid").write_text(str(dead.pid), encoding="utf-8")
+        waiters = [
+            subprocess.Popen(["bash", "-c", waiter], cwd=repo, env=env, stdout=subprocess.PIPE) for _ in range(6)
+        ]
+        said = [w.communicate(timeout=30)[0].decode() for w in waiters]
+        assert [w.returncode for w in waiters] == [0] * 6, said
+        assert not list((repo / ".git").glob("commit.lock*"))
