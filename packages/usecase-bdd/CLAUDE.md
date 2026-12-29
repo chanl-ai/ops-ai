@@ -31,5 +31,5 @@ repo-wide rules: [../../CLAUDE.md](../../CLAUDE.md#folder-guides).
 ## Engineering standards
 
 The rules this code is held to: [tests](../../docs/architecture/standards/testing.md) (`TS1` to `TS8`),
-[layers and ownership](../../docs/architecture/standards/layers.md) (`LY1` to `LY9`). The index of every rule is
+[layers and ownership](../../docs/architecture/standards/layers.md) (`LY1` to `LY10`). The index of every rule is
 [engineering standards](../../docs/architecture/engineering-standards.md); a review cites the rule id.

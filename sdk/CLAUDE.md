@@ -72,8 +72,8 @@ Changes here are `feat(sdk)` or `fix(sdk)` commits; they need no What's new entr
 | Rule | What the code does |
 |---|---|
 | One function per area | A `main(argv)` in `python/src/ops_ai/_cli/` and one row in `AREAS` (`python/src/ops_ai/cli.py`) with its line of help. Small areas share a module; `plugin` is forwarded to the plugin kit |
-| Built from the shared parts | `parser`, `client`, `emit`, `table`, `payload` and `refuse` from `_cli/common.py`. A verb calls the client's methods or `ops.raw`; a list walks every page, through the client's `list` or `every_page`; `chat threads`, `chat agents` and `tools calls` print one page |
-| Shared options come with `parser` | An area names none of them itself. `python/tests/test_cli_shared_options.py` fails for an area missing from its table; `login`, `logout`, `plugin` and `test-data` are left out there |
+| Built from the shared parts | `parser`, `client`, `emit`, `table`, `payload` and `refuse` from `_cli/common.py`. A verb calls the client's methods or `ops.raw`; a list walks every page, through the client's `list` or `every_page`; `chat threads`, `chat agents`, `tools calls` and `files watch events` print one page |
+| Shared options come with `parser` | An area declares none of them itself. `python/tests/test_cli_shared_options.py` fails for an area missing from its table; `login`, `logout`, `plugin` and `test-data` are left out there |
 | `emit` or `table` prints | They give text for a person and the whole answer for `--json`. A refusal goes to standard error through `refuse` |
 | Exit statuses are one table | `EXIT_CODES` in `python/src/ops_ai/errors.py`, 2 to 6 by kind; 2 is also a usage or set-up problem. 1 is the command's own: a value it rejects, a spec that fails `agents validate`, a chat turn that ends in an error |
 | What waits for a flag | A live run (`--live`); a real tool call (`tools run --real`, a mock without it); sending an invite (`--send`); `models test`, `risk projects delete`, `test-data clean` and replacing an edited copy with `resources update` (`--confirm`). `secrets delete` and `kb delete` act at once |

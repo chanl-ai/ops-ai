@@ -238,9 +238,9 @@ Where a new one is named first. Then search the repository for the name of an ex
 | New | Named in |
 |---|---|
 | Both | Members, sources and dependencies in the root `pyproject.toml`; `root_packages` and the contracts in `.importlinter`, which list modules by name; the [service map](../service-map.md); its own `CLAUDE.md` and the table in `packages/CLAUDE.md` or `services/CLAUDE.md` |
-| Package | The pool in `make/python.mk`. `ops_extract` and `ops_plugin_sdk` have tests and are in none |
+| Package | The pool in `make/python.mk`. `ops_documents_client`, `ops_extract`, `ops_files_client` and `ops_plugin_sdk` have tests and are in none |
 | Service | `make/services.mk`, `make/env.mk` (port), `scripts/stack.sh`, a pool in `make/python.mk`, `TYPED_SERVICES` in `make/checks.mk`; `SERVICES` in `sdk/generate.py` for a public API; `scripts/mssql-store-tests.json` for a store; and the files the [deploy guide](../../../deploy/CLAUDE.md) names |
 
 Check: review, for the reason. `scripts/tests/test_ci_plan.py` fails a service with no pool or no typecheck entry, and
-one with a store and no store test list. Needed: a check that every member is in `root_packages`; `ops_mono`, `ops_pii`,
+one with a store and no store test list. Needed: a check that every package and service is in `root_packages`; `ops_mono`, `ops_pii`,
 `ops_plugin_sdk` and `ops_runner` are not in it.
