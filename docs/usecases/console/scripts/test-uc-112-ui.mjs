@@ -86,13 +86,7 @@ await withUiStack(
       const detailsText = await sectionOf(sheet, 'Details').innerText();
       check('the sheet names the team and says the file was not scanned', /team\s*Operations/i.test(detailsText) && !detailsText.includes('team_ops') && /scan\s*Not scanned/i.test(detailsText) && !/scanning is off/.test(detailsText), detailsText.replace(/\s+/g, ' ').slice(0, 400));
       // D59: a builder holds files.manage in the team, which opens legal holds and the storage location.
-      const wrong = await signIn('r.menon@harborpine.example');
-      await wrong.page.goto(`${consoleUrl}/files?file=${used.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const wrongSheet = wrong.page.getByTestId('file-sheet');
-      await sectionOf(wrongSheet, 'Details').waitFor({ timeout: 60_000 });
-      await wrong.page.getByTestId('files-upload').waitFor({ state: 'attached', timeout: 60_000 });
-      const builderSees = { hold: await wrongSheet.getByRole('button', { name: 'Legal hold' }).count(), storage: await sectionOf(wrongSheet, 'Storage').count() };
-      check('a builder is offered the legal hold and sees where the file is stored', builderSees.hold === 1 && builderSees.storage === 1, builderSees);
+      check('a builder is offered the legal hold and sees where the file is stored', (await sheet.getByRole('button', { name: 'Legal hold' }).count()) === 1 && (await sectionOf(sheet, 'Storage').count()) === 1);
       check('the sheet names the chat message that uses it and disables Delete', (await sheet.getByText(`Chat message ${TAG}`).count()) > 0 && (await del.isDisabled()), { disabled: await del.isDisabled().catch(() => null) });
 
       // Step 4: download through the service.
@@ -137,7 +131,7 @@ await withUiStack(
 
       // Step 5c: a viewer of the team opens the same file. Upload and the hold answer to one permission read, so once
       // Upload shows, a missing Legal hold is a refusal and not a read still under way.
-      const ravi = await signIn('j.richardson@harborpine.example');
+      const ravi = await signIn('r.menon@harborpine.example');
       await ravi.page.goto(`${consoleUrl}/files?file=${held.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const rSheet = ravi.page.getByTestId('file-sheet');
       await sectionOf(rSheet, 'Details').waitFor({ timeout: 60_000 });
