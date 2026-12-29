@@ -67,9 +67,13 @@ MIN_SHARED_TERMS = 2
 TERM_CAP = 6
 
 
-# Whether the item aliased `{i}` can answer. `duplicate_of` is not read: the document it names may be gone, or out
-# of the base that is searched.
-ANSWERS = "{i}.status = 'indexed'"
+# Whether the item aliased `{i}` can answer from its live pieces. Its status describes its newest file, so one being
+# read or failed still answers from the version before, unless that version was a skipped copy (`service.SKIPPED_COPY`,
+# the empty marker). A document that `duplicate_of` names is not read: it may be gone, or out of the searched base.
+ANSWERS = "({i}.status = 'indexed' OR ({i}.status IN ('reading', 'failed') AND {i}.duplicate_of IS DISTINCT FROM ''))"
+# The file a passage of item `i` was read from: the item's own once it is indexed, else that of its current version
+# `cv`, because the item then names the newer file. NULL when the version kept no file.
+ANSWERING_FILE = "CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END"
 
 
 def last_copy_sql(kb_ids: list[str], how: Narrowing | None) -> str:
@@ -156,7 +160,8 @@ def _condition(field: str, op: str, value: str, bind: Callable[[str], str], list
     return f"{field} = {bind(value)}"
 
 
-# Every index unit of a live piece of an indexed item in a source the knowledge base reads, scored against the
+# Every index unit of a live piece in a source the knowledge base reads (an item's status describes its newest file,
+# so one being read or failed still answers from its live pieces; a skipped one does not), scored against the
 # question's lexemes. A piece is returned by its best unit (its own text, a child, a question).
 _SEARCH = """
     WITH q AS (
@@ -164,7 +169,8 @@ _SEARCH = """
     ),
     hits AS (
         SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
-               u.kind AS unit_kind, u.text AS unit_text, i.file_id, i.url, i.verified,
+               u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
+               {answering_file} AS file_id,
                i.content_digest, COALESCE(i.processed_at, i.created_at) AS settled_at,
                (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
                    AS shared,
@@ -174,6 +180,7 @@ _SEARCH = """
         FROM q, kb_units u
         JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
         JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND {answers}
+        LEFT JOIN kb_item_versions cv ON cv.tenant_id = i.tenant_id AND cv.item_id = i.id AND cv.status = 'current'
         JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
         JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
         WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}
@@ -273,7 +280,7 @@ class KeywordLane(Store):
             return []
         scope, scoped = scope_sql(kb_ids, how)
         sql = _SEARCH.replace("{answers}", ANSWERS.format(i="i")).replace("{scope}", scope)
-        sql = sql.replace("{last_copy}", last_copy_sql(kb_ids, how))
+        sql = sql.replace("{answering_file}", ANSWERING_FILE).replace("{last_copy}", last_copy_sql(kb_ids, how))
         search = sa.text(sql).bindparams(sa.bindparam("kb_ids", expanding=True))
         params = {
             **scoped,
