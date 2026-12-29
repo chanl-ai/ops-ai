@@ -431,8 +431,8 @@ const DATA = {
   },
 };
 
-// 24-28. Record-page header order, button labels, control sizes and save wording (docs/console/standards.md).
-// Counts for labels and sizes that predate the rules sit in rules-baseline.json; a file may lower its count, never raise it.
+// 24-28 and 30. Record-page header order, button labels, control sizes, save wording and fields (docs/console/standards.md).
+// Counts for labels, sizes, sections and fields that predate the rules sit in rules-baseline.json; a file may lower its count, never raise it.
 /** Every `<Tag ...>` opening of the named components, with its attribute text and the text up to its closing tag. */
 function openings(text, tags) {
   const out = [];
@@ -538,6 +538,15 @@ function sectionHits(text) {
     })
     .map((o) => ({ index: o.index }));
 }
+const TYPED_TAGS = ['Input', 'Textarea', 'SidebarInput', 'CommandInput', 'InputGroupInput', 'InputGroupTextarea'];
+// These draw a control of their own, or hold a value nobody types, so a placeholder would never show.
+const NOT_TYPED = /\btype="(?:checkbox|radio|file|hidden|date|time|datetime-local|month|week|color|range)"|\breadOnly(?![\w=])/;
+/** Rule 30: a field without a data-testid, or a typed field without a placeholder. One hit per field. */
+function fieldHits(text) {
+  return openings(text, [...TYPED_TAGS, 'SelectTrigger'])
+    .filter((o) => !/\bdata-testid=/.test(o.attrs) || (o.tag !== 'SelectTrigger' && !NOT_TYPED.test(o.attrs) && !/\bplaceholder=/.test(o.attrs)))
+    .map((o) => ({ index: o.index }));
+}
 /** Rule 28: one save wording, from SaveState. */
 function saveWordHits(text) {
   return [...text.matchAll(/Saving soon|Draft v[^`'"\n]*saved/g)].map((m) => ({ index: m.index }));
@@ -570,6 +579,17 @@ if (process.argv.includes('--self-test')) {
     ['size: h-7 on a button', sizeHits('<Button size="sm" className="h-7">Go</Button>'), 1],
     ['size: link with p-0', sizeHits('<Button variant="link" className="p-0">Go</Button>'), 1],
     ['size: the size prop alone', sizeHits('<Button size="sm" className="w-full">Go</Button>'), 0],
+    ['field: no placeholder', fieldHits('<Input data-testid="loan-amount" value={v} />'), 1],
+    ['field: no fixed name', fieldHits('<Textarea placeholder="e.g. Second shop" />'), 1],
+    ['field: both', fieldHits('<Input data-testid="loan-amount" placeholder="e.g. $250,000" onChange={(e) => set(e.target.value)} />'), 0],
+    ['field: a date draws its own control', fieldHits('<Input type="date" data-testid="loan-date" />'), 0],
+    ['field: a select with no fixed name', fieldHits('<SelectTrigger className="w-40"><SelectValue /></SelectTrigger>'), 1],
+    ['field: names after an arrow function', fieldHits('<Input onChange={(e) => set(e.target.value)} data-testid="loan-amount" placeholder="e.g. $250,000" />'), 0],
+    ['field: a file picker has no placeholder', fieldHits('<Input type="file" data-testid="loan-file" />'), 0],
+    ['field: read-only is not typed in', fieldHits('<Input readOnly value={url} data-testid="share-link" />'), 0],
+    ['field: read-only at times is typed in', fieldHits('<Input readOnly={locked} data-testid="share-name" />'), 1],
+    ['field: every typed tag', fieldHits('<SidebarInput /><CommandInput /><InputGroupInput /><InputGroupTextarea />'), 4],
+    ['field: a select needs only the name', fieldHits('<SelectTrigger data-testid="loan-years"><SelectValue /></SelectTrigger>'), 0],
     ['header: raw actions on a record page', headerHits('src/app/build/agents/[id]/page.tsx', '<PageLayout title="a" actions={<Button>Go</Button>}>'), 1],
     ['header: RecordActions', headerHits('src/app/build/agents/[id]/page.tsx', '<PageLayout title="a" actions={<RecordActions />}>'), 0],
     ['save: Saving soon', saveWordHits('<span>Saving soon…</span>'), 1],
@@ -644,22 +664,22 @@ if (reuseWrite) {
   writeFileSync(reusePath, JSON.stringify(kept, null, 2) + '\n');
 }
 
-// Rules 24-28 over the files.
+// Rules 24-28 and 30 over the files.
 const rulesPath = join(root, 'scripts/rules-baseline.json');
 const rulesBaseline = readJson(rulesPath);
-const rulesNow = { labels: {}, sizes: {}, sections: {} };
+const rulesNow = { labels: {}, sizes: {}, sections: {}, fields: {} };
 const unread = [];
 for (const f of files) {
   if (!/^src\/(app|components)\/.*\.tsx$/.test(f.rel) || /^src\/components\/(ui|shared)\//.test(f.rel) || /\.test\./.test(f.rel)) continue;
   for (const h of headerHits(f.rel, f.text)) report(f, h.index, 'rule 24: a record page gives its header actions through RecordActions (save state, Save, Test, primary, menu)');
   for (const l of unreadLabels(f.text)) unread.push(`${f.rel}:${lineOf(f.text, l.index)}`);
   for (const h of saveWordHits(f.text)) report(f, h.index, 'rule 28: save wording comes from SaveState (Saved, Unsaved, Saving…, Not saved)');
-  for (const [key, hitsOf] of [['labels', labelHits], ['sizes', sizeHits], ['sections', sectionHits]]) {
+  for (const [key, hitsOf] of [['labels', labelHits], ['sizes', sizeHits], ['sections', sectionHits], ['fields', fieldHits]]) {
     const hits = hitsOf(f.text);
     if (hits.length) rulesNow[key][f.rel] = hits.length;
     const allowed = rulesBaseline[key]?.[f.rel] ?? 0;
     if (hits.length > allowed && !process.argv.includes('--write-baseline'))
-      report(f, hits[allowed].index, key === 'labels' ? 'rule 25: a button label is one or two words, verb first (put detail in a tooltip)' : key === 'sections' ? 'rule 27: a bordered card with a heading is Section (components/shared/surface), not a hand-built <section>' : 'rule 26: size comes from the size prop, not h-*, size-*, px-*, py-*, text-xs or a link button with p-0');
+      report(f, hits[allowed].index, key === 'fields' ? 'rule 30: a field has a data-testid, and a typed one a placeholder that shows an example' : key === 'labels' ? 'rule 25: a button label is one or two words, verb first (put detail in a tooltip)' : key === 'sections' ? 'rule 27: a bordered card with a heading is Section (components/shared/surface), not a hand-built <section>' : 'rule 26: size comes from the size prop, not h-*, size-*, px-*, py-*, text-xs or a link button with p-0');
   }
 }
 if (process.argv.includes('--write-baseline')) {
