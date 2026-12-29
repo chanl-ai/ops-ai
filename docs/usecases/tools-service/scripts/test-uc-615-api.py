@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from apps_walk import account_path, apps_stack
+from several_accounts import code_of
 from usecase_harness import check, data, finish
 
 APP = "plugin:test.person"
@@ -54,9 +55,7 @@ with apps_stack({"OPS_CONSOLE_URL": "https://console.acme.test"}, ops_ai_apps={"
     started = w.kept(w.gw.post(test, json={}, headers=admin))
     url = str((data(started) or {}).get("authorizeUrl") or "") if started.status_code == 200 else ""
     client = parse_qs(urlsplit(url).query).get("client_id", [""])[0]
-    back = w.m["sign_in"](url, "harbor.ops") if url else {}
-    answer = {"state": back.get("state"), "code": back.get("code")}
-    done = w.kept(w.gw.post("/v1/sign-ins/complete", json=answer, headers=admin))
+    done = w.finish_sign_in("admin", started, "harbor.ops")
     health = (data(done) or {}).get("health") or {}
     check(
         "3 Test with my account signs in through client multi-app and answers ok as harbor.ops",
@@ -64,15 +63,27 @@ with apps_stack({"OPS_CONSOLE_URL": "https://console.acme.test"}, ops_ai_apps={"
         {"start": started.text[:200], "done": done.text[:200]},
     )
 
-    # 4. Only an admin sets an app credential.
-    refused = w.kept(
+    # 4. Only an admin makes an app credential or picks one for the account; a refused one is not made.
+    before = w.kept(w.gw.get("/v1/app-credentials", headers=admin))
+    body = {"app": APP, "clientId": "multi-app", "clientSecret": secret}
+    not_made = w.kept(w.gw.post("/v1/app-credentials", json=body, headers=builder))
+    after = w.kept(w.gw.get("/v1/app-credentials", headers=admin))
+    not_picked = w.kept(
         w.gw.patch(
             path,
             json={"revision": team_account(w, account).get("revision"), "credentialId": own},
             headers=builder,
         )
     )
-    check("4 the builder is refused setting the app credential (403)", refused.status_code == 403, refused.text[:200])
+    check(
+        "4 the builder is refused making an app credential and picking one for the account (403 role_required each); none "
+        "is made",
+        [(r.status_code, code_of(r)) for r in (not_made, not_picked)] == [(403, "role_required")] * 2
+        and before.status_code == 200
+        and own in before.text
+        and data(after) == data(before),
+        {"make": not_made.text[:200], "pick": not_picked.text[:200], "before": data(before), "after": data(after)},
+    )
 
     # 5. Secrets holds values tools reference; no sign-in shows there.
     made = w.kept(w.gw.post("/v1/secrets", json={"name": "DESK_WEBHOOK", "value": "whk-7d1e40c2"}, headers=admin))
