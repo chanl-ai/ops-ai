@@ -114,7 +114,7 @@ From 1.2.0 only an Admin may approve their own request. To let another role's ho
 | Team policies | Governance › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
 | Approvals | Settings › Govern › Policies › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
 | Sign-in | Settings | Single sign-on over OIDC or SAML, chosen by verified email domain, or password | Password |
-| Settings pages that show sample data | The install's feature flags (`OPS_FLAGS`) | Usage and cost, Notifications, Webhooks, Gate policies and My security show sample data. While `sample_settings` is off, the sidebar, Find and the user menu leave these pages out, and their addresses return the not-found page | Off |
+| Pages that show sample data | The install's feature flags (`OPS_FLAGS`) | Usage and cost, Notifications, Webhooks, Gate policies, My security and the Wiki show sample data. While `sample_settings` is off, the sidebar, Find and the user menu leave these pages out, and their addresses return the not-found page | Off |
 
 ## Not built yet
 

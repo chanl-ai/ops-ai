@@ -25,7 +25,9 @@ Workspace policies are read and changed at `/govern/policies` (`uc-170`), which 
 | 6 | Ravi, a viewer, opens Approvals, Policies and Publish reviews; Lena, a chat user, opens them too | each lock gives the reason `GET /v1/me/why` gives for its cell; Lena is told the page is not hers, and no request is refused |
 | 7 | Ravi and Lena open Security › Egress | Ravi's lock gives the check's reason for secrets_egress.manage; Lena is told the page is not hers, and no request is refused |
 | 8 | Ravi and Lena open Agent instructions | Ravi's lock gives the check's reason for settings.manage; Lena is told the page is not hers, and no request is refused |
-| 9 | On an install without the `sample_settings` flag he looks for Usage, Notifications, Webhooks, Gate policies and My security | no link or Find result offers them, and each route answers not found |
+| 9 | On an install without the `sample_settings` flag he looks for Usage, Notifications, Webhooks, Gate policies and My security, and opens the Wiki's two addresses | no link or Find result offers them, and each route answers not found |
+| 9a | Sam opens Workspace › General and Team › General | the first holds the workspace name, the second the default agent; neither shows a sample card |
+| 9b | James opens an agent's menu | it has no Save as template |
 | 10 | Wanjiru, a workspace admin whose rights are held in every team, opens Policies in Operations | every card opens, memory retention and Re-sign-in included, and memory retention saves |
 | 11 | Wanjiru reads the memory retention card | Changed by names the workspace role that gives the right |
 | 12 | Priya opens Policies | memory retention and Re-sign-in are locked, each with the reason `GET /v1/me/why` gives |

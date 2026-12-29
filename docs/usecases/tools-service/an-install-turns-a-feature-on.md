@@ -16,6 +16,7 @@ console offers nothing about it. Install docs: `docs/deploy/install.md`, "Featur
 | S3 | On an install that names `mcp_gateway`, the MCP address serves and the console's answer says it is on | api | 3 | 3 |
 | S4 | A person on an install with no flags finds nothing offering the MCP address or connecting an assistant | ui | 1 | 1 |
 | S5 | A person on an install that turns `mcp_gateway` on finds the MCP channel, its ⌘K entry and the Tools link | ui | 2 | 2 |
+| S6 | A person searching from ⌘K finds the console's pages and actions, and no record or recent item | ui | 1 | 1 |
 
 ## Preconditions
 
@@ -31,7 +32,7 @@ console offers nothing about it. Install docs: `docs/deploy/install.md`, "Featur
 | 1 (api) | tools-service and platform-service start with `OPS_FLAGS=mcp_gatway` | Each exits at start with "unknown flag mcp_gatway in OPS_FLAGS; known flags: …" |
 | 2 (api) | Both start with `OPS_FLAGS` empty; Priya reads `GET /v1/me`; an anonymous caller posts `tools/list` to `/mcp/test/team_ops` | `flags` lists `mcp_gateway` and every flag off; `/mcp` is 404 `feature_off` |
 | 3 (api) | Both start with `OPS_FLAGS=mcp_gateway` and the install's public addresses (`OPS_TOOLS_PUBLIC_URL`, `OPS_PLATFORM_PUBLIC_URL`); the same reads | `mcp_gateway` is on; `/mcp` is 401 `unauthorized` (the adapter serves and asks for sign-in). uc-410 lists and refuses with the flag on |
-| 1 (ui) | No flags: Priya opens ⌘K and searches "mcp", opens Channels and its Connect channel menu, `/channels/mcp`, and Tools › Workflows | ⌘K does not offer "MCP links"; no MCP tab or card; the menu says "Slack and Teams are coming soon"; `/channels/mcp` is not found; no "Manage exposure on the MCP tab" |
+| 1 (ui) | No flags: Priya opens ⌘K, searches "knowledge bases", "dispute" and "mcp", then opens Channels and its Connect channel menu, `/channels/mcp`, and Tools › Workflows | ⌘K asks for pages and actions, lists only those for every search; it does not offer "MCP links"; no MCP tab or card; the menu says "Slack and Teams are coming soon"; `/channels/mcp` is not found; no "Manage exposure on the MCP tab" |
 | 2 (ui) | `OPS_FLAGS=mcp_gateway`: the same walk | ⌘K offers "MCP links"; the MCP tab, the MCP channel page and the Tools link show; the gallery has no MCP card, because the links are listed on their own tab |
 
 ## Acceptance layers

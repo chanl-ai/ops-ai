@@ -6,6 +6,7 @@ import { Library } from 'lucide-react';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableWithViews } from '@/components/data-table-with-views';
 import { PageLayout } from '@/components/page-layout';
+import { FlagGate } from '@/components/shared/flag-gate';
 import { PageSkeleton } from '@/components/shared/page-skeleton';
 import { ListCell } from '@/components/shared/table-cells';
 import { ListEmpty, QueryError } from '@/components/shared/query-states';
@@ -14,6 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { useListParams } from '@/hooks/use-list-params';
 import { useWikiCollectionsPage } from '@/hooks/wiki-queries';
 import { count } from '@/lib/format';
+import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import type { WikiCollection } from '@/lib/types/wiki';
 import { serverPagination } from '@/components/shared/server-pagination';
 
@@ -43,7 +45,7 @@ const columns: ColumnDef<WikiCollection>[] = [
 ];
 
 /** Collections decide who may read a group of pages; knowledge bases decide how those pages are searched. */
-export default function WikiCollectionsPage() {
+function WikiCollections() {
   const list = useListParams('name');
   const query = useWikiCollectionsPage(list.params);
   return (
@@ -65,5 +67,14 @@ export default function WikiCollectionsPage() {
         />
       )}
     </PageLayout>
+  );
+}
+
+// Still drawn from sample data, so offered only while the install turns the sample_settings flag on.
+export default function WikiCollectionsPage() {
+  return (
+    <FlagGate flag={SAMPLE_SETTINGS}>
+      <WikiCollections />
+    </FlagGate>
   );
 }

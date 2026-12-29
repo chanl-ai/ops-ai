@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names, trailing_tool_results
-from ops_agents.activities.gateway import RunContext
+from ops_agents.activities.gateway import EXPIRED, RunContext
 from ops_agents.api import child_runs
 from ops_agents.api.acting_for import CallPeople
 from ops_agents.api.timers import fire_job_now
@@ -65,6 +65,8 @@ NAMED_BY_THE_CALLER = "mallory@harborpine.example"
 READ = 'call lookup_customer {"query": "C-1042"}'
 WRITE = 'call request_document {"customerId": "C-1042", "document": "proof of address", "reason": "Moved"}'
 WRITES = ("request_document",)
+# Calls that never leave agents-service, which tools-service has no tool for.
+KERNELS = ("plan", "agent__ag_dispute")
 CALLS, APPROVALS, DECIDE = "/v1/calls", "/v1/approvals", "/v1/calls/decide"
 REFUND_CHECK = Path(__file__).parents[1] / "fixtures" / "engine" / "basic.yaml"
 TEAM = "team_ops"
@@ -102,6 +104,12 @@ class Tools:
     """tools-service as agents-service reaches it: each call and approval it was sent, as (what, person)."""
 
     seen: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
+    # Each approval and call it was sent, as (what, test or live).
+    kinds: list[tuple[str, str | None]] = field(default_factory=list[tuple[str, str | None]])
+    # Each tool whose access and approvals it was asked for.
+    policies: list[str] = field(default_factory=list[str])
+    # How many calls that carry an approval are answered as sent too late.
+    late: int = 0
     # When set, every call is answered as failed with this output.
     refusal: dict[str, str] | None = None
 
@@ -110,18 +118,28 @@ class Tools:
         if (method, path) == ("GET", "/v1/grantable-operations"):
             return _data([_operation("lookup_customer"), _operation("request_document")])
         if method == "GET" and path.startswith("/v1/tools/"):
-            write = path.rsplit("/", 1)[-1] in WRITES
+            self.policies.append(path.rsplit("/", 1)[-1])
+            write = self.policies[-1] in WRITES
             approval = {"approvers": 1, "stepUp": False} if write else None
             return _data({"access": "write" if write else "read", "approval": approval})
         if method == "POST" and path in (CALLS, APPROVALS, DECIDE):
             body: dict[str, Any] = json.loads(request.content)
+            if path == APPROVALS and body["binding"]["tool"] in KERNELS:
+                error = {"code": "gateway_refused", "message": "There is no such tool."}
+                return httpx.Response(403, json={"success": False, "error": error})
             if path == APPROVALS:
                 self.seen.append((f"approval of {body['binding']['tool']}", _person(request)))
+                self.kinds.append((f"approval of {body['binding']['tool']}", body.get("environment")))
                 return _data({"token": "approved"})
             if path == DECIDE:
                 self.seen.append((f"decision on {body['tool']}", _person(request)))
                 return _data({"verdict": "needs_review", "inputHash": "h"})
             self.seen.append((str(body["tool"]), _person(request)))
+            self.kinds.append((str(body["tool"]), body["runContext"].get("environment")))
+            if self.late and body.get("approvalToken"):
+                self.late -= 1
+                error = {"code": "gateway_refused", "message": EXPIRED, "details": {"reasons": [EXPIRED]}}
+                return httpx.Response(403, json={"success": False, "error": error})
             if self.refusal:
                 return _data({"ok": False, "output": self.refusal})
             output = {"reference": "DOC-1"} if body["tool"] in WRITES else {"customer": "Maria Lopez"}

@@ -12,18 +12,12 @@ import { StopRowClick } from '@/components/shared/form-field';
 import { ListEmpty } from '@/components/shared/query-states';
 import { FailureReason } from '@/components/logs/failure-reason';
 import { dateTime, ms, relativeTime } from '@/lib/format';
+import { runHref } from '@/lib/run-href';
 import type { ToolCallRow } from '@/lib/types/governance';
 
 type Row = ToolCallRow & { onRowClick: (r: ToolCallRow) => void; rowTestId: string };
 
 const link = 'underline-offset-4 hover:underline';
-
-/** Where a call's run is shown: its workflow's runs, or, for a call an agent made in chat, the chat thread. */
-function runHref(c: ToolCallRow): string | undefined {
-  if (c.workflowId) return `/build/workflows/${c.workflowId}?tab=runs`;
-  if (c.runId.startsWith('th_')) return `/chat/${c.runId}`;
-  return undefined;
-}
 
 const columns: ColumnDef<Row>[] = [
   {

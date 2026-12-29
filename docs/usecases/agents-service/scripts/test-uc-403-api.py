@@ -3,11 +3,12 @@ docs/usecases/agents-service/wait-and-reminders.md.
 
 A real worker runs three workflows (configuration below, nothing in code knows them): one waits two seconds, one waits
 until a date read from its input, and one leaves a Human review waiting with a reminder about every two seconds. The
-reminders are listed in Activity while the review waits and stop once it is decided. No model call is made."""
+reminders are listed in Activity while the review waits and stop once it is decided, while a second review left waiting
+goes on getting them. No model call is made."""
 
 from __future__ import annotations
 
-import time
+from datetime import datetime
 from contextlib import ExitStack
 from typing import Any
 
@@ -92,6 +93,15 @@ def ended(api: httpx.Client, run_id: str, timeout: float = 30) -> dict[str, Any]
     return until(lambda: (r := run_of(api, run_id)).get("status") in ("succeeded", "failed") and r, timeout) or {}
 
 
+def seconds_of(run: dict[str, Any], node: str) -> float:
+    """How long a step took, by its own times; 0 when it has not ended."""
+    tries = next((s.get("attempts") or [] for s in run.get("steps") or [] if s.get("nodeId") == node), [])
+    if not tries or not tries[-1].get("finishedAt"):
+        return 0.0
+    began, ended_at = (datetime.fromisoformat(t) for t in (tries[0]["startedAt"], tries[-1]["finishedAt"]))
+    return (ended_at - began).total_seconds()
+
+
 def reminders(api: httpx.Client, run_id: str) -> list[dict[str, Any]]:
     rows = data(api.get("/v1/activity", params={"kind": "reminder", "pageSize": 100}, headers=OPS)) or {}
     return [r for r in rows.get("data") or rows.get("rows") or [] if (r.get("ref") or {}).get("id") == run_id]
@@ -104,15 +114,15 @@ with ExitStack() as stack:
     check("0 the three workflows save and go live", all(ok for ok, _ in published), [why for _, why in published])
     stack.enter_context(engine_worker("uc403", {"OPS_GATEWAY_URL": f"http://127.0.0.1:{TOOLS_PORT}"}))
 
-    began = time.monotonic()
+    # The first wait also covers the worker's own start.
     pause = started(api, "uc403_pause", {})
-    waiting = until(lambda: run_of(api, pause).get("status") == "waiting", 10)
+    waiting = until(lambda: run_of(api, pause).get("status") == "waiting", 60)
     run = ended(api, pause)
-    took = time.monotonic() - began
+    took = seconds_of(run, "pause")
     check(
         "1 a two-second Wait reads waiting, then goes on by out once the time has passed",
         bool(waiting) and run.get("outcome") == "done" and took >= 2,
-        {"waiting": waiting, "outcome": run.get("outcome"), "seconds": round(took, 1)},
+        {"waiting": waiting, "outcome": run.get("outcome"), "seconds": took},
     )
 
     past = ended(api, started(api, "uc403_due", {"respondBy": "2020-01-31"}), 10)
@@ -127,7 +137,7 @@ with ExitStack() as stack:
         {"past": past.get("outcome"), "junk": junk.get("outcome"), "step": step.get("output")},
     )
 
-    remind = started(api, "uc403_remind", {})
+    remind, left = started(api, "uc403_remind", {}), started(api, "uc403_remind", {})
     two = until(lambda: len(rows := reminders(api, remind)) >= 2 and rows, 30) or []
     still = run_of(api, remind).get("status")
     check(
@@ -137,13 +147,20 @@ with ExitStack() as stack:
     )
     decided = api.post(f"/reviews/{remind}/decision", json={"decision": "approved"}, headers=MAYA)
     after = ended(api, remind, 10)
-    count = len(reminders(api, remind))
-    time.sleep(4)
+    count, others = len(reminders(api, remind)), len(reminders(api, left))
+    # Time for a reminder has passed twice over once the review left waiting has had two more.
+    more = until(lambda: len(reminders(api, left)) >= others + 2, 60)
     later = reminders(api, remind)
     check(
         "4 once the review is decided no reminder follows",
-        decided.status_code == 200 and after.get("outcome") == "approved" and len(later) == count,
-        {"decision": decided.status_code, "outcome": after.get("outcome"), "before": count, "after": len(later)},
+        decided.status_code == 200 and after.get("outcome") == "approved" and bool(more) and len(later) == count,
+        {
+            "decision": decided.status_code,
+            "outcome": after.get("outcome"),
+            "before": count,
+            "after": len(later),
+            "left": [others, len(reminders(api, left))],
+        },
     )
 
 finish()
