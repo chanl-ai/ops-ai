@@ -122,10 +122,12 @@ def test_an_anonymous_login_is_refused_for_any_address_that_is_not_local(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, login: dict[str, Any]
 ) -> None:
     _anonymous_login(monkeypatch, tmp_path, login)
-    with pytest.raises(MissingCredential, match="only a local dev stack"):
-        OpsAI.from_login()
-    with pytest.raises(MissingCredential, match="only a local dev stack"):
-        OpsAI.from_login(base_url="https://ops.example.com")
+    for base_url in (None, "https://ops.example.com"):
+        with pytest.raises(
+            MissingCredential, match=r"^Profile dev is anonymous, which only a local dev stack"
+        ) as refused:
+            OpsAI.from_login(base_url=base_url)
+        assert "example.com" not in str(refused.value)
 
 
 def _changed(address: str) -> None:
@@ -141,15 +143,20 @@ LOGINS = {
     "a user only": "https://ana55@ops.test",
     "a password only": "https://:pa55@ops.test",
     "encoded": "https://ana%40bank:pa55%21@ops.test/base",
+    "two at signs": "https://ana:pa55@x@ops.test",
+    "a blank before and a tab inside": " ht\ttps://ana:pa55",
     "no scheme": "ana:pa55@ops.test",
     "a port that is no number": "https://ana:pa55@ops.test:abc",
     "a slash in the password": "https://ana:pa55/x@ops.test",
     "no host to read": "https://ana:pa55@[ops.test",
     "a slash missing": "https:/ana:pa55@ops.test",
+    "backslashes": "https:\\\\ana:pa55@ops.test",
     "an encoded at sign": "https://ana:pa55%40ops.test",
-    "a wide at sign": "https://ana:pa55\uff20ops.test",
+    "a wide at sign": "https://ana55\uff20ops.test",
     "cut off after the password": "https://ana:pa55",
     "brackets": "https://ana:[pa55]@ops.test",
+    "brackets round no address": "https://[pa55]:1",
+    "a bracket form only one client could read": "http://[::1%pa55%a]:8700",
 }
 
 
@@ -189,7 +196,18 @@ def test_an_address_that_holds_a_login_is_refused_with_where_the_key_goes_and_ne
 
 
 @pytest.mark.parametrize(
-    "address", ["https://ops.test", "https://ops.test/a@b", "http://[::1]:8700", "https://ops.test?as=ana@bank.example"]
+    "address",
+    [
+        "https://ops.test",
+        "https://ops.test/a@b",
+        "https://ops.test?as=ana@bank.example",
+        "https://@ops.test",
+        "https://:@ops.test",
+        "http://[::1]:8700",
+        "HTTP://127.0.0.1:8700/",
+        "localhost:8700",
+        "/api/agents",
+    ],
 )
 def test_an_address_with_no_login_in_it_is_taken(address: str) -> None:
     assert OpsAI(api_key="k", base_url=address, services={"agents": address}).config.base_url == address

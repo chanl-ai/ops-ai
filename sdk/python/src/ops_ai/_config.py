@@ -308,8 +308,8 @@ def _require_local(name: str, addresses: list[str]) -> None:
     for address in addresses:
         if address and urlparse(address).hostname not in LOCAL_HOSTS:
             raise MissingCredential(
-                f"Profile {name} is anonymous, which only a local dev stack accepts, and {address} is not local: "
-                "run `opsai login` for a deployed install."
+                f"Profile {name} is anonymous, which only a local dev stack accepts, and one of its addresses is "
+                "not local: run `opsai login` for a deployed install."
             )
 
 
@@ -342,7 +342,7 @@ def login_config(
     services = {**(saved.get("services") or {}), **(services or {})}
     base_url = base_url or saved.get("baseUrl")
     if anonymous:
-        # First, as the refusal of an address that is not local names it.
+        # First, so an address that holds a login is told how to be corrected.
         refuse_login_in(base_url, *services.values())
         _require_local(name, [base_url or "", *services.values()])
     session = None

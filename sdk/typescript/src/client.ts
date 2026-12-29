@@ -10,6 +10,7 @@
  */
 import type { operations as AgentsOps } from './generated/agents.js';
 import { agentsOperations } from './generated/agents-operations.js';
+import { refuseLoginIn, withoutAddress } from './address.js';
 import { MissingCredential, RunFailed } from './errors.js';
 import type { operations as DocumentsOps } from './generated/documents.js';
 import { documentsOperations } from './generated/documents-operations.js';
@@ -307,13 +308,16 @@ export class Files extends Resource {
       body: { name, size: content.byteLength, mime, purpose, digest } as never,
       headers: { 'Idempotency-Key': `sdk-${digest.slice(0, 32)}` },
     })) as { fileId: string; uploadUrl?: string; headers?: Record<string, string> };
-    if (ticket.uploadUrl) {
-      const put = await fetch(ticket.uploadUrl, {
-        method: 'PUT',
-        headers: { ...this.t.headers(), ...(ticket.headers ?? {}) },
-        body: content,
+    const { uploadUrl } = ticket;
+    if (uploadUrl) {
+      await withoutAddress(uploadUrl, async () => {
+        const put = await fetch(uploadUrl, {
+          method: 'PUT',
+          headers: { ...this.t.headers(), ...(ticket.headers ?? {}) },
+          body: content,
+        });
+        if (put.status !== 409) await result(put); // 409: an earlier call stored these bytes under the same key
       });
-      if (put.status !== 409) await result(put); // 409: an earlier call stored these bytes under the same key
     }
     const done = (await this.raw.files.files_complete_upload({ path: { file_id: ticket.fileId } })) as Record<string, unknown>;
     return (done.file as Record<string, unknown> | undefined) ?? done;
@@ -375,7 +379,7 @@ function requireLocal(profile: string, addresses: string[]): void {
     }
     if (!LOCAL_HOSTS.has(host)) {
       throw new MissingCredential(
-        `Profile ${profile} is anonymous, which only a local dev stack accepts, and ${address} is not local: run \`opsai login\` for a deployed install.`,
+        `Profile ${profile} is anonymous, which only a local dev stack accepts, and one of its addresses is not local: run \`opsai login\` for a deployed install.`,
       );
     }
   }
@@ -424,6 +428,7 @@ export class OpsAI {
       );
     }
     if (!options.baseUrl) throw new TypeError("No Ops AI address: pass baseUrl, as in baseUrl: 'https://ops.example.com'");
+    refuseLoginIn(options.baseUrl, ...Object.values(options.services ?? {}));
     this.config = { ...options, baseUrl: options.baseUrl, services: { ...options.services } };
     const t = new Transport(this.config);
     this.raw = new Raw(t);
@@ -472,7 +477,10 @@ export class OpsAI {
     const given = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as typeof options;
     const services = { ...saved.services, ...given.services };
     if (anonymous) {
-      requireLocal(profile ?? 'the current profile', [given.baseUrl ?? saved.baseUrl ?? '', ...Object.values(services)]);
+      const addresses = [given.baseUrl ?? saved.baseUrl ?? '', ...Object.values(services)];
+      // First, so an address that holds a login is told how to be corrected.
+      refuseLoginIn(...addresses);
+      requireLocal(profile ?? 'the current profile', addresses);
       // A fetch is what says the caller carries identity itself; here there is none, only the team header.
       return new OpsAI({ ...saved, ...given, services, fetch: given.fetch ?? ((input, init) => globalThis.fetch(input, init)) });
     }
