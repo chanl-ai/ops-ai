@@ -173,7 +173,7 @@ OPS_FLAGS=mcp_gateway,tool_search
 | `area_tabs` | The console shows one area at a time, picked from the top bar |
 | `agents_v2` | A workflow's agent step runs its agent's own loop, so a plan the agent's builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0 |
 | `risk_area` | The console shows the Risk area (portfolio, project hub, assessment draft) and platform-service answers its `/v1/risk` routes; off, both answer not found. Its data is a fictional sample until a stored source replaces it (`OPS_RISK_SOURCE`) |
-| `sample_settings` | The console pages that still show sample data: the settings pages Usage and cost, Notifications, Webhooks, Gate policies and My security, and the Model inventory under Evals. Off, they are hidden and their addresses answer not found |
+| `sample_settings` | The console pages that still show sample data: the settings pages Usage and cost, Notifications, Webhooks, Gate policies and My security, the Wiki and its collections, and the Model inventory under Evals. Off, they are hidden and their addresses answer not found |
 
 If `OPS_FLAGS` contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
 knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.
@@ -210,18 +210,17 @@ When the machine reaches only your own registry, mirror the images there and poi
 | Setting | What it moves | Default |
 |---|---|---|
 | `OPS_IMAGE_REGISTRY`, in the shell that runs the script | Where the Ops AI images are pulled from | `ghcr.io/chanl-ai/ops-ai` |
-| `OPS_BASE_IMAGE_PREFIX`, in `ops-ai.env` | A registry prefix ending in `/` for third-party images such as the trial PostgreSQL | Docker Hub |
+| `OPS_BASE_IMAGE_PREFIX`, in the shell for the first run, then in `ops-ai.env` | A registry prefix ending in `/` for third-party images such as the trial PostgreSQL | Docker Hub |
 
 A machine with no registry at all uses `--offline` with a release package's image file.
 
 ## Limits
 
-- Even with `--offline`, the script still pulls a few images from Docker Hub. It pulls `pgvector/pgvector:pg17` when you
-  choose the built-in database. Backup and restore pull `alpine`, and against your own database they also pull
-  `postgres:17-alpine`. None of these pulls follow `OPS_IMAGE_REGISTRY` or `OPS_BASE_IMAGE_PREFIX`, so on a machine that
-  cannot reach Docker Hub you cannot back up through the script.
-- `--build` builds every image except the one that runs code tools. Start such an install with images from a registry or
-  a release package until that is fixed.
+- Even with `--offline`, the script still needs a few images from Docker Hub. It pulls `pgvector/pgvector:pg17` when you
+  choose the built-in database, unless this machine has it already. To take it from your own registry, set
+  `OPS_BASE_IMAGE_PREFIX` in the shell for the first run and in `ops-ai.env` after it. Backup and restore pull `alpine`,
+  and against your own database they also pull `postgres:17-alpine`. Those two follow neither setting, so on a machine
+  that cannot reach Docker Hub you cannot back up through the script.
 - The script upgrades one install at a time and does not manage a standby. A second machine with the same install is a
   standby you restore a backup onto ([Back up and restore](backup-and-restore.md)).
 

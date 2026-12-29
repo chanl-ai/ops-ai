@@ -401,6 +401,17 @@ def place_hold(account_id: str, body: HoldIn) -> Hold:
     return hold
 
 
+# Not in the document, so an import never offers it to an agent: a demo that runs again frees what its last run held.
+@app.delete("/holds", include_in_schema=False, dependencies=[Depends(api_key)])
+def release_holds(reason: Annotated[str, Query(min_length=1)]) -> dict[str, int]:
+    released = 0
+    for account in ACCOUNTS.values():
+        kept = [h for h in account.holds if h.reason != reason]
+        released += len(account.holds) - len(kept)
+        account.holds[:] = kept
+    return {"released": released}
+
+
 @app.post(
     "/disputes",
     operation_id="open_dispute",

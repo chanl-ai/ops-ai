@@ -174,8 +174,8 @@ def test_chat_approve_decides_the_newest_open_card_as_its_task(monkeypatch: pyte
     thread = {
         "id": "th_1",
         "messages": [
-            {"id": "m1", "widgets": [{"id": "w_old", "kind": "approval", "state": "approved"}]},
-            {"id": "m2", "widgets": [{"id": "w_new", "kind": "approval", "state": "pending"}]},
+            {"id": "m1", "widgets": [{"id": "w_old", "kind": "approval", "state": "approved", "approvalId": "step1"}]},
+            {"id": "m2", "widgets": [{"id": "w_new", "kind": "approval", "state": "pending", "approvalId": "step2"}]},
         ],
     }
 
@@ -187,12 +187,25 @@ def test_chat_approve_decides_the_newest_open_card_as_its_task(monkeypatch: pyte
     assert main(["chat", "approve", "th_1", "--for-chat", "--json"]) == 0
     decide = [r for r in seen if r.method == "POST"]
     assert decide[-1].url.path == "/api/agents/reviews/th_1/decision"
-    assert json.loads(decide[-1].content) == {"decision": "approved", "forChat": True}
+    assert json.loads(decide[-1].content) == {"decision": "approved", "forChat": True, "approvalId": "step2"}
     assert main(["chat", "reject", "th_1", "w_new", "--reason", "wrong amount", "--json"]) == 0
     assert json.loads([r for r in seen if r.method == "POST"][-1].content) == {
         "decision": "rejected",
         "reason": "wrong amount",
+        "approvalId": "step2",
     }
+    # The card named is the one decided.
+    assert main(["chat", "approve", "th_1", "w_old", "--json"]) == 0
+    sent = json.loads([r for r in seen if r.method == "POST"][-1].content)
+    assert sent == {"decision": "approved", "approvalId": "step1"}
+    # A card that is gone, asked of the client itself (the command line refuses it first), names no step.
+    _client(seen, answer).chat.act("th_1", "", "w_gone", {"decision": "approved"})
+    sent = json.loads([r for r in seen if r.method == "POST"][-1].content)
+    assert sent == {"decision": "approved", "approvalId": "w_gone"}
+    # The name a caller gives is kept.
+    _client(seen, answer).chat.act("th_1", "", "w_new", {"decision": "approved", "approvalId": "step1"})
+    sent = json.loads([r for r in seen if r.method == "POST"][-1].content)
+    assert sent == {"decision": "approved", "approvalId": "step1"}
 
 
 def test_chat_script_fails_a_turn_whose_card_was_not_shown(

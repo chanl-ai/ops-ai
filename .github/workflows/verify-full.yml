@@ -1,6 +1,6 @@
 # The full `make verify`, spread over jobs side by side: nightly on main, on release tags and by hand. In one job it ran
-# past 90 minutes. The job list is ci.yml's full plan (scripts/ci-plan.sh) plus one console and docs job, and `verify`
-# at the end is the one green or red.
+# past 90 minutes. The job list is ci.yml's full plan (scripts/ci-plan.sh) plus one console and docs job and the plan's
+# SQL Server jobs, and `verify` at the end is the one green or red.
 name: verify-full
 
 on:
@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       jobs: ${{ steps.plan.outputs.jobs }}
+      mssql_jobs: ${{ steps.plan.outputs.mssql_jobs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/setup
@@ -39,9 +40,12 @@ jobs:
           grep -qx 'full=true' "$RUNNER_TEMP/plan.txt"
           services=$(sed -n 's/^service_jobs=//p' "$RUNNER_TEMP/plan.txt")
           repo=$(sed -n 's/^repo_jobs=//p' "$RUNNER_TEMP/plan.txt")
+          mssql=$(sed -n 's/^mssql_jobs=//p' "$RUNNER_TEMP/plan.txt")
+          mssql=$(jq -cn --argjson m "$mssql" 'if ($m | length) == 0 then error("the plan holds no SQL Server job") else $m end')
           jobs=$(jq -cn --argjson s "$services" --argjson r "$repo" \
             'if ($s | length) == 0 or ($r | length) == 0 then error("the plan holds no jobs") else $s + $r + [{part: "console-docs"}] end')
           echo "jobs=$jobs" >> "$GITHUB_OUTPUT"
+          echo "mssql_jobs=$mssql" >> "$GITHUB_OUTPUT"
 
   part:
     needs: plan
@@ -132,8 +136,42 @@ jobs:
         if: matrix.part == 'console-docs'
         run: make console-verify docs-verify
 
+  store-mssql:
+    # ci.yml's job of the same name, over every unit: a run by hand, the nightly and a release tag test SQL Server too.
+    needs: plan
+    strategy:
+      fail-fast: false
+      # Ten units: five at once leaves runners free for pull requests and the merge queue.
+      max-parallel: 5
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.mssql_jobs) }}
+    name: store-mssql ${{ matrix.unit }} ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    # The three retried steps (scripts/retry-network.sh header) take up to 1120 s when an outage clears late; the job's
+    # limit must stay past that, or the cancel prints no ::error:: line. A third of platform-service's tests take about
+    # 10 minutes.
+    timeout-minutes: 45
+    services:
+      postgres:
+        # PostgreSQL 17 with pgvector, which knowledge search by meaning needs (kb_0021).
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: ops, POSTGRES_PASSWORD: ops, POSTGRES_DB: ops_runtime }
+        ports: ["5477:5432"]
+        options: --health-cmd "pg_isready -U ops -d ops_runtime" --health-interval 2s --health-timeout 3s --health-retries 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/setup
+        with:
+          infra: "true"
+          mssql_driver: "true"
+      - uses: ./.github/actions/store-mssql
+        if: success() || cancelled()
+        with:
+          unit: ${{ matrix.unit }}
+          shard: ${{ matrix.shard }}
+
   verify:
-    needs: [plan, part]
+    needs: [plan, part, store-mssql]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -23,6 +23,7 @@ from .modules.directory import Sees
 from .modules.policy import tool_mode
 from .modules.seed import PLATFORM_TOOLS, READ_TOOLS, SENDS, ensure_platform_tools, tool_title
 from .modules.seed import WORKFLOW_TOOLS as PLATFORM_MODULE_TOOLS
+from .own_task import in_own_task
 from .store.connections import ConnectionStore
 from .store.modules import (
     Aggregate,
@@ -191,7 +192,7 @@ class ToolRegistry:
         self.connections = connections
         # The installed plugins: each one's module, seen and called through the calling team's binding.
         self.plugins = plugins
-        # Teams whose platform tools this process has made sure of, by tenant; a restart checks again, which writes
+        # Teams whose platform tools this process has committed, by tenant; a restart checks again, which writes
         # nothing. Per team: a tool one team holds in its own module (the Platform team's mail module) is not another
         # team's, so a check made for one team says nothing about the next.
         self._platform_checked: set[tuple[str, str | None]] = set()
@@ -200,15 +201,17 @@ class ToolRegistry:
         team = team_id if team_id is not None else acting_team()
         if self.modules is None or (tenant_id, team) in self._platform_checked:
             return
-        now = datetime.now(UTC)
-        if team:
-            # The team's defaults on its first lookup in this process, until the team-created event
-            # provisions a new team; a team already current writes nothing. Before the platform module, so a tool the
-            # team's own built-in copy holds is not added there too.
-            await ensure_defaults(
-                self.modules, TeamDefaults(self.modules.engine), tenant_id=tenant_id, team_id=team, at=now
-            )
-        await ensure_platform_tools(self.modules, tenant_id=tenant_id, team_id=team, at=now)
+        modules, now = self.modules, datetime.now(UTC)
+
+        async def save() -> None:
+            if team:
+                # The team's defaults on its first lookup in this process, until the team-created event
+                # provisions a new team; a team already current writes nothing. Before the platform module, so a tool
+                # the team's own built-in copy holds is not added there too.
+                await ensure_defaults(modules, TeamDefaults(modules.engine), tenant_id=tenant_id, team_id=team, at=now)
+            await ensure_platform_tools(modules, tenant_id=tenant_id, team_id=team, at=now)
+
+        await in_own_task(save)
         self._platform_checked.add((tenant_id, team))
 
     def access(self, tool: str) -> str:
@@ -220,7 +223,8 @@ class ToolRegistry:
 
     async def grantable(self, tenant_id: str, sees: Sees | None = None) -> list[GrantableTool]:
         """The operations an agent may be granted: every enabled operation of a published module that has not drifted,
-        the same conditions `/v1/calls` checks before it runs one. Without a module store, the agents catalogue.
+        the same conditions `/v1/calls` checks before it runs one, less the tools that only load knowledge. Without a
+        module store, the agents catalogue.
         `sees` keeps the modules one team sees (the MCP adapter lists a team's tools)."""
         if self.modules is None:
             return [
@@ -277,6 +281,9 @@ class ToolRegistry:
                 if sees is not None and not sees(module, str(op["name"])):
                     # Another team's module is reached through a grant, which names the operations it opens.
                     continue
+                if self.plugins is not None and self.plugins.loads_knowledge(module, str(op["name"])):
+                    # Only a sync, a preview, a picker or a watched folder has the source it asks for.
+                    continue
                 rows.append(
                     {
                         "name": op["name"],
@@ -304,16 +311,25 @@ class ToolRegistry:
 
     async def described(
         self, tool: str, tenant_id: str, team_id: str | None = None, sees: Sees | None = None
-    ) -> tuple[str, ApprovalPolicy | None, Json | None, float | None]:
-        """access_for, policy_for, output_schema_for and the deadline of `tool`, from one resolve: a review list asks
-        this once per tool, and resolving three times read the tool's module three times."""
+    ) -> tuple[str, ApprovalPolicy | None, Json | None, float | None, bool, Resolved | None]:
+        """access_for, policy_for, output_schema_for, the deadline of `tool`, whether it only loads knowledge and what
+        it resolved to, from one resolve: a review list asks this once per tool, and resolving three times read the
+        tool's module three times."""
         resolved = await self.resolve(tool, tenant_id=tenant_id, team_id=team_id, sees=sees)
         return (
             self._access(tool, resolved),
             self._policy(tool, resolved),
             self._output(resolved),
             self.deadline(resolved),
+            self.loads_knowledge(resolved),
+            resolved,
         )
+
+    def loads_knowledge(self, resolved: Resolved | None) -> bool:
+        """Whether the operation a tool resolved to only loads knowledge (PluginHost.loads_knowledge)."""
+        if self.plugins is None or resolved is None or resolved.module is None or resolved.operation is None:
+            return False
+        return self.plugins.loads_knowledge(resolved.module, str(resolved.operation["name"]))
 
     @staticmethod
     def _access(tool: str, resolved: Resolved | None) -> str:

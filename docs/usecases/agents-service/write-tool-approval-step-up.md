@@ -22,6 +22,8 @@ The script starts its own services on the scripted model; no model key is needed
 | 4 | Approve again | 409 |
 | 5 | Read the thread | The run resumed: the last reply says the hold is in place and the tool call succeeded with an `NB-` reference |
 | 6 | ui: in the console chat, send the same request, click Approve, enter the password and authenticator code in Confirm it is you | The step-up dialog appears before the decision; after it, the approval toast and the continuation "The hold is in place." show in the thread |
+| 7 | api: ask the team's default agent, which asks `ag_fraud` for the same hold | The review waits on the chat |
+| 8 | api: approve it twice in Reviews with a reason and a step-up token (`POST /reviews/{id}/decision`) | 200 both times. The review, the resolved list and the chat's card show approved and the reason, and the chat goes on with `ag_fraud`'s answer |
 
 ## Acceptance layers
 

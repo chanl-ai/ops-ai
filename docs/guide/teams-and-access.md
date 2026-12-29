@@ -37,8 +37,9 @@ opsai people invite a.osei@example.com --role viewer
 ```
 
 On its own, `invite` prints what it would do and creates nothing, so you can check it first. Add `--send` to create the
-invites. Ops AI sends no email: each invite comes back with a token that the console turns into a link, which you pass on yourself. The link is shown
-once and is valid for 7 days. In the console you find the same views under **Governance › Access**, which holds the members, the
+invites. Each invite comes back with a token that the console turns into a link, which you pass on yourself. The link is shown
+once and is valid for 7 days. If it is lost or has expired, invite the person again on the **Access** page and choose
+their role again: you get a fresh link with that role, and the old one stops working. In the console you find the same views under **Governance › Access**, which holds the members, the
 teams, the **Roles** grid and **Tool access**.
 
 ## Team boundary
@@ -113,7 +114,7 @@ From 1.2.0 only an Admin may approve their own request. To let another role's ho
 | Team policies | Governance › Policies | Stricter rules a team switches on, such as step-up before decisions | Off |
 | Approvals | Settings › Govern › Policies › Approvals | Which writes wait for a person ([Human tasks and approvals](human-tasks.md)) | Off |
 | Sign-in | Settings | Single sign-on over OIDC or SAML, chosen by verified email domain, or password | Password |
-| Settings pages that show sample data | The install's feature flags (`OPS_FLAGS`) | Usage and cost, Notifications, Webhooks, Gate policies and My security show sample data. While `sample_settings` is off, the sidebar, Find and the user menu leave these pages out, and their addresses return the not-found page | Off |
+| Pages that show sample data | The install's feature flags (`OPS_FLAGS`) | Usage and cost, Notifications, Webhooks, Gate policies, My security and the Wiki show sample data. While `sample_settings` is off, the sidebar, Find and the user menu leave these pages out, and their addresses return the not-found page | Off |
 
 ## Not built yet
 

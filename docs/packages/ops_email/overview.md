@@ -16,7 +16,7 @@ provider is tested on a mock transport only; it has not run against a tenant (**
 
 | Direction | Setting | Value | Needs |
 |---|---|---|---|
-| Out | `OPS_MAIL_PROVIDER` | `smtp` | `OPS_MAIL_FROM`, `OPS_SMTP_HOST`, `OPS_SMTP_PORT`, optional `OPS_SMTP_USERNAME`, `OPS_SMTP_PASSWORD`, `OPS_SMTP_STARTTLS` |
+| Out | `OPS_MAIL_PROVIDER` | `smtp` | `OPS_MAIL_FROM`, `OPS_SMTP_HOST`, `OPS_SMTP_PORT`, optional `OPS_SMTP_USERNAME`, `OPS_SMTP_PASSWORD`, `OPS_SMTP_STARTTLS`; port 465 speaks TLS from the first byte, whatever `OPS_SMTP_STARTTLS` says |
 | Out | `OPS_MAIL_PROVIDER` | `resend` | `OPS_MAIL_FROM`, `OPS_RESEND_API_KEY`; the idempotency key goes as `Idempotency-Key` |
 | Out | `OPS_MAIL_PROVIDER` | `graph` | `OPS_MAIL_FROM` (the sending mailbox), `OPS_GRAPH_TENANT_ID`, `OPS_GRAPH_CLIENT_ID`, `OPS_GRAPH_CLIENT_SECRET`; `OPS_GRAPH_URL` and `OPS_GRAPH_LOGIN_URL` default to Microsoft's public cloud |
 | Out | `OPS_MAIL_PROVIDER` | `fake` (dev only) | Each message is written to `OPS_MAIL_FAKE_OUT_DIR/<key hash>.json` |

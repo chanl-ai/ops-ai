@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agents.api import engine_reviews
@@ -385,20 +386,32 @@ async def test_a_pass_acts_as_its_runs_team_whatever_team_the_claiming_loop_hold
 
 
 class BlippingTools(CountingTools):
-    """The tools service does not answer the access lookup: an error outside the step's own call."""
+    """The access lookup fails, outside the step's own call."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
 
     async def access(self, operation: str) -> Access:
-        raise ConnectionError("tools-service restarting")
+        raise self.error
 
 
+WAITED = "[42000] [Microsoft][SQL Server]Lock request time out period exceeded. (1222) (SQLExecDirectW)"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ConnectionError("tools-service restarting"), DBAPIError("UPDATE", {}, Exception("42000", WAITED))],
+    ids=["service_out", "row_held_too_long"],
+)
 async def test_a_pass_that_fails_on_an_outage_is_tried_again_after_five_seconds_not_one(
-    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, error: Exception
 ) -> None:
     import time  # noqa: PLC0415
 
     monkeypatch.setattr("ops_store.retry.jitter", lambda: 1.0)  # the wait at the whole of its span
 
-    tenant, tools = f"t-{uuid4().hex[:8]}", BlippingTools()
+    tenant, tools = f"t-{uuid4().hex[:8]}", BlippingTools(error)
     run_id = await start(engine, tenant, {"customerId": "C-1", "amount": 250})
     w = worker(engine, tools, InMemorySaver())
     claimed = None

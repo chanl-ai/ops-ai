@@ -157,6 +157,14 @@ await withUiStack(
         if (!shown) throw new Error(`no approval card; the chat reads: ${(await chat.locator('body').innerText()).slice(-600)}; console: ${consoleErrors.join(' | ').slice(0, 600)}; calls: ${widgetCalls.join(', ')}`);
         const buttons = await chat.getByRole('button', { name: /^(Approve|Reject)/ }).count();
         const attach = await chat.getByTestId('chat-attach').count();
+        // A visitor may not read the task, so the step does not name the team that decides.
+        const steps = await chat.locator('[data-testid="widget"][data-shape="steps"] li').evaluateAll((rows) => rows.map((li) => `${li.querySelector('svg[aria-label]')?.getAttribute('aria-label') ?? ''} | ${li.textContent.trim()}`));
+        for (const [width, height] of [[1440, 1000], [390, 844]]) {
+          await page.setViewportSize({ width, height });
+          await page.screenshot({ path: join(evidenceDir('119'), `waiting-step-${width}.png`) });
+        }
+        await page.setViewportSize({ width: 1280, height: 720 });
+        check('2b the plan step waits for a reviewer, drawn waiting as the console draws it', steps.some((s) => /^Waiting \| .*: waiting for a reviewer to approve$/.test(s)) && !steps.some((s) => s.startsWith('Failed')), steps);
         check('2 a drafted hold shows the approval card waiting, with no buttons', threadPosts.length === 1 && buttons === 0 && attach === 0, { threadPosts: threadPosts.length, buttons, attach });
       });
 
@@ -164,7 +172,7 @@ await withUiStack(
       await step('3 after Human Tasks approves, the widget conversation carries on', async () => {
         const tid = await chat.evaluate((d) => sessionStorage.getItem(`ops-chat:${d}:thread`), dep);
         const O = as(await tokenFor('m.okafor@harborpine.example'), 'team_ops');
-        const up = await (await fetch(`${agents}/v1/auth/step-up`, { method: 'POST', headers: O, body: JSON.stringify({ password: PASSWORD }) })).json();
+        const up = await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/step-up`, { method: 'POST', headers: O, body: JSON.stringify({ password: PASSWORD }) })).json();
         const decided = await fetch(`${agents}/reviews/${tid}/decision`, { method: 'POST', headers: O, body: JSON.stringify({ decision: 'approved', stepUpToken: up.data?.token }) });
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.OpsChat && document.querySelector('[data-ops-chat]'), null, { timeout: 60_000 });
@@ -207,16 +215,22 @@ await withUiStack(
         await stop.waitFor({ timeout: 30_000 });
         // The run is named by the reply's first frame.
         await page.waitForTimeout(3_000);
-        await stop.click();
+        // By keyboard: from the message box, Tab until Stop has the focus, then Space.
+        const focus = () => current.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+        await current.getByRole('textbox', { name: 'Message' }).focus();
+        for (let i = 0; i < 12 && (await focus()) !== 'Stop'; i += 1) await page.keyboard.press('Tab');
+        const onStop = await focus();
+        await page.keyboard.press('Space');
         const sendBack = await current.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 8_000 }).then(() => true, () => false);
         const stops = await stop.count();
+        const focusAfter = await focus();
         // The run was not cancelled and still holds the chat, so a message sent now is refused, and must not be lost.
         const NEXT = 'And how do I reach you?';
         await current.getByRole('textbox', { name: 'Message' }).fill(NEXT);
         await current.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 5_000 }).catch(() => undefined);
         const retry = await current.getByRole('button', { name: 'Retry', exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false);
         const kept = await current.getByText(NEXT, { exact: true }).count();
-        check('8 Stop in the website chat closes the reply and offers Send again, and a message refused while the run goes on keeps its text and Retry', sendBack && stops === 0 && retry && kept === 1, { sendBack, stops, retry, kept });
+        check('8 Stop pressed with the keyboard in the website chat closes the reply, offers Send again and leaves the focus in the message box, and a message refused while the run goes on keeps its text and Retry', onStop === 'Stop' && sendBack && stops === 0 && focusAfter === 'Message' && retry && kept === 1, { onStop, sendBack, stops, focusAfter, retry, kept });
       });
 
       // 9. The message arrives though its connection drops. The browser answers the first read from before it was stored,
@@ -296,6 +310,50 @@ await withUiStack(
         const early = (r) => r.first < r.end / 2;
         console.log(`first words and end, ms: chat ${shown.first} ${shown.end}, direct ${direct.first} ${direct.end}, host ${hosted.first} ${hosted.end}`);
         check('10 a reply shows in the website chat as it is written, its first words before half its time has passed, through a host that compresses its answers', early(shown) && shown.sizes > 3 && early(direct) && early(hosted) && hosted.pieces > 3, { shown, direct, hosted });
+      });
+
+      // 11. Enter while a reply runs: the reply goes on and the next message waits in the box; once it has ended Enter sends it.
+      await step('11 Enter while a reply runs', async () => {
+        const current = page.frames().find((x) => x.url().startsWith(`${embedUrl}/embed/${dep}`));
+        const HELD = 'What can you help me with? (hold 10 seconds)';
+        const NEXT = 'And what else can you do?';
+        const tid = await current.evaluate((d) => sessionStorage.getItem(`ops-chat:${d}:thread`), dep);
+        const messages = async () => {
+          const res = await fetch(`${agents}/v1/widget/${dep}/threads/${tid}`, { headers: { 'X-Widget-Session': session, Origin: embedUrl } });
+          if (!res.ok) throw new Error(`reading the conversation: ${res.status} ${(await res.text()).slice(0, 200)}`);
+          return (await res.json()).data.messages;
+        };
+        const start = (await messages()).length;
+        let posts = 0;
+        const countPosts = (r) => r.method() === 'POST' && /\/v1\/widget\/[^/]+\/threads\/[^/]+\/messages$/.test(r.url()) && (posts += 1);
+        page.on('request', countPosts);
+        const box = current.getByRole('textbox', { name: 'Message' });
+        const stop = current.getByRole('button', { name: 'Stop', exact: true });
+        const send = current.getByRole('button', { name: 'Send', exact: true });
+        await box.fill(HELD);
+        await send.click();
+        await stop.waitFor({ timeout: 10_000 });
+        await box.fill(NEXT);
+        await box.press('Enter');
+        const stillOffered = await stop.waitFor({ state: 'hidden', timeout: 3_000 }).then(() => false, () => true);
+        const keptWhileRunning = await box.inputValue();
+        await send.waitFor({ timeout: 60_000 });
+        const keptAfter = await box.inputValue();
+        const postsBefore = posts;
+        const reply = (await messages()).slice(start);
+        const whole = reply.length === 2 && reply[0].content === HELD && !!reply[1].content && !reply[1].stopped && !reply[1].running;
+        await box.press('Enter');
+        const nextRan = await stop.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+        await send.waitFor({ timeout: 60_000 });
+        const emptied = (await box.inputValue()) === '';
+        const now = (await messages()).slice(start);
+        const nextOnce = now.length === 4 && now[2].content === NEXT && now[3].role === 'assistant' && !!now[3].content && !now[3].stopped && !now[3].running;
+        page.off('request', countPosts);
+        check(
+          '11 Enter while a reply runs leaves the reply and the typed message alone, and Enter once it has ended sends the message, answered once',
+          stillOffered && keptWhileRunning === NEXT && keptAfter === NEXT && postsBefore === 1 && whole && posts === 2 && emptied && nextOnce,
+          { stillOffered, keptWhileRunning, keptAfter, postsBefore, posts, nextRan, emptied, messages: now.map((m) => `${m.role}${m.stopped ? ' (stopped)' : ''}${m.running ? ' (running)' : ''}: ${String(m.content).slice(0, 50)}`) },
+        );
       });
 
       // 6. Signed out, the chat shows Sign in, which runs the page's own login.

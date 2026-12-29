@@ -54,6 +54,11 @@ If you skip the preview, a rule that is too wide or too narrow shows up only aft
 - Pages behind a sign-in cannot be read.
 - A page that shows its text only through JavaScript is flagged in the preview, and the source does not run JavaScript.
 
+## Agents and the Website app
+
+The app loads knowledge and gives agents no tools, so its page under **Connected apps** has no **Tools** tab. An agent
+answers from the pages it loaded once the knowledge base is added to the agent.
+
 ## Next
 
 <!-- site: cards -->

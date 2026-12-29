@@ -144,12 +144,13 @@ class CardLimits(BaseModel):
 
 
 class PoolSettings(BaseModel):
-    """The database connection pool of one process: connections kept, connections opened beyond those under load, and
-    how long a request waits for one."""
+    """The database connection pool of one process: connections kept, connections opened beyond those under load,
+    how long a request waits for one, and how long a statement on SQL Server waits for a lock another save holds."""
 
     size: int = Field(default=5, ge=1)
     overflow: int = Field(default=10, ge=0)
     wait_s: float = Field(default=30.0, gt=0)
+    lock_wait_s: float = Field(default=10.0, ge=0.001)
 
 
 # The services a process reaches through an Endpoint. Each is set whole as OPS_<NAME>__URL (with __TIMEOUT_S and
@@ -229,7 +230,7 @@ class Settings(ScopedSettings):
     # dev: a fixed user, no sign-in, and only when a development stack or a test names it. platform: every caller is
     # resolved from a platform-service token or API key. An unset value never opens a service.
     auth_mode: Literal["dev", "platform"] = "platform"
-    # The database pool (OPS_DB__SIZE, OPS_DB__OVERFLOW, OPS_DB__WAIT_S).
+    # The database pool (OPS_DB__SIZE, OPS_DB__OVERFLOW, OPS_DB__WAIT_S, OPS_DB__LOCK_WAIT_S).
     db: PoolSettings = PoolSettings()
     # The one deadline of a whole stop of a process that runs several services (MONO=1), counted from the stop signal:
     # requests in flight are dropped `stop_exit_wait_s` before it, a worker still running is cancelled at 0.6 of it, a
@@ -826,6 +827,9 @@ class Settings(ScopedSettings):
                 # risk:manage: its system tool hands an AI Risk review decided in the Reviews queue back to
                 # platform-service, which checks the deciding person's own cells.
                 "risk:manage",
+                # access:create: the assistant's invite_people adds people to the team for the person who asks. Each
+                # token holds it only when that person does, and platform-service checks their own cells again.
+                "access:create",
             ],
             # events:emit: it reports a deleted file as a service event, which purges what was derived from it, and a
             # watched folder's finished check. tools:view, tools:run: a watched folder's check reads the source

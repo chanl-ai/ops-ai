@@ -9,7 +9,7 @@ kill_signal = "SIGTERM"
 kill_timeout = 30
 
 [build]
-  # Keep in step with the store-mssql job in .github/workflows/ci.yml: the same 2025-latest digest. By digest alone,
+  # Keep in step with the store-mssql job in .github/actions/store-mssql/action.yml: the same 2025-latest digest. By digest alone,
   # since Fly refuses a tag together with a digest.
   image = "mcr.microsoft.com/mssql/server@sha256:21cba63f9e5f93ae72d211e50bceca8f047a6233da18ed5ecb497152f97eca7b"
 

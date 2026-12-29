@@ -173,6 +173,7 @@ The console steps run in their own script, since a browser cannot run the code a
 | # | Step | Expected |
 |---|---|---|
 | 1 | Knowledge, New knowledge base: name, description, Start from Fewer, safer answers, Create | The person lands on the base's page |
+| 1b | Open an agent's Knowledge tab and Add knowledge, close it, make a second base from Knowledge, then go back and open Add knowledge again | The second base is in the list, with no reload |
 | 2 | Sources, Add source, Files: upload the manual and a blank scanned PDF; Create and sync | Both files finish: the manual indexes, and the scan indexes with a note where OCR is installed or fails where it is not |
 | 3 | Documents tab, then the list | The manual is Indexed; the scan says "No text was found" in its picture (OCR installed) or that it has no text that could be read (no OCR); the list shows 2 documents, and the base is Healthy with OCR and Degraded without |
 | 3b | Open the base and click its Overview tab, then its source from the Sources panel there | Passages gives a count with no per-document figure; the source page's Used by row names the base with the same health |

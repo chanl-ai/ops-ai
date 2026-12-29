@@ -31,11 +31,13 @@ A console signed in through platform-service, with tools-service beside it. Invi
 | # | Step | Expected |
 |---|---|---|
 | 1 | Priya opens Access | The team from `GET /v1/settings/members`; James is Builder, Maya Reviewer; no Last active or Team column (the service sends neither), and Role is on screen at 400 px |
-| 2 | Priya invites a new address as viewer | The dialog is one form titled "Invite to Operations", says no email is sent and the link is shown once, and offers no Team field; the link, shown once, is `/invite/<token>`; the invited row then offers no link |
+| 2 | Priya invites a new address as viewer | The dialog is one form titled "Invite to Operations", says the link is shown once, and offers no Team field; the link, shown once, is `/invite/<token>`; the invited row then offers no link |
+| 2c | Priya invites the same address again | The dialog says it gives a fresh link with the role chosen now; a new link is shown, and the first one answers 404 |
 | 3 | The link in a fresh browser; the newcomer gives a name and joins | Names Priya, Operations and Viewer; no password asked; signed in with `team_ops: viewer` |
 | 4 | The newcomer opens Access and Tools, and posts a module to tools-service | No Invite, no Import operations; 403 `role_required` |
 | 5 | Priya opens Access | The newcomer is Active, Viewer |
 | 6 | The link again; a second accept | The used page; 409 `invite_used` |
+| 6b | The link with its end cut off, and one never issued | "This invitation link is not valid" |
 | 7 | James opens Access and posts an invite | No Invite; 403 `admin_required` |
 
 ## Acceptance layers

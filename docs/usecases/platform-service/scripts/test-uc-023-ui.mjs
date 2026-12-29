@@ -104,6 +104,21 @@ await withUiStack(
         check('2 an invited row shows no link to copy again', (await invitedRow.innerText()).includes('Invited') && (await invitedRow.getByRole('link').count()) === 0);
       });
 
+      // Inviting the newcomer again gives a fresh link, and the first one stops working; step 3 joins with the fresh one.
+      await step('2c inviting again shows a fresh link and ends the first', async () => {
+        const first = link;
+        await priya.getByTestId('access-invite').click();
+        const dialog = priya.getByRole('dialog');
+        await dialog.getByRole('textbox').first().fill(NEWCOMER);
+        await dialog.getByRole('radio', { name: /Viewer/ }).click();
+        const said = await dialog.innerText();
+        await dialog.getByRole('button', { name: /^Invite/ }).click();
+        link = await priya.getByRole('textbox', { name: `Invitation link for ${NEWCOMER}` }).inputValue();
+        await priya.getByRole('button', { name: 'Done' }).click();
+        const old = await fetch(`${platform}/v1/invites/${first.split('/').pop()}`);
+        check('2c inviting again shows a fresh link, says first that it has the role chosen now, and ends the first link', link !== first && /fresh link with the role you choose now/.test(said) && old.status === 404, { same: link === first, old: old.status });
+      });
+
       // 3. The link in a fresh browser names Priya, the team and the role, asks only for a name, and signs the person in.
       const newcomer = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
       newcomer.on('pageerror', (e) => errors.push(`newcomer: ${e.message}`));
@@ -182,6 +197,18 @@ await withUiStack(
         const r = await fetch(`${platform}/v1/invites/${token}/accept`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Second' }) });
         const code = (await r.json()).error?.code;
         check('6 a used link cannot be used again', used && r.status === 409 && code === 'invite_used', { used, status: r.status, code });
+      });
+
+      // 6b. A link that lost its end in an email, and a whole one never issued, both say the link is not valid. The cut
+      // leaves five characters: under eight the service answers 400, from eight on 404 as for one never issued.
+      await step('6b a cut link says it is not valid', async () => {
+        const page = await (await browser.newContext()).newPage();
+        const said = [];
+        for (const bad of [link.slice(0, -27), `${link.slice(0, -4)}zzzz`]) {
+          await page.goto(bad, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          said.push(await page.getByTestId('invite-not-found').waitFor({ timeout: 60_000 }).then(() => true, () => false));
+        }
+        check('6b a cut link says it is not valid', said.every(Boolean), { cut: said[0], unknown: said[1] });
       });
 
       // 7. A builder sees no Invite and platform-service refuses a member write from them.

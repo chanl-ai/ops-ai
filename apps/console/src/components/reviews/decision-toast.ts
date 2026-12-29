@@ -1,13 +1,16 @@
 import type { Review, ReviewDecision } from '@/lib/types/domain';
 
 /**
- * A 409 after which nothing is left to decide: someone recorded the decision first (`already_decided`), or the request
- * behind the task was revoked (`request_revoked`). null for any other refusal, which leaves the task open.
+ * A 409 after which nothing is left to decide on the screen: someone recorded the decision first (`already_decided`,
+ * `approval_changed`), the decision is already being sent (`run_active`), the run no longer waits, or the request behind the task was revoked (`request_revoked`). null for any other refusal, which leaves the task open.
  */
 export function closedTaskToast(e: unknown): { title: string; description: string } | null {
-  const err = e as { status?: number; code?: string } | null;
+  const err = e as { status?: number; code?: string; message?: string } | null;
   if (err?.status !== 409) return null;
   if (err.code === 'already_decided') return { title: 'Someone decided this task first', description: 'Their decision stands; the next task is open.' };
+  if (err.code === 'approval_changed') return { title: 'This approval was already decided.', description: 'Read the task again for what waits now.' };
+  if (err.code === 'run_not_waiting') return { title: 'This run no longer waits.', description: 'Nothing is left to answer here.' };
+  if (err.code === 'run_active') return { title: err.message ?? 'This decision is already being sent.', description: 'Read the task again for what holds now.' };
   if (err.code === 'request_revoked') return { title: 'This request was revoked', description: 'Nothing was decided and no access was granted; the next task is open.' };
   return null;
 }

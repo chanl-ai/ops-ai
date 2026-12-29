@@ -174,6 +174,7 @@ class Access:
         speaking_of: str | None = None,
         role: str | None = None,
         in_team: bool = False,
+        doing: str | None = None,
     ) -> Scope:
         """Returns the scope the caller holds, or raises 403. `team` is the team that owns the record (None: the team
         the request acts in, for a create); `owner` is the record's owner or creator (email), for `own` scope.
@@ -187,7 +188,10 @@ class Access:
         the team (a review that names its reviewer): a membership name maps to it as `roles_in` reads it, and an `*`
         assignment counts in every team. A workspace Admin (an `*` Admin assignment) may decide for any named role; a
         team Admin holds only the roles the team gives them, so a review naming a compliance group waits for it.
-        `in_team` holds a Security cell in the team instead, for a per-team setting a team's Admin changes."""
+        `in_team` holds a Security cell in the team instead, for a per-team setting a team's Admin changes.
+        `doing` is what the caller asked for in a refusal's words ("invite people to this team"), where the cell's
+        action and `what` do not say it."""
+        doing = doing or f"{action} {what}"
         you, your, own = (speaking_of, f"{speaking_of}'s", "their") if speaking_of else ("You", "Your", "your")
         if (area, action) not in _CELLS:
             raise ValueError(f"{area}.{action} is not in the catalogue")
@@ -218,12 +222,12 @@ class Access:
                 )
             return "all"
         if p.kind == "api_key":
-            return _key(p, area, action, team=team, owner=owner, what=what)
+            return _key(p, area, action, team=team, owner=owner, what=what, doing=doing)
         security = (area, action) in SECURITY_TEAM_ACTIONS and not in_team
         held_in = self.security_team_of(p) if security else team or p.team_id
         if held_in is None and security:
             raise Forbidden(
-                f"This workspace names no Security team, so nobody may {action} {what}. A workspace admin names it.",
+                f"This workspace names no Security team, so nobody may {doing}. A workspace admin names it.",
                 code="no_security_team",
             )
         if held_in is None:
@@ -234,7 +238,7 @@ class Access:
         if scope is None:
             granting = granted_by(area, action, self._workspace_grids(p))
             raise Forbidden(
-                f"{your} role cannot {action} {what}; {_who_can(granting)} can.",
+                f"{your} role cannot {doing}; {_who_can(granting)} can.",
                 code=code,
                 details={
                     "teamId": held_in,
@@ -327,11 +331,11 @@ def _service(p: Principal, area: str, action: str, team: str | None) -> Scope:
     return "all"
 
 
-def _key(p: Principal, area: str, action: str, *, team: str | None, owner: str | None, what: str) -> Scope:
+def _key(p: Principal, area: str, action: str, *, team: str | None, owner: str | None, what: str, doing: str) -> Scope:
     scope = KEY_GRANTS.get((area, action))
     if scope is None:
         raise Forbidden(
-            f"An API key cannot {action} {what}; a person with the role must.",
+            f"An API key cannot {doing}; a person with the role must.",
             code="role_required",
             details={"area": area, "action": action},
         )

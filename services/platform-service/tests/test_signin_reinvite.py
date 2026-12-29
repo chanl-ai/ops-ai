@@ -1,14 +1,18 @@
 """An existing member of an SSO-only workspace with no provider link and no password, by failure mode: the members
 list not telling them apart (`needsInvite`); a new invite that leaves them unable to sign in, or that a password
 accept turns into another way in; a used invite linking a second account; the links route naming the wrong provider
-or whether it is linked."""
+or whether it is linked; a link that was replaced still signing somebody in."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import httpx
+import pytest
 import sqlalchemy as sa
 
 from ops_platform.keys import dev_signer
+from ops_platform.store.members import use_link_invite_on
 from ops_platform.store.tables import members, password_credentials, role_assignments, signin_identities, users
 from ops_policy import Ed25519Verifier, verify
 from ops_service_kit.ids import now_iso
@@ -180,3 +184,31 @@ async def test_sso_links_name_the_workspace_provider_and_whether_it_is_linked(si
     assert (await signin.public.post("/v1/auth/sso/link/complete", json=body, headers=auth)).status_code == 200
     after = (await signin.public.get("/v1/auth/sso/links", headers=auth)).json()["data"]
     assert after[0]["linked"] is True and after[0]["linkedAt"] and after[0]["providerId"] == before[0]["providerId"]
+
+
+async def test_a_link_invite_replaced_while_it_is_opened_signs_nobody_in(
+    signin: SignInRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    domain = f"swap.{signin.zone}"
+    await signin.saml(domain)
+    email = f"fay@{domain}"
+    person = await signin.person(email)
+    team, member = await _team_of(signin, person)
+    h = {**signin.admin, "X-Team-Id": team}
+    body = {"ids": [member]}
+    await signin.public.post("/v1/settings/members/reinvite", headers=h, json=body)
+    old, swapped = signin.mailed_invite(email), list[int]()
+
+    async def replaced_first(*args: Any, **kwargs: Any) -> bool:
+        # The link was read and found good; a new one is made before the sign-in uses it.
+        if not swapped:
+            swapped.append(
+                (await signin.public.post("/v1/settings/members/reinvite", headers=h, json=body)).status_code
+            )
+        return await use_link_invite_on(*args, **kwargs)
+
+    monkeypatch.setattr("ops_platform.store.signin.use_link_invite_on", replaced_first)
+    late = await signin.sign_in_sso(email, invite=old)
+    assert swapped == [200] and late.query == {"error": "link_required"} and await _links(signin, person) == 0
+    fresh = await signin.sign_in_sso(email, invite=signin.mailed_invite(email))
+    assert fresh.completed is not None and fresh.completed.status_code == 200, fresh.location

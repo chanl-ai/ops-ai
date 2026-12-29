@@ -146,6 +146,10 @@ def test_tasks_approve_asks_for_the_password_each_time_and_ignores_ops_password(
 
     def handler(r: httpx.Request) -> httpx.Response:
         seen.append(r)
+        if r.method == "GET":
+            # Another approval waits on the task once the password is asked for.
+            name = "step2" if any(x.url.path.endswith("/step-up") for x in seen) else "step1"
+            return httpx.Response(200, json={"success": True, "data": {"id": "thr_1", "approvalId": name}})
         if r.url.path.endswith("/step-up"):
             return httpx.Response(200, json={"success": True, "data": {"token": "su_1"}})
         if "stepUpToken" in json.loads(r.content or b"{}"):
@@ -161,6 +165,35 @@ def test_tasks_approve_asks_for_the_password_each_time_and_ignores_ops_password(
     step_up = next(r for r in seen if r.url.path.endswith("/step-up"))
     assert json.loads(step_up.content) == {"password": "typed-pw"}
     assert "approve" in capsys.readouterr().out
+    # Both calls name the approval read first, from one read.
+    decided = [json.loads(r.content) for r in seen if r.url.path.endswith("/decision")]
+    assert decided and {b.get("approvalId") for b in decided} == {"step1"}, decided
+    assert len([r for r in seen if r.method == "GET"]) == 1
+
+
+@pytest.mark.parametrize("status", [403, 401, 404, 500])
+def test_tasks_approve_goes_on_without_a_name_only_when_the_task_may_not_be_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], status: int
+) -> None:
+    decided: list[dict[str, Any]] = []
+
+    def handler(r: httpx.Request) -> httpx.Response:
+        if r.method == "GET":
+            refused = {"code": "refused", "message": f"The read answered {status}."}
+            return httpx.Response(status, json={"success": False, "error": refused})
+        decided.append(json.loads(r.content))
+        return httpx.Response(200, json={"success": True, "data": {"decided": "approve"}})
+
+    monkeypatch.setattr("ops_ai._cli.common.OpsAI", _answering(handler))
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    monkeypatch.setenv("OPS_API_KEY", "ok_test")
+    monkeypatch.setenv("OPS_BASE_URL", "https://ops.test")
+    code = main(["tasks", "approve", "thr_1"])
+    said = capsys.readouterr()
+    if status == 403:
+        assert code == 0 and decided and "approvalId" not in decided[0], (code, said.err, decided)
+    else:
+        assert code != 0 and not decided and f"answered {status}" in said.err, (code, said.err, decided)
 
 
 def _runs_client(failure: dict[str, Any] | None, start_status: int = 201) -> Any:

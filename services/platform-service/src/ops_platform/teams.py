@@ -2,7 +2,7 @@
 
 The caller's role is read from the database on each write, not from the token, so a demoted admin loses the right
 at once rather than when their token expires. An invite token is `inv_<random>`, shown once in the invite response
-for the admin to share (no mail is sent in this slice) and stored only as its hash. An invite lasts 7 days.
+for the admin to pass on, and stored only as its hash. An invite lasts 7 days, and renewing it ends the link before it.
 """
 
 from __future__ import annotations
@@ -61,6 +61,24 @@ class InvitePreviewView(TypedDict):
     state: str
 
 
+# What a refusal says the person cannot do, for the job most of a cell's routes do; any other route names its own
+# (`doing`), so a refusal never names a job the person did not ask for.
+DOING = {
+    ("access", "view"): "see who is in this team and what they may do",
+    ("access", "create"): "invite people to this team",
+    ("access", "edit"): "change roles in this team",
+    ("access", "delete"): "remove people from this team",
+    ("access", "manage"): "manage who may do what",
+    ("audit", "view"): "read the audit log",
+    ("reviews", "decide"): "decide this team's reviews",
+    ("risk", "manage"): "use AI Risk in this team",
+    ("settings", "view"): "see the workspace's settings",
+    ("settings", "manage"): "change the workspace's settings",
+    ("team", "manage"): "change this team's settings",
+    ("workspace", "manage"): "transfer, close or restore the workspace",
+}
+
+
 def _bulk(b: Bulk) -> BulkView:
     return {"updated": b.updated, "skipped": b.skipped}
 
@@ -77,19 +95,35 @@ class Members:
     signin: SignInStore | None = None
 
     async def require_admin(
-        self, actor: Actor, area: str = "access", action: str = "manage", *, in_team: bool = False
+        self,
+        actor: Actor,
+        area: str = "access",
+        action: str = "manage",
+        *,
+        in_team: bool = False,
+        doing: str | None = None,
     ) -> None:
         """`can(area, action)` in the actor's team, from the roles the database holds now rather than the token's, so a
-        demoted admin loses the right at once. The refusal keeps its documented code, `admin_required`."""
+        demoted admin loses the right at once. The refusal keeps its documented code, `admin_required`, and says what
+        the person cannot do (`doing`, else the cell's words in `DOING`)."""
         roles = self.roles or RoleStore(self.store)
         p, access = await roles.live(actor.tenant_id, actor.user_id, team=actor.team_id)
-        access.can(p, area, action, team=actor.team_id, what="this team", code="admin_required", in_team=in_team)
+        access.can(
+            p,
+            area,
+            action,
+            team=actor.team_id,
+            what="this team",
+            code="admin_required",
+            in_team=in_team,
+            doing=doing or DOING.get((area, action), "do this"),
+        )
 
     async def is_active_member(self, actor: Actor, user_id: str) -> bool:
         """Whether `user_id` is an active member of the actor's team. Membership only: it says nothing of access."""
         return await self.store.role_in(actor.tenant_id, actor.team_id, user_id) is not None
 
-    async def invite(self, actor: Actor, emails: list[str], role: str) -> InvitedView:
+    async def invite(self, actor: Actor, emails: list[str], role: str, *, renew: bool = False) -> InvitedView:
         await self.require_admin(actor, "access", "create")
         now = datetime.now(UTC)
         tokens = {e.strip().lower(): f"inv_{secrets.token_urlsafe(24)}" for e in emails}
@@ -100,6 +134,7 @@ class Members:
                 role=role,
                 expires_at=_iso(now + INVITE_TTL),
                 at=_iso(now),
+                renew=renew,
             )
         except TeamArchivedError as e:
             raise Conflict("This team is archived and takes no new members.", code="team_archived") from e
@@ -144,7 +179,7 @@ class Members:
     async def unlink(self, actor: Actor, ids: list[str]) -> BulkView:
         """Removes the provider links of each member's person, and ends the sessions they made, audited; a member with
         none is skipped `not_linked`. For an account taken over at the provider, or a person who must link again."""
-        await self.require_admin(actor, "access", "edit")
+        await self.require_admin(actor, "access", "edit", doing="remove sign-in links in this team")
         if self.signin is None:
             raise ServiceUnavailable("Sign-in links cannot be changed here.", code="sso_not_configured")
         bulk = Bulk()

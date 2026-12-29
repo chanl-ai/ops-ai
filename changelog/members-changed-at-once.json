@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Changing many members at once",
+  "description": "When two admins change several of the same members at one moment, both changes go through, one after the other.",
+  "tag": "fix"
+}

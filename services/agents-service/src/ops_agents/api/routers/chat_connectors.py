@@ -120,7 +120,7 @@ async def _by_app(rt: Runtime, me: Principal, team: str, agent_id: str, held: li
     out: list[HeldApp] = []
     for card in cards:
         group = str(card.get("appGroup"))
-        if card.get("kind") == "builtin" or group == "gone":
+        if card.get("kind") == "builtin" or group == "gone" or card.get("knowledgeOnly"):
             continue
         modules = set(cast(list[str], card.get("moduleIds") or []))
         tools = [t for t in held if module_of.get(t) in modules]

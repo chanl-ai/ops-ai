@@ -19,10 +19,11 @@ const INTERNAL_SERVERS = new Set(['workflows', 'Workflows', 'ops', 'kernel']);
 
 const stateOf = (call: ToolCall): ChatToolState => (call.status === 'running' ? 'running' : call.status === 'failed' ? 'failed' : call.status === 'waiting' ? 'gated' : 'success');
 
-/** One tool call: collapsed to its name and state, open to show where it ran, its input and its output. */
-export function ToolCallCard({ call }: { call: ToolCall }) {
+/** One tool call: collapsed to its name and state, open to show where it ran, its input and its output. `askedFirst`:
+ * the call waits for the person who asked, who is the reader (`you`) or somebody else (`asker`). */
+export function ToolCallCard({ call, askedFirst }: { call: ToolCall; askedFirst?: 'you' | 'asker' }) {
   const run = startedRun(call);
-  return run ? <RunCallCard call={call} run={run} /> : <PlainCallCard call={call} />;
+  return run ? <RunCallCard call={call} run={run} /> : <PlainCallCard call={call} askedFirst={askedFirst} />;
 }
 
 /** A call that started a workflow run: the run's own state, read with the person's rights and followed to its end. */
@@ -71,7 +72,7 @@ function RunResult({ result }: { result: NonNullable<ChatRunView['result']> }) {
   );
 }
 
-function PlainCallCard({ call }: { call: ToolCall }) {
+function PlainCallCard({ call, askedFirst }: { call: ToolCall; askedFirst?: 'you' | 'asker' }) {
   const specialist = call.name.startsWith(SPECIALIST_PREFIX);
   // A specialist call is named for the agent asked; the reply carries its name, the chat agents list covers the
   // call while it runs.
@@ -87,6 +88,7 @@ function PlainCallCard({ call }: { call: ToolCall }) {
       {app}
       {call.status === 'success' && `${app ? ' · ' : ''}${ms(call.durationMs)}`}
       {call.status === 'waiting' && call.gated && ` · Waiting for ${call.gated.reviewers} to approve it at ${call.gated.gate}. Nothing changes in ${app ?? 'the app'} until then.`}
+      {call.status === 'waiting' && askedFirst && `${app ? ' · ' : ''}${askedFirst === 'you' ? 'Waiting for your approval' : 'Waiting for the person who asked to approve'}. Nothing changes in ${app ?? 'the app'} until then.`}
     </>
   );
   const named = call.label ?? call.name;

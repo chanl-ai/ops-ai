@@ -26,6 +26,7 @@ from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import an_object, entries, json_list, json_object
 from ops_store.documents import stored
+from ops_store.retry import try_again
 
 from ..store.cases import CaseNotFound, CaseStore
 from ..store.engine import DatabaseError, EngineTransactions
@@ -1259,6 +1260,8 @@ async def read_rows(rt: Runtime) -> RowReads | None:
     try:
         runs = await team_runs(rt)
     except DatabaseError as e:  # A database not yet migrated to the runner's tables lists v1 reviews alone.
+        if try_again(e):
+            raise
         log.warning("engine_reviews_unavailable", error=type(e).__name__)
         return None
     on_case = await CaseStore(rt.db).cases_of_runs([str(r["id"]) for r in runs])
@@ -1351,6 +1354,8 @@ async def all_places(rt: Runtime) -> list[dict[str, Any]]:
     try:
         runs = await team_runs(rt)
     except DatabaseError as e:
+        if try_again(e):
+            raise
         log.warning("engine_reviews_unavailable", error=type(e).__name__)
         return []
     decisions = await _runs(rt).resumes([str(r["id"]) for r in runs])
@@ -1649,8 +1654,11 @@ async def decide(
     if not isinstance(edited, Nothing) and resume.get("decision") == "approved":
         resume["edited"] = edited
     if call is not None:
+        # Every review step records when it opened. For one that did not, the run's last change stands in: its round
+        # starts with no approvals, keeps those given since, and starts over if the run is recorded as waiting again.
+        opened = str(paused.get("openedAt") or run["updated_at"])
         approval = await _approve_call(
-            rt, approver, run_id, call, step_up_token=step_up_token, team_id=str(run["team_id"])
+            rt, approver, run_id, call, step_up_token=step_up_token, team_id=str(run["team_id"]), opened=opened
         )
         if approval is None:
             waiting_on_more = await view(rt, run)
@@ -1705,10 +1713,11 @@ async def _approve_call(
     *,
     step_up_token: str | None,
     team_id: str,
+    opened: str,
 ) -> Approval | None:
     """Records `approver`'s approval of `call` in the run's team (`team_id`) and returns the approval reference
-    ({step, inputHash, approvers}) once as many distinct people as its policy names have approved this exact input;
-    None while more are needed."""
+    ({step, inputHash, approvers}) once as many distinct people as its policy names have approved this exact input
+    since the review `opened`; None while more are needed."""
     # Indexed as before: a call missing its tool, input or step fails here rather than approving.
     tool = str(call["tool"])
     policy = await policy_of(rt, tool)  # its approving team was checked with the decider (_check_decider)
@@ -1716,7 +1725,13 @@ async def _approve_call(
         require_step_up(rt, approver.email, step_up_token)
     digest = input_hash(call["input"])
     found = await ReviewStore(rt.db).approve(
-        run_id, str(call["step"]), approver.email, digest, distinct=policy.approvers > 1, team_id=team_id
+        run_id,
+        str(call["step"]),
+        approver.email,
+        digest,
+        needed=policy.approvers,
+        team_id=team_id,
+        asked_at=opened,
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")

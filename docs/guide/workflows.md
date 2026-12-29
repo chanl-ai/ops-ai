@@ -131,6 +131,9 @@ run = ops.workflows.run(draft["workflowId"], input={"customerEmail": "ada@exampl
 > app's sandbox account when it has one, and with its live account otherwise
 > ([Tools and apps](apps.md#sign-in-methods)).
 
+A run that an agent starts from a chat runs the live version. It is a test run when the chat is a test, such as the one in
+an agent's Test panel, and a live run otherwise.
+
 A run keeps the version it started on. Publishing a new version changes only the runs that start after it.
 
 ### Start a run in the console

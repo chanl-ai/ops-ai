@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import ClassVar, TypedDict
+from typing import Any, ClassVar, TypedDict
 
 import sqlalchemy as sa
 
@@ -92,6 +92,13 @@ _TEAM_TOKEN = ""
 def _tokens() -> sa.Table:
     """connection_tokens, declared in store/connections.py, which imports this module."""
     return metadata.tables["connection_tokens"]
+
+
+def _test_status(test: sa.ColumnElement[Any]) -> sa.ColumnElement[str]:
+    """The status in a sign-in's last test, NULL when it has none yet. The JSON word null that an earlier version stored
+    for none is taken as empty first: SQL Server reads no field of it and fails the statement."""
+    held = sa.func.nullif(sa.cast(test, sa.Unicode()), "null")
+    return json_text(sa.cast(held, sa.JSON), "status")
 
 
 def _connections() -> sa.Table:
@@ -182,7 +189,7 @@ class AppCards(Store):
         state = sa.case(
             (sa.not_(theirs), k.state),
             (sa.or_(tok.c.person_id.is_(None), tok.c.refused_at.is_not(None)), "needs_sign_in"),
-            (json_text(tok.c.test, "status") == "failed", "test_failed"),
+            (_test_status(tok.c.test) == "failed", "test_failed"),
             else_="connected",
         )
         is_on = state.in_(CONNECTED_STATES)

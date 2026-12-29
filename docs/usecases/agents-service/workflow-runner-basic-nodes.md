@@ -36,8 +36,8 @@ the tool step shows one attempt, its port and output, and the gateway's log hold
 OPS_ENGINE_FAULT_IGNORE_RECORDED=1 the last check fails (2 attempts, 2 calls).
 
 The Workflows list holds both kinds (GET /v1/workflows joins v2 rows on the server, Kind column). New workflow
-offers a runner workflow first: it publishes a request trigger wired to an end and opens it in the editor. Searching
-the list finds it as a draft, with no engine named, its row opens the editor, and Delete on the list removes the draft
+offers a runner workflow first: it publishes a request trigger wired to an end and opens it in the editor. Going
+back shows it in the list with no reload. Searching the list finds it as a draft, with no engine named, its row opens the editor, and Delete on the list removes the draft
 (204, then 404); the workflow that has run answers 409 to a delete.
 
 ## Acceptance layers

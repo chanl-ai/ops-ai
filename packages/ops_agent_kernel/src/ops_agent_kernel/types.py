@@ -61,6 +61,11 @@ class PlanStep(TypedDict):
     title: str
     status: str
     note: NotRequired[str]
+    # What a paused step waits for (plan.WAITS): "approval", "answer" or "account". A plan stored before this says it
+    # in its note.
+    waits: NotRequired[str]
+    # The app whose account an "account" step waits for, by the name its calls carry (ToolCallRecord.server).
+    app: NotRequired[str]
     # The runs this step's calls started or met (ids the tool's owner keeps): the step is done when all have ended.
     runs: NotRequired[list[str]]
 
@@ -462,7 +467,8 @@ class TurnRequest:
     # The running-skill record the reply before this one returned (TurnResult.run): this turn goes on at its step.
     carried_run: SkillRunState | None = None
     # The agent the conversation was handed to, when this is its turn: it has the run and turn ids of the agent before
-    # it, so its attempts at a workflow's step are named with it. None for the agent the message was sent to.
+    # it, so its calls and its attempts at a workflow's step are named with it. None for the agent the message was sent
+    # to.
     handed_to: str | None = None
     # The conversation's runs as they stand now: those not ended, those that ended since the message before (or
     # since the pause this turn resumes from), and those the carried plan's steps name.

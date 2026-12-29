@@ -11,6 +11,7 @@ import { IdleTimeout, withIdleTimeout } from '@/lib/api/idle';
 import { withPart } from '@/lib/chat-parts';
 import { localTimeZone } from '@/lib/format';
 import { ownMessage, type SentMessage } from '@/lib/own-message';
+import { PICK_LIST } from '@/lib/pick-lists';
 import { applyTurnFrame } from '@/lib/turn-blocks';
 import type { BudgetAnswer, ChatFilters, ChatMessage, ChatStreamEvent, ChatThread, ChatThreadListParams, ChatThreadInput, ChatThreadPatch, MessageFeedback, SendInput, WidgetAction } from '@/lib/types/chat';
 import type { ListParams } from '@/lib/types/query';
@@ -24,7 +25,7 @@ export const ck = {
   thread: (id: string) => ['chat', 'thread', id] as const,
 };
 
-export const useChatAgents = () => useTeamQuery({ queryKey: ck.agents, queryFn: async () => (await api.chat.agents()) ?? [], staleTime: 60_000 });
+export const useChatAgents = () => useTeamQuery({ queryKey: ck.agents, queryFn: async () => (await api.chat.agents()) ?? [], meta: PICK_LIST, staleTime: 60_000 });
 export const useChatThreads = (p: ListParams<ChatFilters>) => usePagedQuery({ queryKey: ck.threads(p), queryFn: () => api.chat.threads.list(p) });
 /** The rail: the first page, then the next page of the shared list contract per `fetchNextPage`. */
 export const useChatThreadPages = (p: Omit<ChatThreadListParams, 'page'>) =>
@@ -70,8 +71,8 @@ export const useMessageFeedback = () =>
  */
 export const useDecideFromChat = () =>
   useWrite(
-    ({ threadId, decision, reason, stepUpToken }: { threadId: string; decision: 'approved' | 'rejected'; reason?: string; stepUpToken?: string }) =>
-      api.reviews.decide(threadId, { decision, reason, stepUpToken }),
+    ({ threadId, decision, reason, stepUpToken, approvalId }: { threadId: string; decision: 'approved' | 'rejected'; reason?: string; stepUpToken?: string; approvalId?: string }) =>
+      api.reviews.decide(threadId, { decision, reason, stepUpToken, approvalId }),
     ['reviews', 'overview'],
   );
 /** Form widgets submit through the chat route; approvals use `useDecideFromChat`. */

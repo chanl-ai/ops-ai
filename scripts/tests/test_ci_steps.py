@@ -57,3 +57,12 @@ def test_ci_ok_still_passes_a_real_run_a_push_and_the_rc_pull_request() -> None:
     assert _ci_ok_verdict("pull_request", "success", "success").returncode == 0
     assert _ci_ok_verdict("push", "success", "skipped").returncode == 0
     assert _ci_ok_verdict("pull_request", "skipped", "skipped", plan_may_skip="true").returncode == 0
+
+
+def test_a_step_moved_into_an_action_with_no_entry_is_refused(tmp_path, monkeypatch, capsys) -> None:
+    action = tmp_path / "planted" / "action.yml"
+    action.parent.mkdir()
+    action.write_text("runs:\n  using: composite\n  steps:\n    - name: Planted step\n      run: 'true'\n")
+    monkeypatch.setattr(ci_steps, "ACTIONS", tmp_path, raising=False)
+    assert ci_steps.main(["--check"]) == 1
+    assert "Planted step" in capsys.readouterr().out

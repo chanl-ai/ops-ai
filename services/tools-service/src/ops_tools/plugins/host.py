@@ -22,6 +22,7 @@ import httpx
 from ops_access import tool_waits
 from ops_plugin_sdk import Manifest, Plugin
 from ops_plugin_sdk.answers import error_rule
+from ops_plugin_sdk.knowledge import loads_knowledge
 from ops_plugin_sdk.loader import Loaded, discover
 from ops_plugin_sdk.manifest import AfterSignIn, InputField, Other, Setting, SignInError, Tool
 from ops_plugin_sdk.paging import at
@@ -37,6 +38,7 @@ from ..connections.records import PackageCheckRow, PluginAccountView, account_fo
 from ..egress import EgressDenied, EgressPolicy, for_tenant
 from ..environments import LIVE
 from ..modules.seed import blank
+from ..own_task import in_own_task
 from ..store.connections import PERSON_ORIGIN, Account, ConnectionStore, name_key, plugin_app, plugin_of
 from ..store.modules import (
     AccountChoice,
@@ -375,6 +377,11 @@ def plugin_on_for_team(binding: PluginBinding | None) -> bool:
     return binding is not None and binding.enabled
 
 
+def agent_tools(m: Manifest) -> list[str]:
+    """The operations of the app an agent may be given: every tool but those that only load knowledge."""
+    return [m.operation(t.name) for t in m.tools if not loads_knowledge(m, t.name)]
+
+
 def tools_added(m: Manifest, binding: PluginBinding | None) -> set[str] | None:
     """The operations the team added, by operation name; None while the binding keeps every tool added (one made
     before the catalog, or no binding). Stored as the binding's `tools_on`, by tool name."""
@@ -653,6 +660,14 @@ class PluginHost:
         tool = plugin.manifest.tool(operation.removeprefix(f"{plugin.manifest.short}_"))
         return (tool.title or None) if tool else None
 
+    def loads_knowledge(self, module: ModuleColumns, operation: str) -> bool:
+        """Whether a plugin's operation only loads knowledge (`ops_plugin_sdk.knowledge`); False for any other
+        module's."""
+        plugin = self.by_module(module)
+        return plugin is not None and loads_knowledge(
+            plugin.manifest, operation.removeprefix(f"{plugin.manifest.short}_")
+        )
+
     def display_of(self, app_id: str) -> tuple[str, str | None] | None:
         """A plugin app's title and logo from its manifest; None for any other app."""
         pid = plugin_of(app_id)
@@ -672,14 +687,20 @@ class PluginHost:
         return any(n in filled and held.get(n) in (None, "") for n in PLACE.findall(plugin.manifest.endpoint))
 
     async def ensure(self, tenant_id: str, at: datetime) -> None:
-        """Writes each loaded plugin's module for the tenant once per process; a second process finds it written."""
+        """Writes each loaded plugin's module for the tenant once per process, committed when this returns; a second
+        process finds it written. It clears the app card stamp of the caller's teams and may write their bindings, so a
+        request calls it before it writes a module, an account, a binding or a secret of its own."""
         if tenant_id in self._written:
             return
-        for plugin in self.plugins.values():
-            await self.store.insert_if_missing(module_of(plugin, tenant_id=tenant_id, at=at))
-            if self.versions:
-                await self._stamp(tenant_id, plugin)
-                await self._follow(tenant_id, plugin)
+
+        async def save() -> None:
+            for plugin in self.plugins.values():
+                await self.store.insert_if_missing(module_of(plugin, tenant_id=tenant_id, at=at))
+                if self.versions:
+                    await self._stamp(tenant_id, plugin)
+                    await self._follow(tenant_id, plugin)
+
+        await in_own_task(save)
         self._written.add(tenant_id)
 
     async def take_installed(self, tenant_id: str, team_id: str, plugin: Plugin) -> bool:

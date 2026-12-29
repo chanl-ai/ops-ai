@@ -26,6 +26,7 @@ from ops_service_kit.http import Envelope, In, Json, Out
 from ops_store import isolation
 
 from ...activities.gateway import ApprovalAsk
+from ...store.graphs import StoredThread
 from ...store.review_assignments import ReviewAssignments
 from ...store.reviews import ReviewStore
 from ...store.service_events import attempts_of
@@ -44,6 +45,7 @@ from ..auth import (
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..review_sla import sla_hours
+from ..run_kind import kind_of
 from ..runs import config, graph_store, pending, resolve
 from ..schemas import Approval, BulkResult, Review, ReviewList
 from ..tool_access import one_read_per_tool, policy_of
@@ -59,11 +61,14 @@ Reader: TypeAlias = Annotated[Principal, Depends(reader_of("reviews"))]  # noqa:
 
 class ApprovalInput(In):
     step_up_token: str | None = None
+    # The step the approval is for (`Review.approvalId`), refused with `approval_changed` when it is no longer the
+    # latest. Left out, the approval is for the step that waits.
+    approval_id: str | None = None
 
 
 @router.post("/{thread_id}/approvals", response_model=Envelope[Approval])
 async def approve(rt: Rt, me: Me, thread_id: str, body: ApprovalInput) -> JSONResponse:
-    return ok(await record_approval(rt, me, thread_id, body.step_up_token))
+    return ok(await record_approval(rt, me, thread_id, body.step_up_token, approval_id=body.approval_id))
 
 
 class ApprovalOut(TypedDict):
@@ -83,19 +88,32 @@ async def record_approval(
     step_up_token: str | None,
     *,
     call: Json | None = None,
+    approval_id: str | None = None,
 ) -> ApprovalOut:
     """Records `approver`'s approval of the call the thread waits on; the token is set once as many distinct people as
     the operation's policy names have approved. `call` is the one a decision chose when the step offers options (a
     levy review's hold or flag); else the payload's `call`."""
     row, graph = await resolve(rt, thread_id)
-    waiting = pending(await graph.aget_state(config(thread_id)))
+    state = await graph.aget_state(config(thread_id))
+    waiting = pending(state)
+    if call is None and waiting and (helper := hitl_facade.nested_thread(waiting[0])) is not None:
+        # As in a decision: the turn waits on a helper agent's call, so the approval is of the helper's step.
+        return await record_approval(rt, approver, helper, step_up_token, approval_id=approval_id)
+    if approval_id:
+        await hitl_facade.check_latest(rt, thread_id, approval_id, waiting)
     # The checkpoint's value as it is: a payload or call that is not an object fails its first read, as it did.
     if call is None:
         call = cast(Json | None, cast(Json, waiting[0]["payload"]).get("call")) if waiting else None
     if call is None:
         raise Conflict("This thread is not waiting on a call to approve.", code="nothing_to_approve")
-    policy = await policy_of(rt, cast(str, call["tool"]))
     payload: Json = cast(Json, waiting[0]["payload"]) if waiting else {}
+    if not hitl_facade.sent_by_tools(payload):
+        await hitl_facade.check_thread_decider(rt, approver, row, payload, [call])
+        raise Conflict(
+            "A plan needs no approval before its decision: POST /reviews/{threadId}/decision.",
+            code="nothing_to_approve",
+        )
+    policy = await policy_of(rt, cast(str, call["tool"]))
     # Every route that records an approval passes through the one decider check: the asker alone for a card the person
     # answers (ask_first), else a reviewer of the card's role who is not its asker unless they hold Approvals decide.
     await hitl_facade.check_thread_decider(rt, approver, row, payload, [call])
@@ -106,7 +124,7 @@ async def record_approval(
     # of this exact input count: an approval of an earlier draft of the call is not one of these.
     step, tool = cast(str, call["step"]), cast(str, call["tool"])
     found = await ReviewStore(graph_store(rt).engine).approve(
-        thread_id, step, approver.email, digest, distinct=policy.approvers > 1
+        thread_id, step, approver.email, digest, needed=policy.approvers, asked_at=state.created_at
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")
@@ -129,6 +147,7 @@ async def record_approval(
             digest,
             tuple(approvers),
             asker=asker,
+            environment=await kind_of(store, StoredThread.model_validate(row)),
             team=str(row["team_id"]),
         )
         token = await rt.approvals.approval(ask)
@@ -150,9 +169,11 @@ class ReviewDecisionInput(In):
     # `amount` is the console's shorthand for the one input so named.
     inputs: dict[str, Any] | None = None
     amount: float | None = None
-    # "Allow for this chat": an approved write of an app that asks before changes stops asking for the rest of the
-    # conversation the task was held in.
+    # "Allow for this chat": kept for the conversation the task was held in; the tools service decides each call.
     for_chat: bool = False
+    # The waiting step the decision is for (`Review.approvalId`, `ApprovalWidget.approvalId`); a step that is no longer
+    # waiting is refused with `approval_changed`. Left out, the decision is for the step that waits.
+    approval_id: str | None = None
     conditions: list[dict[str, Any]] | None = None
     acting_as_id: str | None = None
     add_test_case: bool | None = None
@@ -272,6 +293,7 @@ async def decide(rt: Rt, me: Me, thread_id: str, body: ReviewDecisionInput) -> J
         amount=body.amount,
         inputs=body.inputs,
         for_chat=body.for_chat,
+        approval_id=body.approval_id,
     )
     # A decision posted again reaches here only for someone who may decide the task (hitl_facade.decide).
     return ok(hitl_facade.as_seen_by(me, review))
@@ -289,6 +311,8 @@ class BulkDecisionInput(In):
     decision: str
     reason: str | None = None
     step_up_token: str | None = None
+    # The waiting step each id is decided for, by review id; a row whose step has changed is skipped with its reason.
+    approval_ids: dict[str, str] | None = None
 
 
 class AssignInput(In):
@@ -306,6 +330,7 @@ async def bulk_decide(rt: Rt, me: Me, body: BulkDecisionInput) -> JSONResponse:
     updated: list[str] = []
     skipped: list[dict[str, str]] = []
     for thread_id in body.ids:
+        name = (body.approval_ids or {}).get(thread_id)
         try:
             await hitl_facade.decide(
                 rt,
@@ -314,6 +339,8 @@ async def bulk_decide(rt: Rt, me: Me, body: BulkDecisionInput) -> JSONResponse:
                 decision=body.decision,
                 reason=body.reason,
                 step_up_token=body.step_up_token,
+                approval_id=name,
+                skip_stale=True,
             )
             updated.append(thread_id)
         except ApiError as e:

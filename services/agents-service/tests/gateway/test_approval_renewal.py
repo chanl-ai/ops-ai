@@ -1,6 +1,6 @@
 """An approval token that expires between the decision and the call, by failure mode: the late resume refused for
-good although its approvals stand, an old approval renewed forever, and a renewal for a person who has left the team
-ending the run instead of asking for a fresh review."""
+good although its approvals stand, an old approval renewed forever, a renewal for a person who has left the team
+ending the run instead of asking for a fresh review, and a renewal nobody could decide asking for one."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from ops_agents.store.base import metadata
 from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store.tables import metadata as engine_metadata
-from ops_identity import ActingForTokens, ServiceClient, dev_service_signer
+from ops_identity import ActingForTokens, ServiceCallError, ServiceClient, dev_service_signer
 from ops_policy import input_hash
 from ops_service_kit.errors import Forbidden
 from ops_service_kit.settings import Settings
@@ -115,45 +115,66 @@ async def test_an_approval_older_than_the_renewal_age_needs_a_fresh_review(
     ]
 
 
-async def test_a_renewal_for_a_person_who_left_the_team_needs_a_fresh_review(
-    renewing: tuple[httpx.AsyncClient, FastAPI],
-) -> None:
+REPLY = {"to": "maria.lopez@example.com", "body": "Your refund is on its way."}
+
+
+async def send_expired(
+    renewing: tuple[httpx.AsyncClient, FastAPI], people: CallPeople | None, approvals: httpx.Response
+) -> tuple[Exception, list[str]]:
+    """Sends an approved reply whose token has expired, to a gateway that answers the ask for a new one with
+    `approvals`: how the call ended, and the paths it asked."""
     client, app = renewing
     rt = app.state.runtime
     thread = await new_thread(client, "complex_workflow")
-    reply: dict[str, Any] = {"to": "maria.lopez@example.com", "body": "Your refund is on its way."}
     with tenant_scope("local"):
         await ReviewStore(rt.graph_store.engine).approve(
-            thread, "s1", "m.okafor@bank.test", input_hash(reply), distinct=False
+            thread, "s1", "m.okafor@bank.test", input_hash(REPLY), needed=1
         )
     sent: list[str] = []
-    minted_for: list[str] = []
 
     def tools_service(request: httpx.Request) -> httpx.Response:
-        # The call's token has expired; an approval would be minted if one were asked for.
         sent.append(request.url.path)
         if request.url.path == "/v1/approvals":
-            return httpx.Response(200, json={"success": True, "data": {"token": "renewed"}})
+            return approvals
         error = {"code": "gateway_refused", "message": EXPIRED, "details": {"reasons": [EXPIRED]}}
         return httpx.Response(403, json={"success": False, "error": error})
-
-    async def left_the_team(tenant_id: str, email: str, team_id: str) -> tuple[str, float]:
-        minted_for.append(email)
-        raise Forbidden(f"{email} is no longer a member of this team", code="acting_for_refused")
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(tools_service), base_url="http://tools")
     tools = ServiceClient(
         http, dev_service_signer(), "agents", "tools", tenant=lambda: "local", team=lambda: "team_ops"
     )
     gateway = GatewayClient(tools)
-    gateway.people = CallPeople(ActingForTokens(left_the_team))
+    gateway.people = people
     gateway.renewer = ApprovalRenewal(rt, gateway)
     ctx = RUN_CONTEXT.set(RunContext(thread=thread))
     try:
-        with tenant_scope("local"), pytest.raises(GatewayRefused) as refused:
-            await gateway.call("send_reply", reply, key="s1", approval_token="expired")
+        with tenant_scope("local"), pytest.raises((GatewayRefused, ServiceCallError)) as ended:
+            await gateway.call("send_reply", dict(REPLY), key="s1", approval_token="expired")
     finally:
         RUN_CONTEXT.reset(ctx)
-    assert refused.value.reasons == [NEEDS_REVIEW]
+    return ended.value, sent
+
+
+async def test_a_renewal_for_a_person_who_left_the_team_needs_a_fresh_review(
+    renewing: tuple[httpx.AsyncClient, FastAPI],
+) -> None:
+    minted_for: list[str] = []
+
+    async def left_the_team(tenant_id: str, email: str, team_id: str) -> tuple[str, float]:
+        minted_for.append(email)
+        raise Forbidden(f"{email} is no longer a member of this team", code="acting_for_refused")
+
+    renewed = httpx.Response(200, json={"success": True, "data": {"token": "renewed"}})
+    refused, sent = await send_expired(renewing, CallPeople(ActingForTokens(left_the_team)), renewed)
+    assert isinstance(refused, GatewayRefused) and refused.reasons == [NEEDS_REVIEW]
     assert len(minted_for) == 1, "the renewal named the person the thread acts for"
     assert sent == ["/v1/calls"], "the call was sent once and no approval was asked for"
+
+
+async def test_a_renewal_the_gateway_could_not_decide_is_an_outage(
+    renewing: tuple[httpx.AsyncClient, FastAPI],
+) -> None:
+    away = httpx.Response(503, json={"success": False, "error": {"code": "unavailable", "message": "Try again."}})
+    outage, sent = await send_expired(renewing, None, away)
+    assert isinstance(outage, ServiceCallError) and outage.status == 503, outage
+    assert sent == ["/v1/calls", "/v1/approvals"]

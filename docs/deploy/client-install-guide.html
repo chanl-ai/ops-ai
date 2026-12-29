@@ -672,6 +672,8 @@ run = ops.workflows.run(draft[&quot;workflowId&quot;], input={&quot;customerEmai
 app&#39;s sandbox account when it has one, and with its live account otherwise
 (<a href="#apps-sign-in-methods">Tools and apps</a>).</p>
 </div>
+<p>A run that an agent starts from a chat runs the live version. It is a test run when the chat is a test, such as the one in
+an agent&#39;s Test panel, and a live run otherwise.</p>
 <p>A run keeps the version it started on. Publishing a new version changes only the runs that start after it.</p>
 <h4 id="workflows-start-a-run-in-the-console">Start a run in the console</h4>
 <ol class="steps">
@@ -1244,7 +1246,7 @@ one app and neither is set as the default, the assistant asks you which one to u
 person is allowed to reach.</li>
 <li><strong>Sandbox and live.</strong> Test runs use an account marked Sandbox. Test runs include an agent&#39;s Test panel, a draft, and
 <strong>Real</strong> on a tool&#39;s page. Live runs never use a sandbox account. If an app has no sandbox account, a test run that
-writes asks the person before it goes ahead.</li>
+writes asks the person before it goes ahead. A helper agent or a workflow that a test chat starts is a test too.</li>
 <li><strong>Reads and writes.</strong> Every tool is marked read or write. Writes run straight away until a team turns approvals on.
 After that, each write waits as a Human Task (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/human-tasks.md">Human tasks and approvals</a>).</li>
 <li><strong>Secrets.</strong> Keys and passwords that a tool sends are stored encrypted and never shown again, and they are removed
@@ -1517,7 +1519,7 @@ can explain to the person what stopped the call.</figcaption></figure>
 <tr><td>Connections</td><td>How the platform signs in to a system, one account at a time: API key, basic or bearer, OAuth client credentials, OAuth authorization code with PKCE, either OAuth kind proving the app with a signed client assertion instead of a secret, a signed service-account JWT grant (DocuSign, Google), client certificate (mutual TLS). The signing key is sealed like a client secret and never read back; reads show the certificate&#39;s thumbprint and expiry. Tokens are stored encrypted and refreshed one at a time</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Each person signing in to a system with their own account</td><td>Tools a person runs, and agents acting for them, use that person&#39;s own account of the App; a run waiting for an account it does not have becomes a Human Task (<a href="#apps-sign-in-methods">Apps</a>)</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Test and live runs</td><td>Live runs and chats use an app&#39;s default account; test runs use its test account when it has one. A write on a test account does not wait while the team&#39;s <strong>Test accounts never ask</strong> box is on, which is the default, but a call over MCP and a tool set to two approvers still wait. A test run&#39;s write on a live account meets the rules a live write meets. Where the team&#39;s rules would not ask, or would ask the person, the person who runs it answers a card first while <strong>Test runs on live accounts ask first</strong> is on, and holding an approver role does not answer it for them. Where a rule asks a reviewer, a person whose role approves reviews is not asked. A test run with a saved mock answer for its input gets that answer instead</td><td><span class="b b-ok">Built</span></td></tr>
-<tr><td>Ask before changes</td><td>A newly added app has every tool on. When a team asks the person in the chat, each write of an app asks that person first with Allow, Deny and Allow for this chat; only the person who asked answers it. A write on a test account never asks. Writes any approval holds go to a reviewer as before; workflows and agent runs with nobody in them are not asked; a tool the team turned off is refused with Turn on <tool> for an admin and Ask an admin for anyone else</td><td><span class="b b-ok">Built</span></td></tr>
+<tr><td>Ask before changes</td><td>A newly added app has every tool on. When a team asks the person in the chat, each write of an app asks that person first with Allow and Deny; only the person who asked answers it. A write on a test account never asks. Writes any approval holds go to a reviewer as before; workflows and agent runs with nobody in them are not asked; a tool the team turned off is refused with Turn on <tool> for an admin and Ask an admin for anyone else</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Outbound allow-list</td><td>HTTPS only, to hosts on your tenant&#39;s list. Every address a host resolves to is checked inside the connection, so DNS cannot be used to redirect a call. Private ranges are allowed only when listed; loopback, link-local and cloud metadata addresses never. No redirects are followed and no cookies kept. The list starts empty: nothing is reachable until a Security admin adds a host</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Your internal certificate authority</td><td>Trusted for outbound calls when you provide its certificate</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>MCP for AI assistants</td><td>Your team&#39;s read tools served over MCP through the same gateway, to a person or an API key of that team</td><td><span class="b b-part">Partial</span> reads only, as test runs</td></tr>
@@ -1949,7 +1951,7 @@ your own database and a real model, and add <code>-f deploy/compose/dba.yaml</co
 <tr><td><code>area_tabs</code></td><td>The console shows one area at a time, picked from the top bar</td></tr>
 <tr><td><code>agents_v2</code></td><td>A workflow&#39;s agent step runs its agent&#39;s own loop, so a plan the agent&#39;s builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0</td></tr>
 <tr><td><code>risk_area</code></td><td>The console shows the Risk area (portfolio, project hub, assessment draft) and platform-service answers its <code>/v1/risk</code> routes; off, both answer not found. Its data is a fictional sample until a stored source replaces it (<code>OPS_RISK_SOURCE</code>)</td></tr>
-<tr><td><code>sample_settings</code></td><td>The console pages that still show sample data: the settings pages Usage and cost, Notifications, Webhooks, Gate policies and My security, and the Model inventory under Evals. Off, they are hidden and their addresses answer not found</td></tr>
+<tr><td><code>sample_settings</code></td><td>The console pages that still show sample data: the settings pages Usage and cost, Notifications, Webhooks, Gate policies and My security, the Wiki and its collections, and the Model inventory under Evals. Off, they are hidden and their addresses answer not found</td></tr>
 </tbody></table></div>
 <p>If <code>OPS_FLAGS</code> contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
 knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.</p>
@@ -1982,17 +1984,16 @@ stored knowledge again, without reading any source again.</p>
 <thead><tr><th>Setting</th><th>What it moves</th><th>Default</th></tr></thead>
 <tbody>
 <tr><td><code>OPS_IMAGE_REGISTRY</code>, in the shell that runs the script</td><td>Where the Ops AI images are pulled from</td><td><code>ghcr.io/chanl-ai/ops-ai</code></td></tr>
-<tr><td><code>OPS_BASE_IMAGE_PREFIX</code>, in <code>ops-ai.env</code></td><td>A registry prefix ending in <code>/</code> for third-party images such as the trial PostgreSQL</td><td>Docker Hub</td></tr>
+<tr><td><code>OPS_BASE_IMAGE_PREFIX</code>, in the shell for the first run, then in <code>ops-ai.env</code></td><td>A registry prefix ending in <code>/</code> for third-party images such as the trial PostgreSQL</td><td>Docker Hub</td></tr>
 </tbody></table></div>
 <p>A machine with no registry at all uses <code>--offline</code> with a release package&#39;s image file.</p>
 <h3 id="install-limits">Limits</h3>
 <ul>
-<li>Even with <code>--offline</code>, the script still pulls a few images from Docker Hub. It pulls <code>pgvector/pgvector:pg17</code> when you
-choose the built-in database. Backup and restore pull <code>alpine</code>, and against your own database they also pull
-<code>postgres:17-alpine</code>. None of these pulls follow <code>OPS_IMAGE_REGISTRY</code> or <code>OPS_BASE_IMAGE_PREFIX</code>, so on a machine that
-cannot reach Docker Hub you cannot back up through the script.</li>
-<li><code>--build</code> builds every image except the one that runs code tools. Start such an install with images from a registry or
-a release package until that is fixed.</li>
+<li>Even with <code>--offline</code>, the script still needs a few images from Docker Hub. It pulls <code>pgvector/pgvector:pg17</code> when you
+choose the built-in database, unless this machine has it already. To take it from your own registry, set
+<code>OPS_BASE_IMAGE_PREFIX</code> in the shell for the first run and in <code>ops-ai.env</code> after it. Backup and restore pull <code>alpine</code>,
+and against your own database they also pull <code>postgres:17-alpine</code>. Those two follow neither setting, so on a machine
+that cannot reach Docker Hub you cannot back up through the script.</li>
 <li>The script upgrades one install at a time and does not manage a standby. A second machine with the same install is a
 standby you restore a backup onto (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/backup-and-restore.md">Back up and restore</a>).</li>
 </ul>
@@ -2317,7 +2318,7 @@ Azure Database for PostgreSQL Flexible Server is supported. Your DBA can review 
 remaining work is finished.</p>
 </div>
 <p>Azure SQL Database and SQL Server 2025 are the second database that Ops AI is built for. Each service reaches the database only through its own store. The places where the two databases differ sit in one shared layer, which covers locking, queue claims, inserts that update an existing row, the clock and the tenant of a transaction. The services above the stores do not change.</p>
-<p>On every change, continuous integration runs the store, service kit and identity suites, and each service&#39;s store and isolation tests, on SQL Server 2025 beside PostgreSQL. It fails when a SQL Server case is skipped.</p>
+<p>Continuous integration runs the store and identity suites, and each service&#39;s store and isolation tests, on SQL Server 2025 beside PostgreSQL: on full runs of the develop branch, nightly and on release tags, not on every pull request. It fails when a SQL Server case is skipped.</p>
 <p>The Ops AI team has also applied the SQL Server scripts to a SQL Server 2025 instance with <code>sqlcmd</code>, the same way your DBA would, and compared the result with the store models and the tenant policies. That comparison runs from a source clone and is not shipped in a release, so your DBA cannot yet repeat it from a package.</p>
 <h3 id="azure-sql-ready-for-review">Ready for review</h3>
 <div class="table-wrap"><table>
@@ -2494,7 +2495,7 @@ code. Read the area your use case touches, then start with the <a href="https://
 <tr><td>The audit log and the security audits</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Exporting the audit log</td><td><span class="b b-ok">Built</span> the Audit page downloads CSV of the view you are on, narrowed by one action and one target. Its search box and other filters do not narrow the file. <code>opsai audit export</code> and the API give CSV or JSON lines. An export of more than 50,000 entries is refused, and each export is itself recorded</td></tr>
 <tr><td>A tamper-evident audit chain, retention settings and export to WORM storage</td><td><span class="b b-plan">Planned</span></td></tr>
-<tr><td>Settings pages for usage and cost, notifications, webhooks, gate policies and a person&#39;s own security, and the Model inventory under Evals</td><td><span class="b b-part">Partial</span> the pages show sample data, so they are hidden unless an install turns on the <code>sample_settings</code> feature flag</td></tr>
+<tr><td>Settings pages for usage and cost, notifications, webhooks, gate policies and a person&#39;s own security, the Wiki, and the Model inventory under Evals</td><td><span class="b b-part">Partial</span> the pages show sample data, so they are hidden unless an install turns on the <code>sample_settings</code> feature flag</td></tr>
 <tr><td>An AI Risk area: a portfolio of risk projects, each project&#39;s hub, a risk register, an assessment draft and reviews decided in Reviews</td><td><span class="b b-part">Partial</span> an install turns it on with the <code>risk_area</code> feature flag; with saved data it stores projects, registers and reviews, otherwise it shows fictional sample data marked as such. People who hold AI Risk&#39;s permission use it (admins by default). A saved project&#39;s register is kept on its Risks tab or from the CLI, SDK or API (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/use-cases/keep-a-risk-register.md">Keep a risk register</a>)</td></tr>
 </tbody></table></div>
 <h3 id="whats-built-today-deployment-and-operations">Deployment and operations</h3>

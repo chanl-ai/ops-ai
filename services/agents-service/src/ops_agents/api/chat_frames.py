@@ -24,6 +24,7 @@ from ops_contracts.chat import (
     CitationsEvent,
     DoneEvent,
     ErrorEvent,
+    PartEvent,
     StartEvent,
     WidgetEvent,
 )
@@ -34,12 +35,11 @@ from ops_service_kit.ids import now_iso
 
 from ..store.events import EventLog, EventOut
 from ..store.graphs import StoredThread
-from . import hitl_facade
+from . import hitl_facade, plan_waits
 from .auth import Principal, caller_of
 from .chat_threads import (
     AssistantBuilder,
     MessageDraft,
-    approvals_of,
     assistant_id,
     decisions_of,
     left_running,
@@ -78,8 +78,8 @@ async def log_frame(rt: Runtime, row: StoredThread, run_id: str, frame: ChatStre
 
 async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[MessageDraft]) -> list[MessageDraft]:
     """A conversation's messages as `me` reads them: who may decide each open approval, its values as its task shows
-    them to the reader, and Ops cards drawn from their records now. The thread read and a streamed reply's last
-    frame both answer through it, so the two never differ."""
+    them to the reader, whom a waiting plan step waits for, and Ops cards drawn from their records now. The thread
+    read and a streamed reply's last frame both answer through it, so the two never differ."""
     for m in messages:
         if any(isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second") for w in m.widgets or []):
             may = await hitl_facade.can_decide(rt, me, row.id)
@@ -90,6 +90,9 @@ async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[
                 for w in m.widgets or []
             ]
     messages = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
+    messages = [
+        await plan_waits.message_as_seen_by(rt, me, row, m, later=messages[i + 1 :]) for i, m in enumerate(messages)
+    ]
     await fill_cards(rt, me, messages)
     return messages
 
@@ -108,12 +111,18 @@ async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamE
         if card.state in ("pending", "awaiting_second"):
             card = card.model_copy(update={"can_decide": await hitl_facade.can_decide(rt, me, row.id)})
         return frame.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)})
+    if isinstance(frame, PartEvent):
+        return frame.model_copy(update={"part": await plan_waits.part_as_seen_by(rt, me, row, frame.part)})
     if isinstance(frame, DoneEvent):
         read = next((m for m in await read_messages(rt, me, row) if m.id == frame.message.id), None)
-        message = read or seen_by(me, hitl_facade.message_as_seen_by(me, frame.message, row.team_id))
+        message = read or await plan_waits.message_as_seen_by(
+            rt, me, row, seen_by(me, hitl_facade.message_as_seen_by(me, frame.message, row.team_id))
+        )
         return frame.model_copy(update={"message": message})
     if isinstance(frame, ErrorEvent):
-        partial = seen_by(me, hitl_facade.message_as_seen_by(me, frame.partial, row.team_id))
+        partial = await plan_waits.message_as_seen_by(
+            rt, me, row, seen_by(me, hitl_facade.message_as_seen_by(me, frame.partial, row.team_id))
+        )
         if partial.citations:
             partial = partial.model_copy(update={"citations": stamped_for(partial.citations, may_open_document(me))})
         return frame.model_copy(update={"partial": partial})
@@ -193,8 +202,8 @@ async def resume_frames(rt: Runtime, thread_id: str, run_id: str, events: AsyncI
     builder = AssistantBuilder(
         rt.catalog,
         message,
+        # No approvals: a card this run draws is a new asking, which has none yet.
         await decisions_of(rt, thread_id),
-        await approvals_of(rt, thread_id),
         titles=await tool_titles(rt),
         think_alias=rt.settings.think_harder_alias,
     )

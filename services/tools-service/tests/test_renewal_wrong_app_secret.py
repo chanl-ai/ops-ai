@@ -12,6 +12,8 @@ from .test_personal_sign_in import JAMES, TEAM, bearer, connection
 from .test_personal_sign_in import rig as calls
 from .test_sign_in_keepalive import IDLE, System, _held, _teams, rig  # pyright: ignore[reportPrivateUsage]
 
+pytestmark = pytest.mark.usefixtures("signs_out_after")
+
 
 class WrongSecret(System):
     """A sign-in system that refuses the app itself, as it does once the app secret was changed."""

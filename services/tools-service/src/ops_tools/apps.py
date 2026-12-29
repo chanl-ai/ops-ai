@@ -26,6 +26,7 @@ from ops_access import tool_waits
 from ops_identity import ActingPerson
 from ops_identity.fastapi import Tx
 from ops_plugin_sdk import Plugin
+from ops_plugin_sdk.knowledge import loads_knowledge
 from ops_plugin_sdk.manifest import Setting
 from ops_plugin_sdk.versions import tools_of
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, ServiceUnavailable, ValidationFailed
@@ -106,6 +107,7 @@ from .plugins.host import (
     TEMPLATE_PREFIX,
     PluginHost,
     account_identity,
+    agent_tools,
     fixed_fields,
     missing_objects,
     module_id_of,
@@ -242,10 +244,13 @@ class SystemCard(Out):
     category: str | None = None
     description: str | None = None
     docs_url: str | None = None
+    # Its tools for agents; one that only loads knowledge is not counted.
     tools_count: int
     # How many of a plugin's tools the team added, the ones agents may pick; the rest wait on the app's Tools tab.
     # None for an app without a catalog to add from (its tools are all its own).
     tools_added: int | None = None
+    # Whether loading knowledge is all it does: it offers a knowledge source and has no tools for agents.
+    knowledge_only: bool = False
     # The team's accounts of the app (its team account, sandbox and named ones), counted here for the card.
     accounts_count: int = 0
     auth_kind: str | None = None
@@ -765,6 +770,9 @@ class Apps:
         page of the grid costs the same at any size. `ensured`: the caller wrote the team's defaults and the plugins'
         modules already. `facts` is filled with each card's team-level state facts, for its card row. `rights`
         `OWN` reads them for the person's own connectors, under the rule their own sign-ins take."""
+        if self.plugins is not None and not ensured:
+            # Before the defaults: it saves in its own transaction and would wait for the rows they write in this one.
+            await self.plugins.ensure(who.tenant_id, self.connections.clock())
         if (builtins or not listed) and not ensured:
             # A team made before team.created reached this service has no defaults row, so the start-up catch-up never
             # finds it: listing its built-in apps provisions them, as a first tool lookup does.
@@ -772,8 +780,6 @@ class Apps:
                 self.modules, TeamDefaults(self.modules.engine), tenant_id=who.tenant_id, team_id=who.team.id,
                 at=datetime.now(UTC),
             )  # fmt: skip
-        if self.plugins is not None and not ensured:
-            await self.plugins.ensure(who.tenant_id, self.connections.clock())
         team = who.team.id
         if only is None:
             conns = await self.connections.team_rows(who, action=rights)
@@ -828,6 +834,7 @@ class Apps:
                     if not s.at_sign_in
                 ]
                 decl = (b.declarations if b else None) if self.plugins.versions else None
+                tools, on = agent_tools(m), tools_added(m, b)
                 cards.append(
                     {
                         "id": plugin_app(pid),
@@ -837,10 +844,9 @@ class Apps:
                         "category": m.display.category,
                         "description": m.display.description,
                         "docsUrl": m.display.docs_url,
-                        "toolsCount": len(m.tools),
-                        "toolsAdded": len(m.tools)
-                        if (on := tools_added(m, b)) is None
-                        else sum(m.operation(t.name) in on for t in m.tools),
+                        "toolsCount": len(tools),
+                        "toolsAdded": len(tools) if on is None else sum(t in on for t in tools),
+                        "knowledgeOnly": bool(m.knowledge_sources) and not tools,
                         "accountsCount": accounts[plugin_app(pid)],
                         "authKind": m.connection.kinds[0],
                         "kindLabel": BY_ID[m.connection.kinds[0]].label if m.connection.kinds[0] in BY_ID else None,
@@ -1010,12 +1016,13 @@ class Apps:
         view = (q.filters.get("view") or ["all"])[-1]
         if view not in VIEWS:
             raise ValidationFailed(f"There is no view {view!r}: ask for one of {', '.join(VIEWS)}.")
+        if self.plugins is not None:
+            # Before the defaults, as in `cards`.
+            await self.plugins.ensure(who.tenant_id, self.connections.clock())
         await ensure_defaults(
             self.modules, TeamDefaults(self.modules.engine), tenant_id=who.tenant_id, team_id=who.team.id,
             at=datetime.now(UTC),
         )  # fmt: skip
-        if self.plugins is not None:
-            await self.plugins.ensure(who.tenant_id, self.connections.clock())
         stamp = self.cards_stamp()
         tenant, team = who.tenant_id, who.team.id
         now = self.connections.clock()
@@ -1281,6 +1288,12 @@ class Apps:
         missing = [x for x, t in zip(tools, named, strict=True) if t is None]
         if missing:
             raise NotFound(f"Tool {missing[0]}")
+        if not add and (loading := next((t for t in named if t and loads_knowledge(m, t.name)), None)):
+            raise ValidationFailed(
+                f"{loading.title or name_in_words(loading.name)} loads knowledge from {m.title}. No agent is offered "
+                f"it, so there is nothing to take out; turn {m.title} off to stop it.",
+                code="loads_knowledge",
+            )
         b = await self.plugins.bindings.get(who.tenant_id, who.team.id, m.id)
         if b is None:
             raise ValidationFailed(f"Turn {m.title} on for the team first.", code="app_off")
@@ -1907,6 +1920,9 @@ async def replace_credential_secret(apps: Apps, who: Caller, credential_id: str,
     if cred is None or cred.team_id != who.team.id:
         raise NotFound(f"App credential {credential_id}")
     now = apps.connections.clock()
+    if apps.plugins is not None:
+        # Before the secret is written: the answer's card would call it after, and it would wait for this request.
+        await apps.plugins.ensure(who.tenant_id, now)
     name = str(cred.secret_name or credential_secret(credential_id))
     resolver = apps.connections.secrets
     if await resolver.rotate(who.tenant_id, who.team.id, name, secret, actor=who.name, at=now) is None:
@@ -2011,9 +2027,9 @@ def _modes_of(values: Mapping[str, JsonValue], modes: Mapping[str, JsonValue]) -
 
 
 async def app_tools(apps: Apps, who: Caller, card: AppCard) -> list[CardToolRow]:
-    """An app's tools as the team holds them: name, title, access, whether the team added it, whether its
-    permission is still to be asked at the next sign-in, and whether a call waits for approval by its own flag
-    (`waits`; a team policy may make more writes wait)."""
+    """An app's tools for agents as the team holds them (none that only loads knowledge): name, title, access, whether
+    the team added it, whether its permission is still to be asked at the next sign-in, and whether a call waits for
+    approval by its own flag (`waits`; a team policy may make more writes wait)."""
     tools: list[CardToolRow] = []
     app = next((a for a in BUILT_IN if f"builtin:{a['id']}" == card["id"]), None)
     # The tools the team added, for a plugin's app; every tool of any other app is the team's.
@@ -2034,6 +2050,8 @@ async def app_tools(apps: Apps, who: Caller, card: AppCard) -> list[CardToolRow]
         for op in module["operations"]:
             name = op["name"]
             if mine_ops is not None and name not in mine_ops:
+                continue
+            if apps.plugins is not None and apps.plugins.loads_knowledge(module, name):
                 continue
             title = tool_title(module, name, apps.plugins.title_of if apps.plugins else None)
             added = on_ops is None or name in on_ops
@@ -2638,6 +2656,9 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
         turn-on makes the team's default account."""
         if apps.plugin_accounts is None:
             raise NotFound(f"App {app_id}")
+        if apps.plugins is not None:
+            # Before the binding is written: the answer's card would call it after, and it would wait for this request.
+            await apps.plugins.ensure(who.tenant_id, apps.connections.clock())
         await apps.plugin_accounts.switch(who, app_id, body)
         return ok(SystemCard.model_validate(await apps.card(who, app_id)).model_dump(by_alias=True))
 

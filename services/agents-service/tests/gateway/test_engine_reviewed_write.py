@@ -1,7 +1,7 @@
 """A reviewed write in a v2 workflow goes through the gateway as a v1 one does: the review decision mints
 the token bound to the write's exact call, the tool node sends that call with it, and the gateway runs it. By failure
-mode: a write sent with no decision behind it, a decision that mints no token or one for another input, and a
-reviewer's edit that does not reach the call."""
+mode: a write sent with no decision behind it, a decision that mints no token or one for another input, a
+reviewer's edit that does not reach the call, and a write nobody could decide that a step reads as refused."""
 
 from __future__ import annotations
 
@@ -27,10 +27,10 @@ from ops_agents.store.events import EventLog
 from ops_agents.store.leases import Leases
 from ops_agents.store.tenancy import current_team, tenant_scope
 from ops_engine import default_registry
-from ops_engine.ports import EnginePorts
+from ops_engine.ports import EnginePorts, ToolResult
 from ops_engine.store import RunStore
 from ops_engine.worker import Worker, WorkerHost
-from ops_identity import ActingForTokens, ServiceClient, dev_service_signer
+from ops_identity import ActingForTokens, ServiceCallError, ServiceClient, ServiceUnreachable, dev_service_signer
 from ops_service_kit.settings import Settings
 from tests.conftest import FakeGraphModels, emptied, fixture_knowledge, scripted_model, signed_in, with_sign_in
 
@@ -212,3 +212,38 @@ async def test_the_decision_mints_the_token_for_the_edited_call_and_the_write_ru
         work = json.dumps(await RunStore(EngineTransactions(engine)).work(run_id))
     for text in (detail, events, work):
         assert "approvalToken" not in text and "approval_token" not in text and "eyJ" not in text
+
+
+@pytest.mark.parametrize("unread", ["policy_engine", "approval_rules"])
+async def test_a_write_nobody_could_decide_is_logged_and_read_as_never_run(
+    stack: tuple[httpx.AsyncClient, Worker], gateway: Gateway, monkeypatch: pytest.MonkeyPatch, unread: str
+) -> None:
+    client, worker = stack
+    run_id = await start(client, definition(f"wf_{uuid4().hex[:8]}", reviewed=False), "x")
+    tools = worker.host.ports.tools
+    assert tools is not None
+
+    assert gateway.rules is not None and gateway.rules.platform is not None
+    asked, method, error = {
+        "policy_engine": (gateway.opa, "_decide", httpx.ConnectError("no answer")),
+        "approval_rules": (gateway.rules.platform, "get", ServiceUnreachable("no answer")),
+    }[unread]
+
+    async def away(*_: Any, **__: Any) -> Any:
+        raise error
+
+    async def sent(key: str) -> ToolResult:
+        return await tools.call("add_customer_note", {"customerId": "CUS-1001", "text": "x"}, key, None, None)
+
+    undecided, decided = f"{run_id}:note:1:1", f"{run_id}:note:1:2"
+    with tenant_scope("local"):
+        with monkeypatch.context() as m:
+            m.setattr(asked, method, away)
+            with pytest.raises(ServiceCallError):
+                await sent(undecided)
+        assert (await sent(decided)).refused
+        found = [await tools.find(key, "add_customer_note") for key in (undecided, decided)]
+    logged = await gateway.log.for_thread(run_id, tenant_id="local")
+    assert [r.outcome for r in logged] == ["refused", "refused"], logged
+    assert found[0] is None, "a step ends as refused where nobody decided"
+    assert found[1] is not None and found[1].refused, found

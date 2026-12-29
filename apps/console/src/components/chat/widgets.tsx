@@ -192,17 +192,17 @@ function ApprovalView({ widget, onAction }: WidgetProps<ApprovalWidget>) {
 }
 
 /**
- * The person's own Allow or Deny before an app changes something (its "Ask before changes" is on). Allow for this chat
- * stops the asking for that app in this chat; Deny needs no reason. Nobody else answers it, so no reviewer is named.
+ * The person's own Allow or Deny before an app changes something (its "Ask before changes" is on). Deny needs no
+ * reason. Nobody else answers it, so no reviewer is named.
  */
 function AskFirstView({ widget, onAction }: WidgetProps<ApprovalWidget>) {
-  const [busy, setBusy] = React.useState<'allow' | 'chat' | 'deny' | null>(null);
+  const [busy, setBusy] = React.useState<'allow' | 'deny' | null>(null);
   const open = widget.state === 'pending';
   const s = APPROVAL_STATE[widget.state];
-  const act = async (which: 'allow' | 'chat' | 'deny') => {
+  const act = async (which: 'allow' | 'deny') => {
     setBusy(which);
     try {
-      await onAction?.(which === 'deny' ? { type: 'reject', reason: '' } : { type: 'approve', forChat: which === 'chat' || undefined });
+      await onAction?.(which === 'deny' ? { type: 'reject', reason: '' } : { type: 'approve' });
     } finally {
       setBusy(null);
     }
@@ -223,11 +223,6 @@ function AskFirstView({ widget, onAction }: WidgetProps<ApprovalWidget>) {
             <Button variant="outline" size="sm" onClick={() => act('deny')} disabled={!!busy} data-testid="ask-first-deny">
               Deny
             </Button>
-            {widget.allowForChat !== false && (
-              <LoadingButton variant="outline" size="sm" isLoading={busy === 'chat'} loadingText="Allowing…" onClick={() => act('chat')} disabled={!!busy} data-testid="ask-first-allow-chat">
-                Allow for this chat
-              </LoadingButton>
-            )}
             <LoadingButton size="sm" isLoading={busy === 'allow'} loadingText="Allowing…" onClick={() => act('allow')} disabled={!!busy} data-testid="ask-first-allow">
               Allow
             </LoadingButton>

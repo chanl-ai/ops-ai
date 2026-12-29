@@ -63,3 +63,13 @@ def test_a_live_old_worker_does_not_stop_the_worker_start() -> None:
 def test_a_port_with_two_listeners_does_not_stop_the_script() -> None:
     done = run('pid=$(listener 8710)\necho "pid=$pid"\n')
     assert done.returncode == 0 and "pid=4242" in done.stdout, (done.returncode, done.stdout, done.stderr)
+
+
+def test_a_service_with_no_port_has_no_listener() -> None:
+    """The worker has no port. Where only `ss` answers, an empty port matched every listener of the machine, so
+    `make up RESET=1` took the machine's own database for the worker and refused the rebuild."""
+    only_ss = """command() { [[ "$*" != "-v lsof" ]]; }
+ss() { echo 'LISTEN 0 9 127.0.0.1:5432 users:(("db",pid=7))'; }
+"""
+    done = run(only_ss + 'listener "" && echo "found" || echo "none"\nlistener 5432\n')
+    assert done.stdout.splitlines() == ["none", "7"], (done.stdout, done.stderr)

@@ -30,6 +30,8 @@ from sqlalchemy.sql.compiler import SQLCompiler
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.functions import FunctionElement
 
+from .retry import KEY_LOCK_REFUSED
+
 SUPPORTED = ("postgresql", "mssql", "sqlite")
 Bind = sa.Connection | sa.Engine | AsyncConnection | AsyncEngine | sa.Dialect
 
@@ -113,10 +115,14 @@ def delete_unheld(bind: Bind, table: sa.Table, *where: ColumnElement[bool]) -> s
 _PG_KEY_LOCK = sa.select(
     sa.func.pg_advisory_xact_lock(sa.func.hashtextextended(sa.bindparam("key", type_=sa.String), 0))
 )
-# sp_getapplock answers below zero when it did not get the lock; THROW turns that into an error.
+# It waits as long as any statement on the connection does (`database.open_database`). sp_getapplock answers below zero
+# when it did not get the lock, and THROW turns that into an error: -1 (the wait ran out) and -3 (picked to end a
+# deadlock) as the number `retry.try_again` knows, anything else as a fault.
 _MS_KEY_LOCK = sa.text(
-    "DECLARE @granted int; EXEC @granted = sp_getapplock @Resource = :key, @LockMode = 'Exclusive', "
-    "@LockOwner = 'Transaction', @LockTimeout = -1; "
+    "DECLARE @granted int, @wait int = @@LOCK_TIMEOUT; "
+    "EXEC @granted = sp_getapplock @Resource = :key, @LockMode = 'Exclusive', "
+    "@LockOwner = 'Transaction', @LockTimeout = @wait; "
+    f"IF @granted IN (-1, -3) THROW {KEY_LOCK_REFUSED}, 'ops_store.lock_key: another save holds the lock', 1; "
     "IF @granted < 0 THROW 51000, 'ops_store.lock_key: lock not granted', 1;"
 )
 # The statements `lock_key` sends, built once here. An install-wide block lets these objects through by identity
@@ -194,7 +200,7 @@ def _merge(
     keys: Sequence[str],
     changed: Sequence[str],
     returning: Sequence[str],
-) -> sa.TextClause:
+) -> sa.Executable:
     prep = mssql.dialect().identifier_preparer
     q = prep.quote
     cols = list(values)
@@ -213,9 +219,9 @@ def _merge(
         parts.append("OUTPUT " + ", ".join(f"inserted.{q(c)}" for c in returning))
     params = [sa.bindparam(f"v_{i}", values[c], type_=table.c[c].type) for i, c in enumerate(cols)]
     text = sa.text(" ".join(parts) + ";").bindparams(*params)
-    if returning:
-        return text.columns(*[table.c[c] for c in returning])  # pyright: ignore[reportReturnType]
-    return text
+    # `columns`, even with none: SQLAlchemy gives the driver no parameter types for a bare text, and the driver then
+    # sends a long string as NTEXT, which a database with a UTF-8 collation refuses.
+    return text.columns(*[table.c[c] for c in returning])
 
 
 # The database's clock ---------------------------------------------------------------------------------------------

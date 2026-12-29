@@ -77,12 +77,28 @@ await withUiStack(
       const stop = page.getByRole('button', { name: 'Stop', exact: true });
       const working = await stop.waitFor({ timeout: 3_000 }).then(() => true, () => false);
       const thinking = await page.getByText(/Thinking…|Searching .*…/).first().isVisible().catch(() => false);
-      if (working) await stop.click();
+      // By keyboard: from the message box, Tab until Stop has the focus, then Space.
+      const focus = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+      await box.focus();
+      for (let i = 0; i < 12 && (await focus()) !== 'Stop'; i += 1) await page.keyboard.press('Tab');
+      const onStop = await focus();
+      if (working) await page.keyboard.press('Space');
       // Stop before the run is named is kept and cancels the run once it starts, so the question is stored with a
       // stopped reply and Send comes back when that reply ends.
       const back = await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 20_000 }).then(() => true, () => false);
+      const focusAfter = await focus();
       const afterStop = (await thread(tid)).messages;
-      check('a slow reply shows the agent working with Stop, and Stop ends the reply and hands the composer back', held === 1 && working && thinking && back && afterStop.length === 4 && afterStop[2].content === 'Is anyone there?', { held, working, thinking, back, afterStop: afterStop.map((m) => `${m.role}: ${String(m.content).slice(0, 40)}`) });
+      check('a slow reply shows the agent working with Stop, and Stop pressed with the keyboard ends the reply and leaves the focus in the message box', held === 1 && working && thinking && onStop === 'Stop' && back && focusAfter === 'Message' && afterStop.length === 4 && afterStop[2].content === 'Is anyone there?', { held, working, thinking, onStop, back, focusAfter, afterStop: afterStop.map((m) => `${m.role}: ${String(m.content).slice(0, 40)}`) });
+
+      // The same with a mouse: one click on Stop, then no key and no click until the reply has ended.
+      await box.fill('Still nobody there?');
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const mouseStop = await stop.waitFor({ timeout: 3_000 }).then(() => true, () => false);
+      if (mouseStop) await stop.click();
+      const backAgain = await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 20_000 }).then(() => true, () => false);
+      const focusAfterMouse = await focus();
+      const clicked = (await thread(tid)).messages;
+      check('Stop pressed with the mouse ends the reply and leaves the focus in the message box', held === 2 && mouseStop && backAgain && focusAfterMouse === 'Message' && clicked.length === 6 && clicked[4].content === 'Still nobody there?' && clicked[5].stopped === true, { held, mouseStop, backAgain, focusAfterMouse, clicked: clicked.map((m) => `${m.role}: ${String(m.content).slice(0, 40)}, stopped ${m.stopped}`) });
       await page.unroute(MESSAGES);
 
       // Error: the send is refused; the typed message is kept with Retry, and Retry sends it.
@@ -98,7 +114,7 @@ await withUiStack(
       await settled(retried);
       await page.getByText('Check my limits').last().waitFor({ timeout: 30_000 }).catch(() => undefined);
       const afterRetry = await thread(tid);
-      check('a refused send shows why and keeps the message, and Retry sends it', refused && reason && afterRetry.messages.length === 6 && afterRetry.messages[4].content === 'Check my limits', { refused, reason, messages: afterRetry.messages.length });
+      check('a refused send shows why and keeps the message, and Retry sends it', refused && reason && afterRetry.messages.length === 8 && afterRetry.messages[6].content === 'Check my limits', { refused, reason, messages: afterRetry.messages.length });
 
       // The chats column pages by cursor as it scrolls, and search runs on the server: the oldest thread, past the first page, is found by
       // words in its question that its title does not show.
@@ -206,6 +222,39 @@ await withUiStack(
         'while a chat page loads, the frame the console draws is as tall as the chat page that replaces it, on a new chat and an open one, at 1440 and 390 wide',
         cells.length === 4 && jumps.length === 0,
         cells.map((c) => `${c.route} at ${c.width}: ${c.frame} ${c.loading === null ? 'not drawn' : `${Math.round(c.loading)}px`} against ${c.loaded === null ? 'not drawn' : `${Math.round(c.loaded)}px`} (held ${c.holds})`).join('; '),
+      );
+
+      // Enter while a reply runs: the reply is a real one the scripted model holds. The next message is typed meanwhile, and
+      // Enter leaves both alone; once the reply has ended Enter sends the message. Last, in the conversation still open.
+      const HELD = 'What can you help me with? (hold 10 seconds)';
+      const NEXT = 'And what else can you do?';
+      const start = (await thread(tid)).messages.length;
+      let posts = 0;
+      const countPosts = (r) => r.method() === 'POST' && MESSAGES.test(r.url()) && (posts += 1);
+      page.on('request', countPosts);
+      await box.fill(HELD);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const running = await stop.waitFor({ timeout: 10_000 }).then(() => true, () => false);
+      await box.fill(NEXT);
+      await box.press('Enter');
+      const stillOffered = running && (await stop.waitFor({ state: 'hidden', timeout: 3_000 }).then(() => false, () => true));
+      const keptWhileRunning = await box.inputValue();
+      await page.getByRole('button', { name: 'Send', exact: true }).waitFor({ timeout: 60_000 }).catch(() => undefined);
+      const keptAfter = await box.inputValue();
+      const postsBefore = posts;
+      const reply = (await thread(tid)).messages.slice(start);
+      const whole = reply.length === 2 && reply[0].content === HELD && !!reply[1].content && !reply[1].stopped && !reply[1].running;
+      const nextSent = armed(page.waitForResponse((r) => r.request().method() === 'POST' && MESSAGES.test(r.url()), { timeout: 15_000 }));
+      await box.press('Enter');
+      await settled(nextSent).catch(() => undefined);
+      const emptied = (await box.inputValue()) === '';
+      const now = (await thread(tid)).messages.slice(start);
+      const nextOnce = now.length === 4 && now[2].content === NEXT && now[3].role === 'assistant' && !!now[3].content && !now[3].stopped && !now[3].running;
+      page.off('request', countPosts);
+      check(
+        'Enter while a reply runs leaves the reply and the typed message alone, and Enter once it has ended sends the message, answered once',
+        running && stillOffered && keptWhileRunning === NEXT && keptAfter === NEXT && postsBefore === 1 && whole && posts === 2 && emptied && nextOnce,
+        { running, stillOffered, keptWhileRunning, keptAfter, postsBefore, posts, emptied, messages: now.map((m) => `${m.role}${m.stopped ? ' (stopped)' : ''}: ${String(m.content).slice(0, 50)}`) },
       );
 
       check('no page errors', errors.length === 0, errors);

@@ -147,6 +147,17 @@ def _card(thread: dict[str, Any], widget: str) -> dict[str, Any]:
     return {}
 
 
+def _named(thread: dict[str, Any], widget: str, action: dict[str, Any]) -> dict[str, Any]:
+    """`action` with the step it is for: the one it names, else the one the card `widget` stands for. A card that
+    is gone names itself, which no step is called, and the service refuses it; a service that gives cards no name is
+    sent none."""
+    if action.get("approvalId"):
+        return action
+    card = _card(thread, widget)
+    name = card.get("approvalId") if card else widget
+    return {**action, "approvalId": name} if name else action
+
+
 def _listed(query: dict[str, Any], **more: Any) -> dict[str, Any]:
     """A conversation list's query: the chat list's rows unless the caller asks otherwise."""
     return {"conversation": True, **more, **query}
@@ -216,9 +227,11 @@ class Chat:
 
     def act(self, thread: str, message: str, widget: str, action: dict[str, Any]) -> dict[str, Any]:
         """Decides an approval card (`action_body`) as the task it holds; answers the card in its new state. The
-        resumed reply streams on `resume` with the run the card's task names."""
+        resumed reply streams on `resume` with the run the card's task names. 409 `approval_changed` when the card's
+        approval is no longer the latest, 409 `already_decided` when the latest was decided otherwise; the same
+        decision again answers 200."""
         del message  # the card's task is the conversation's waiting task
-        self._call("decide", {"thread_id": thread}, action)
+        self._call("decide", {"thread_id": thread}, _named(self.get(thread), widget, action))
         return _card(self.get(thread), widget)
 
     def stop(self, thread: str, run: str) -> dict[str, Any]:
@@ -319,7 +332,7 @@ class AsyncChat:
 
     async def act(self, thread: str, message: str, widget: str, action: dict[str, Any]) -> dict[str, Any]:
         del message
-        await self._call("decide", {"thread_id": thread}, action)
+        await self._call("decide", {"thread_id": thread}, _named(await self.get(thread), widget, action))
         return _card(await self.get(thread), widget)
 
     async def stop(self, thread: str, run: str) -> dict[str, Any]:

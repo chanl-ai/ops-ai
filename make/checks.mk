@@ -269,7 +269,7 @@ checks-history: ## The history checks alone, for the pull request's review job (
 
 # Every `run:` step in ci.yml has a local twin or a stated reason it has none (scripts/ci_steps.json).
 check-run.ci-steps = $(PY) scripts/ci_steps.py --check
-check-paths.ci-steps = ^\.github/workflows/ci\.yml$$|^scripts/ci_steps\.(py|json)$$
+check-paths.ci-steps = ^\.github/workflows/ci\.yml$$|^\.github/actions/|^scripts/ci_steps\.(py|json)$$
 check-run.ci-steps-self-test = $(PY) scripts/ci_steps.py --self-test
 check-paths.ci-steps-self-test = ^scripts/ci_steps\.py$$
 
@@ -347,7 +347,7 @@ checks-list: ## Print each check on the list with the command it runs
 ci-full-run: ## Start develop's full run when one is owed and nothing has merged to start it (the newest commit has none, the last is over 3 hours old or red); safe to repeat
 	@python3 $(ROOT)/scripts/ci_clock.py start
 
-gha-verify: ## The full `make verify` on GitHub for BRANCH (verify-full.yml): start it, watch it, print the first error line of each failed job; exit 1 when red
+gha-verify: ## The full `make verify` and the SQL Server tests on GitHub for BRANCH (verify-full.yml): start it, watch it, print the first error line of each failed job; exit 1 when red
 	@test -n "$(BRANCH)" || { echo "usage: make gha-verify BRANCH=<branch>"; exit 2; }
 	@python3 $(ROOT)/scripts/pr_flow.py verify --branch "$(BRANCH)"
 
