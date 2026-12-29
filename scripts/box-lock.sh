@@ -92,7 +92,13 @@ mark="$$ $RANDOM$RANDOM"
 old() { [[ -n "$(find "$1" -maxdepth 0 -mmin +1 2>/dev/null)" ]]; }
 got=
 for _ in $(seq 300); do
-  (set -C; echo "$mark" >"$mutex") 2>/dev/null && { got=1; break; }
+  made=
+  set -C
+  { made=1; (echo "$mark" >&3) && got=1; } 2>/dev/null 3>"$mutex"
+  set +C
+  [[ -z "$got" ]] || break
+  # Made here and not written, on a full disk for one: it goes again, and nobody waits for it.
+  [[ -z "$made" ]] || { rm -f "$mutex"; echo "box-lock: could not write $mutex" >&2; exit 1; }
   if old "$mutex"; then
     if (set -C; : >"$guard") 2>/dev/null; then
       if old "$mutex"; then rm -f "$mutex" 2>/dev/null || rmdir "$mutex" 2>/dev/null || true; fi

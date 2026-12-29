@@ -160,6 +160,19 @@ def test_many_takers_never_pass_a_mutex_left_by_a_killed_one_together(tmp_path: 
     assert alone.wait(timeout=30) == 0, alone.communicate()
     assert sorted(p.name for p in tmp_path.iterdir()) == ["find", "lock"]
 
+    # A mutex that is made and cannot be written, as on a full disk, is taken away again, and `release` says so at once.
+    full = f"ulimit -f 0; {SCRIPT.read_text()}"
+    begun = time.monotonic()
+    failed = subprocess.run(
+        ["bash", "-c", full],
+        env=env | {"VERB": "release", "OWNER": "qa-alone"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode == 1 and "could not write" in failed.stderr, failed
+    assert time.monotonic() - begun < 10 and not mutex.exists() and (tmp_path / "lock").exists()
+
     env["BOX_LOCK_PAUSE"] = "3"
     (tmp_path / "lock").write_text(f"old {NOW - 3600} run\n")
     slow = take("qa-slow")
