@@ -9,6 +9,30 @@ live on the pages under [standards/](standards/). What the system does is decide
 [decision records](decisions/)); where a standards page and one of those disagree, that page wins and the standard is
 corrected.
 
+## By level
+
+Read your row and every row above it. If two rows fit, use the one further down.
+
+| Level | Read |
+|---|---|
+| Any change | The `CLAUDE.md` of the folder you change, [building a change](../contributing/building-a-change.md), and the [tests](standards/testing.md) page |
+| A small fix, as the [push rule](../../CLAUDE.md#commits) draws the line | The page for the code you touch, from [the pages](#the-pages); for a bug, "Fixing a bug: cause first, once" in the agent rules, linked in [CLAUDE.md](../../CLAUDE.md#where-the-rules-live) |
+| A change in one service or package | [How a service is built](../../services/CLAUDE.md#how-a-service-is-built) or [the rules a package follows](../../packages/CLAUDE.md#rules-a-package-follows), [layers](standards/layers.md), [data access](standards/data-access.md), [tenant isolation and access](standards/tenancy-and-access.md), [errors and logging](standards/observability.md) |
+| A change to a contract or a table | [Contracts change by addition](standards/api-and-models.md#ap5-contracts-change-by-addition), [one model per contract](standards/api-and-models.md#md2-one-model-per-contract-generated-everywhere-else), [the onion order](../../CLAUDE.md#onion-order) from service to console, migrations ([one chain](standards/data-access.md#da8-one-migration-chain-per-service-one-head), [both databases](standards/data-access.md#da9-every-migration-downgrades-and-runs-on-both-databases), [dropping a column](standards/data-access.md#da10-a-column-is-dropped-one-release-after-it-stops-being-read)), [events](standards/events-and-workers.md), [words and entities](words-and-entities.md#names-in-each-layer) |
+| A new service or package | [When one is allowed, and what it joins](standards/layers.md#ly10-a-new-service-or-package-has-one-of-the-known-reasons), [configuration](standards/configuration.md), [the service map](service-map.md), and for a service [the deploy rules](../../deploy/CLAUDE.md) |
+
+At every level, some work has a page of its own:
+
+| Work | Read |
+|---|---|
+| Who may do what | [Tenant isolation and access](standards/tenancy-and-access.md) and [roles and permissions](roles-and-permissions.md) |
+| A screen | [Console, SDKs and CLI](standards/console-and-sdk.md) |
+| The command line | [The command line](../../sdk/CLAUDE.md#the-command-line) |
+| CI, make, scripts or deploy | [Delivery, deploy and upgrade](standards/delivery.md) |
+
+Which stages a change goes through before it is built is in the agent rules, linked in
+[CLAUDE.md](../../CLAUDE.md#where-the-rules-live), under "Which agent for which task".
+
 ## How to read a rule
 
 | Term | Meaning |
@@ -27,7 +51,7 @@ corrected.
 
 | Page | Ids | Covers |
 |---|---|---|
-| [Layers and ownership](standards/layers.md) | `LY1` to `LY9` | The onion inside a service and across the product; one owner per job; names; ports |
+| [Layers and ownership](standards/layers.md) | `LY1` to `LY10` | The onion inside a service and across the product; one owner per job; names; ports; when a new service or package is allowed |
 | [Configuration](standards/configuration.md) | `CF1` to `CF6` | One settings object; no literal hosts, ports or timeouts; fail at start; secrets; safe defaults |
 | [Tenant isolation and access](standards/tenancy-and-access.md) | `TN1` to `TN5`, `AC1` to `AC5` | Row-level security on every tenant table; `isolated_tx` on every transaction; `can()` as the only decision |
 | [Data access](standards/data-access.md) | `DA1` to `DA13` | One transaction per request; Core statements; paging and joins in SQL; indexes; migrations; retention |
@@ -70,7 +94,7 @@ Before adding anything that does one of these jobs, use the owner (`LY7`).
 
 Yes: a check in this repository fails when the rule is broken. Partial: a check exists for some services, some shapes,
 or runs only on a full CI plan or nightly. No: nothing fails today; the page says what the check should be. Counts:
-91 rules, 37 yes, 29 partial, 25 no.
+95 rules, 39 yes, 29 partial, 27 no.
 
 | Id | Rule | Check |
 |---|---|---|
@@ -83,6 +107,7 @@ or runs only on a full CI plan or nightly. No: nothing fails today; the page say
 | `LY7` | One owner per job | partial |
 | `LY8` | Names say what the module does | no |
 | `LY9` | Outside systems sit behind a port | no |
+| `LY10` | A new service or package has one of the known reasons | no |
 | `CF1` | One settings object per process | partial |
 | `CF2` | No literal host, port, URL, model or timeout | partial |
 | `CF3` | A missing required setting stops the process | yes |
