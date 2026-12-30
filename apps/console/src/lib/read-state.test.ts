@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { citationSource, correctedRecords, readBadge, waitReason } from './read-state.ts';
+import { BEFORE_WORDS, CURRENCY_SIGNS, CURRENCY_WORDS, DOLLAR_COUNTRIES, SCALES, SHORT_FORMS, THOUSANDTHS } from './amounts.ts';
+import { amountsBlock, citationSource, correctedRecords, readBadge, typed, waitReason } from './read-state.ts';
 import type { DocumentRead } from './types/domain.ts';
 import type { Extraction } from './types/extractions.ts';
 
@@ -67,4 +69,29 @@ test('a value typed into a form names its form field, and a value read from a pa
   assert.equal(citationSource({ page: 2, quote: 'PL-90385217' }), 'PL-90385217');
   assert.equal(citationSource({ page: 1, quote: null }), null);
   assert.equal(citationSource(null), null);
+});
+
+test('a typed amount is read as the server reads it, in full when it is written short', () => {
+  const money = { key: 'limit', type: 'money' } as Parameters<typeof typed>[0];
+  // One table for both: packages/ops_extract/tests/test_short_amounts.py holds the server to it.
+  const cases = JSON.parse(readFileSync(new URL('../../../../packages/contracts/amount-cases.json', import.meta.url), 'utf8')) as {
+    money: [string, number | null, number][];
+    currencyWords: string[];
+    beforeWords: string[];
+    currencySigns: string;
+    dollarCountries: string[];
+    thousandths: string[];
+    scales: Record<string, number>;
+    shortForms: string[];
+  };
+  assert.deepEqual(cases.money.map(([text]) => [text, typed(money, text)]), cases.money.map(([text, value]) => [text, value ?? text]));
+  const lists = { currencyWords: [...CURRENCY_WORDS].sort(), beforeWords: [...BEFORE_WORDS].sort(), currencySigns: CURRENCY_SIGNS, dollarCountries: [...DOLLAR_COUNTRIES].sort(), thousandths: [...THOUSANDTHS].sort(), scales: SCALES, shortForms: SHORT_FORMS };
+  assert.deepEqual(lists, { currencyWords: cases.currencyWords, beforeWords: cases.beforeWords, currencySigns: cases.currencySigns, dollarCountries: cases.dollarCountries, thousandths: cases.thousandths, scales: cases.scales, shortForms: cases.shortForms });
+});
+
+test('a text that is no amount is named before it is saved, and an amount or an emptied field is not', () => {
+  const doc = { schema: [{ key: 'total', label: 'Total', type: 'money' }, { key: 'fee', label: 'Fee', type: 'money' }, { key: 'note', label: 'Note', type: 'text' }] } as DocumentRead;
+  assert.equal(amountsBlock(doc, { 0: { total: '1,284.10 DR', fee: '45.20 CR', note: 'see 3 Mrd' } }), 'Type Total as an amount first, such as 1250.50.');
+  assert.equal(amountsBlock(doc, { 0: { total: '1.250' }, 1: { fee: '12 months' } }), 'Type Total and Fee as amounts first, such as 1250.50.');
+  assert.equal(amountsBlock(doc, { 0: { total: '', fee: '1 500,00 zł' } }), undefined);
 });

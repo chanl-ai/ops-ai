@@ -114,15 +114,45 @@ async def _stopped(row: Any) -> None:
     return None
 
 
-async def test_a_correction_keeps_the_original_value_and_confidence(make: Make) -> None:
+async def test_a_correction_keeps_the_original_value_and_confidence_and_a_money_field_no_other_text(make: Make) -> None:
     s = make(Models(), Floor())
     async with s.client as c:
         done = (await extract(c, await s.stored(NOTICE))).json()["data"]
         r = await c.patch(f"/v1/documents/extractions/{done['id']}/fields/amount", json={"value": 1205.0}, headers=OPS)
+        base = f"/v1/documents/extractions/{done['id']}"
+        no_amount = {"amount": await c.patch(f"{base}/fields/amount", json={"value": "1,205.00 DR"}, headers=OPS)}
+        many = {"corrections": [{"field": "amount", "value": "12 months"}]}
+        no_amount["saved at once"] = await c.post(f"{base}/corrections", json=many, headers=OPS)
+        after = (await c.get(base, headers=OPS)).json()["data"]
     body = r.json()["data"]
+    said = {how: (x.status_code, "is not an amount that can be read" in x.text) for how, x in no_amount.items()}
+    assert said == {"amount": (400, True), "saved at once": (400, True)}, {k: v.text for k, v in no_amount.items()}
+    assert after["fields"]["amount"]["value"] == 1205.0 and len(after["corrections"]) == 1, (
+        "a refused text changes nothing"
+    )
     [fix] = body["corrections"]
     assert body["fields"]["amount"]["value"] == 1205.0 and body["fields"]["amount"]["corrected"], body
     assert (fix["original"], fix["originalConfidence"], fix["corrected"]) == (1250.0, 0.9, 1205.0), fix
+
+
+async def test_a_text_that_is_no_amount_in_one_record_leaves_every_record_as_it_was(make: Make) -> None:
+    kind = {"id": "notice_lines", "name": "Notice lines", "fields": FIELDS, "many": True}
+    s = make(Models({"records": [GOOD, GOOD]}), Floor())
+    async with s.client as c:
+        assert (await c.post("/v1/document-types", json=kind, headers=OPS)).status_code == 201
+        sent = {"fileId": await s.stored(NOTICE), "documentTypeId": kind["id"]}
+        read = (await c.post("/v1/documents/extractions", json=sent, headers=OPS)).json()["data"]
+        base = f"/v1/documents/extractions/{read['id']}"
+        before = (await c.get(base, headers=OPS)).json()["data"]
+        typed = [
+            {"field": "amount", "record": 0, "value": "1,205.00"},
+            {"field": "amount", "record": 1, "value": "12 months"},
+        ]
+        refused = await c.post(f"{base}/corrections", json={"corrections": typed}, headers=OPS)
+        after = (await c.get(base, headers=OPS)).json()["data"]
+    assert len(before["records"]) == 2 and refused.status_code == 400, (before, refused.text)
+    changed = {k for k in ("revision", "records", "corrections", "needsReview") if before[k] != after[k]}
+    assert not changed, {k: after[k] for k in changed}
 
 
 async def test_another_teams_file_an_unscanned_one_an_unread_floor_and_an_unknown_type_are_refused(make: Make) -> None:

@@ -123,8 +123,9 @@ async def test_approve_of_an_unfinished_read_waits_for_every_required_value_the_
     assert (empty.value.status, empty.value.code) == (400, "required_fields_empty"), empty.value
     assert (empty.value.details or {}).get("fields") == ["invoice", "total"], empty.value.details
     assert (partly.value.code, (partly.value.details or {}).get("fields")) == ("required_fields_empty", ["total"])
-    # The optional PO number stays empty, and the typed values travel on the decision.
-    assert narrow.an_object(taken[-1]["resume"], "the resume")["edited"] == typed
+    # The optional PO number stays empty, and the typed values travel on the decision, the total as an amount.
+    amount: Any = [{"values": {"invoice": "NWF-88213", "total": 1940.0}}]
+    assert narrow.an_object(taken[-1]["resume"], "the resume")["edited"] == amount
     await drain(w)
     assert await outcome(engine, tenant, run_id) == "approved"
 
@@ -238,7 +239,7 @@ async def test_values_typed_on_approve_reach_the_read_as_corrections_by_the_deci
     assert (sent.get("enteredBy"), sent.get("checked")) == (M.email, True), sent
     assert sorted((c["field"], c["value"]) for c in sent["corrections"]) == [
         ("invoice", "NWF-88213"),
-        ("total", "1,940.00"),
+        ("total", 1940.0),
     ], sent
     assert await outcome(engine, tenant, run_id) == "approved"
 
@@ -250,7 +251,7 @@ async def test_approve_of_a_one_record_read_waits_for_the_required_fields_typed_
     one_blank: Any = [{"values": {"invoice": "NWF-88213", "total": " "}}]
     filled: Any = {
         "invoice": {**NOT_READ, "value": "NWF-88213"},
-        "total": {**NOT_READ, "value": "1,940.00"},
+        "total": {**NOT_READ, "value": 1940.0},
         "po": dict(NOT_READ),
     }
     with tenant_scope(tenant):
@@ -279,7 +280,7 @@ async def test_the_next_step_receives_the_values_typed_into_a_one_record_reads_f
         await engine_reviews.decide(rt, M, run_id, decision="approve", reason=None, inputs={"edited": typed})
     await drain(w)
     edited = (await review_output(engine, tenant, run_id))["edited"]
-    assert (edited["invoice"]["value"], edited["total"]["value"]) == ("NWF-88213", "1,940.00")
+    assert (edited["invoice"]["value"], edited["total"]["value"]) == ("NWF-88213", 1940.0)
     # The optional field nothing was typed in reaches the next step as the read had it.
     assert edited["po"] == NOT_READ
     assert await outcome(engine, tenant, run_id) == "approved"

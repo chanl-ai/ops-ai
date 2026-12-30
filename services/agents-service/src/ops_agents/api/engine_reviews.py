@@ -56,6 +56,7 @@ from .task_type_seeds import task_type_store
 from .task_view import TaskReads, typed_task
 from .team_names import deciding_team
 from .tool_access import WritePolicy, policy_of
+from .typed_amounts import plain_amounts, scored_amounts
 
 if TYPE_CHECKING:
     from .agent_registry import ReviewPolicy
@@ -1506,6 +1507,11 @@ def _typed_onto(fields: Json, typed: Json) -> Json:
     return out
 
 
+def _values_of(fields: Json) -> Json:
+    """The plain value of each of a one-record read's scored fields."""
+    return {k: json_object(f).get("value") for k, f in fields.items()}
+
+
 def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | Nothing, Json | None]:
     """A reviewer's correction (`inputs.edited`) of the step's editable value, checked against it, and the inputs left
     for the option's call. A list of records keeps each record's `values` to the keys the read has; a dict keeps its own
@@ -1520,6 +1526,7 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
     if not isinstance(editable, dict):
         raise ValidationFailed("This review has nothing to correct.")
     was = editable.get("value")
+    schema = (_read_in(paused.get("draft")) or {}).get("schema")
     if isinstance(was, list):
         allowed: set[str] = set()
         for row in was:
@@ -1533,6 +1540,12 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
                 raise ValidationFailed("A correction lists the records, each with its values.")
             found |= keys
         unknown = sorted(found - allowed)
+        before = [_record_values(row) or {} for row in was]
+        read: JsonList = []
+        for i, row in enumerate(edited):
+            values = plain_amounts(schema, _record_values(row) or {}, before[i] if i < len(before) else {})
+            read.append({**json_object(row), "values": values})
+        edited = read
     elif isinstance(was, dict):
         shown = _read_in(paused.get("draft"))
         if isinstance(edited, list) and shown is not None and "records" not in shown:
@@ -1540,9 +1553,10 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
             if typed is None:
                 raise ValidationFailed("This read has one record; a correction lists that record's values.")
             unknown = sorted({str(k) for k in typed} - {str(k) for k in was})
-            edited = _typed_onto(was, typed)
+            edited = _typed_onto(was, plain_amounts(schema, typed, _values_of(was)))
         elif isinstance(edited, dict):
             unknown = sorted({str(k) for k in edited} - {str(k) for k in was})
+            edited = scored_amounts(schema, edited, was)
         else:
             raise ValidationFailed("A correction has the same fields as what was read.")
     else:

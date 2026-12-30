@@ -589,7 +589,12 @@ async def test_14_row_edits_keep_the_original_recheck_and_refuse_a_stale_revisio
         assert set_.status_code == 200, set_.text
         after = set_.json()["data"]
         assert after["summary"]["checksFailed"] == ["lines_add_up"], after["summary"]
+        # A typed text is kept as the amount it prints, and a row with no amount in its money column is refused.
+        assert after["corrections"][0]["corrected"] == 5.5, after["corrections"]
         rev = after["revision"]
+        bad = {"list": "line_items", "index": 4, "revision": rev, "cells": {"description": "Fee", "amount": "1.250"}}
+        refused = await c.post(f"{base}/rows", json=bad, headers=OPS)
+        assert refused.status_code == 400 and "amount is not an amount" in refused.text, refused.text
         added = await c.post(
             f"{base}/rows",
             json={

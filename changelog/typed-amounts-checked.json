@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "A typed amount is checked before it is saved",
+  "description": "A correction of a money field is kept as an amount. The form names a text that is not one and shows an example.",
+  "tag": "improved"
+}

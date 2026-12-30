@@ -1,14 +1,16 @@
 """Field value types: the types a document type's field and a case type's field may have, and each type's canonical
 form. A value is read in its type's form and scored by how much it had to change: as given (1.0), reformatted (0.9:
-a date to ISO, a money string to a number, a rate's "%" and words dropped, an enum's case), or not a valid value
-(None, 0). Extraction scores fields with it (ops_extract.checks); a case shows and checks its fields with it
-(agents-service case_fields), without importing extraction. What counts as a value (`has_value`) and which required
-fields have none (`required_empty`) is decided here too, so Confirm of a read (documents-service) and Approve of its
-review (agents-service) agree.
+a date to ISO, a money string to a number, "1.2m" to 1200000, a rate's "%" and words dropped, an enum's case), a number
+whose letter may be a unit or a scale (0.5: "12m" in a number field), or not a valid value (None, 0). Extraction
+scores fields with it (ops_extract.checks); a case shows and checks its fields with it (agents-service case_fields),
+without importing extraction. What counts as a value (`has_value`) and which required fields have none
+(`required_empty`) is decided here too, so Confirm of a read (documents-service) and Approve of its review
+(agents-service) agree.
 """
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Sequence
 from datetime import date, datetime
@@ -17,8 +19,10 @@ from typing import Any, Protocol, cast
 
 from pydantic import JsonValue
 
+from .amounts import SCALES, cents, read_amount
+
 FIELD_TYPES = ("text", "number", "money", "rate", "date", "boolean", "enum")
-VALID, NORMALISED = 1.0, 0.9
+VALID, NORMALISED, UNCLEAR = 1.0, 0.9, 0.5
 # What a document prints for a true-or-false field, by the value it means: a word alone, never a number (1 and 0 may
 # be a count). A ticked-box glyph is not here: reading one is the checkbox work's.
 BOOLEAN_WORDS = {"true": True, "yes": True, "checked": True, "false": False, "no": False}
@@ -32,9 +36,11 @@ _NUMERIC_FORMATS = {
     "DMY": ("%d/%m/%Y", "%d.%m.%Y", "%d-%m-%Y"),
 }
 _CURRENCY = re.compile(r"[A-Za-z$€£¥]+")
+_WORD = re.compile(r"[^\W\d_]+")
 # A number in a printed rate, with a decimal point or comma ("21.4", "21,4") or comma-grouped thousands ("1,250.5"). A
 # sign counts only at the start of a number, so the dash of "3-5%" separates two numbers.
 _RATE_NUMBER = re.compile(r"(?<![\w.,])-?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)")
+_BARE_NUMBER = re.compile(r"[-+]?(?:\d+(?:\.\d+)?|\.\d+)")
 _BARE_RATE = re.compile(r"-?\d+(?:\.\d+)?")
 
 
@@ -59,6 +65,44 @@ def as_number(raw: Any) -> tuple[float | None, float]:
         return float(Decimal(s)), (VALID if s == raw.strip() else NORMALISED)
     except InvalidOperation:
         return None, 0.0
+
+
+def as_money(raw: Any) -> tuple[float | None, float]:
+    """An amount to the cent, in full when it is written short: "1.2m" and "USD 1.2 million" are 1200000. A text that
+    holds anything else, or that can be read two ways, is no amount (`ops_contracts.amounts`), so a person looks."""
+    if isinstance(raw, bool) or not isinstance(raw, str | int | float):
+        return None, 0.0
+    if not isinstance(raw, str):
+        return (cents(Decimal(str(raw))) if math.isfinite(raw) else raw), VALID
+    found = read_amount(raw)
+    if found is None:
+        return None, 0.0
+    return found.value, (VALID if _BARE_NUMBER.fullmatch(raw.strip()) else NORMALISED)
+
+
+class NotAnAmountError(ValueError):
+    """A text typed into a money field that is no amount; the message says so to the person."""
+
+
+def typed_value(field: FieldSpec, value: JsonValue) -> JsonValue:
+    """What a person's or a script's value for a field is kept as: a text in a money field as the amount it prints, so
+    a sum or a limit counts it, and every other value as sent. Raises NotAnAmountError for a text that is no amount."""
+    if field.get("type") != "money" or not isinstance(value, str) or not value.strip():
+        return value
+    amount, _ = as_money(value)
+    if amount is None:
+        name = field.get("label") or field.get("key")
+        raise NotAnAmountError(f"{name} is not an amount that can be read. Send a number, such as 1250.50.")
+    return amount
+
+
+def _as_plain_number(raw: Any) -> tuple[float | None, float]:
+    """A number as printed, its unit dropped ("12 months" is 12). A letter or word that an amount would be multiplied by
+    is not applied and scores `UNCLEAR`, since "12m" may be months, metres or millions."""
+    value, signal = as_number(raw)
+    if value is not None and isinstance(raw, str) and any(w.casefold() in SCALES for w in _WORD.findall(raw)):
+        return value, UNCLEAR
+    return value, signal
 
 
 def rate_numbers(text: str) -> list[float]:
@@ -120,17 +164,16 @@ def as_boolean(raw: Any) -> tuple[bool | None, float]:
 def normalise(field: FieldSpec, raw: Any) -> tuple[Any, float]:
     """The value in its type's canonical form and how much it was changed to get there: as given (1.0), reformatted
     (0.9: a date to ISO, a money string to a number, a rate's percent sign and words dropped, an enum's case, yes to
-    true), or not a valid value (None, 0)."""
+    true), a number whose letter may scale it (0.5), or not a valid value (None, 0)."""
     kind = str(field.get("type") or "text")
     if kind == "boolean":
         return as_boolean(raw)
     if kind == "rate":
         return as_rate(raw)
-    if kind in ("number", "money"):
-        value, signal = as_number(raw)
-        if value is not None and kind == "money":
-            value = round(value, 2)
-        return value, signal
+    if kind == "number":
+        return _as_plain_number(raw)
+    if kind == "money":
+        return as_money(raw)
     if kind == "date":
         return as_date(raw, str(field.get("dateOrder") or DEFAULT_DATE_ORDER))
     if kind == "enum":
