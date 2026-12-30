@@ -26,12 +26,14 @@ from typing import Any, ClassVar, cast
 
 import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonValue, Out
 from ops_store import Guarantee
 from ops_store.dialect import claim as claim_rows
 from ops_store.dialect import lock_key
 from ops_store.jobs import MAX_LAPSES
+from ops_store.rows import one
 from ops_store.team_scope import any_team
 
 from .clock import db_now, now_iso
@@ -50,6 +52,30 @@ TURN = "turn"
 TURN_PRIORITY, RUN_PRIORITY, BATCH_PRIORITY = 10, 0, -10
 # Places a worker needs before it keeps one for a batch row; with fewer, that row would hold half of them or more.
 BATCH_PLACE_FROM = 3
+
+
+class QueuedRow(Out):
+    """A row of the queue as its dedupe key finds it: what was queued, and who holds it."""
+
+    id: int
+    tenant_id: str
+    dedupe_key: str
+    payload: JsonValue
+    claimed_by: str | None
+    created_at: str
+
+
+def review_of(payload: object) -> JsonValue:
+    """Which review of its pass an agent step's pause is, from the second one on: it keeps the first one's interrupt,
+    so its number tells them apart. None for any other pause."""
+    return cast(Json, payload).get("pause") if isinstance(payload, dict) else None
+
+
+def answer_key(run_id: str, waiting: Json) -> str:
+    """The dedupe key of the one answer a pause takes: its run, step and pass, and for an agent step that stops for a
+    second review in one pass, which review it is."""
+    again = review_of(waiting.get("payload"))
+    return f"resume:{run_id}:{waiting['node']}:{waiting['iteration']}" + (f":{again}" if again else "")
 
 
 # What a cap counts: the tenant, the key and whether the row is a chat reply (1) or a run's (0).
@@ -269,6 +295,20 @@ class WorkQueue:
                 return True
         return False
 
+    async def others(self, work: Work) -> bool:
+        """Whether another row carries `work`'s run on: one queued, claimed or set aside that starts, resumes or retries
+        it. With none, a time limit's row whose pass got past its pause is the run's only one."""
+        w = engine_work
+        async with self.tx.tenant_tx() as c:
+            q = sa.select(w.c.id).where(
+                w.c.run_id == work.run_id,
+                w.c.tenant_id == self.tx.tenant(),
+                w.c.id != work.id,
+                w.c.kind.in_(("start", "resume", "retry")),
+                w.c.status.in_(("queued", "claimed", "stuck")),
+            )
+            return (await c.execute(q.limit(1))).first() is not None
+
     async def renew(self, work: Work) -> bool:
         """Extends this worker's claim; False when it has lapsed and another worker took the row."""
         w = engine_work
@@ -325,52 +365,78 @@ class WorkQueue:
         after_seconds: float = 0.0,
         team_id: str | None = None,
         claimed: bool = False,
-    ) -> tuple[dict[str, Any], bool]:
+    ) -> tuple[QueuedRow, bool]:
         """Adds a row, or returns the one already written under `dedupe_key`. Returns (row, created). `after_seconds`
         holds the row back until then on the database's clock: a review's deadline. `team_id` names the team of a row
         with no engine run (a chat turn, whose `run_id` is its thread); a run's row reads its run's team. `claimed`
         writes the row already claimed by this owner, so no polling worker can take it between the insert and a
         separate claim (a chat turn, which the process that queued it runs)."""
-        w = engine_work
         try:
             async with self.tx.tenant_tx() as c:
-                now = db_now(c)
-                held = {"status": "claimed", "claimed_by": self.owner, "lease_expires_at": now + self.ttl}
-                await c.execute(
-                    w.insert().values(
-                        tenant_id=self.tx.tenant(),
-                        run_id=run_id,
-                        kind=kind,
-                        payload=payload,
-                        dedupe_key=dedupe_key,
-                        **(held if claimed else {"status": "queued"}),
-                        build=self.build,
-                        available_at=now + after_seconds,
-                        attempts=1 if claimed else 0,
-                        priority=TURN_PRIORITY if kind == TURN else RUN_PRIORITY,
-                        created_at=now_iso(),
-                        # The run's team, read in the same statement, so no caller has to name it.
-                        team_id=team_id
-                        if team_id is not None
-                        else sa.select(engine_runs.c.team_id)
-                        .where(
-                            engine_runs.c.tenant_id == self.tx.tenant(),
-                            engine_runs.c.id == run_id,
-                            any_team(engine_runs, "a queued row takes its run's team, whoever enqueues it"),
-                        )
-                        .scalar_subquery(),
-                    )
+                await self.insert(
+                    c,
+                    run_id,
+                    kind,
+                    dedupe_key,
+                    payload,
+                    after_seconds=after_seconds,
+                    team_id=team_id,
+                    claimed=claimed,
                 )
             created = True
         except IntegrityError:
             created = False
         async with self.tx.tenant_tx() as c:
-            row = (
-                (await c.execute(w.select().where(w.c.tenant_id == self.tx.tenant(), w.c.dedupe_key == dedupe_key)))
-                .mappings()
-                .one()
+            row = await self.under(c, dedupe_key)
+        assert row is not None  # written above, or by whoever holds the key
+        return row, created
+
+    async def insert(
+        self,
+        c: AsyncConnection,
+        run_id: str,
+        kind: str,
+        dedupe_key: str,
+        payload: Any = None,
+        *,
+        after_seconds: float = 0.0,
+        team_id: str | None = None,
+        claimed: bool = False,
+    ) -> None:
+        """`enqueue`'s row, written inside the caller's transaction, which must know that `dedupe_key` is free."""
+        now = db_now(c)
+        held = {"status": "claimed", "claimed_by": self.owner, "lease_expires_at": now + self.ttl}
+        await c.execute(
+            engine_work.insert().values(
+                tenant_id=self.tx.tenant(),
+                run_id=run_id,
+                kind=kind,
+                payload=payload,
+                dedupe_key=dedupe_key,
+                **(held if claimed else {"status": "queued"}),
+                build=self.build,
+                available_at=now + after_seconds,
+                attempts=1 if claimed else 0,
+                priority=TURN_PRIORITY if kind == TURN else RUN_PRIORITY,
+                created_at=now_iso(),
+                # The run's team, read in the same statement, so no caller has to name it.
+                team_id=team_id
+                if team_id is not None
+                else sa.select(engine_runs.c.team_id)
+                .where(
+                    engine_runs.c.tenant_id == self.tx.tenant(),
+                    engine_runs.c.id == run_id,
+                    any_team(engine_runs, "a queued row takes its run's team, whoever enqueues it"),
+                )
+                .scalar_subquery(),
             )
-        return dict(row), created
+        )
+
+    async def under(self, c: AsyncConnection, dedupe_key: str) -> QueuedRow | None:
+        """The acting tenant's row under `dedupe_key`, read in the caller's transaction."""
+        w = engine_work
+        named = sa.select(w.c.id, w.c.tenant_id, w.c.dedupe_key, w.c.payload, w.c.claimed_by, w.c.created_at)
+        return await one(c, named.where(w.c.tenant_id == self.tx.tenant(), w.c.dedupe_key == dedupe_key), QueuedRow)
 
     async def withdraw(self, dedupe_key: str) -> None:
         """Takes back a row whose decision was refused after it was written: it turns `refused`, so no reader of

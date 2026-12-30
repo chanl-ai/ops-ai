@@ -2,7 +2,8 @@
 being tried again; a read refused for bad input was retried for minutes; a write the gateway never received was dropped
 (the error port) instead of sent again; a write was sent again under its own blocked key; a worker that died while
 re-sending a write sent it a third time on recovery; a refusal no retry can pass was tried again; a retry came before
-the wait the system asked for; and a slow step kept retrying past its total duration."""
+the wait the system asked for; a slow step kept retrying past its total duration; and a run used all its passes within
+a minute, before a service that was restarting had come back."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from ops_engine.compiler import channel
 from ops_engine.journal import MemoryJournal
 from ops_engine.ports import ToolResult, outside_call
+from ops_engine.worker import MAX_PASSES, PASS_WAITS, pass_wait
 
 from .test_compiler import PAYLOAD, FakeTools, Killed, build, config
 
@@ -187,3 +189,14 @@ async def test_a_slow_step_stops_retrying_at_its_total_duration(
     await build(tools, MemoryJournal(), InMemorySaver()).ainvoke({"input": PAYLOAD}, config("u22"), durability="sync")
     # A read may take 900 s in all: a third attempt would begin past it.
     assert len(tools.calls) == 2, tools.calls
+
+
+def test_a_runs_passes_ride_out_a_service_away_for_a_minute_whatever_is_drawn(monkeypatch: pytest.MonkeyPatch) -> None:
+    passes = range(1, MAX_PASSES)
+    monkeypatch.setattr("ops_store.retry.jitter", lambda: 1.0)
+    longest = [pass_wait(n, None) for n in passes]
+    monkeypatch.setattr("ops_store.retry.jitter", lambda: 0.0)
+    shortest = [pass_wait(n, None) for n in passes]
+    assert all(wait <= span for wait, span in zip(longest, PASS_WAITS, strict=True)), longest
+    assert pass_wait(1, 600.0) == 600.0, "a wait the other side asked for is the floor"
+    assert sum(shortest) >= 60.0, shortest

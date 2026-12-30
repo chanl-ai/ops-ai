@@ -121,7 +121,10 @@ A decision resumes at once, but a resume retried after a busy lease, or a run th
 gateway after the token's TTL. The agents service asks the gateway for a new token (`POST /v1/approvals`), naming the
 recorded approvals of that exact call (thread, step, tool, input hash), rebuilt from the call and the review rows and
 never from the expired token, while they are younger than `approval_renewal_max_age_seconds`
-(24 h); past that, the call fails asking for a fresh review (`api/approval_renewal.py`, uc-027).
+(24 h); past that, the call fails asking for a fresh review (`api/approval_renewal.py`, uc-027). A workflow's approved
+write that never arrived is sent again only on an approval younger than that; on an older one the step waits and asks
+for a new approval of the same call (`ApprovalMinter.lapsed`, `api/engine_host.py`). The age is not checked again for a
+try after that new approval, nor for one after a wait for a person's sign-in.
 
 | Option | For | Against |
 |---|---|---|

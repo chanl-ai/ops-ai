@@ -40,6 +40,7 @@ from ops_engine import default_registry
 from ops_engine.ports import EnginePorts
 from ops_engine.store import Work, WorkQueue
 from ops_engine.store.tables import engine_work
+from ops_engine.store.work import QueuedRow
 from ops_engine.worker import TURN, Worker, WorkerHost
 from ops_service_kit.errors import TooManyRequests
 from ops_service_kit.http import Json
@@ -256,7 +257,7 @@ async def queue_turn(engine: AsyncEngine, tenant: str, team: str, *, created_at:
         )
         if created_at is not None:
             async with EngineTransactions(engine).tenant_tx() as c:
-                await c.execute(engine_work.update().where(engine_work.c.id == row["id"]).values(created_at=created_at))
+                await c.execute(engine_work.update().where(engine_work.c.id == row.id).values(created_at=created_at))
     return thread
 
 
@@ -314,7 +315,7 @@ async def test_two_workers_never_run_one_turn(engine: AsyncEngine) -> None:
 async def test_a_turn_that_let_another_save_go_first_is_taken_again(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("ops_store.retry.jitter", lambda: 0.05)  # a quarter of a second of the first wait's five
+    monkeypatch.setattr("ops_store.retry.jitter", lambda: 0.05)  # little more than half of the first wait
     tenant, ran, said = f"t-{uuid4().hex[:8]}", Runs(), "[SQL Server]Lock request time out. (1222) (SQLExecDirectW)"
     thread = await queue_turn(engine, tenant, "team_a")
     w = turn_worker(engine, ran)
@@ -377,7 +378,7 @@ async def test_a_worker_polling_as_a_reply_is_queued_never_takes_it_from_the_pro
     rival, queued = worker_on(b.rt), WorkQueue.enqueue
     taken: list[str] = []
 
-    async def raced(self: WorkQueue, *args: Any, **kwargs: Any) -> tuple[dict[str, Any], bool]:
+    async def raced(self: WorkQueue, *args: Any, **kwargs: Any) -> tuple[QueuedRow, bool]:
         # The reply's own claim outlives the rival's drain, so only a row left unclaimed can be taken.
         self.ttl = 600.0
         out = await queued(self, *args, **kwargs)

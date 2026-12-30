@@ -36,6 +36,7 @@ from ops_store.retry import jittered, try_again
 from .compiler import (
     CHANNEL,
     LINK,
+    PASSES_LEFT,
     SENT,
     CompiledCache,
     NodeFailedError,
@@ -48,11 +49,11 @@ from .compiler import (
 )
 from .definition import Finisher, WorkflowDefinition, parse
 from .journal import FAILING_PORTS, RunCancelledError
-from .node_types import TypeRegistry
+from .node_types import WAIT_FIXED, TypeRegistry
 from .ports import EnginePorts, EventPort, LeaseBusyError, LeasePort
 from .store import TERMINAL, DefinitionStore, RunRow, RunStore, SqlJournal, Transactions, Work, WorkQueue
 from .store.clock import now_iso
-from .store.work import TURN
+from .store.work import TURN, review_of
 
 __all__ = ["MAX_PASSES", "TURN", "Worker", "WorkerHost"]
 
@@ -60,7 +61,7 @@ log = get_logger("ops_engine.worker")
 
 MAX_PASSES = 4
 # The longest wait before a failed pass is tried again, by attempt: an outage such as a service restart is ridden
-# out. Each wait is jittered over the whole span (ops_store.retry).
+# out. Each wait takes at least half of it (node_types.WAIT_FIXED), so the four passes last through a minute's outage.
 PASS_WAITS = (5.0, 30.0, 120.0)
 # A write still in doubt after this many passes (backoff capped at 30 s, so about ten minutes) fails its run for a
 # person to settle: the gateway expires a stale claim to lost well before, so this is reached only when it cannot.
@@ -101,10 +102,17 @@ class ClaimLostError(RuntimeError):
     pass
 
 
+def _pause(interrupt: Any) -> Json:
+    """What a run waits for, as its `waiting` column holds it, from the graph's interrupt."""
+    payload = cast(Json, interrupt.value or {})
+    iteration = int(cast("str | int | float", payload.get("iteration") or 1))
+    return {"node": str(payload.get("node")), "iteration": iteration, "interruptId": interrupt.id, "payload": payload}
+
+
 def pass_wait(attempts: int, retry_after: float | None) -> float:
-    """The wait before a failed pass's next attempt: jittered over its PASS_WAITS span, and never shorter than the
-    error's retry-after."""
-    return jittered(PASS_WAITS[min(attempts, len(PASS_WAITS)) - 1], retry_after)
+    """The wait before a failed pass's next attempt: at least half its PASS_WAITS span, and never shorter than
+    the error's retry-after."""
+    return jittered(PASS_WAITS[min(attempts, len(PASS_WAITS)) - 1], retry_after, fixed=WAIT_FIXED)
 
 
 # The review deadline when the host gives none: the workspace setting's own default.
@@ -162,8 +170,13 @@ class WorkerHost:
         return self._cache
 
 
-def config(run: RunRow, generation: int | None) -> Json:
-    configurable: Json = {"thread_id": run.id, "run_id": run.id, "engine_mode": run.mode}
+def config(run: RunRow, generation: int | None, passes_left: int = 0) -> Json:
+    configurable: Json = {
+        "thread_id": run.id,
+        "run_id": run.id,
+        "engine_mode": run.mode,
+        PASSES_LEFT: passes_left,
+    }
     if generation is not None:
         configurable["lease_generation"] = generation
     return {"configurable": configurable, "recursion_limit": RECURSION_LIMIT}
@@ -501,13 +514,14 @@ class Worker:
             raise RuntimeError(f"{run.workflow_id} version {run.version} is missing or changed under its digest")
         definition = parse(stored.definition)
         graph = self.host.cache().get(definition)
-        cfg = config(run, generation)
+        cfg = config(run, generation, max(0, MAX_PASSES - work.attempts))
         saver = self.host.checkpointer
         if hasattr(saver, "araise_fence"):
             # Before the first read: a stalled previous owner's checkpoint writes are refused from here on.
             await saver.araise_fence(run.id, generation)
         snap = await graph.aget_state(cfg)
         graph_input: Any
+        taken = False  # whether this pass left a pause, which says already that the run runs again
         if not snap.created_at:
             graph_input = {"input": run.input}
         elif snap.interrupts:
@@ -518,17 +532,30 @@ class Worker:
                 return
             if work.kind not in ("resume", "timeout"):
                 await self._opened(run, waiting, asked_at=str(snap.created_at))
-                await self._waiting(run, generation, waiting, definition)  # a crash left this start at its review
+                await self._waiting(work, run, generation, waiting, definition)  # a crash left this start at its review
                 return
             meant = cast(Json, work.payload or {}).get("interruptId")
             asked = cast(Json, work.payload or {})
             here = cast(Json, waiting.value or {})
             other_step = asked.get("node") is not None and asked.get("node") != here.get("node")
             other_pass = asked.get("iteration") is not None and asked.get("iteration") != here.get("iteration")
-            if (meant is not None and meant != waiting.id) or other_step or other_pass:
+            decided = asked.get("payload")
+            # An agent step's second review in one pass keeps the first one's interrupt; its number tells them apart.
+            other_review = isinstance(decided, dict) and review_of(decided) != review_of(here)
+            if (meant is not None and meant != waiting.id) or other_step or other_pass or other_review:
                 # Meant for a review the run has left (decided, or timed out first), or for a step it no longer waits
                 # at: resuming would decide the next pause.
                 log.info("engine_resume_stale", run=run.id, kind=work.kind)
+                if run.status in ("queued", "running"):
+                    # This row's last pass stopped just as the run came to wait here: it waits, for people to see.
+                    await self._opened(run, waiting, asked_at=str(snap.created_at))
+                    await self._waiting(work, run, generation, waiting, definition)
+                return
+            taken = await self.runs.take_pause(run.id, _pause(waiting), work.id, generation=generation)
+            if not taken:
+                # An answer was accepted for this pause and waits in its own row: the time limit, or another wake,
+                # that comes to a worker first never takes its place.
+                log.info("engine_pause_answered", run=run.id, kind=work.kind)
                 return
             if here.get("kind") == "external":
                 # Every way a parked step wakes (event, callback, time limit) clears its wait row here too, so the
@@ -548,14 +575,15 @@ class Worker:
                 # own wait, never from the decision's body.
                 resume = {**cast(Json, resume), "plan": here["plan"]}
             graph_input = Command(resume=resume)
-        elif work.kind in ("timeout", "remind"):
-            return  # the review was decided before its deadline or its reminder
+        elif work.kind == "remind" or (work.kind == "timeout" and await self.queue.others(work)):
+            return  # the review was decided before its deadline or its reminder, and its own row carries the run on
         elif snap.next:
             graph_input = None  # continue from the last checkpoint
         else:
             await self._finished(run, generation, graph, cfg)
             return
-        await self.runs.update(run.id, generation=generation, status="running", waiting=None)
+        if not taken:
+            await self.runs.update(run.id, generation=generation, status="running", waiting=None)
         await self.runs.settle_parents(run.id, run.created_by)
         await self._event(
             run, generation, "started", None, {"kind": work.kind, "owner": self.host.owner, "generation": generation}
@@ -571,7 +599,7 @@ class Worker:
         snap = await graph.aget_state(cfg)
         if snap.interrupts:
             await self._opened(run, snap.interrupts[0], asked_at=None)
-            await self._waiting(run, generation, snap.interrupts[0], definition)
+            await self._waiting(work, run, generation, snap.interrupts[0], definition)
         else:
             await self._finished(run, generation, graph, cfg)
 
@@ -579,23 +607,25 @@ class Worker:
         if self.host.review_opened is not None:
             await self.host.review_opened(run, cast(Json, interrupt.value or {}), asked_at)
 
-    async def _waiting(self, run: RunRow, generation: int, interrupt: Any, definition: WorkflowDefinition) -> None:
+    async def _waiting(
+        self, work: Work, run: RunRow, generation: int, interrupt: Any, definition: WorkflowDefinition
+    ) -> None:
         payload = cast(Json, interrupt.value)
-        node = str(payload.get("node"))
-        iteration = int(cast("str | int | float", payload.get("iteration") or 1))
-        waiting = {"node": node, "iteration": iteration, "interruptId": interrupt.id, "payload": payload}
+        waiting = _pause(interrupt)
+        node, iteration = str(waiting["node"]), int(cast(int, waiting["iteration"]))
         if payload.get("kind") == "external":
             # A step parked on outside work: the row its event or callback finds it by is written with the
             # waiting state, and the callback's URL and token are derived now, never stored apart from the run.
             seconds = float(cast("str | int | float", payload.get("timeoutSeconds") or 0))
             if self.host.resume_link is not None and Finisher.LINK in definition.finished_by(node, payload):
-                waiting["payload"] = payload | {LINK: self.host.resume_link(run, waiting, seconds)}
+                waiting["payload"] = {**payload, LINK: cast(Json, self.host.resume_link(run, waiting, seconds))}
             wait = {
                 "event": payload.get("event"),
                 "key": payload.get("key"),
                 "dueAt": (time.time() + seconds) if seconds else None,
             }
-            await self.runs.park(run.id, generation=generation, waiting=waiting, wait=wait)
+            if not await self.runs.park(run.id, generation=generation, waiting=waiting, wait=wait, by=work.id):
+                return  # answered already, or cancelled
             await self.runs.settle_parents(run.id, run.created_by)
             due = {"title": payload.get("title"), "event": payload.get("event"), "timeoutSeconds": seconds}
             await self._event(run, generation, "waiting_external", node, due)
@@ -606,7 +636,8 @@ class Worker:
             if payload.get("after"):
                 await self._signed_in_since(run, waiting, payload)
         else:
-            await self.runs.update(run.id, generation=generation, status="waiting", waiting=waiting)
+            if not await self.runs.park(run.id, generation=generation, waiting=waiting, by=work.id):
+                return  # answered already, or cancelled
             await self.runs.settle_parents(run.id, run.created_by)
             await self._event(run, generation, "waiting_review", node, {"payload": shown(payload)})
         if payload.get("wakeAfterSeconds"):

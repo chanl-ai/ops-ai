@@ -111,6 +111,9 @@ class ToolPort(Protocol):
         has none, in which case the key is abandoned there so a call still in flight cannot run later."""
         ...
 
+    # `approval_lapsed(run_id, call, approval) -> bool`, optional and read with getattr: whether the recorded approvals
+    # are too old for `call` to be sent again on, so the step asks for new ones.
+
     # Two optional methods, read with getattr so a port without them reads every write as `unsafe`:
     # `write_class(operation) -> WriteClass`, the class the operation declares, and `read_back(operation, input) ->
     # ToolResult | None` for a `checkable` one: the system's answer when the write ran, None when it did not.

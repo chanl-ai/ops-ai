@@ -93,8 +93,8 @@ async def test_an_agent_step_with_two_reviews_in_one_pass_ends_on_the_second_dec
         with tenant_scope(tenant):
             run = await runs.get(run_id) or {}
             assert run["status"] == "waiting", run
-            _, created = await enqueue_resume(engine, run_id, run["waiting"], {"decision": "approved", "by": "m"})
-            assert created, "the second review's decision found the first one's resume row"
+            answer = await enqueue_resume(engine, run_id, run["waiting"], {"decision": "approved", "by": "m"})
+            assert answer.created, "the second review's decision found the first one's resume row"
             await runs.update(run_id, status="queued", waiting=None)
     await drain(w)
     with tenant_scope(tenant):

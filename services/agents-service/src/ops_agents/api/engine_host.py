@@ -33,6 +33,7 @@ from ops_agents.activities.gateway import (
     step_grant,
 )
 from ops_checkpointer import LeaseSupersededError
+from ops_engine.journal import first_try
 from ops_engine.ports import (
     AS_TEAM_ACCOUNT,
     STEP_ACCOUNTS,
@@ -55,6 +56,7 @@ from ..store.events import EventLog
 from ..store.leases import LeaseHeldError, Leases
 from ..store.reviews import ReviewStore
 from .acting_for import thread_person
+from .approval_renewal import too_old
 from .engine_agents import KernelAgents
 from .event_workflows import EVENT_WORKFLOWS, handlers
 from .option_inputs import held_steps
@@ -78,17 +80,29 @@ def thread_of(key: str) -> str:
 @dataclass(frozen=True)
 class ApprovalMinter:
     """Asks the gateway for a review-approved write's token in the worker, at the call, from the approvals recorded
-    for that exact input (as ApprovalRenewal does for v1), so no token is ever stored. The gateway holds the only key
-    that signs approvals and decides the call again before it mints."""
+    for that exact input (as ApprovalRenewal does for v1), so no token is ever stored. A write sent again keeps its
+    approval: the approval is found by the step, and the token names the try that is sent. The gateway holds the only
+    key that signs approvals and decides the call again before it mints."""
 
     db: AsyncEngine
     gateway: TokenMinter
+    # How long after it was given an approval may still send a write again (approval_renewal_max_age_seconds).
+    max_age_s: float
+
+    async def lapsed(self, run_id: str, call: Json, approval: Json) -> bool:
+        """Whether the approvals recorded for `call` are too old to send it again on, or are no longer the ones
+        `approval` names: the step then asks again. With none left, all withdrawn, it is not: `mint` refuses."""
+        rows = await ReviewStore(self.db).approvals_of_input(run_id, str(call["step"]), input_hash(call["input"]))
+        named = {str(a) for a in cast(JsonList, approval.get("approvers") or [])}
+        given = [row for row in rows if row[0] in named]
+        return bool(rows and named) and (len(given) < len(named) or too_old(given, self.max_age_s))
 
     async def mint(self, run_id: str, call: Json, approval: Json) -> str | None:
         digest = input_hash(call["input"])
         raw = list(cast(JsonList, approval.get("approvers") or []))
         step, approvers = str(call["step"]), [str(a) for a in raw]
-        if digest != approval.get("inputHash") or step != approval.get("step") or not approvers:
+        same_step = first_try(step) == first_try(str(approval.get("step")))
+        if digest != approval.get("inputHash") or not same_step or not approvers:
             return None  # the call is not the one approved
         rows = await ReviewStore(self.db).approvals_of_input(run_id, step, digest)
         if not set(approvers) <= {a for a, _ in rows}:
@@ -131,6 +145,9 @@ class GatewayTools:
 
     async def mint(self, run_id: str, call: Json, approval: Json) -> str | None:
         return await self.minter.mint(run_id, call, approval) if self.minter is not None else None
+
+    async def approval_lapsed(self, run_id: str, call: Json, approval: Json) -> bool:
+        return self.minter is not None and await self.minter.lapsed(run_id, call, approval)
 
     def _gw(self) -> GatewayClient:
         if self.gateway is None:

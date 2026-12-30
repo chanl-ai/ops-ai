@@ -254,3 +254,29 @@ async def test_the_last_approver_can_approve_again_when_the_decision_was_not_que
         monkeypatch.setattr(engine_reviews, "enqueue_resume", queue)
         review = await engine_reviews.decide(rt, other, case.id, decision="write", reason=None)
     assert review["status"] == "approved", review
+
+
+async def test_a_round_left_unopened_by_a_pass_that_stopped_starts_with_no_approvals(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The run pauses again and the pass stops before it opens the round: the answer's row, worked again, opens it."""
+    case = Case(engine)
+    first = await case.start()
+    assert await case.approve(first, ANA) == [ANA]
+    opens, stops = rounds(engine), [True]
+
+    async def stopped(run: Any, payload: Any, asked_at: str | None) -> None:
+        if stops:
+            stops.pop()
+            raise ConnectionError("the worker lost its database")
+        await opens(run, payload, asked_at)
+
+    case.worker = Worker(replace(case.worker.host, review_opened=stopped))
+    monkeypatch.setattr("ops_engine.worker.PASS_WAITS", (0, 0, 0))
+    with tenant_scope(case.tenant):
+        await enqueue_resume(engine, case.id, first, {"decision": "rejected", "option": "reject", "by": "m@x"})
+    second = await case.go_on()
+    assert not stops and second["interruptId"] != first["interruptId"]
+    step = next(o["call"]["step"] for o in second["payload"]["options"] if o.get("call"))
+    with tenant_scope(case.tenant):
+        assert await ReviewStore(engine).approvers(case.id, step) == []

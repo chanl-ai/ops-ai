@@ -6,9 +6,9 @@ one is answered 503 `unavailable`, retryable (`refusal`, read by the kit's error
 reads or saves end in one says so with that code; a run's pass, a queued document read and the mail listener take
 their work again.
 
-Full jitter for every retry wait: the engine's step and pass retries (ops_engine) and the outbox relay draw each
-wait from [0, its span), so many callers that failed together do not try again together. A retry-after the other side
-named is the floor."""
+Jitter for every retry wait, so many callers that failed together do not try again together: the outbox relay draws each
+wait from [0, its span), and the engine's step and pass retries (ops_engine) from the upper half of it, so their few
+tries still last through a restart. A retry-after the other side named is the floor."""
 
 from __future__ import annotations
 
@@ -23,9 +23,10 @@ from ops_service_kit.errors import ServiceUnavailable
 jitter = random.random
 
 
-def jittered(span: float, floor: float | None = None) -> float:
-    """A wait drawn over `span`, never shorter than `floor`."""
-    return max(span * jitter(), floor or 0.0)
+def jittered(span: float, floor: float | None = None, *, fixed: float = 0.0) -> float:
+    """A wait drawn over `span`, never shorter than `floor`. `fixed` is the share of the span every wait takes; only the
+    rest is random."""
+    return max(span * (fixed + (1.0 - fixed) * jitter()), floor or 0.0)
 
 
 # What `dialect.lock_key` raises on SQL Server when the key's holder did not finish in time.

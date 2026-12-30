@@ -141,7 +141,8 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             on_takeover=ToolsFence(gateway, GraphStore(db)) if gateway else None,
             on_dead_run=DeadRuns(GraphStore(db)),
         )
-        minter = ApprovalMinter(db, gateway) if gateway is not None else None
+        max_age = settings.approval_renewal_max_age_seconds
+        minter = ApprovalMinter(db, gateway, max_age) if gateway is not None else None
         if agents is not None:
             # An agent step's approved write is sent with a token minted the same way as an approval step's.
             agents.minter = minter

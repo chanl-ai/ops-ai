@@ -63,10 +63,8 @@ async def enqueue(rt: Runtime, thread_id: str, team_id: str, run_id: str, turn_i
         team_id=team_id,
         claimed=True,
     )
-    assert created and row["claimed_by"] == queue.owner, "a new run id is queued once, by the process that runs it"
-    return Work(
-        int(row["id"]), str(row["tenant_id"]), thread_id, TURN, row["payload"], 1, queue.owner, str(row["created_at"])
-    )
+    assert created and row.claimed_by == queue.owner, "a new run id is queued once, by the process that runs it"
+    return Work(row.id, row.tenant_id, thread_id, TURN, row.payload, 1, queue.owner, row.created_at)
 
 
 async def unfinished(rt: Runtime, run_id: str) -> bool:

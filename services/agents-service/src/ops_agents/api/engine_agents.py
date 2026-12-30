@@ -57,7 +57,23 @@ from .error_words import WordedTools
 
 
 class AgentUnavailableError(RuntimeError):
-    """The step's agent is unknown, unpublished or paused, or the turn could not reach a model."""
+    """The step's agent is unknown, unpublished or paused, or the turn could not reach a model. `code` is the model
+    gateway's own reason, or `model_unavailable` when it was away; None when the agent itself cannot run."""
+
+    def __init__(self, message: str, code: str | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+# What a proxy or a gateway that is starting answers in the model gateway's place, with no code of its own.
+AWAY = frozenset({502, 503, 504})
+
+
+def unanswered(result: TurnResult, what: str) -> AgentUnavailableError:
+    """The failure of a turn or call (`what`) the model gave no answer to, with the reason a later try decides by."""
+    away = result.unreached or result.error_status in AWAY
+    code = result.error_code or ("model_unavailable" if away else None)
+    return AgentUnavailableError(result.error or f"the {what} stopped: {result.stop_reason}", code)
 
 
 # Who may turn AI steps on is the policy's own grid cell, so the sentence follows the roles grid.
@@ -126,7 +142,7 @@ class KernelPrompts:
             # reply cut off, filtered or declined is the model's answer, not an outage.
             code = result.error_code if result.error_code in REPLY_ENDED else result.stop_reason
             return AgentResult(False, text=result.text, error=result.error, code=code, model=model)
-        raise AgentUnavailableError(result.error or f"the model call stopped: {result.stop_reason}")
+        raise unanswered(result, "model call")
 
 
 async def kernel_call(
@@ -328,9 +344,9 @@ class KernelAgents:
             return AgentResult(False, text=result.text, error=result.error, code=code, model=model)
         if result.status == "interrupted" and result.interrupt is not None:
             return _paused(result)
-        # Anything else (no model, a refused call) is a failed attempt: the wrapper retries it, then takes the error
-        # port.
-        raise AgentUnavailableError(result.error or f"the turn stopped: {result.stop_reason}")
+        # Anything else (no model, a refused call) is a failed attempt: the wrapper tries an outage again, and
+        # takes the error port with anything else.
+        raise unanswered(result, "turn")
 
     async def prompt(self, request: PromptRequest) -> AgentResult:
         """An AI step's call, through the one prompt port the AI step route also uses."""
@@ -377,7 +393,7 @@ class KernelModels:
             # The step checks the answer itself and asks again once; an answer it cannot read, or none, counts as
             # empty.
             return result.output if result.output is not None else {}
-        raise AgentUnavailableError(result.error or f"the model call stopped: {result.stop_reason}")
+        raise unanswered(result, "model call")
 
 
 def kernel_agents(

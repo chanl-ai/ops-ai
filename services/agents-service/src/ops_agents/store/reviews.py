@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from pydantic import Field, JsonValue
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_engine.journal import attempt_of, first_try
 from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import now_iso
 from ops_store import Guarantee
@@ -209,6 +210,24 @@ class ReviewStore(RuntimeStore):
         team_id: str | None = None,
         asked_at: str | None = None,
     ) -> list[str] | None:
+        """`approve_in` in a transaction of its own."""
+        async with self.tx() as c:
+            return await self.approve_in(
+                c, thread_id, step, approver, digest, needed=needed, team_id=team_id, asked_at=asked_at
+            )
+
+    async def approve_in(
+        self,
+        c: AsyncConnection,
+        thread_id: str,
+        step: str,
+        approver: str,
+        digest: str,
+        *,
+        needed: int,
+        team_id: str | None = None,
+        asked_at: str | None = None,
+    ) -> list[str] | None:
         """Records `approver`'s approval of the call `step` with input `digest`, replacing any earlier approval of
         theirs on the step, and returns the approvers of this exact input in order. When `needed` is more than one, a
         second approval of the same input by the same person writes nothing: None while more people are needed, the
@@ -231,29 +250,28 @@ class ReviewStore(RuntimeStore):
             .order_by(review_approvals.c.approved_at)
         )
         asked = _stamp(asked_at) if asked_at else ""
-        async with self.tx() as c:
-            # One approval of a step at a time. Two people approving at once would each count only their own, so
-            # neither would complete the step; one person approving twice at once would fail on the row's key.
-            await lock_key(c, f"approval:{thread_id}:{current_tenant()}:{step}")
-            if asked:
-                await c.execute(_of_step(thread_id, step, before=asked))
-            if needed > 1:
-                approved = [str(r[0]) for r in await c.execute(of_this_input)]
-                if approver in approved:
-                    return approved if len(approved) >= needed else None
-            await c.execute(review_approvals.delete().where(*mine))
-            await c.execute(
-                review_approvals.insert().values(
-                    thread_id=thread_id,
-                    step=step,
-                    approver=approver,
-                    input_hash=digest,
-                    # Never before the asking, whose time another process's clock may have written.
-                    approved_at=max(now_iso(), asked),
-                    team_id=team_id or _team_of(thread_id),
-                )
+        # One approval of a step at a time. Two people approving at once would each count only their own, so
+        # neither would complete the step; one person approving twice at once would fail on the row's key.
+        await lock_key(c, f"approval:{thread_id}:{current_tenant()}:{step}")
+        if asked:
+            await c.execute(_of_step(thread_id, step, before=asked))
+        if needed > 1:
+            approved = [str(r[0]) for r in await c.execute(of_this_input)]
+            if approver in approved:
+                return approved if len(approved) >= needed else None
+        await c.execute(review_approvals.delete().where(*mine))
+        await c.execute(
+            review_approvals.insert().values(
+                thread_id=thread_id,
+                step=step,
+                approver=approver,
+                input_hash=digest,
+                # Never before the asking, whose time another process's clock may have written.
+                approved_at=max(now_iso(), asked),
+                team_id=team_id or _team_of(thread_id),
             )
-            return [str(r[0]) for r in await c.execute(of_this_input)]
+        )
+        return [str(r[0]) for r in await c.execute(of_this_input)]
 
     async def start_over(self, thread_id: str, steps: Iterable[str], *, asked_at: str | None = None) -> None:
         """Removes the approvals of these calls, or with `asked_at` those given before then. A held call keeps its
@@ -315,10 +333,17 @@ class ReviewStore(RuntimeStore):
         return out
 
     async def approvals_of_input(self, thread_id: str, step: str, digest: str) -> list[tuple[str, str]]:
-        """(approver, approved at) for every approval of this exact input."""
-        a = review_approvals.c
-        q = sa.select(a.approver, a.approved_at).where(
-            a.thread_id == thread_id, a.step == step, a.input_hash == digest, team_visible(review_approvals)
+        """(approver, approved at) for every approval of this exact input. A run's tool step is found by the step,
+        whichever try asks: its review approved it under its first try's key, and an approval given again, under the
+        key of the try that asked for it, takes the earlier one's place."""
+        a, first = review_approvals.c, first_try(step)
+        of_a_try = step.startswith(f"{thread_id}:") and (first != step or step.endswith(":1"))
+        same = a.step.startswith(first[:-1], autoescape=True) if of_a_try else a.step == step
+        q = sa.select(a.step, a.approver, a.approved_at).where(
+            a.thread_id == thread_id, same, a.input_hash == digest, team_visible(review_approvals)
         )
         async with self.tx() as c:
-            return [(str(r.approver), str(r.approved_at)) for r in (await c.execute(q)).all()]
+            found = [r for r in (await c.execute(q)).all() if not of_a_try or first_try(r.step) == first]
+        upto = [r for r in found if attempt_of(r.step) <= attempt_of(step)]
+        latest = max((attempt_of(r.step) for r in upto), default=1)
+        return [(str(r.approver), str(r.approved_at)) for r in upto if attempt_of(r.step) == latest]

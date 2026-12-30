@@ -80,21 +80,38 @@ A dangling write is reconciled by its key, never attempted twice.
 |---|---|---|
 | none | 3 | Runs again; deterministic |
 | read | 3, waits up to 5 s and 30 s | New attempt row |
-| model | 2 | New attempt; the model ledger replays recorded responses by step id and request hash |
+| model | 2; a gateway that is away gets the later passes too | New attempt; the model ledger replays recorded responses by step id and request hash |
 | write | 3, only when the gateway proves the write never ran, each under a new key; otherwise a reconciliation read | Found by key means done; absent means the error port |
 | human | not retried | The upsert finds the same review |
 
 Runs keep `durability="sync"` because the fence must refuse a stale owner before its next step. Leases and fencing are
-unchanged. Checkpoints are deleted when a run ends; the journal is the record the console reads.
-Only a failure whose kind is retryable in `ops_contracts.errors.CODES` is tried again, at the step and at the pass;
-a non-retryable kind fails at once. Every wait is drawn over its whole span (full jitter) and is never shorter than
-the error's retry-after. A step's attempts also stop at its total duration (900 s by default), whichever runs out
+unchanged. Checkpoints are deleted when a run ends; the journal is the record the console reads. Only a failure whose
+kind is retryable in `ops_contracts.errors.CODES` is tried again, at the step and at the pass; a non-retryable kind
+fails at once. A refused or lost connection, to a service or to the run's own database in the middle of a step, is such
+an outage. A step whose service or model gateway stays away past its own tries leaves the run to its later passes, and
+takes its error port only on the last one (`OUTAGES`, `ops_engine/compiler.py`). An outside app that a tool reports as
+unreachable is the step's result: after the step's tries it takes the error port. Every wait takes at least half its
+span, the rest is random (`WAIT_FIXED`), and it is never shorter than the error's retry-after, so the passes last
+through an outage of a minute. A step's attempts also stop at its total duration (900 s by default), whichever runs out
 first. A run gets four passes (waits up to 5, 30 and 120 s); one whose passes are used pauses as Stuck with its last
-error, and Retry continues it from its last recorded step. Redrive sends a Failed or Stuck run on from its failed
-step on its pinned version ([redrive and dead letters](durability-failure-and-audit.md#redrive-and-dead-letters)). A busy lease, a shutdown or a deploy gives the claim back
-without using an attempt, and the heartbeat keeps renewing through a database blip, so a long tool call is not
-reclaimed as lost (`ops_engine/worker.py`). Tests: `packages/ops_engine/tests/test_retry_classes.py`,
-`services/agents-service/tests/engine/test_retry_accounting.py`.
+error, and Retry continues it from its last recorded step. Redrive sends a Failed or Stuck run on from its failed step
+on its pinned version ([redrive and dead letters](durability-failure-and-audit.md#redrive-and-dead-letters)). A busy
+lease, a shutdown or a deploy gives the claim back without using an attempt, and the heartbeat keeps renewing through a
+database blip, so a long tool call is not reclaimed as lost (`ops_engine/worker.py`). Tests:
+`packages/ops_engine/tests/test_retry_classes.py`, `services/agents-service/tests/engine/test_retry_accounting.py`.
+
+A write a person approved and that never reached its system is sent again under the same approval: the approval is found
+by the step, whichever try asks (`first_try`, `ops_engine/journal.py`), and still covers only the input approved. Past
+`approval_renewal_max_age_seconds` it is not sent again on that approval: the step waits as a review of the same call,
+decided by whom its review step lets decide (the rule and what it leaves out:
+[approval expiry](durability-failure-and-audit.md#approval-expiry)).
+
+A step that waits takes one answer. `RunStore.answer` writes the approval, the answer's work row and the end of the wait in
+one transaction that holds the run's row, so of two different answers the first stands and the other gets
+`already_decided`, and a slow request never touches the wait of a later step. An answer accepted after the time limit fell
+due, and before a worker took it, is the one the run goes on with. Tests:
+`services/agents-service/tests/engine/test_answers_kept.py`, `test_approved_write_sent_again.py`,
+`test_connection_lost_in_a_step.py`, `test_worker_lost_after_a_wait.py`.
 
 A failed run's `error` is a sentence for people that names the step (`plain_failure`, `ops_engine/compiler.py`); the
 exception's text is kept on the failed step's row and in the run's `failed` event as `detail`. A review that cannot

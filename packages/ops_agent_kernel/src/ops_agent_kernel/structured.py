@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass
 from typing import cast
 
+import httpx2
 import openai
 
 from ops_service_kit.http import Json, JsonValue
@@ -46,6 +47,11 @@ class CallRefused(Exception):
         super().__init__(f"The model call was refused ({status}).")
         self.status = status
         self.body = body
+
+
+def unreached(e: BaseException) -> bool:
+    """Whether a model call failed because its endpoint could not be reached or dropped the connection."""
+    return isinstance(e, openai.APIConnectionError | httpx2.TransportError)
 
 
 def refusal_code(body: object) -> str | None:
