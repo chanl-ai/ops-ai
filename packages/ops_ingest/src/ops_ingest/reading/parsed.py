@@ -84,6 +84,12 @@ class ParsedFile:
             warnings=list(doc.warnings),
         )
 
+    def prepare(self) -> None:
+        pass
+
+    def skip_measure(self) -> None:
+        pass
+
     def needs_ocr(self, number: int) -> bool:
         del number
         return False

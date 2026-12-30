@@ -869,7 +869,7 @@ class Readings:
         try:
             if drawn_key(row.key):
                 file, data = await self._as_drawing(who, row, file, data, held=held)
-            reader = await asyncio.to_thread(self._open, stack, data, file, settings)
+            reader, measured = await self._ready(stack, data, file, settings)
             facts, mime = reader.facts, reader.facts.mime_type
             drawn = await self._drawn(who, row, file, data, reader, held=held) if drawn_key(row.key) else None
             seen, total = (data, mime), facts.page_count
@@ -901,7 +901,10 @@ class Readings:
                     # The page's thread may still be running on the open file, so the rest is read from a fresh one.
                     stack.close()
                     stack = ExitStack()
-                    reader = await asyncio.to_thread(self._open, stack, data, file, settings)
+                    if measured:
+                        reader, measured = await self._ready(stack, data, file, settings)
+                    else:
+                        reader = await self._unmeasured(stack, data, file, settings)
                 wait: str | None = None
                 if self.pictures is not None and wanted and wants_picture(page, seen[1]):
                     # The key says the policy was on when the reading was asked for; it may have been turned off since.
@@ -1112,6 +1115,26 @@ class Readings:
     @staticmethod
     def _open(stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings) -> FileReader:
         return stack.enter_context(open_file(data, filename=file.name, mime_type=file.mime, settings=settings))
+
+    async def _ready(
+        self, stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings
+    ) -> tuple[FileReader, bool]:
+        """The file open, and whether it was measured. Measuring has one page's time for each page of the file, so it
+        is not taken from the first page's; past that, the file is read unmeasured."""
+        reader = await asyncio.to_thread(self._open, stack, data, file, settings)
+        limit = self.page_timeout_s * max(reader.facts.page_count, 1)
+        try:
+            await asyncio.wait_for(asyncio.to_thread(reader.prepare), limit)
+        except TimeoutError:
+            stack.close()
+            return await self._unmeasured(stack, data, file, settings), False
+        return reader, True
+
+    async def _unmeasured(self, stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings) -> FileReader:
+        """The file open afresh, its pages read without heading sizes: a measure that overran is not run again."""
+        reader = await asyncio.to_thread(self._open, stack, data, file, settings)
+        reader.skip_measure()
+        return reader
 
 
 def _scrubbed(error: str, name: str | None) -> str:
