@@ -4,7 +4,8 @@ Status: current.
 
 The rules every agent and contributor follows while building a change. They live on this page only; a card, a brief
 or a guide links here and does not copy them. Code and architecture rules are in
-[engineering standards](../architecture/engineering-standards.md).
+[engineering standards](../architecture/engineering-standards.md); its
+[By level](../architecture/engineering-standards.md#by-level) section says what to read for the size of your change.
 
 ## Four rules
 

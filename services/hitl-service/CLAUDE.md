@@ -13,5 +13,5 @@ Design: [docs/architecture/human-in-the-loop.md](../../docs/architecture/human-i
 ## Engineering standards
 
 The rules the code in this folder is held to, each with a real example from this repository and the check that
-enforces it: [layers and ownership](../../docs/architecture/standards/layers.md) (`LY1` to `LY9`). The index of every rule is
+enforces it: [layers and ownership](../../docs/architecture/standards/layers.md) (`LY1` to `LY10`). The index of every rule is
 [engineering standards](../../docs/architecture/engineering-standards.md); a review cites the rule id.

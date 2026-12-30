@@ -1,6 +1,6 @@
 # Standards: layers and ownership
 
-Status: target state. Part of the [engineering standards](../engineering-standards.md); ids `LY1` to `LY9` are frozen.
+Status: target state. Part of the [engineering standards](../engineering-standards.md); ids `LY1` to `LY10` are frozen.
 
 The order inside a service is `api` (routes) → `app` (use cases) → `store` (repositories) → `ops_store` (the database
 door), with `domain` below `app` holding rules that touch no input or output. Across the product the order is
@@ -205,3 +205,42 @@ Pattern (`packages/ops_policy/src/ops_policy/credentials.py:27`, `packages/ops_e
 `CredentialStore` and `ToolPort` are protocols; the services supply the implementation.
 
 Check: review against [ADR-0015](../decisions/) (the engine stays open) and the service map.
+
+## LY10 A new service or package has one of the known reasons
+
+Rule: code goes into the service or package that already has the job (`LY7`); a new one is made only for a reason in
+this table.
+
+| New | Allowed when |
+|---|---|
+| Package | Its logic makes sense without our routes, tenants and tables. One service as its user is enough when someone outside could use it. It installs and is tested alone, gets its settings and database handed in, and imports no service |
+| Service | It holds secrets no other service may hold, runs untrusted code, has to scale apart, or has to be released apart. Otherwise a service that exists hosts the package |
+
+Why: logic inside a service can't be used by anyone else, while a service adds a process and a port to every install
+and, when it has a database, a login and a migration chain.
+
+Today: four packages have one service as their only user: `ops_engine` (agents-service), `ops_extract`
+(documents-service), `ops_signin` (platform-service) and `ops_storage` (files-service). `ops_checkpointer` is used by
+agents-service and `ops_engine`. `services/mono` owns nothing: it starts the services except runner-service, and the
+workflow worker, in one process.
+
+Pattern:
+
+| Kept or made | Reason |
+|---|---|
+| `packages/ops_sources` | kb-service and files-service read a source through one loop |
+| `services/runner-service` | Runs Python a team wrote, with no network, no secrets and no database |
+| Reviews, cases and triggers | No service of their own: agents-service has them ([service map](../service-map.md#services)) |
+
+Where a new one is named first. Then search the repository for the name of an existing one, such as `ops_sources` or
+`documents-service`, for the places this table leaves out.
+
+| New | Named in |
+|---|---|
+| Both | Members, sources and dependencies in the root `pyproject.toml`; `root_packages` and the contracts in `.importlinter`, which list modules by name; the [service map](../service-map.md); its own `CLAUDE.md` and the table in `packages/CLAUDE.md` or `services/CLAUDE.md` |
+| Package | The pool in `make/python.mk`. `ops_documents_client`, `ops_extract`, `ops_files_client` and `ops_plugin_sdk` have tests and are in none |
+| Service | `make/services.mk`, `make/env.mk` (port), `scripts/stack.sh`, a pool in `make/python.mk`, `TYPED_SERVICES` in `make/checks.mk`; `SERVICES` in `sdk/generate.py` for a public API; `scripts/mssql-store-tests.json` for a store; and the files the [deploy guide](../../../deploy/CLAUDE.md) names |
+
+Check: review, for the reason. `scripts/tests/test_ci_plan.py` fails a service with no pool or no typecheck entry, and
+one with a store and no store test list. Needed: a check that every package and service is in `root_packages`; `ops_mono`, `ops_pii`,
+`ops_plugin_sdk` and `ops_runner` are not in it.

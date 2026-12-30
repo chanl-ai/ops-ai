@@ -136,7 +136,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | Path | Topic |
 |---|---|
 | `architecture/README.md` | Entry page: the services and their ports, one request end to end, where to read next by topic, and the pages a security review starts from |
-| `architecture/words-and-entities.md` | Glossary (graph, thread, run, interrupt, lease, fence, timer) and the entity relationships |
+| `architecture/words-and-entities.md` | Glossary (graph, thread, run, interrupt, lease, fence, timer), how things are named in each layer, and the entity relationships |
 | `architecture/api.md` | API families and calls, which exist in code, request conventions, the event schema |
 | `architecture/runtime.md` | Inside agents-service: kernel, graphs, compiled definitions, the LangGraph adapter, process types, engine seam, libraries |
 | `architecture/agent-guardrails.md` | Guardrails and skills an agent pins by version: the classification check before and after the answer, fail-closed exits, skill loading and caps, what is enforced and what is not |
@@ -157,8 +157,8 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/integrations.md` | Integrations in layers: plugins, auth configs, accounts, the gateway, triggers, events and MCP, with what is built per layer |
 | `architecture/console-areas.md` | The console's four areas (Work, Build, Data, Govern), the cells that offer each page, the area switcher and chat's links back (switcher designed, not built) |
 | `architecture/logging-and-data-writes.md` | One JSON log line per event with ids and redaction (built), and the store helper for a person's edit with revision check, audit and outbox (designed) |
-| `architecture/engineering-standards.md` | Index of the engineering standards: how to read a rule, the pages, one owner per job, every rule id with whether a check exists |
-| `architecture/standards/layers.md` | Standards: layers and ownership (`LY1` to `LY9`): the onion, one owner per job, names, ports, each rule with a real example and its check |
+| `architecture/engineering-standards.md` | Index of the engineering standards: what to read by the size of a change, how to read a rule, the pages, one owner per job, every rule id with whether a check exists |
+| `architecture/standards/layers.md` | Standards: layers and ownership (`LY1` to `LY10`): the onion, one owner per job, names, ports, when a new service or package is allowed, each rule with a real example and its check |
 | `architecture/standards/configuration.md` | Standards: configuration (`CF1` to `CF6`): one settings object, no literal hosts or timeouts, fail at start, secrets, safe defaults |
 | `architecture/standards/tenancy-and-access.md` | Standards: tenant isolation and access (`TN1` to `TN5`, `AC1` to `AC5`): row-level security, `isolated_tx`, `can()`, the exceptions register |
 | `architecture/standards/data-access.md` | Standards: data access (`DA1` to `DA13`): one transaction per request, Core statements, paging in SQL, indexes, migrations, retention |

@@ -35,6 +35,38 @@ Status: current, checked against the code on 2026-11-18. Designed and not built:
 | Manual handling | Where a failed or stuck run lands for a person. No run ends silently | Reached by route-to-people (built-in `manual_handling` step); from retries and the recursion limit, designed |
 | Budget | Caps on a thread's model calls, tokens and cost. A spent budget pauses the thread for a person | models-service `model_budgets`, set by agents-service (`api/budgets.py`); each call in its call log |
 
+## Names in each layer
+
+A word a person reads on a screen and the word in code are often not the same. Use the one that belongs to the layer
+you are in, and look here before adding a third. The table holds the things whose words differ most.
+
+| On screen | API path | Permission area | Tables | `opsai` area |
+|---|---|---|---|---|
+| Human Tasks (what waits for you), Reviews (every review) | `/reviews` | `reviews` | `review_decisions`, `review_assignments` | `tasks` |
+| Task types, on the Human Tasks pages | `/v1/task-types` | `workflows` | `task_types` | `tasks types` |
+| Agents | `/v1/agents` | `agents` | `registry_agents` | `agents` |
+| Workflows and their Runs | `/v1/workflows`, `/v1/runs` | `workflows` | `registry_workflows`, `engine_runs` | `workflows`, `runs` |
+| Chat | `/v1/threads` | `chat` | `graph_threads`, `graph_runs` | `chat`, `threads` |
+| Channels | `/v1/channels`, `/v1/deployments` | `deployments` | `deployments`, `mailboxes` | none |
+| Connected apps | `/v1/apps` | `connections` | `connections` | `apps` |
+| Knowledge bases | `/v1/knowledge-bases` | `knowledge` | `kb_bases` | `kb` |
+| Secrets | `/v1/secrets`, `/v1/egress` | `secrets_egress` | `tool_secrets`, `module_egress_hosts` | `secrets`, `egress` |
+| Document types | `/v1/document-types` | `documents` | `document_types` | `documents` |
+
+How a name is written:
+
+| Name | Form | Where it is decided |
+|---|---|---|
+| JSON field | camelCase, made from the Python name; a body in another system's format keeps that system's names | `In` and `Out` in `packages/ops_service_kit/src/ops_service_kit/http.py` |
+| Record id | A short prefix, `_`, random hex, from `new_id("run")`; some services make their own in the same form. Nothing decides access from the prefix (`AC1`) | `packages/ops_service_kit/src/ops_service_kit/ids.py` |
+| Permission | `area.action`, both from the catalogue; on a service token, `area:action`, or a scope of its own such as `events:emit` | `packages/ops_access/src/ops_access/catalogue.py` |
+| Table and column | snake_case; every table carries `tenant_id`, a team's record `team_id` | [data model](data-model.md) |
+| A name a person types | The `Name` type (`MD5`) | `packages/ops_service_kit/src/ops_service_kit/names.py` |
+| Package, module, service | Its job (`LY8`) | [layers](standards/layers.md#ly8-names-say-what-the-module-does) |
+
+An entity has one owning service. Another service keeps its id, or a copy marked as one (`ops_store.copies`), and never
+a table of its own for the same thing.
+
 ## Entities and how they relate
 
 | Entity | Belongs to | Has | Key rule |

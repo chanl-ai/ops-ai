@@ -194,7 +194,7 @@ network. Designed: `agents-service` still has `ops_agents.api`, `ops_agents.grap
 
 | Rule | Detail |
 |---|---|
-| What goes in a package | Code with no one service's business rules, used by two or more services or by another project |
+| What goes in a package | Logic that makes sense without our routes, tenants and tables, even with one service as its user ([LY10](standards/layers.md#ly10-a-new-service-or-package-has-one-of-the-known-reasons)) |
 | Direction | Services import packages; packages never import a service and receive what they need as arguments or run config |
 | Tables | A package that needs tables (the checkpointer) ships its schema as a migration the using service applies |
 | Naming | Named for what the library does; no `shared`, `common`, `utils` or `helpers` |
