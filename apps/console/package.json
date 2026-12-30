@@ -51,7 +51,7 @@
     "@tiptap/starter-kit": "3.35.0",
     "@tiptap/suggestion": "^3.35.0",
     "@tisoap/react-flow-smart-edge": "5.0.1",
-    "@xyflow/react": "^12.12.1",
+    "@xyflow/react": "^13.0.3",
     "ai": "^7.0.179",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
