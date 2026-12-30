@@ -797,3 +797,4 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/agents-service/a-builder-opens-every-step-type.md` | uc-1016: A builder opens every step type and reads only plain words |
 | `usecases/agents-service/a-workflow-asks-a-person-a-question.md` | uc-1017: A workflow asks a person a question and goes on with the answer |
 | `usecases/agents-service/every-publish-decision-is-in-the.md` | uc-1321: Every publish decision is in the audit log |
+| `usecases/agents-service/an-agent-reads-a-long-paper.md` | uc-1331: An agent reads a long paper to its last page |

@@ -101,7 +101,9 @@ operation `threads_messages_retry`, which is `POST /v1/threads/{thread_id}/messa
 When you attach a file in a chat, it is read once and the assistant receives its full text, up to about 24,000
 characters for that turn. This works for scanned pages, partly scanned pages, images of text and filled-in forms,
 including the typed values in a form's fields. Scans are read by OCR, so a long scan can take a moment before the
-assistant answers. If a file is longer than the limit, or could not be read, the reply tells you so in plain words.
+assistant answers. If a file is longer than the limit, the assistant can read on to its end, up to the number of tool
+calls one reply may make. When it did not read all of a file, or a file could not be read, the reply tells you so in
+plain words. Ask which files are in the chat to get their names, types and lengths.
 
 You can attach a file you uploaded or one a teammate shared in the team's files. You cannot attach a file that
 belongs to a knowledge base unless your role holds **knowledge.view**, the permission a knowledge search needs. The

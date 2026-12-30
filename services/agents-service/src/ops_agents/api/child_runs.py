@@ -213,8 +213,8 @@ async def published_workflows(rt: Runtime) -> list[dict[str, Any]]:
 
 
 # How long a turn waits for a v2 workflow it started to end or pause; past it the turn gets the run's handle. The
-# reply's own limit (TurnRequest.deadline_seconds, 120) also covers the model calls and every other wait, and a reply's
-# calls run one after the other: two full waits leave half of it to answer in.
+# reply's own limit (OPS_TURN_DEADLINE_SECONDS, 120 by default) also covers the model calls and every other wait, and
+# a reply's calls run one after the other: two full waits leave half of the default to answer in.
 ENGINE_WAIT_SECONDS = 30.0
 # A turn nobody is in (a workflow's agent step, a schedule) waits this many times as long: no card shows its run and
 # no next message reads it, so the result it does not wait for is lost to it.

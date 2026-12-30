@@ -411,6 +411,8 @@ class ApprovedCall:
     token: str
 
 
+# How long a turn may take when its caller names no limit.
+TURN_DEADLINE_S = 120.0
 # The knowledge id an attached file's passages carry: a citation of one names a Files file, not a knowledge item.
 ATTACHMENT_KB = "attachment"
 
@@ -418,11 +420,14 @@ ATTACHMENT_KB = "attachment"
 @dataclass(frozen=True)
 class AttachedFile:
     """A file the person attached to the conversation, as the turn names it to the model: its name, its file id, and
-    why it could not be read when it could not. The text that was read arrives as `TurnRequest.attached`."""
+    why it could not be read when it could not. The text that was read arrives as `TurnRequest.attached`; of a file
+    too long for the turn that is its first `shown` characters of `length`."""
 
     file_id: str
     name: str
     unread: str | None = None
+    shown: int | None = None
+    length: int | None = None
 
 
 @dataclass(frozen=True)
@@ -476,7 +481,7 @@ class TurnRequest:
     # One sentence for each tool the agent holds that this turn's person may not use, told to the model so its
     # answer names the reason.
     withheld: list[str] = field(default_factory=list[str])
-    deadline_seconds: float = 120.0
+    deadline_seconds: float = TURN_DEADLINE_S
     # A JSON Schema the turn's answer must match (a workflow's agent step): the model returns structured output
     # through the call, validated against it, on `TurnResult.output`; a mismatch finishes with `schema_error`.
     output_schema: Json | None = None

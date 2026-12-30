@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Agents read long files to the end",
+  "description": "An agent reads on in a long file from where it stopped, and can list the files of a chat that you may open.",
+  "tag": "improved"
+}

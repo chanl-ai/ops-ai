@@ -21,8 +21,8 @@ from .store.team_defaults import TeamDefaults
 
 log = get_logger("ops_tools.defaults")
 
-# 2: the Workspace app.
-DEFAULTS_VERSION = 2
+# 2: the Workspace app. 3: read_file takes a start point.
+DEFAULTS_VERSION = 3
 
 
 async def ensure_defaults(

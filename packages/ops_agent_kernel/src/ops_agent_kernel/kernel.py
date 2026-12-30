@@ -2210,6 +2210,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             "failed",
             "deadline",
             error=f"The reply took longer than {int(req.deadline_seconds)} seconds and was stopped.",
+            # With a code the sentence reaches the person as it is; without one they read that something went wrong.
+            error_code="reply_too_long",
         )
         return
     except NobodyToAsk:

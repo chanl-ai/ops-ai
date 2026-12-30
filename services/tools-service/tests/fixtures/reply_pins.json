@@ -1283,13 +1283,17 @@
       "answer": "none",
       "approvers": 1,
       "dataClassification": "confidential",
-      "description": "Read a file the team uploaded: its name, type and full text. Name it by its id or its name.",
+      "description": "Read a file the team uploaded: its name, type and text. Name it by its id or its name. One read answers with at most 20,000 characters. For more, read again with start: the answer says where it stopped (end) and how many characters are left, so go on with start at that end until left is 0. Tell the person when it names pages that could not be read (unread).",
       "inputSchema": {
        "additionalProperties": false,
        "properties": {
         "file": {
          "description": "The file's id, or its name in the team's files",
          "type": "string"
+        },
+        "start": {
+         "description": "The character to read from, counted from 0; without it the read begins at the top",
+         "type": "integer"
         }
        },
        "required": [

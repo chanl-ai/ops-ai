@@ -89,7 +89,7 @@ from .. import chat_frames, chat_turns, hitl_facade
 from ..agent_calls import agent_team
 from ..agent_registry import definition_of, live_agent, pinned_definition, refuse_new_turns, registry
 from ..auth import Principal, caller_of, principal, require_asker, require_chat_change, require_chat_use
-from ..chat_attachments import ChatAttachmentReader
+from ..chat_attachments import ChatAttachmentReader, told_at_the_end
 from ..chat_budget import ensure_budget, run_answer, start_answer
 from ..chat_frames import as_read
 from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry
@@ -847,8 +847,6 @@ class _Prepared:
     user_message: ChatMessage | None = None
     # The messages the reply takes the place of, recorded as superseded once its run has started.
     replaced: list[str] = field(default_factory=list[str])
-    # What could not be read of the attached files, told at the reply's end.
-    notes: list[str] = field(default_factory=list[str])
     kind: str = "input"
     # A retry's `retries` and `turn`, recorded on its run beside the input.
     journal: Json | None = None
@@ -968,15 +966,19 @@ async def _prepare_message(
     # through documents-service and cited like knowledge.
     asked = list(body.attachments or [])
     earlier = [a for m in transcript if m.role == "user" for a in m.attachments or []]
-    notes: list[str] = []
     if asked or earlier:
         reader = cast(ChatAttachmentReader | None, rt.chat_attachments)
         if reader is None:
             raise Unavailable("Attached files are read through Files, which this installation does not run.")
         read = await reader.read(current_tenant(), str(row.team_id), asked=asked, earlier=earlier, person=caller_of(me))
-        notes = read.notes
         graph_input["attached_files"] = [
-            {"fileId": f.file_id, "name": f.name, **({"unread": f.unread} if f.unread else {})} for f in read.files
+            {
+                "fileId": f.file_id,
+                "name": f.name,
+                **({"unread": f.unread} if f.unread else {}),
+                **({"shown": f.shown, "length": f.length} if f.length is not None else {}),
+            }
+            for f in read.files
         ]
         if read.passages:
             graph_input["attached_passages"] = [*read.passages]
@@ -989,7 +991,6 @@ async def _prepare_message(
         learns=not body.regenerate and agent.memory_enabled and not test,
         user_message=user_message,
         replaced=replaced,
-        notes=notes,
     )
 
 
@@ -1059,7 +1060,7 @@ async def _reply(
     as thread-stream envelopes whose every frame is a log row first (chat_frames)."""
     thread_id, meta = row.id, _meta(row)
     graph_input, question, effective = prepared.graph_input, prepared.question, prepared.effective
-    transcript, user_message, notes = prepared.transcript, prepared.user_message, prepared.notes
+    transcript, user_message = prepared.transcript, prepared.user_message
     run_id, thread_row, graph, turn = await _start_run(
         rt, thread_id, graph_input, run_id, kind=prepared.kind, journal=prepared.journal, turn_id=prepared.turn_id
     )
@@ -1191,7 +1192,7 @@ async def _reply(
         # Approve on it and the write waits for that click: an approval is always a decision someone made.
         for out in cards:
             yield out
-        if notes:
+        if notes := told_at_the_end(graph_input, assistant.tool_calls or []):
             # What could not be read, told in the reply, and kept in the log so a reload says the same.
             note = "".join(f"\n\n_{n}_" for n in notes)
             await EventLog(graph_store(rt).engine).append(

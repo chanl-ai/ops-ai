@@ -180,7 +180,8 @@ class AgentState(TypedDict):
     overrides: NotRequired[Json | None]
     # Passages of the files attached in this thread, capped by the chat route; searched before the knowledge bases.
     attached_passages: NotRequired[list[Json] | None]
-    # Every file attached in this thread, {fileId, name, unread?}: named to the model whether or not it was read.
+    # Every file attached in this thread, {fileId, name, unread?, shown?, length?}: named to the model whether or not
+    # it was read; the last two on a file too long for the turn.
     attached_files: NotRequired[list[Json] | None]
     # Set by a chat run (api/skills.py skill_turn): kernel skills beyond the pins (team skills the agent may use, a
     # picked part filled with its inputs, carried picks) and the skills this reply carries or was picked.
@@ -323,7 +324,9 @@ def build(
         state: AgentState, a: AgentDefinition, message: str, source: list[Json], h: Handovers | None
     ) -> TurnResult:
         """One agent's turn on `message`, answering from `source`; with `h`, it may hand the conversation over."""
-        ports, offers = await ports_with_workflows(deps, list(a.tools), agent_id=a.id, version=a.version)
+        ports, offers = await ports_with_workflows(
+            deps, list(a.tools), agent_id=a.id, version=a.version, attached=state.get("attached_files") or []
+        )
         if h is not None:
             # Only agents the turn's caller may chat with, as for an ask; with no runner there is no one to check.
             wanted = [i for i in a.handoffs if i != a.id]
@@ -381,7 +384,13 @@ def build(
             all_team_knowledge=a.all_team_knowledge,
             attached=attached,
             attachments=[
-                AttachedFile(str(f["fileId"]), str(f["name"]), cast("str | None", f.get("unread")))
+                AttachedFile(
+                    str(f["fileId"]),
+                    str(f["name"]),
+                    cast("str | None", f.get("unread")),
+                    cast("int | None", f.get("shown")),
+                    cast("int | None", f.get("length")),
+                )
                 for f in state.get("attached_files") or []
             ],
             knowledge_withdrawn=bool(chosen.get("kb_ids")) and not _granted(chosen, grants) and not attached,
@@ -389,6 +398,7 @@ def build(
             # gets the agent's passages when they match, and finding none is not a no-answer.
             knowledge_asked=bool(chosen.get("kb_ids")) or bool(attached),
             today=today(state.get("time_zone"), at),
+            deadline_seconds=deps.turn_deadline_s,
         )
         # The agent is the actor of every call its turn makes, in the gateway's log, on the accounts it and the chat
         # chose.
@@ -461,7 +471,14 @@ def build(
         await held(state)
         a = agent_of(state, in_flight=True)
         key = cast("str | None", (state.get("pending") or {}).get("key"))
-        ports, offers = await ports_with_workflows(deps, list(a.tools), agent_id=a.id, version=a.version, resuming=key)
+        ports, offers = await ports_with_workflows(
+            deps,
+            list(a.tools),
+            agent_id=a.id,
+            version=a.version,
+            resuming=key,
+            attached=state.get("attached_files") or [],
+        )
         d = state.get("decision") or {}
         approved = d.get("decision") == "approved"
         now = await allowed_now(state, d)
@@ -500,6 +517,7 @@ def build(
                 deps, state.get("sent_at"), interrupt_from_state(state.get("pending") or {}).plan
             ),
             today=today(state.get("time_zone"), at),
+            deadline_seconds=deps.turn_deadline_s,
         )
         with (
             acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)),
