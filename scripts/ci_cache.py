@@ -67,6 +67,8 @@ WORKFLOW = "ci.yml"  # the workflow whose runs make the entries
 NOT_SETTINGS = {"HOME", "PATH", "USER", "TMPDIR", "TEMP", "TMP", "LANG", "LC_ALL", "PWD", "SHELL", "TERM"}
 # A read of a setting by a literal name: os.environ["X"], os.environ.get("X"), environ["X"], os.getenv("X").
 ENV_READ = re.compile(r"""(?:os\.)?(?:environ\s*\[\s*|environ\.get\(\s*|getenv\(\s*)["']([A-Za-z_][A-Za-z0-9_]*)["']""")
+# An address on the web names no file here, though the docs site's has the same folder names.
+WEB_ADDRESS = re.compile(r"""https?://[^\s"'`<>)]*""")
 KEY = re.compile(r"[A-Za-z0-9._-]+")
 
 
@@ -327,8 +329,9 @@ def reads_of_unread_paths(member: str | list[str], root: Path = ROOT) -> list[st
             if file.suffix not in (".py", ".sh", ".mk") and file.name != "Makefile":
                 continue
             for number, line in enumerate(file.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                named = WEB_ADDRESS.sub("", line)
                 found += [
-                    f"{file.relative_to(root)}:{number} reads {p}" for p, pattern in patterns if pattern.search(line)
+                    f"{file.relative_to(root)}:{number} reads {p}" for p, pattern in patterns if pattern.search(named)
                 ]
     return found
 

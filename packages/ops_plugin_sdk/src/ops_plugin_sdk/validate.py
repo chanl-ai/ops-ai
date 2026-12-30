@@ -76,7 +76,8 @@ def _inputs(name: str, field: InputField, where: str, depth: int = 0) -> list[Pr
             out.append(Problem(where, f"the pattern of {name} does not compile: {e}"))
     if field.type in ("object", "array"):
         if depth >= MAX_DEPTH:
-            return [*out, Problem(where, f"{re.split(r'[.\[]', name, maxsplit=1)[0]} nests past three levels")]
+            top = re.split(r"[.\[]", name, maxsplit=1)[0]
+            return [*out, Problem(where, f"{top} nests past three levels")]
         if field.type == "array" and field.max_items > MAX_ITEMS:
             out.append(Problem(where, f"{name} may hold at most {MAX_ITEMS} items"))
         for k, sub in (field.properties or {}).items():

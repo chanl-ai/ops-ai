@@ -334,7 +334,7 @@ The platform acts as the server. One install hosts every agent, and publishing a
 reachable from chat, the API, both SDKs, the command line, a workflow step and a team mailbox. See
 [Deployment options](../deployment-options.md).
 
-Releases of the SDKs on PyPI and npm and a Helm chart are upcoming. Today you install the SDKs from the repository.
+You install the SDKs from the repository. A Helm chart is upcoming.
 
 ## 21. Skills loaded when needed
 
@@ -380,7 +380,7 @@ Each row is something one of the three frameworks offers that Ops AI does not ha
 | Upcoming | Replay a workflow run, or start again from one step | 18 |
 | Upcoming | A tool written as one function in TypeScript | 1 |
 | Upcoming | Outside assistants calling a team's write tools over MCP in production | 17 |
-| Upcoming | SDKs on PyPI and npm, and a Helm chart | 20 |
+| Upcoming | A Helm chart | 20 |
 
 ## Expected result
 

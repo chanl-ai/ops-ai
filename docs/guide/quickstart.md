@@ -5,7 +5,7 @@ Status: current.
 If you are deciding whether Ops AI can carry your team's work, this page takes about ten minutes and answers two
 questions: what a run looks like and what it keeps. It installs the platform on one machine with a built-in test model,
 so you need no model key and nothing to sign up for. You then run a workflow that you can read in full and open step by
-step in the console. The command line is not on a public package index yet, so the page installs it from the clone.
+step in the console. The page installs the command line from the clone.
 
 If you want to install for a team on a server, read [Install](install.md) instead. The steps are the same, with more
 questions answered.

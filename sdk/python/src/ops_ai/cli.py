@@ -1,6 +1,7 @@
 """`opsai`, the one command line, sitting on this SDK: each area is a few verbs over the client's methods, never a call
 of its own to the API. `opsai plugin validate|test` is the operator's plugin kit (the ops-plugin-sdk package), forwarded
-as it is. Exit 0 done, 1 refused or failing, 2 a usage or set-up problem."""
+as it is. Exit 0 done, 1 refused or failing, 2 a usage or set-up problem, 130 stopped
+by hand."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import sys
 from collections.abc import Callable, Sequence
 
 from . import __version__
+from ._cli import done
 from ._cli.agents import main as agents_main
 from ._cli.apps import main as apps_main
 from ._cli.audit import main as audit_main
@@ -42,7 +44,9 @@ def _plugin(argv: list[str]) -> int:
     try:
         from ops_plugin_sdk.cli import main as plugin_main  # noqa: PLC0415
     except ImportError:
-        sys.stderr.write("opsai plugin: the plugin kit is not installed; install ops-ai[plugin]\n")
+        sys.stderr.write(
+            "opsai plugin: the plugin kit is not installed; https://opsai.chanl.ai/docs/guide/install-cli says how\n"
+        )
         return 2
     return plugin_main(["plugin", *argv])
 
@@ -109,7 +113,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         ap.parse_args(args)  # prints usage and exits 2 for an unknown or missing area, or prints help and exits 0
         return 2
     handler, _ = AREAS[args[0]]
-    return handler(args[1:])
+    done.clear()
+    try:
+        code = handler(args[1:])
+    except KeyboardInterrupt:
+        sys.stderr.write(f"Stopped.{f' {done.MAY_HAVE}' if done.waiting() else ''}\n")
+        code = 130  # what a shell reports for a program ended by Ctrl-C
+    if code:
+        done.tell()
+    return code
 
 
 if __name__ == "__main__":

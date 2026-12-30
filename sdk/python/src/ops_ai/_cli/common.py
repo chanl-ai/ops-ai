@@ -6,6 +6,8 @@ import argparse
 import json
 import os
 import re
+import socket
+import ssl
 import sys
 import time
 from collections.abc import Sequence
@@ -13,12 +15,19 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import urlparse
+from urllib.request import getproxies, proxy_bypass
+
+import httpx
 
 from ops_ai import OpsAI
 from ops_ai._config import Session, profile_values, refuse_login_in
 from ops_ai._io import load_data
 from ops_ai._tools import ToolRefused
 from ops_ai.errors import EXIT_CODES, NotFound, OpsError, PublishBlocked, RunFailed
+
+from . import done
+
+CHECK_ADDRESS = "Check the address and that Ops AI is running."
 
 
 class _VerbOptions(argparse.ArgumentParser):
@@ -110,8 +119,10 @@ def client(ns: argparse.Namespace) -> OpsAI:
     """The client a command acts as: `--as` (dev only), else the key or token in OPS_API_KEY / OPS_TOKEN, else the
     login `opsai login` saved. The command reads its documented variables here and hands them to the SDK as arguments;
     the SDK itself reads none."""
-    if getattr(ns, "as_role", None):
-        return dev_client(ns)
+    return dev_client(ns) if getattr(ns, "as_role", None) else done.watch(_named_client(ns))
+
+
+def _named_client(ns: argparse.Namespace) -> OpsAI:
     profile = ns.profile or os.environ.get("OPS_PROFILE")
     key, token = os.environ.get("OPS_API_KEY"), os.environ.get("OPS_TOKEN")
     if not (key or token):
@@ -133,8 +144,10 @@ def dev_client(ns: argparse.Namespace) -> OpsAI:
     base, services, session, team = dev_sign_in(ns)
     if session.get("refreshToken"):
         keep = Session(session["token"], session["refreshToken"], on_renew=session.get("_keep"))
-        return OpsAI(base_url=base, services=services, access_token=session["token"], team=team, session=keep)
-    return OpsAI(base_url=base, services=services, access_token=session["token"], team=team)
+        return done.watch(
+            OpsAI(base_url=base, services=services, access_token=session["token"], team=team, session=keep)
+        )
+    return done.watch(OpsAI(base_url=base, services=services, access_token=session["token"], team=team))
 
 
 def dev_sign_in(
@@ -294,10 +307,81 @@ def emit(ns: argparse.Namespace, data: Any, *, text: str | None = None) -> int:
     return 0
 
 
+# The errors after which the service may have the whole call: only its answer is missing.
+UNFINISHED = (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError)
+
+
+def _unanswered(exc: httpx.TransportError) -> str:
+    """What a call that got no whole answer says: the address it went to, the cause, and what to do. A write that may
+    have run is never to be repeated unseen, nor is a command that had already changed something: the lines after this
+    one say what. An error these words do not fit is told by its cause alone."""
+    again = "" if done.anything() else "Try again."
+    try:
+        request = exc.request
+    except RuntimeError:
+        # An error made without a request: with a text, it is a sign-in renewal given up on.
+        return f"{exc} {again}".rstrip() if str(exc) else type(exc).__name__
+    cause = _cause(exc, request)
+    url = request.url
+    # netloc is the host and port, without the user name and password an address may hold.
+    address = f"{url.scheme}://{url.netloc.decode()}"
+    if isinstance(exc, (httpx.ConnectTimeout, httpx.ConnectError)):
+        proxied = getproxies().get(url.scheme) and not proxy_bypass(url.host)
+        reached = f"{address} through the proxy this machine is set to use" if proxied else address
+        why = (
+            "it did not answer in time"
+            if isinstance(exc, httpx.ConnectTimeout)
+            else _why_unreached(exc) or cause.rstrip(".")
+        )
+        return f"Could not reach {reached}: {why}. {'Check the proxy too.' if proxied else CHECK_ADDRESS}"
+    if not isinstance(exc, UNFINISHED) or isinstance(exc, httpx.PoolTimeout):
+        return cause
+    said = f"{address} did not finish answering ({cause.rstrip('.')})."
+    if not done.changes(request):
+        return f"{said} {again}".rstrip()
+    return f"{said} {done.MAY_HAVE}"
+
+
+def _cause(exc: httpx.TransportError, request: httpx.Request) -> str:
+    """The error's own words, without its number and without what the request keeps secret: the password in its address,
+    and the sign-in or key in its headers."""
+    said = re.sub(r"^\[Errno -?\d+\] ", "", str(exc)) or type(exc).__name__
+    raw = request.url.userinfo.decode()
+    secrets = {raw, raw.partition(":")[2], request.url.password}
+    for name in ("authorization", "x-api-key"):
+        value = request.headers.get(name, "")
+        # h11 names a refused header by its bytes, where a line break reads as \\n.
+        secrets |= {value, value.removeprefix("Bearer "), repr(value)[1:-1], repr(value.removeprefix("Bearer "))[1:-1]}
+    for secret in sorted(filter(None, secrets), key=len, reverse=True):
+        said = said.replace(secret, "***")
+    return said
+
+
+def _why_unreached(exc: BaseException) -> str | None:
+    """A failed connection in plain words, or None when it is none of the common ones."""
+    cause: BaseException | None = exc
+    while cause:
+        if isinstance(cause, ssl.SSLCertVerificationError):
+            return f"its certificate is not trusted here ({cause.verify_message})"
+        if isinstance(cause, socket.gaierror):
+            return "that name was not found"
+        if isinstance(cause, ConnectionRefusedError):
+            return "nothing is running there"
+        cause = cause.__cause__ or cause.__context__
+    return None
+
+
 def refuse(exc: BaseException, *, refused: int | None = None) -> int:
-    """One line on stderr and an exit status per error kind (ops_ai.errors.EXIT_CODES), so a script can tell a
-    refused call from a failed app without reading the text. `refused` overrides what an answer from the service
-    (OpsError) exits with, for a verb whose exit 1 means something else (`agents eval`: blocked passes 2)."""
+    """What went wrong and what the command had already done, on stderr, and an exit status per error kind
+    (ops_ai.errors.EXIT_CODES), so a script can tell a refused call from a failed app without reading the text.
+    `refused` overrides what an answer from the service (OpsError) exits with, for a verb whose exit 1 means something
+    else (`agents eval`: blocked passes 2)."""
+    code = _refused(exc, refused)
+    done.tell(str(exc))
+    return code
+
+
+def _refused(exc: BaseException, refused: int | None) -> int:
     if isinstance(exc, RunFailed):
         sys.stderr.write(exc.line() + "\n")
         return EXIT_CODES[exc.kind]
@@ -320,6 +404,13 @@ def refuse(exc: BaseException, *, refused: int | None = None) -> int:
     if isinstance(exc, (NotImplementedError, ToolRefused)):
         # A function the sandbox could not run is refused input, as a bad spec file is.
         sys.stderr.write(f"{exc}\n")
+        return 2
+    if isinstance(exc, httpx.TransportError):
+        sys.stderr.write(f"{_unanswered(exc)}\n")
+        return 2
+    if isinstance(exc, httpx.InvalidURL):
+        # It quotes the part it could not read, which may be a piece of the password in the address.
+        sys.stderr.write(f"The address cannot be read: {str(exc).split(':')[0].split(',')[0]}. Check --base-url.\n")
         return 2
     # An error raised with no text (a timeout, often) is named by its class, never printed as a blank line.
     sys.stderr.write(f"{str(exc) or type(exc).__name__}\n")

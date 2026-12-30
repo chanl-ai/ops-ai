@@ -11,6 +11,13 @@
 # runtime dependencies), signs each built file with keyless cosign (a .sigstore.json bundle beside it) and records a
 # GitHub build provenance attestation for it. When a version is published, the files, bundles and SBOM go on a draft
 # GitHub release named sdk-python-v<version> or sdk-typescript-v<version>, and npm also gets its own provenance.
+#
+# The code of tests runs in the *-check jobs alone, which may only read the repository. The jobs that sign and publish
+# wait for them, build their files themselves and take nothing from them, so no test's dependency can reach the signing
+# identity or change what is released. No job keeps a cache, which a check could write and a signing job read; each
+# signing job prints what its package cache holds before it builds, which is nothing. The Python package is built
+# with the build tools uv.lock names, and its SBOM is read from an environment with the runtime packages uv.lock names,
+# all of them by their hashes; nothing but our own package is built there.
 name: sdk-publish
 
 on:
@@ -22,7 +29,32 @@ permissions:
   contents: read
 
 jobs:
+  python-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # uv never downloads a Python here (python-downloads = "manual" in pyproject.toml), so the runner provides them.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: |
+            3.11
+            3.13
+            3.12
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.8.4 # the one the images use (deploy/fly/Dockerfile)
+          enable-cache: false # on by default, but for a run a tag starts by itself
+      # The plugin library is built to be checked with the SDK, never released.
+      - name: Build both packages, install and use them on every Python they allow
+        run: python3 scripts/python_packages_check.py --pythons "3.11 3.12 3.13"
+
   python:
+    needs: python-check
     runs-on: ubuntu-latest
     outputs:
       published: ${{ steps.publish.outputs.published }}
@@ -40,12 +72,25 @@ jobs:
         with:
           python-version: "3.12"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - name: Build
-        run: uv build --out-dir dist sdk/python
-      - name: Install the wheel in an empty environment and import it
+        with:
+          version: 0.8.4 # the one the images use (deploy/fly/Dockerfile)
+          enable-cache: false # on by default, but for a run a tag starts by itself
+      - name: Show that no cache was restored
         run: |
-          uv venv /tmp/smoke && VIRTUAL_ENV=/tmp/smoke uv pip install dist/*.whl
-          /tmp/smoke/bin/python -c "import ops_ai; print(ops_ai.__version__)"
+          store=$(uv cache dir)
+          echo "packages in $store before the build: $(find "$store" -name '*.whl' -o -name METADATA 2>/dev/null | wc -l)"
+      - name: Build
+        run: |
+          uv export --frozen --only-group dev --no-emit-workspace --output-file build-constraints.txt >/dev/null
+          uv build --build-constraints build-constraints.txt --require-hashes --out-dir dist sdk/python
+      - name: Install the wheel in an empty environment, for its SBOM
+        env:
+          VIRTUAL_ENV: /tmp/smoke
+        run: |
+          uv venv /tmp/smoke
+          uv export --frozen --package ops-ai --no-dev --no-emit-workspace --output-file runtime.txt >/dev/null
+          uv pip install --require-hashes --only-binary :all: -r runtime.txt
+          uv pip install --no-deps --only-binary :all: dist/*.whl
       - id: version
         run: echo "version=$(sed -n 's/^version = "\(.*\)"/\1/p' sdk/python/pyproject.toml)" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/trivy
@@ -88,7 +133,26 @@ jobs:
           uv publish dist/*.whl dist/*.tar.gz
           echo "published=true" >> "$GITHUB_OUTPUT"
 
+  typescript-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The pnpm version comes from packageManager in package.json; naming one here as well fails the step.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install, build and test
+        run: pnpm install --frozen-lockfile --filter @chanl-ai/ops-ai && pnpm --filter @chanl-ai/ops-ai test
+
   typescript:
+    needs: typescript-check
     runs-on: ubuntu-latest
     outputs:
       published: ${{ steps.publish.outputs.published }}
@@ -107,8 +171,13 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-      - name: Install, build and test
-        run: pnpm install --frozen-lockfile --filter @chanl-ai/ops-ai && pnpm --filter @chanl-ai/ops-ai test
+          package-manager-cache: false
+      - name: Show that no cache was restored
+        run: |
+          store=$(pnpm store path)
+          echo "packages in $store before the build: $(find "$store" -path '*/files/*' -type f 2>/dev/null | wc -l)"
+      - name: Install and build
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter @chanl-ai/ops-ai && pnpm --filter @chanl-ai/ops-ai build
       - id: version
         working-directory: sdk/typescript
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
@@ -156,7 +225,7 @@ jobs:
         run: |
           if npm view "@chanl-ai/ops-ai@$VERSION" version >/dev/null 2>&1; then echo "@chanl-ai/ops-ai $VERSION is on npm already"; exit 0; fi
           # pnpm publish, never npm publish: npm leaves workspace: ranges in a published package.
-          if [ "$PUBLISH" != true ]; then pnpm publish --dry-run --no-git-checks; exit 0; fi
+          if [ "$PUBLISH" != true ]; then echo "dry run: would publish @chanl-ai/ops-ai $VERSION"; pnpm publish --dry-run --no-git-checks; exit 0; fi
           NPM_CONFIG_PROVENANCE=true pnpm publish --access public --no-git-checks
           echo "published=true" >> "$GITHUB_OUTPUT"
 

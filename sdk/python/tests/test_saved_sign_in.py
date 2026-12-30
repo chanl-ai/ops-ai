@@ -549,3 +549,32 @@ def test_opsai_logout_says_that_later_commands_still_use_the_credential_in_the_e
     assert code == 0 and "accessToken" not in _profiles(config)["local"], "opsai logout did not sign the profile out"
     assert variable in text, f"opsai logout did not say that later commands still use {variable}"
     assert value not in text, f"opsai logout printed the value of {variable}"
+
+
+@pytest.mark.parametrize("breaks", ["on the way", "by the time limit"])
+def test_a_read_whose_sign_in_renewal_broke_says_to_try_again(
+    start: Callable[..., Platform],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    breaks: str,
+) -> None:
+    """The renewal is a write, but the only thing it changes is the sign-in: nobody has a change to look for."""
+    platform = start()
+    _saved_login(monkeypatch, tmp_path, platform)
+    monkeypatch.setattr(_transport, "_backoff", lambda _attempt: 0.0)
+    real = httpx.Client.post
+
+    def post(self: httpx.Client, url: Any, **sent: Any) -> httpx.Response:
+        if breaks == "by the time limit":
+            time.sleep(0.5)
+        elif str(url).endswith(REFRESH):
+            raise httpx.ReadError("the line broke", request=httpx.Request("POST", url))
+        return real(self, url, **sent)
+
+    monkeypatch.setattr(httpx.Client, "post", post)
+    if breaks == "by the time limit":
+        monkeypatch.setattr(_transport, "REFRESH_TIMEOUT_S", 0.1)
+    assert _opsai("agents", "list") == 2
+    said = capsys.readouterr().err
+    assert "Try again" in said and "may have gone through" not in said, said

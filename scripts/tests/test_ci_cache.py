@@ -57,17 +57,22 @@ def test_a_member_reading_a_path_declared_unread_is_named_so_the_declaration_can
     # A mention in prose is no read: the plugin SDK's docstring names docs/guide/plugins.md.
     (root / "packages/a/src/a.py").write_text('"""The guide is docs/guide/plugins.md."""\n', encoding="utf-8")
     assert ci_cache.reads_of_unread_paths("packages/b", root) == []
+    # Nor is a web address of the docs site, which has the same folder names.
+    (root / "packages/a/src/a.py").write_text('SITE = "https://docs.example.com/docs/guide/x"\n', encoding="utf-8")
+    assert ci_cache.reads_of_unread_paths("packages/b", root) == []
     (root / "packages/c/tests/test_c.py").write_text(
         "from pathlib import Path\n"
         "GUIDE = Path(__file__).parents[3] / 'docs' / 'guide' / 'x.md'\n"
         "ENTRIES = Path('changelog/a.json')\n"
-        "SITE = open('../../apps/docs/package.json')\n",
+        "SITE = open('../../apps/docs/package.json')\n"
+        "BOTH = ('https://docs.example.com/docs/guide', 'docs/guide/y.md')\n",
         encoding="utf-8",
     )
     assert ci_cache.reads_of_unread_paths("packages/c", root) == [
         "packages/c/tests/test_c.py:2 reads docs/guide",
         "packages/c/tests/test_c.py:3 reads changelog",
         "packages/c/tests/test_c.py:4 reads apps/docs",
+        "packages/c/tests/test_c.py:5 reads docs/guide",
     ]
 
 

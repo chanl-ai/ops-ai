@@ -32,7 +32,7 @@ HINTS: dict[type, str] = {
 }
 
 
-def tool(fn: F | None = None, *, access: str = "read") -> Any:  # noqa: UP047 - the SDK runs on 3.11
+def tool(fn: F | None = None, *, access: str = "read") -> Any:
     """Marks a function as a tool with its access class (read or write): `@tool` or `@tool(access="write")`. For a
     plugin, the manifest's tool entry must name the same class, so the class the gateway enforces is declared twice and
     checked to agree."""
