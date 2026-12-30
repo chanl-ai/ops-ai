@@ -240,7 +240,7 @@ def test_the_chat_keeps_one_plan_part_on_top_and_hands_an_open_plan_to_the_next_
     parts = builder.message.parts or []
     assert [p.id for p in parts] == ["wp_plan", "wp_c1"], [p.id for p in parts]
     carried: dict[str, Any] = history_entry(builder.message)
-    assert carried["plan"]["steps"][1]["status"] == "blocked" and "reads" in carried, carried
+    assert carried["plan"]["steps"][1]["status"] == "blocked" and "calls" in carried, carried
     # An approval pause keeps the plan, the running skill and the tools a stopped skill holds through the run's
     # saved state: the resumed turn is the same reply and goes on at the same step.
     call = PendingCall("c", "k", "a", "t", "s", "write", {}, "h")

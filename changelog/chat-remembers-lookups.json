@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Agents remember what they looked up earlier in a chat",
+  "description": "A follow-up question now reaches the agent with its recent lookups and their results, shortened when long, so it can explain an earlier answer.",
+  "tag": "fix"
+}

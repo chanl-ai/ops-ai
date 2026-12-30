@@ -17,8 +17,16 @@ from typing import Any, Literal, cast
 
 from jsonschema import Draft202012Validator
 
-from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, states_no_answer
+from ops_contracts.knowledge_answer import (
+    cited_numbers,
+    numbered_block,
+    only_asks,
+    refusal_only,
+    renumbered,
+    states_no_answer,
+)
 from ops_contracts.skill_run import WORKFLOW_TOOL_PREFIX, SkillRunState, grant_token
+from ops_pii import only_placeholder
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
 from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
@@ -43,7 +51,7 @@ from . import (
 from . import ask as asking
 from . import plan as planner
 from . import skills as skillset
-from .context import UnknownVariableError, assemble
+from .context import UnknownVariableError, assemble, instructions_for
 from .events import (
     CitationsReady,
     Interrupted,
@@ -70,6 +78,7 @@ from .ports import (
 )
 from .structured import BUDGET_CODES, refusal_code
 from .types import (
+    CITED_CHARS,
     TOOL_SEARCH_ABOVE,
     ApprovedCall,
     BaseAnswer,
@@ -82,6 +91,7 @@ from .types import (
     LoadedSkill,
     ModeName,
     Passage,
+    PastSource,
     PendingCall,
     Plan,
     RanCall,
@@ -89,6 +99,7 @@ from .types import (
     TokenUsage,
     ToolCallRecord,
     ToolGrant,
+    TranscriptMessage,
     TurnRequest,
     TurnResult,
 )
@@ -793,10 +804,13 @@ def _with_skills(system_prompt: str, pinned: list[Skill]) -> str:
     return f"{system_prompt}\n\n{added}" if added else system_prompt
 
 
+# How a skill whose text stands in the instructions came into the turn (`_with_earlier`).
+CARRIED_AS = ("carried", "picked")
+
+
 def _with_earlier(
     system_prompt: str,
     carried: list[Skill],
-    reads: list[str],
     plan: Plan | None = None,
     picked: list[Skill] | None = None,
     *,
@@ -804,9 +818,8 @@ def _with_earlier(
     waits: bool = False,
     withheld: list[str] | None = None,
 ) -> str:
-    """The bodies of skills picked for this reply and of skills an earlier turn loaded, the results earlier turns read
-    a plan an earlier turn left open and the runs earlier replies left going as they stand now, after the skill
-    index."""
+    """The bodies of skills picked for this reply and of skills an earlier turn loaded, a plan an earlier turn left open
+    and the runs earlier replies left going as they stand now, after the skill index."""
     parts = [f"## {s.name} (picked by the person for this reply)\n\n{s.instructions}" for s in picked or []]
     parts += [f"## {s.name} (loaded earlier in this conversation)\n\n{s.instructions}" for s in carried]
     if plan is not None:
@@ -815,9 +828,6 @@ def _with_earlier(
         parts.append(f"## {EARLIER_RUNS}\n\n" + "\n".join(f"- {r}" for r in runs))
     if withheld:
         parts.append(f"## {WITHHELD}\n\n{WITHHELD_HOW}\n\n" + "\n".join(f"- {w}" for w in withheld))
-    if reads:
-        lines = "\n".join(f"- {r}" for r in reads)
-        parts.append(f"## {EARLIER_READS}\n\n{lines}")
     return "\n\n".join([system_prompt, *parts]) if parts else system_prompt
 
 
@@ -1162,6 +1172,9 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
                 rec.status, rec.output = "error", {"error": NO_OWN_KNOWLEDGE}
                 return {"error": NO_OWN_KNOWLEDGE}
             arguments = own
+            # Which bases it searches stays on the record: a later turn that holds other bases leaves the result out.
+            if (seen := state.records.get(tool_call_id)) is not None:
+                seen.input = own
         # Asked again here, and before a person is asked to approve: the offer was made before this model step's
         # other calls ran, and one of them may have started or left a skill.
         if (why := state.barred(grant.name, input_hash(arguments))) is not None:
@@ -1173,6 +1186,10 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             # Only the model reads the refusal: the person sees the plan, then the call it was made for.
             state.plan_required = True
             state.unplanned.add(tool_call_id)
+            return {"error": why}
+        if (why := _masked_value(arguments)) is not None:
+            rec = state.record(tool_call_id, grant.name, arguments)
+            rec.status, rec.output = "error", {"error": why}
             return {"error": why}
         if modes.is_helper(grant) or modes.is_workspace(grant):
             state.mode("helpers" if modes.is_helper(grant) else "sandbox", modes.reason_of(arguments))
@@ -1331,7 +1348,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
         offered,
         gated=grant.gated,
         # A change refused for want of a plan is not asked about: its body says what to do first.
-        barred=lambda: state.barred(grant.name) or state.plan_first(grant),
+        barred=lambda arguments: state.barred(grant.name) or state.plan_first(grant) or _masked_value(arguments),
         approved=lambda arguments: any(a.input_hash == input_hash(arguments) for a in state.req.approved_calls),
     )
 
@@ -1358,16 +1375,21 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
         for kb, a in answers.items():
             if isinstance(a, dict) and kb not in state.kb_answers:
                 state.kb_answers[str(kb)] = BaseAnswer.of(a)
+    return _with_numbers(state.passages, result)
+
+
+def _with_numbers(passages: list[Passage], result: Json, most: int | None = None) -> Json:
+    """`result` with its passages added to `passages` and numbered by their place there, up to number `most`."""
     found = result.get("passages")
     if not isinstance(found, list) or not found:
         return result
     numbered: JsonList = []
     for raw in found:
-        if not isinstance(raw, dict) or not raw.get("text"):
+        if not isinstance(raw, dict) or not raw.get("text") or (most is not None and len(passages) >= most):
             numbered.append(raw)
             continue
         p = raw
-        state.passages.append(
+        passages.append(
             Passage(
                 document_id=str(p.get("itemId") or p.get("documentId") or ""),
                 title=str(p.get("title") or ""),
@@ -1379,8 +1401,83 @@ def _numbered(state: _TurnState, output: JsonValue) -> Any:
                 piece_number=piece if isinstance(piece := p.get("pieceNumber"), int) else None,
             )
         )
-        numbered.append({"n": len(state.passages), **p})
+        numbered.append({"n": len(passages), **p})
     return {**result, "passages": numbered}
+
+
+# Passages of earlier searches are numbered up to here: a marker has two digits, and this turn's searches need theirs.
+EARLIER_NUMBERED = 60
+# What the instructions say of passages sent again beside an earlier question: without it a model tells the person that
+# it looked nothing up, or that they sent the passage.
+LOOKED_UP_HOW = (
+    "A <knowledge> block beside an earlier question holds what was looked up for you in the knowledge bases to answer "
+    "it; the person did not send it. Asked what you looked up, name the document and what you found there, and cite "
+    "it by its number."
+)
+# How an earlier passage ends when only its start is kept, and what the instructions then say of it: without them a
+# model takes the start for all it had, and takes back what it read in the rest.
+SHORTENED = "… (shortened here; the earlier answer was written from the whole passage)"
+SHORTENED_HOW = (
+    'A passage of an earlier question that ends with "(shortened here" shows only its start. You had the whole passage '
+    "when you wrote the answer that follows it, so what that answer says beyond the start was read there. Do not "
+    "correct, doubt or take back an earlier answer because the rest is not shown. When a new question needs the "
+    "rest, search again if you can, or say that you now have only the start."
+)
+
+
+def _said_before(transcript: list[TranscriptMessage], passages: list[Passage]) -> list[TranscriptMessage]:
+    """The earlier messages as this turn may cite them. The passages their calls found are numbered on from the turn's
+    own, and each [n] of an earlier reply gets the number its source has now, or is taken out when the source is not
+    in this request: the same number names another passage here. A cited passage that was found beside the question
+    stands beside it again, where that reply's model read it, also when this turn found it too: without it there the
+    model reads its earlier answer as one with no source."""
+    said: list[TranscriptMessage] = []
+    asked: int | None = None
+    for m in transcript:
+        calls = tuple(
+            replace(c, output=_with_numbers(passages, cast(Json, c.output), EARLIER_NUMBERED))
+            if isinstance(cast(object, c.output), dict)
+            else c
+            for c in m.calls
+        )
+        now: dict[int, int | None] = {}
+        found: list[tuple[int, Passage]] = []
+        for s in m.sources:
+            n = _number_of(passages, s)
+            if s.found is not None:
+                if n is None and len(passages) < EARLIER_NUMBERED:
+                    passages.append(s.found)
+                    n = len(passages)
+                if n is not None:
+                    cut = SHORTENED if len(s.snippet) >= CITED_CHARS else ""
+                    found.append((n, replace(s.found, text=s.found.text + cut)))
+            now[s.n] = n
+        if found and asked is not None:
+            question = said[asked]
+            said[asked] = replace(question, content=f"{numbered_block(found)}\n\n{question.content}")
+        if m.role == "user":
+            asked = len(said)
+        said.append(replace(m, calls=calls, content=renumbered(m.content, now)))
+    return said
+
+
+def _number_of(passages: list[Passage], s: PastSource) -> int | None:
+    return next(
+        (
+            n
+            for n, p in enumerate(passages, 1)
+            if s.snippet and p.document_id == s.document_id and p.text.startswith(s.snippet)
+        ),
+        None,
+    )
+
+
+def _masked_value(arguments: Json) -> str | None:
+    """Why a call is not sent when a value in it is only the mark masking left: a stored conversation is masked, so a
+    model that copies the value of an earlier call copies the mark, also once the agent no longer masks. None when it
+    may be sent."""
+    names = [k for k, v in arguments.items() if only_placeholder(v)]
+    return MASKED_VALUE.format(names=", ".join(names)) if names else None
 
 
 async def _retrieve(req: TurnRequest, ports: KernelPorts, state: _TurnState) -> list[Passage]:
@@ -1546,11 +1643,16 @@ def _paused(
         else f"Approval to run {rec.tool}" + (f": {why}" if why else ""),
         pending_call=pending,
         history=history,
-        loaded_skills=[e for s, e in zip(state.loaded, state.loads, strict=True) if s.loading == "on_match"],
+        loaded_skills=[
+            {**e, "how": how}
+            for s, e, how in zip(state.loaded, state.loads, state.hows, strict=True)
+            if s.loading == "on_match"
+        ],
         plan=state.plan,
         run=state.run.model_copy(deep=True) if state.tracks else None,
         held={k: list(v) for k, v in state.held.items()},
         nested=nested,
+        withheld=[*state.req.withheld],
     )
 
 
@@ -1593,11 +1695,12 @@ TOOL_BUDGET_SPENT = (
     "Not run: this reply has used its {cap} tool calls. Do not call another tool; answer now from the results you "
     "already have, and say in one line what you could not read."
 )
-# What a skill carried from an earlier turn was loaded for, and the heading of the reads earlier turns made.
+# What a skill carried from an earlier turn was loaded for.
 EARLIER = "earlier in this conversation"
-EARLIER_READS = (
-    "Read earlier in this conversation. Answer from these; read again only for what they do not hold, or when the "
-    "person asks for fresh data"
+# What a call answers when one of its values is only the mark left where a stored conversation had personal data.
+MASKED_VALUE = (
+    "Not run: {names} holds a mark such as [email], which stands for personal data that was hidden when this "
+    "conversation was stored. The mark is not the value. Read the record again to get it, or ask the person for it."
 )
 EARLIER_RUNS = "Runs this conversation started, read again now"
 WITHHELD = "Not available to this person"
@@ -1684,11 +1787,20 @@ def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
 
 
 async def _end_check(
-    state: _TurnState, model: contract.ModelEndpoint, system_prompt: str, history: list[Json], block: int
+    state: _TurnState,
+    model: contract.ModelEndpoint,
+    system_prompt: str,
+    history: list[Json],
+    block: int,
+    *,
+    earlier: bool,
+    withheld: bool,
 ) -> tuple[str | None, TokenUsage]:
     """The end-clean check (answer_check.py) on the finished answer: None when it is clean, else the one correction,
     made by a tool-less agent told each defect. A correction that fails, comes back empty or has more defects than the
-    answer leaves the answer as it was; there is never a second one."""
+    answer leaves the answer as it was; there is never a second one. `earlier`: the turn holds passages of earlier
+    searches. When a base would withhold the answer (`withheld`), the correction may cite one of those, so "I searched
+    for ..." is said with its source instead of being replaced by "I could not find that"."""
     systems = _system_calls(state)
     # A question the model gave its likely answers for (present followUps) is the interview's own, not an offer.
     interviewed = any(
@@ -1698,8 +1810,10 @@ async def _end_check(
     offered = frozenset(state.grants)
     read_only = not interviewed and all(r.access == "read" for r in systems)
     # From knowledge only: the block with no call, or calls that each brought passages (search_knowledge).
-    from_knowledge = (block > 0 and not systems) or (
-        bool(systems) and all(r.tool_call_id in state.passage_calls for r in systems)
+    from_knowledge = (
+        (block > 0 and not systems)
+        or (bool(systems) and all(r.tool_call_id in state.passage_calls for r in systems))
+        or (earlier and withheld)
     )
     found = answer_check.defects(
         state.text,
@@ -1707,6 +1821,7 @@ async def _end_check(
         all_reads_succeeded=reads_ok,
         tools=offered,
         read_only=read_only,
+        looked_before=earlier,
     )
     if not found:
         return None, TokenUsage()
@@ -1730,6 +1845,7 @@ async def _end_check(
         all_reads_succeeded=reads_ok,
         tools=offered,
         read_only=read_only,
+        looked_before=earlier,
     )
     # Citing adds numbers to what was said; a citation fix that drops most of the answer (a full reply rewritten as
     # "I could not find it") is worse than the missing number, so the answer stays as written.
@@ -1874,8 +1990,10 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     # A plan the turn goes on with: kept at its pause (an approval), or left open by an earlier turn (a Connect card).
     carried_plan = req.carried_plan if planner.stored(req.carried_plan) else None
     state.plan = (req.resume.interrupt.plan if req.resume else None) or carried_plan
-    # A skill an earlier turn loaded is carried in whole (below): it is neither listed to load nor loadable again.
-    loadable = [s for s in req.settings.skills if not any(skillset.same(s, e) for e in req.carried_skills)]
+    # A skill an earlier turn loaded is carried in whole (below): it is neither listed to load nor loadable again, also
+    # once a turn that had it goes on after a review.
+    kept = [e for e in req.resume.interrupt.loaded_skills if e.get("how") in CARRIED_AS] if req.resume else []
+    loadable = [s for s in req.settings.skills if not any(skillset.same(s, e) for e in [*req.carried_skills, *kept])]
     if (load_grant := skillset.grant(loadable, state.stepped)) is not None:
         state.grants[skillset.NAME] = load_grant
         tools.append(_load_skill(state, load_grant))
@@ -1884,20 +2002,26 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             state.loaded.append(s)
             state.loads.append(skillset.loaded_entry(s, skillset.ALWAYS))
             state.hows.append("always")
+    carried: list[Skill] = []
+    picked: list[Skill] = []
     # A resumed turn keeps the on-match skills it loaded before the pause (already journalled, so not loaded again).
     for entry in req.resume.interrupt.loaded_skills if req.resume else []:
         skill = next(
             (s for s in req.settings.skills if skillset.same(s, entry) and s.version == entry["version"]), None
         )
         if skill is not None and skill.program is None and skill not in state.loaded:
+            how = str(entry.get("how") or "loaded")
+            restored = entry.copy()
+            restored.pop("how", None)
             state.loaded.append(skill)
-            state.loads.append(entry)
-            state.hows.append(str(entry.get("how") or "loaded"))
+            state.loads.append(restored)
+            state.hows.append(how)
             state.restored += 1
+            # The text of one loaded in this turn is in the messages the pause kept; the text of these is not.
+            if how in CARRIED_AS:
+                (picked if how == "picked" else carried).append(skill)
     # Skills an earlier turn loaded stay loaded (pinned at their current version), outside this turn's load caps. A
     # part the person picked for this reply arrives the same way but counts against the caps (it is not carried).
-    carried: list[Skill] = []
-    picked: list[Skill] = []
     for entry in req.carried_skills:
         skill = next((s for s in req.settings.skills if skillset.same(s, entry)), None)
         if skill is not None and skill.program is not None:
@@ -2040,10 +2164,20 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     yield StatusChanged("thinking")
     history: list[Json] = []
     user_prompt: str | None = None
+    # How many passages the turn began with: its own and those of earlier searches.
+    before = 0
     try:
         if req.resume:
-            stable = [f.text for f in req.settings.instructions if f.stable]
-            system_prompt = "\n\n".join([*stable, *([req.today] if req.today else [])])
+            from .strands_loop.state import questions  # noqa: PLC0415 - the loop's package loads its large library
+
+            system_prompt = instructions_for(req.settings, req.variables, req.today, decided=True)
+            # The history the pause keeps still holds the earlier passages, so the reply that goes on reads them by
+            # the same rules as the turn that paused.
+            earlier = questions(req.resume.interrupt.history)[:-1]
+            if any(q.startswith("<knowledge>\n[") for q in earlier):
+                system_prompt = f"{system_prompt}\n\n{LOOKED_UP_HOW}"
+            if any(SHORTENED in q for q in earlier):
+                system_prompt = f"{system_prompt} {SHORTENED_HOW}"
         else:
             # Attached files' pages come first: they are what the person asked about, numbered before knowledge.
             passages = list(req.attached)
@@ -2061,10 +2195,12 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                         yield TextDelta(KNOWLEDGE_UNAVAILABLE)
                         yield finish("completed", "final", no_answer=True)
                         return
+            said = _said_before(req.transcript, state.passages)
+            before = len(state.passages)
             ctx = assemble(
                 settings=req.settings,
                 tools=req.tools,
-                transcript=req.transcript,
+                transcript=said,
                 user_turn=req.user_turn or "",
                 passages=passages,
                 variables=req.variables,
@@ -2073,6 +2209,11 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             )
             digest = ctx.digest
             history, system_prompt, user_prompt = ctx.history, ctx.system_prompt, ctx.user_prompt
+            again = [s for m in req.transcript for s in m.sources if s.found]
+            if again:
+                system_prompt = f"{system_prompt}\n\n{LOOKED_UP_HOW}"
+            if any(len(s.snippet) >= CITED_CHARS for s in again):
+                system_prompt = f"{system_prompt} {SHORTENED_HOW}"
     except UnknownVariableError as e:
         yield finish("failed", "error", error=str(e))
         return
@@ -2086,7 +2227,6 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         written = _with_earlier(
             _with_skills(system_prompt, loadable),
             state.carried,
-            req.earlier_reads,
             open_plan,
             picked,
             runs=state.earlier_runs,
@@ -2137,7 +2277,10 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                     paused=resumed.interrupt.history if resumed else None,
                     decision=(
                         resumed.decision == "approved",
-                        f"The reviewer rejected this action: {resumed.reason or 'no reason given'}",
+                        # A helper's review was decided on the helper's own turn, which is told of it there.
+                        ("" if resumed.interrupt.nested else contract.APPROVED)
+                        if resumed.decision == "approved"
+                        else contract.declined(resumed.reason),
                     )
                     if resumed
                     else None,
@@ -2379,9 +2522,25 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 yield _replace(state, again.text)
             elif again.text:
                 state.text = again.text
+    asked = req.knowledge_asked if req.knowledge_asked is not None else bool(req.kb_ids)
+
+    def base_message() -> str | None:
+        """The knowledge base's no-answer message when the answer has no source (see _base_withholds)."""
+        if req.output_schema is not None or not state.text.strip():
+            return None
+        return _base_withholds(state, len(passages) - len(req.attached), bool(asked and req.user_turn))
+
     if req.settings.end_check and req.output_schema is None and state.text.strip():
         # Checked before any guardrail, so a corrected answer is the one the guardrail checks.
-        corrected, spent = await _end_check(state, model, instructions(), all_messages, len(passages))
+        corrected, spent = await _end_check(
+            state,
+            model,
+            instructions(),
+            all_messages,
+            len(passages),
+            earlier=before > len(passages),
+            withheld=base_message() is not None,
+        )
         usage = TokenUsage(
             usage.input_tokens + spent.input_tokens,
             usage.output_tokens + spent.output_tokens,
@@ -2392,7 +2551,6 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 yield _replace(state, corrected)
             else:
                 state.text = corrected
-    asked = req.knowledge_asked if req.knowledge_asked is not None else bool(req.kb_ids)
     withheld_by_base = False
     fired: GuardrailFired | None = None
     noted: GuardrailFired | None = None
@@ -2404,12 +2562,6 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         # The answer is checked against them, so the turn records them as checked.
         checked.extend(skillset.guardrails_of(s))
     checks_answer = bool(guarded and state.text and rules)
-
-    def base_message() -> str | None:
-        """The knowledge base's no-answer message when the answer has no source (see _base_withholds)."""
-        if req.output_schema is not None or not state.text.strip():
-            return None
-        return _base_withholds(state, len(passages) - len(req.attached), bool(asked and req.user_turn))
 
     # A guardrail checks the answer the model wrote before the knowledge base withholds it, so a blocked topic gets the
     # guardrail's message and audit rather than a message that hides why; every other answer is withheld here.

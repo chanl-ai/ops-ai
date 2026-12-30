@@ -13,6 +13,15 @@ from typing import Any, Literal
 
 from ops_service_kit.http import Json
 
+# What the model reads before the result of a call a person approved, in the reply that goes on and in later messages.
+# It names nobody: who decided is on the review, for the people who may read it.
+APPROVED = "A person reviewed this call and approved it before it ran."
+
+
+def declined(reason: str | None) -> str:
+    """What a call a person declined returns to the model in place of a result."""
+    return f"A person reviewed this call and declined it, so it was not made. Their reason: {reason or 'none given'}"
+
 
 @dataclass(frozen=True)
 class CallContext:
@@ -50,7 +59,7 @@ class LoopTool:
     call: Callable[[CallContext, Json], Awaitable[Any]]
     offered: Callable[[CallContext], Awaitable[bool]]
     gated: bool = False
-    barred: Callable[[], str | None] = field(default=lambda: None)
+    barred: Callable[[Json], str | None] = field(default=lambda _: None)
     # A call with these arguments a person approved before the run started: a gated one runs without stopping again.
     approved: Callable[[Json], bool] = field(default=lambda _: False)
 

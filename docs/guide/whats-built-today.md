@@ -120,7 +120,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Versioned aliases over any OpenAI-compatible endpoint, with prices and clearance | Built |
 | Model keys per caller with budgets, tenant shares, rate limits, expiry and rotation | Built |
 | A metadata-only call log | Built |
-| Sending a call again when the provider reports it did not process it, with a 240 second deadline, and a refusal of an `extra_body` that is not a JSON object | Built for OpenAI-compatible connections ([Models](models.md#retries)) |
+| Sending a call again when the provider reports it did not process it, with a 240 second deadline, and a refusal of a request that carries an `extra_body`, `extra_headers`, `extra_query` or `timeout` field | Built for OpenAI-compatible connections ([Models](models.md#retries)) |
 | A data sensitivity gate per alias | Partial: the gate is built; callers do not yet mark each call's level |
 | A console page for connections and aliases | Built: Settings › Workspace › Models |
 | Anthropic's own API, failover between providers | Planned |

@@ -224,7 +224,7 @@ ENGINE_POLL_SECONDS = 0.25
 ENGINE_AT_REST = (*TERMINAL, "waiting", "stuck")
 
 # What the agent reads with a run that has not ended, by what the run waited for. Kept in the call's output, first,
-# because later messages read that output from a line cut at its end (chat_history.read_line): in the past tense, since
+# because later messages may be sent only the start of that output (chat_history._shortened): in the past tense, since
 # the run may have ended by then, and with what the agent must not do before the rest.
 STILL_GOING = (
     "Do not start it again. The workflow run was still going when this call returned, with no result yet, and it may "

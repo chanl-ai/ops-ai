@@ -18,11 +18,12 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, cast
 
-from pydantic import ConfigDict, TypeAdapter
+from pydantic import ConfigDict, Field, TypeAdapter
 
 from ops_access import can
 from ops_agent_kernel import plan as planner
 from ops_agent_kernel.ask import NAME as ASK_TOOL
+from ops_agent_kernel.kernel import SEARCH_KNOWLEDGE
 from ops_agent_kernel.plan import NAME as PLAN_TOOL
 from ops_agent_kernel.search import NAME as SEARCH_TOOL
 from ops_agents.activities.catalog import Catalog
@@ -72,6 +73,7 @@ from ops_contracts.chat import (
     WidgetPart,
 )
 from ops_contracts.errors import run_error
+from ops_contracts.loops import RunTrace
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, SkillRunState, hands_to_agent
 from ops_metering import Totals
 from ops_service_kit.errors import Forbidden
@@ -88,7 +90,7 @@ from ..store.reviews import DecisionOut, ReviewStore
 from ..store.tenancy import current_team
 from ..store.thread_list import ThreadReader
 from .auth import Principal, caller_of, graph_target, key_scope
-from .chat_history import PLAN_PART
+from .chat_history import AWAITING_APPROVAL, PLAN_PART
 from .deps import Runtime
 from .event_log import designed_type
 from .memory import fill_remembered
@@ -150,6 +152,10 @@ class MessageDraft(ChatMessage):
     subclasses."""
 
     model_config = ConfigDict(frozen=False)
+
+    # The bases the turn could search beside its question, for the next turn's own check. Never part of a reply:
+    # `settings` names them only to a person who may read knowledge (seen_by).
+    searched_bases: list[str] = Field(default_factory=list[str], exclude=True)
 
 
 def _worth_more_thought(m: MessageDraft) -> bool:
@@ -261,7 +267,7 @@ class AssistantBuilder:
             # A registry operation has no template: the gate is the approval itself, decided by a reviewer.
             tpl = definition.approval if definition else None
             gated = ToolGate(gate=tpl.gate if tpl else "Approval", reviewers=tpl.reviewers if tpl else "a reviewer")
-            output = cast(JsonValue, {"status": "awaiting_approval"})
+            output = {**AWAITING_APPROVAL}
         return ToolCall(
             id=str(c["id"]),
             name=str(c.get("tool")),
@@ -762,6 +768,9 @@ async def _thread_messages(
         elif e.run_id:
             per_run.setdefault(e.run_id, []).append(e)
     messages: list[MessageDraft] = []
+    # Each run's agent, and the run before the one being read.
+    wrote: dict[str, str] = {}
+    before: str | None = None
     for run in runs:
         given = json_object(json_object(run.input).get("input"))
         if run.kind == "input" and given.get("user_message_id"):
@@ -780,10 +789,17 @@ async def _thread_messages(
         if run.kind in ASKED_KINDS and given.get("settings"):
             settings = EffectiveSettings.model_validate(given["settings"])
             reply.settings = seen_by(me, settings) if me is not None else settings
-        if given.get("agent_id"):
+            reply.searched_bases = settings.knowledge_base_ids
+        # A run that goes on after a review or a restart names no agent: it is written by the agent of the run it goes
+        # on with, the one a recovery names or else the run before it. From the runs, as one that showed nothing is in
+        # no message.
+        went_on_with = str(json_object(run.input).get("recovers") or before or "")
+        wrote[run.id] = str(given.get("agent_id") or wrote.get(went_on_with) or "")
+        before = run.id
+        if wrote[run.id]:
             # Who answered, so a reload after a handover still credits the agent that wrote each reply.
-            answered = rt.catalog.agent_in_flight(str(given["agent_id"]))
-            reply.agent_id, reply.agent_name = str(given["agent_id"]), answered.name if answered else None
+            answered = rt.catalog.agent_in_flight(wrote[run.id])
+            reply.agent_id, reply.agent_name = wrote[run.id], answered.name if answered else None
         builder = AssistantBuilder(
             rt.catalog,
             reply,
@@ -1010,9 +1026,20 @@ def _emptied(value: JsonValue) -> JsonValue:
     return [] if isinstance(value, list) else {} if isinstance(value, dict) else None
 
 
+def _search_without_bases(tool: object, given: JsonValue) -> JsonValue:
+    """A knowledge search's input without the bases it ran on. Another tool's field of that name is its own."""
+    if tool != SEARCH_KNOWLEDGE or not isinstance(given, dict):
+        return given
+    return {k: v for k, v in given.items() if k != "collections"}
+
+
 def _no_bases(value: JsonValue) -> JsonValue:
     if isinstance(value, dict):
-        return {k: _emptied(v) if k in KB_KEYS else _no_bases(v) for k, v in value.items()}
+        tool = value.get("tool") or value.get("name")
+        return {
+            k: _emptied(v) if k in KB_KEYS else _no_bases(_search_without_bases(tool, v) if k == "input" else v)
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [_no_bases(v) for v in value]
     return value
@@ -1024,10 +1051,12 @@ def _settings_without_bases(s: EffectiveSettings) -> EffectiveSettings:
 
 
 def seen_by[T](me: Principal, value: T) -> T:
-    """`value` as `me` is shown it: the bases a chat searches, by id or name, are named to a knowledge reader only
-    (`may_open_document`). The one owner of that rule: each read of a thread for a person (a chat's view and row, its
-    messages and their settings, the settings panel, the list's filter and facets, a graph thread's meta, its run
-    state and its run events) passes what it answers through here, and nothing else hides the bases."""
+    """`value` as `me` is shown it: the bases a chat searches, by id or name, and those a knowledge search ran on, are
+    named to a knowledge reader only (`may_open_document`). The one owner of that rule: each read of a thread for a
+    person (a chat's view and row, its messages with their settings and calls, a call as it streams, the settings
+    panel, the list's filter and facets, a graph thread's meta, its run state, its run events and a run's steps)
+    passes what it answers through here, and nothing else hides the bases. The next turn reads the stored calls, not
+    these: it is sent an earlier search only when the bases it ran on are known."""
     if may_open_document(me):
         return value
     shown: object
@@ -1036,8 +1065,15 @@ def seen_by[T](me: Principal, value: T) -> T:
             shown = value.model_copy(update={"meta": _no_bases(json_object(value.meta))})
         case EffectiveSettings():
             shown = _settings_without_bases(value)
-        case ChatMessage() if value.settings is not None:
-            shown = value.model_copy(update={"settings": _settings_without_bases(value.settings)})
+        case ToolCall():
+            shown = value.model_copy(update={"input": _search_without_bases(value.name, value.input)})
+        case ChatMessage():
+            settings = value.settings and _settings_without_bases(value.settings)
+            calls = value.tool_calls and [seen_by(me, c) for c in value.tool_calls]
+            shown = value.model_copy(update={"settings": settings, "tool_calls": calls})
+        case RunTrace():
+            steps = [s.model_copy(update={"input": _search_without_bases(s.tool, s.input)}) for s in value.steps]
+            shown = value.model_copy(update={"steps": steps})
         case ThreadSettings():
             overrides = value.overrides and value.overrides.model_copy(update={"knowledge_base_ids": None})
             limits = value.limits.model_copy(update={"knowledge_bases": []})

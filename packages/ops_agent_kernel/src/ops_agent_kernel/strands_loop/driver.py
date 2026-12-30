@@ -70,6 +70,8 @@ class _Run:
         self.events: list[LoopEvent] = []
         self.approved: set[str] = set()
         self.rejected: dict[str, str] = {}
+        # The call this run was resumed on after a person approved it, and the words the model reads before its result.
+        self.noted: tuple[str, str] | None = None
         self.paused: tuple[str, str, Json, str | None, Json | None] | None = None
         self.purpose = "turn"
         self.offered: list[str] = []
@@ -222,7 +224,9 @@ class _KernelTool(AgentTool):
             return
         ok = not (isinstance(said, dict) and set(cast(Json, said)) == {"error"})
         run.events.append(ToolEnded(call_id, ok, said))
-        yield _result(call_id, True, said)
+        # Only the model reads the note: the call's recorded result stays what the tool returned.
+        note = run.noted[1] if run.noted is not None and run.noted[0] == call_id else ""
+        yield _result(call_id, True, said, note)
 
 
 def _unknown(name: str, offered: list[str]) -> str:
@@ -230,9 +234,13 @@ def _unknown(name: str, offered: list[str]) -> str:
     return f"Unknown tool name: {name!r}. {available}"
 
 
-def _result(call_id: str, ok: bool, said: Any) -> ToolResultEvent:
+def _result(call_id: str, ok: bool, said: Any, note: str = "") -> ToolResultEvent:
+    """A call's result as the model reads it, after `note` when the kernel has words about the call itself."""
     text = said if isinstance(said, str) else json.dumps(said, default=str)
-    return ToolResultEvent({"toolUseId": call_id, "status": "success" if ok else "error", "content": [{"text": text}]})
+    status = "success" if ok else "error"
+    if note:
+        return ToolResultEvent({"toolUseId": call_id, "status": status, "content": [{"text": note}, {"text": text}]})
+    return ToolResultEvent({"toolUseId": call_id, "status": status, "content": [{"text": text}]})
 
 
 class _Stop(HookProvider):
@@ -276,9 +284,9 @@ class _Gate(HookProvider):
             run.events.append(ToolEnded(call_id, False, said))
             event.cancel_tool = said
             return
-        if not spec.gated or spec.barred() is not None:
-            return
         arguments = cast(Json, dict(use.get("input") or {}))
+        if not spec.gated or spec.barred(arguments) is not None:
+            return
         if spec.approved(arguments):
             run.approved.add(call_id)
             return
@@ -327,7 +335,8 @@ async def run(
     stopped: Callable[[], Awaitable[bool]] | None = None,
 ) -> AsyncIterator[LoopEvent]:
     """One run of the loop: a new one from `history` and `prompt`, or the run `paused` wrote, resumed with the
-    person's `decision` (approved, and the words the model is told on a rejection). Ends with LoopPaused or LoopDone.
+    person's `decision` (approved, and the words the model is told of it: on a rejection in place of the call's result,
+    on an approval before it, none when empty). Ends with LoopPaused or LoopDone.
     `check` names what is wrong with a final answer (its schema); the model gets one more try. `exchanged` is kept
     filled with the run's messages, so a caller still has them when the run raises. `stopped` says whether a person
     stopped the run; asked before each model and tool call, a yes raises TurnStopped."""
@@ -374,6 +383,7 @@ async def _run(  # noqa: PLR0917 - run()'s keywords, passed on in order
         approved, said = decision or (False, "")
         if approved:
             loop.approved.add(was.tool_call_id)
+            loop.noted = (was.tool_call_id, said) if said else None
         else:
             loop.rejected[was.tool_call_id] = said
         asked: Any = [

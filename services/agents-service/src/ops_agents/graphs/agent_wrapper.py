@@ -17,11 +17,14 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
+from ops_agent_kernel.kernel import SEARCH_KNOWLEDGE
 from ops_agent_kernel.types import (
     AgentSettings,
     AttachedFile,
     EarlierRun,
     Passage,
+    PastCall,
+    PastSource,
     Resume,
     Skill,
     SkillInput,
@@ -33,6 +36,7 @@ from ops_agent_kernel.types import (
 from ops_agents.activities.attachments import ATTACHMENT_KB
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.gateway import LIVE, TEST, acting_as, current_run_context
+from ops_agents.activities.knowledge import KnowledgeBases, KnowledgeUnavailable
 from ops_agents.activities.overrides import limits_for
 from ops_agents.activities.tool_directory import CatalogTools, OperationRef
 from ops_agents.activities.tools import fill
@@ -62,17 +66,95 @@ from .handovers import Handovers, HandoverTools, run_with_handovers
 from .handovers import grants as handover_grants
 from .metering import turn_ids
 
-# How many earlier lines of reads a turn is given, newest kept.
-EARLIER_READS = 8
 
-
-def _earlier(source: Sequence[Mapping[str, JsonValue]]) -> tuple[list[Json], list[str]]:
-    """The skills the last reply loaded and the reads of the last two replies, for a follow-up to build on. A skill
-    with steps that started is not among them: the running-skill record carries it (`_carried_run`)."""
+def _carried_skills(source: Sequence[Mapping[str, JsonValue]]) -> list[Json]:
+    """The skills the last reply loaded, for a follow-up to build on. A skill with steps that started is not among
+    them: the running-skill record carries it (`_carried_run`)."""
     replies = [m for m in source if m.get("role") == "assistant"]
     carried = list(cast(list[Json], replies[-1].get("skills") or [])) if replies else []
-    reads = [str(r) for m in replies[-2:] for r in cast(JsonList, m.get("reads") or [])]
-    return [c for c in carried if c.get("how") != "started"], reads[-EARLIER_READS:]
+    return [c for c in carried if c.get("how") != "started"]
+
+
+async def _read_now(
+    deps: GraphDeps, source: Sequence[Json], given: set[str] | None
+) -> tuple[set[str] | None, set[str] | None]:
+    """The bases whose earlier passages the agent may be sent again, by id and by name: those it is given (None: every
+    base of the team) that kb-service lists for the team now, so nothing is sent of a base deleted or moved to another
+    team since. kb-service is asked only when the conversation holds something a search found, and no base is read
+    while it cannot answer. A knowledge port that lists no bases leaves the given ones, and the names unknown (None)."""
+    found = any(
+        m.get("knowledgeBaseIds") or any(c["name"] == SEARCH_KNOWLEDGE for c in cast(list[Json], m.get("calls") or []))
+        for m in source
+    )
+    knowledge = deps.ports.knowledge
+    if not found or not isinstance(knowledge, KnowledgeBases):
+        return given, None
+    try:
+        listed = await knowledge.bases()
+    except KnowledgeUnavailable:
+        return set(), set()
+    now = [b for b in listed if given is None or b.id in given]
+    return {b.id for b in now}, {b.name for b in now}
+
+
+def _said(
+    source: Sequence[Json], held: set[str], bases: set[str] | None, named: set[str] | None = None
+) -> list[TranscriptMessage]:
+    """The earlier messages with the calls and the found passages this turn may be sent again: the calls of a tool in
+    `held`, and what a knowledge search found, by a call or beside the question, only when the bases it ran on are
+    known and each is in `bases` (None: every base of the team). A search of every base of the team names none it ran
+    on: it is sent when each passage it found names a base in `named`. A passage an earlier reply cited first is sent
+    with that reply only: a later reply that cites it again did not find it in its own bases."""
+
+    def readable(ran_on: JsonValue) -> bool:
+        return bases is None or (isinstance(ran_on, list) and bool(ran_on) and {str(b) for b in ran_on} <= bases)
+
+    def may(call: Json) -> bool:
+        if call["name"] not in held:
+            return False
+        if call["name"] != SEARCH_KNOWLEDGE:
+            return True
+        ran_on = cast(Json, call["input"]).get("collections")
+        if ran_on or named is None or not isinstance(call["output"], dict):
+            return readable(ran_on)
+        passages = cast(list[Json], call["output"].get("passages") or [])
+        return all(str(p.get("knowledgeBase")) in named | (bases or set()) for p in passages)
+
+    cited_before: set[tuple[str, str]] = set()
+
+    def cited(s: Json, sent: bool) -> PastSource:
+        document, snippet = str(s["documentId"]), str(s["snippet"])
+        sent = sent and (document, snippet) not in cited_before
+        cited_before.add((document, snippet))
+        found = Passage(
+            document,
+            str(s.get("title") or ""),
+            str(s.get("section") or ""),
+            str(s.get("version") or ""),
+            snippet,
+            "",
+            cast("int | None", s.get("page")),
+            cast("int | None", s.get("pieceNumber")),
+        )
+        return PastSource(cast(int, s["n"]), document, snippet, found if sent and snippet else None)
+
+    return [
+        TranscriptMessage(
+            "user" if m["role"] == "user" else "assistant",
+            str(m["content"]),
+            tuple(
+                PastCall(str(c["name"]), cast(Json, c["input"]), c["output"], c.get("approved") is True)
+                for c in cast(list[Json], m.get("calls") or [])
+                if may(c)
+            ),
+            tuple(
+                # An attached file's pages are sent with every turn while it is attached.
+                cited(s, bool(m.get("knowledgeBaseIds")) and readable(m["knowledgeBaseIds"]) and not s.get("fileId"))
+                for s in cast(list[Json], m.get("sources") or [])
+            ),
+        )
+        for m in source
+    ]
 
 
 def _carried_run(source: Sequence[Mapping[str, JsonValue]]) -> SkillRunState | None:
@@ -157,7 +239,8 @@ class AgentState(TypedDict):
     tool_results: Annotated[list[Json], operator.add]
     # Set by a chat run: the transcript to answer from (earlier turns minus superseded ones) and who asked, which
     # the approval carries so the reviewer's requester check can refuse the asker.
-    # Each assistant entry may carry the skills that turn loaded (`skills`) and lines for what it read (`reads`).
+    # Each assistant entry may carry the skills that turn loaded (`skills`), its tool calls (`calls`) and what it cited
+    # (`sources`, `knowledgeBaseIds`), as api/chat_history.py builds them.
     history: NotRequired[list[Json] | None]
     requested_by: NotRequired[str | None]
     # Set by a chat run only: the person in the conversation, who the agent may ask a question (kernel ask.py). A
@@ -331,8 +414,7 @@ def build(
             targets = {t.id: t.name for i in allowed if (t := deps.catalog.agent(i)) is not None}
             ports = replace(ports, tools=HandoverTools(ports.tools, h, a.id, frozenset(targets)))
             offers = [*offers, *handover_grants(targets)]
-        transcript = [TranscriptMessage(m["role"], m["content"]) for m in source]  # pyright: ignore[reportArgumentType]
-        carried, reads = _earlier(source)
+        carried = _carried_skills(source)
         if (turn := state.get("skill_turn")) is not None:
             carried = list(cast(list[Json], turn.get("carried") or []))
         replies = [m for m in source if m.get("role") == "assistant"]
@@ -340,6 +422,15 @@ def build(
         effective = _effective(state)
         grants = _kb_grants(a, deps.model_alias, effective)
         chosen = _kb_choice(state, a.id, agent_id)
+        bases = _granted(chosen, grants)
+        tools = [*await asked(state, _switched_on(await agent_grants(deps, a), effective)), *offers]
+        # An agent is never sent what another looked up. A reply of a conversation handed over may hold the calls of
+        # several, so all read the text only; what a mention moved comes without it (chat_history.history_for).
+        shared = any(aid != a.id for aid in state.get("loop_states") or {})
+        held = set[str]() if shared else {t.name for t in tools}
+        readable, named = set[str](), set[str]()
+        if not shared:
+            readable, named = await _read_now(deps, source, None if a.all_team_knowledge else set(bases))
         attached = [
             Passage(
                 cast(str, p["documentId"]),
@@ -367,24 +458,23 @@ def build(
             ),
             loop=a.loop_settings(),
             asker=state.get("asker") or None,
-            tools=[*await asked(state, _switched_on(await agent_grants(deps, a), effective)), *offers],
-            transcript=transcript,
+            tools=tools,
+            transcript=_said(source, held, readable, named),
             carried_skills=carried,
-            earlier_reads=reads,
             carried_plan=open_plan,
             carried_run=_carried_run(source),
             handed_to=a.id if h is not None and h.count else None,
             earlier_runs=await _chat_runs(deps, _sent_before(source), open_plan),
             withheld=await _withheld(deps, a),
             user_turn=message,
-            kb_ids=_granted(chosen, grants),
+            kb_ids=bases,
             all_team_knowledge=a.all_team_knowledge,
             attached=attached,
             attachments=[
                 AttachedFile(str(f["fileId"]), str(f["name"]), cast("str | None", f.get("unread")))
                 for f in state.get("attached_files") or []
             ],
-            knowledge_withdrawn=bool(chosen.get("kb_ids")) and not _granted(chosen, grants) and not attached,
+            knowledge_withdrawn=bool(chosen.get("kb_ids")) and not bases and not attached,
             # A conversation that named knowledge bases, or attached a file, asked for knowledge; one that named none
             # gets the agent's passages when they match, and finding none is not a no-answer.
             knowledge_asked=bool(chosen.get("kb_ids")) or bool(attached),
@@ -466,6 +556,7 @@ def build(
         approved = d.get("decision") == "approved"
         now = await allowed_now(state, d)
         effective = _effective(state)
+        paused = interrupt_from_state(state.get("pending") or {})
         resume_ids = turn_ids("resume")
         at = turn_time()
         req = TurnRequest(
@@ -486,7 +577,7 @@ def build(
             kb_ids=_granted(_kb_choice(state, a.id, agent_id), _kb_grants(a, deps.model_alias, effective)),
             all_team_knowledge=a.all_team_knowledge,
             resume=Resume(
-                interrupt=interrupt_from_state(state.get("pending") or {}),
+                interrupt=paused,
                 decision="approved" if approved else "rejected",
                 reason=cast("str | None", d.get("reason")),
                 # The review service's signed token when there is one. Without a gateway the local executor only needs
@@ -496,9 +587,8 @@ def build(
                 else None,
             ),
             # Since the reply that paused was sent: a run that ended while it waited is read here.
-            earlier_runs=await _chat_runs(
-                deps, state.get("sent_at"), interrupt_from_state(state.get("pending") or {}).plan
-            ),
+            earlier_runs=await _chat_runs(deps, state.get("sent_at"), paused.plan),
+            withheld=paused.withheld,
             today=today(state.get("time_zone"), at),
         )
         with (

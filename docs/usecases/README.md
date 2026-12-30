@@ -489,3 +489,4 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1016 | agents-service | A builder opens every step type and reads only plain words | ui | current |
 | uc-1017 | agents-service | A workflow asks a person a question and goes on with the answer | sdk, cli | current |
 | uc-1321 | agents-service | Every publish decision is in the audit log | api, sdk, cli | current |
+| uc-1332 | agents-service | A follow-up knows what the agent looked up | api | current |

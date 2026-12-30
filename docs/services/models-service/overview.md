@@ -203,8 +203,11 @@ reason the attempt's code, at no cost and outside the key's rate limit, with `at
 The call list and its `byKey` counts read only rows whose `attempt_of` is null, so a call is counted once.
 The `retried` rows are written in the transaction that writes the call's own row. An attempt still running when the
 deadline ends the call is not retried: the call's row is the 504 `provider_timeout` and every earlier failure is a
-`retried` row. A request whose `extra_body` is not a JSON object is refused 400 `validation_failed` before the
-provider is called.
+`retried` row. A request that carries an `extra_body`, `extra_headers`, `extra_query` or `timeout` field, whatever its
+value, is refused 400 `validation_failed` by the request model, for every connection type, streamed or not, before the
+gate opens: the message names the field, and the fields an `extra_body` held, and no value. A setting is a field of the request itself, which is where an OpenAI
+client's `extra_body` argument puts it. The catalog may still write a setting under `extra_body` for a provider that
+reads it there (`catalog/knobs.json`).
 
 A stream through LiteLLM reaches the caller as LiteLLM rebuilds each chunk, which an OpenAI client reads into the same
 message. Compared with the provider's own chunks: the usage chunk carries `choices: [{index: 0, delta: {}}]` where the

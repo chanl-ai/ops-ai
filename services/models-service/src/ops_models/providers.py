@@ -871,7 +871,8 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         extra = {k: v for k, v in knobs.items() if k not in own}
         sent = {k: v for k, v in knobs.items() if k in own}
         if extra:
-            # `extra_body` is an object or absent: the request model refuses any other value as the caller's 400.
+            # A caller's request carries no `extra_body` (the request model refuses it); one here is the catalog's
+            # own, written for a provider that reads a setting under that field.
             own_extra = cast(Json, sent.get("extra_body") or {})
             sent["extra_body"] = {**own_extra, **extra}
         return sent, list(knobs)

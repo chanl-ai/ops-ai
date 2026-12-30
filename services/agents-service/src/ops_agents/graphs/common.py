@@ -28,6 +28,7 @@ from ops_agent_kernel.events import (
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolExecutor, ToolOutcome
 from ops_agent_kernel.types import (
+    CITED_CHARS,
     Access,
     AgentSettings,
     EarlierRun,
@@ -471,7 +472,7 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                             **({"pieceNumber": r.passage.piece_number} if r.passage.piece_number else {}),
                             # An attached file opens in Files; every other passage is a knowledge item.
                             **({"fileId": r.passage.document_id} if r.passage.kb_id == ATTACHMENT_KB else {}),
-                            "snippet": r.passage.text[:280],
+                            "snippet": r.passage.text[:CITED_CHARS],
                         }
                         for r in refs
                     ],
@@ -563,6 +564,8 @@ class PendingApproval(TypedDict):
     held: NotRequired[dict[str, list[str]]]
     # A helper agent's pause the turn waits on (Interrupt.nested); absent for the turn's own call.
     nested: NotRequired[Json]
+    # What the turn's person may not use (Interrupt.withheld); absent on a pause stored without it.
+    withheld: NotRequired[list[str]]
 
 
 def pending_approval(i: Interrupt) -> PendingApproval:
@@ -584,6 +587,7 @@ def pending_approval(i: Interrupt) -> PendingApproval:
         "plan": i.plan,
         "run": i.run.model_dump(mode="json", by_alias=True) if i.run is not None else None,
         "held": {k: [*v] for k, v in i.held.items()},
+        "withheld": [*i.withheld],
     }
     if i.nested:
         out["nested"] = i.nested
@@ -621,4 +625,5 @@ def interrupt_from_state(d: Json) -> Interrupt:
         SkillRunState.model_validate(run) if (run := v.get("run")) else None,
         {k: [*held] for k, held in (v.get("held") or {}).items()},
         v.get("nested"),
+        [*(v.get("withheld") or [])],
     )
