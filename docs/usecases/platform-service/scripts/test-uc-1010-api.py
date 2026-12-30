@@ -7,6 +7,7 @@ saved projects (OPS_FLAGS=risk_area OPS_RISK_SOURCE=stored). The run deletes the
 from __future__ import annotations
 
 import secrets
+from datetime import UTC, datetime, timedelta
 
 from usecase_harness import check, client, data, finish, scratch
 
@@ -83,6 +84,31 @@ with (
 
         refused = {"read": member.get(f"{path}/risks").status_code, "add": member.post(f"{path}/risks", json={**risk, "id": new_id("re_")}).status_code}
         check("10 a builder of the team is refused reading and adding risks (403 each)", set(refused.values()) == {403}, refused)
+
+        def counts() -> tuple[int, int, int]:
+            s = data(admin.get("/v1/risk/portfolio")).get("summary", {})
+            return (s.get("openRisks", -1), s.get("mitigationsOverdue", -1), s.get("projectsWithOverdueMitigations", -1))
+
+        yesterday = (datetime.now(UTC).date() - timedelta(days=1)).isoformat()
+        before = counts()
+        three = []
+        for n, due in enumerate((None, None, yesterday)):
+            body = {**risk, "id": new_id("re_"), "title": f"Portfolio count risk {n}", **({"dueOn": due} if due else {})}
+            made_risk = admin.post(f"{path}/risks", json=body)
+            three.append(data(made_risk) if made_risk.status_code == 201 else {})
+        after = counts()
+        check(
+            "11 three more open risks, one due yesterday: the portfolio reads 3 more open, 1 more overdue, 1 more project with an overdue mitigation",
+            tuple(a - b for a, b in zip(after, before)) == (3, 1, 1),
+            {"before": before, "after": after},
+        )
+
+        closed_one = admin.post(f"{path}/risks/{three[0].get('id')}/close", json={"revision": three[0].get("revision")})
+        check(
+            "12 one of them closed: the next read says 2 more open than before and the overdue counts do not move",
+            closed_one.status_code == 200 and tuple(a - b for a, b in zip(counts(), before)) == (2, 1, 1),
+            {"closed": closed_one.status_code, "now": counts(), "before": before},
+        )
     finally:
         gone = admin.delete(path)
         check("the project this run made is deleted", gone.status_code in (200, 204), gone.text[:200])

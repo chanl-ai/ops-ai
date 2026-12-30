@@ -1263,8 +1263,15 @@
             "type": "integer"
           },
           "medianDaysToSignOff": {
-            "title": "Mediandaystosignoff",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mediandaystosignoff"
           },
           "name": {
             "title": "Name",
@@ -8020,6 +8027,20 @@
             "title": "Categories",
             "type": "array"
           },
+          "notTracked": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nottracked"
+          },
           "origin": {
             "$ref": "#/components/schemas/OriginMix"
           },
@@ -8352,6 +8373,20 @@
             ],
             "title": "Kbid"
           },
+          "notTracked": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nottracked"
+          },
           "project": {
             "$ref": "#/components/schemas/ProjectRow"
           },
@@ -8614,6 +8649,17 @@
           "aboveAppetiteChange": {
             "title": "Aboveappetitechange",
             "type": "integer"
+          },
+          "highOrCritical": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highorcritical"
           },
           "medianDaysToSignOff": {
             "title": "Mediandaystosignoff",
