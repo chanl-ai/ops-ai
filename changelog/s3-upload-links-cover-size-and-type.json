@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "S3 upload links cover size and type in every region", "description": "A direct upload link to S3 covers the file's size and type in every region. Send the headers that come with the link.", "tag": "fix"}
