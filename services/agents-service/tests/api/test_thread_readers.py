@@ -3,7 +3,8 @@ case the rule tells apart, with the exact thread ids each reader is shown. Holds
 into the list's SQL: a scoped key reaches its own agent or workflow only; a chat thread (the chat graph) that names a
 person, by `ownerEmail`, `startedFor` holding an email, `chat` or a legacy `owner` name, is read under chat.view (its
 person, or a role holding chat.view at `all` when the workspace turns the owner-only policy off); any other thread
-by the team rule. A service token is refused on the route."""
+by the team rule. A service token is refused on the route. An agent's recent runs list every chat with it and name
+only the ones the reader may open."""
 
 from __future__ import annotations
 
@@ -34,10 +35,18 @@ AT = "2026-11-16T09:00:00.000Z"
 THREADS: dict[str, tuple[str, str, dict[str, Any]]] = {
     "th_workflow": ("refunds", "team_ops", {"ownerEmail": VERA}),
     "th_other_workflow": ("payouts", "team_ops", {}),
-    "th_agent": ("agent:ag_branch", "team_ops", {"ownerEmail": OTTO}),
-    "th_chat_vera": (CHAT, "team_ops", {"chat": True, "ownerEmail": VERA, "owner": "vera"}),
+    "th_agent": ("agent:ag_branch", "team_ops", {"ownerEmail": OTTO, "title": "Nightly check"}),
+    "th_chat_vera": (
+        CHAT,
+        "team_ops",
+        {"chat": True, "ownerEmail": VERA, "owner": "vera", "agentId": "ag_branch", "title": "Vera asks"},
+    ),
     # Before chat reads became owner only, a chat named its owner by name alone.
-    "th_chat_otto_by_name": (CHAT, "team_ops", {"chat": True, "owner": "otto"}),
+    "th_chat_otto_by_name": (
+        CHAT,
+        "team_ops",
+        {"chat": True, "owner": "otto", "agentId": "ag_branch", "title": "Otto asks"},
+    ),
     # An agent's call made for a person: the person it ran for owns it.
     "th_call_for_vera": (CHAT, "team_ops", {"startedFor": VERA}),
     # A run-API thread of the chat graph naming nobody is the team's; so is one whose startedFor is no email.
@@ -81,7 +90,7 @@ TEAM_ROWS = [
 
 
 def chat_reader(policies: dict[str, Any] | None) -> dict[str, str]:
-    """rita in team_ops on a custom role holding chat.view at `all`."""
+    """rita in team_ops on a custom role holding chat.view and agents.view at `all`."""
     claims: dict[str, Any] = {
         "sub": "rita",
         "email": "rita@harborpine.example",
@@ -118,7 +127,7 @@ def key(name: str) -> dict[str, str]:
 @pytest.fixture(autouse=True)
 async def chat_reader_role(monkeypatch: pytest.MonkeyPatch) -> None:
     async def fetch(_t: str, _v: int, _ids: list[str]) -> dict[str, Iterable[Grant]]:
-        return {"chat_reader": [("chat", "view", "all")]}
+        return {"chat_reader": [("chat", "view", "all"), ("agents", "view", "all")]}
 
     monkeypatch.setattr(DEFAULT, "grids", Grids(fetch=fetch))
     await DEFAULT.grids.load(TENANT, 1, ["chat_reader"])
@@ -204,3 +213,39 @@ async def test_each_reader_sees_exactly_the_threads_the_rule_gives_it(c: AsyncCl
         rows = cast(list[dict[str, Any]], r.json()["data"]["data"] if r.status_code == 200 else [])
         seen[name] = (r.status_code, sorted(str(t["threadId"]) for t in rows))
     assert seen == {name: (status, sorted(ids)) for name, _, status, ids in READERS}
+
+
+@pytest.mark.parametrize(
+    ("headers", "vera", "otto"),
+    [
+        pytest.param(VIEWER, "Vera asks", "", id="owner"),
+        pytest.param(person("otto", "team_ops", "viewer"), "", "Otto asks", id="teammate"),
+        pytest.param(ADMIN, "", "", id="admin"),
+        pytest.param(chat_reader({"chatThreadsOwnerOnly": False}), "Vera asks", "Otto asks", id="reader of every chat"),
+    ],
+)
+async def test_recent_runs_name_only_the_chats_the_reader_may_open(
+    c: AsyncClient, headers: dict[str, str], vera: str, otto: str
+) -> None:
+    r = await c.get("/v1/agents/ag_branch/runs", headers=headers)
+    assert r.status_code == 200, r.text
+    # The agent's own run is the team's, so everyone reads its title.
+    assert {t["threadId"]: (t["title"], t["status"], t["startedAt"]) for t in r.json()["data"]} == {
+        "th_agent": ("Nightly check", "idle", AT),
+        "th_chat_vera": (vera, "idle", AT),
+        "th_chat_otto_by_name": (otto, "idle", AT),
+    }
+
+
+async def test_a_question_asked_in_a_chat_is_not_in_a_teammates_recent_runs(c: AsyncClient) -> None:
+    question = "Why was my card declined?"
+    made = await c.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]}, headers=VIEWER)
+    assert made.status_code == 201, made.text
+    thread_id = made.json()["data"]["id"]
+    sent = await c.post(f"/chat/threads/{thread_id}/messages", json={"content": question}, headers=VIEWER)
+    assert sent.status_code == 200, sent.text
+    listed = {
+        who: await c.get("/v1/agents/ag_fraud/runs", headers=h) for who, h in (("vera", VIEWER), ("priya", ADMIN))
+    }
+    titles = {who: [(t["threadId"], t["title"]) for t in r.json()["data"]] for who, r in listed.items()}
+    assert titles == {"vera": [(thread_id, question)], "priya": [(thread_id, "")]}
