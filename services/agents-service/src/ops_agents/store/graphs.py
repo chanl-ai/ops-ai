@@ -23,8 +23,19 @@ from ops_store.schema import TEAM_OWNED, TENANT_SCOPED
 from ops_store.team_scope import any_team, team_visible
 
 from .base import metadata
+from .events import thread_events
 from .leases import check_fence
 from .tenancy import CLAIM_THREAD, RuntimeStore, current_tenant
+
+
+def _question_of(run_input: Any) -> Json:
+    """The "which one?" answer a run's recorded input holds; empty for any other run."""
+    return narrow.json_object(narrow.json_object(narrow.json_object(run_input).get("input")).get("answered"))
+
+
+class QuestionTaken(Exception):
+    """Another message of the thread already answered the "which one?" question this run would answer."""
+
 
 graph_threads = sa.Table(
     "graph_threads",
@@ -540,13 +551,17 @@ class GraphStore(RuntimeStore):
         self, run_id: str, thread_id: str, kind: str, now: str, run_input: Any = None, *, generation: int | None = None
     ) -> bool:
         """Records the run; False when the id already exists (the caller replays or refuses). `generation` is the
-        run's lease generation, checked in this transaction (ADR-0016)."""
+        run's lease generation, checked in this transaction (ADR-0016). QuestionTaken when the run's message answers
+        a question another message answered; a retry runs a taken answer again."""
 
         async with self.tx() as c:
             await check_fence(c, thread_id, generation)
             taken = sa.select(graph_runs.c.id).where(graph_runs.c.id == run_id, team_visible(graph_runs))
             if (await c.execute(taken)).first():
                 return False
+            # The fence above holds the thread's lease row, so of two answers one reads the other's run here.
+            if kind != "retry" and await self._answered(c, thread_id, run_input):
+                raise QuestionTaken
             owner = graph_threads.c.team_id
             team = (
                 sa.select(owner).where(graph_threads.c.id == thread_id, team_visible(graph_threads)).scalar_subquery()
@@ -564,6 +579,31 @@ class GraphStore(RuntimeStore):
                 )
             )
             return True
+
+    async def question_taken(self, thread_id: str, run_input: Any) -> bool:
+        """Whether a recorded run of the thread answers the question `run_input` answers."""
+        async with self.tx() as c:
+            return await self._answered(c, thread_id, run_input)
+
+    async def _answered(self, c: Any, thread_id: str, run_input: Any) -> bool:
+        question = _question_of(run_input).get("questionId")
+        if question is None:
+            return False
+        replaced = sa.select(thread_events.c.data).where(
+            thread_events.c.thread_id == thread_id, thread_events.c.type == "superseded", team_visible(thread_events)
+        )
+        # A message since replaced no longer counts, as the conversation read has it.
+        gone = {
+            str(i)
+            for (data,) in (await c.execute(replaced)).all()
+            for i in narrow.json_list(narrow.json_object(data).get("messageIds"))
+        }
+        inputs = sa.select(graph_runs.c.input).where(graph_runs.c.thread_id == thread_id, team_visible(graph_runs))
+        return any(
+            _question_of(kept).get("questionId") == question
+            and narrow.json_object(narrow.json_object(kept).get("input")).get("user_message_id") not in gone
+            for (kept,) in (await c.execute(inputs)).all()
+        )
 
     async def finish_run(
         self, run_id: str, status: str, events: list[Json], now: str, *, generation: int | None = None

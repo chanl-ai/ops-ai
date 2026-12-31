@@ -51,6 +51,10 @@ class FileMissingError(FilesError):
     """No such file in the caller's team."""
 
 
+class ItemDeletedError(FileMissingError):
+    """The caller's own written item, deleted."""
+
+
 class InvalidUploadError(FilesError):
     pass
 

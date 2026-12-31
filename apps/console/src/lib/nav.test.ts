@@ -18,7 +18,7 @@ test('an admin sees every section, each holding every row of its area exactly on
   assert.deepEqual([...listed].sort(), [...offered].sort());
   assert.equal(new Set(listed).size, listed.length);
   // Decided 2026-12-04: Overview first, Chat (drawn as New chat and Chats) after it, then Human Tasks and Cases, My connections last.
-  assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'My connections']);
+  assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'Library', 'My connections']);
   assert.equal(NAV[0].items.at(-1)?.url, '/work/connections');
   // The name Apps is kept for the team's own apps, so the connected systems read Connected apps.
   assert.deepEqual(NAV[2].items.filter((i) => i.url === '/data/connectors').map((i) => i.title), ['Connected apps']);
@@ -66,6 +66,13 @@ const withCells =
   (needs) =>
     !!needs && 'area' in needs && cells.includes(`${needs.area}.${needs.action}`);
 const evalsOffered = (allows: Allows) => rowsOfArea('Govern', allows).some((i) => i.url === '/govern/evals');
+
+// The server answers documents under written.*, never under the files cells.
+test('the Library is offered on written.view and not on files.view', () => {
+  const offered = (...cells: string[]) => rowsOfArea('Work', withCells(...cells)).some((i) => i.url === '/work/library');
+  assert.equal(offered('files.view', 'files.create'), false);
+  assert.equal(offered('written.view'), true);
+});
 
 // Every /govern/evals read asks evals.view (assurance.py reader_of(evals)), so that is the cell the row asks too. Cells
 // per seeded role are from packages/ops_access/src/ops_access/catalogue.py: _READS gives evals.view to Admin, Builder,

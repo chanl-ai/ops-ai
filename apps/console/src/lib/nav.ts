@@ -1,7 +1,7 @@
 import type { Icon } from '@tabler/icons-react';
 import type { FlagName } from './types/flags.ts';
 import { PERSONAL_SETTINGS, SAMPLE_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
-import { IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
+import { IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconNotes, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
 /** A page under its parent item: an indented row in the sidebar and an entry in the page-title switcher. */
 export interface NavChild {
@@ -49,6 +49,9 @@ export interface NavItem {
 /** What the sidebar asks `Allows`: a cell of the roles grid, or whether the install turns a flag on. */
 export type NavGate = NavNeed | { flag: FlagName };
 
+/** Documents are read and made under written.*, not the files cells: the Library row, its pages and New ask these. */
+export const LIBRARY: NavNeed = { area: 'written', action: 'view' };
+export const NEW_DOCUMENT: NavNeed = { area: 'written', action: 'create' };
 /** platform-service reads the audit log for whoever holds audit.view in the team (GET /v1/audit). */
 export const AUDIT_LOG: NavNeed = { area: 'audit', action: 'view' };
 /** The gateway's call log names who called what: tools-service reads it under activity.view (GET /v1/executions). */
@@ -91,6 +94,8 @@ export const NAV: NavGroup[] = [
       { title: 'Human Tasks', url: '/work/tasks', icon: IconUserCheck, needs: cell('reviews', 'view') },
       // The team's customer issues, with their deadlines and timelines; workflow runs are under Workflows.
       { title: 'Cases', url: '/work/cases', icon: IconMail, needs: cell('cases', 'view') },
+      // Documents people write here. Files (Data Gateway) lists what was brought in.
+      { title: 'Library', url: '/work/library', icon: IconNotes, needs: LIBRARY },
       // A person's own app sign-ins, for everyone who can chat: last in Work, below every other row.
       { title: MY_CONNECTIONS, url: '/work/connections', icon: IconPlugConnected, needs: cell('chat', 'run') },
     ],

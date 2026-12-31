@@ -23,6 +23,8 @@ interface DeleteDialogProps {
   requireNameConfirmation?: boolean;
   count?: number;
   description?: string;
+  /** How what is deleted can be brought back, in place of the warning that it cannot. */
+  wayBack?: string;
   /** What the cancel button says; a delete that keeps something names it, as "Keep document". */
   cancelText?: string;
   confirmText?: string;
@@ -42,6 +44,7 @@ export function DeleteDialog({
   requireNameConfirmation = false,
   count,
   description,
+  wayBack,
   confirmText,
   cancelText = 'Cancel',
   testIdPrefix,
@@ -81,11 +84,11 @@ export function DeleteDialog({
           <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10">
             <TriangleAlert className="h-6 w-6 text-destructive-text" />
           </div>
-          <DialogTitle className="break-words">{title}</DialogTitle>
+          <DialogTitle className="text-base leading-none break-words">{title}</DialogTitle>
           <DialogDescription className="text-center">
             {description ?? defaultDescription}
             <br />
-            This action cannot be undone.
+            {wayBack ?? 'This action cannot be undone.'}
           </DialogDescription>
         </DialogHeader>
 

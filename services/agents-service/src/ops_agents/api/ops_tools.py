@@ -35,6 +35,7 @@ from ops_store import isolation
 
 from ..activities.catalog import AgentDefinition
 from ..activities.gateway import carded
+from ..activities.tool_directory import DOCUMENT_TOOLS
 from ..graphs.common import FILE_TOOLS, OPS_SERVER
 from ..store.cases import CaseEventRecord, CaseNotFound, CaseRecord, CaseStore
 from ..store.publish_log import PLATFORM
@@ -90,6 +91,11 @@ ASSISTANT_FRAGMENTS: dict[str, str] = {
     "knowledge with its [n]. Call a record by a natural name, never its id or a tool's name. Say only what a tool "
     "result or passage holds; never invent records, buttons or apps, and never tell the person which control to "
     "press. When a call failed, say in plain words what happened and the next step. End on a full sentence.",
+    "documents": "When the person asks for something to keep, send or present (a letter, a report, a memo, a plan), "
+    "make it a document rather than a long reply, with headings, and a table or a chart where numbers "
+    "are compared. Look with find_templates first and start from the one that fits. "
+    "It opens beside the chat, so do not repeat its text: say in one or two lines what it holds and "
+    "what is still open. To change it, read it as it is now and change only the parts asked for.",
     "plan": "When an ask needs a chain of lookups (a later one depends on an earlier result), two or more apps, or a "
     "change, keep a short checklist with plan, mark each step as you go in the same step as its reads, and answer once "
     "at the end; never plan one lookup, and do not stop to ask between steps.",
@@ -118,9 +124,9 @@ class AssistantSeed(TypedDict):
 OPS_ASSISTANT: AssistantSeed = {
     "name": "Ops Assistant",
     "role": "Answers from the apps and knowledge your team has, as you, and drafts changes for your approval",
-    "version": 8,
+    "version": 11,
     "instructions": [{"text": text} for text in ASSISTANT_FRAGMENTS.values()],
-    "tools": [*BUILT_IN_READS, *WORKSPACE_TOOLS],
+    "tools": [*BUILT_IN_READS, *DOCUMENT_TOOLS, "find_templates", "save_as_template", *WORKSPACE_TOOLS],
     "default_kb_ids": [],
     # It answers from every knowledge base of its team, as its role says.
     "all_team_knowledge": True,

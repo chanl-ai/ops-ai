@@ -110,8 +110,8 @@ export function EmailPreview({ from, to, subject, date, body, html, attachments,
   return (
     <div className={cn('flex min-w-0 flex-col gap-2', className)} data-testid={testId}>
       {label && <p className="text-xs font-medium text-muted-foreground">{label}</p>}
-      <Card className="gap-0 py-0">
-        <CardHeader className="flex flex-col gap-3 px-4 pt-4 sm:flex-row sm:items-start">
+      <Card className="gap-0 rounded-lg border-border py-0 shadow-none">
+        <CardHeader className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-start">
           <Avatar className="size-8" aria-hidden>
             <AvatarFallback>{fromText ? senderInitials(fromText) : '?'}</AvatarFallback>
           </Avatar>
@@ -127,7 +127,7 @@ export function EmailPreview({ from, to, subject, date, body, html, attachments,
           )}
         </CardHeader>
         <Separator />
-        <CardContent className="flex flex-col gap-3 px-4 py-4">
+        <CardContent className="flex flex-col gap-2 px-3 py-2.5">
           {safeHtml ? (
             <div className="max-h-64 overflow-y-auto text-sm break-words [&_a]:underline" data-testid={`${testId}-body`} dangerouslySetInnerHTML={{ __html: safeHtml }} />
           ) : (

@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from fastapi import Request
 
 from ops_files.app import create_files_app, storage_admin, who
-from ops_files.models import RetentionClass
+from ops_files.models import PurposeLimit, RetentionClass
 from ops_files.secrets import CredentialCipher
 from ops_files.service import FilesConfig
 from ops_files.settings import StorageSettings, build_store
@@ -44,6 +44,7 @@ CONFIG = FilesConfig(
         RetentionClass(id="chat-90d", name="Chat attachment, 90 days", days=90, purposes=["chat_attachment"]),
     ),
     default_retention_class="standard",
+    limits=(PurposeLimit(purpose="written_picture", allowed_types=["png"], max_size_mb=10),),
 )
 
 Client = Callable[..., httpx.AsyncClient]
@@ -247,6 +248,18 @@ async def test_a_purposes_allowed_types_are_checked_against_the_bytes(client: Cl
         ]
     assert taken["mime"] == "application/pdf", taken
     assert [(r.status_code, r.json()["error"]["code"]) for r in refused] == [(415, "unsupported_media_type")] * 2
+
+
+async def test_a_purpose_the_saved_limits_do_not_name_keeps_its_default(client: Client) -> None:
+    """A tenant that saved its limits before a purpose existed would otherwise take any type and size for it."""
+    saved = [{"purpose": "chat_attachment", "allowedTypes": ["pdf"], "maxSizeMb": 1}]
+    async with client() as c:
+        _data(await c.put("/v1/settings/storage", json={"version": 0, "document": _doc(DEFAULT, limits=saved)}))
+        applied = _data(await c.get("/v1/files/limits", headers=OPS))["perPurpose"]
+    assert {x["purpose"]: x["allowedTypes"] for x in applied} == {
+        "chat_attachment": ["pdf"],
+        "written_picture": ["png"],
+    }, applied
 
 
 async def test_an_s3_target_passes_its_test_and_takes_uploads(client: Client, moto_endpoint: str) -> None:

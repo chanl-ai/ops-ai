@@ -128,3 +128,7 @@ queries = 8
 ["GET /v1/tools/{name}"]
 queries = 7
 caller = "service"
+
+# agents-service's read, called with its service token and the person in X-Acting-For.
+["GET /v1/written-turns"]
+not_budgeted = "needs a person's acting token in X-Acting-For, which the budget call cannot send; it asks files-service and reads no table here"

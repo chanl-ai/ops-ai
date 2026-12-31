@@ -18,7 +18,7 @@ from ops_agents.activities.catalog import load_catalog
 from ops_documents_client import DocumentsClient
 from ops_email import EmailProviders
 from ops_files_client import FilesClient
-from ops_identity import Auth, ServiceClient
+from ops_identity import Auth, ServiceClient, service_signer
 from ops_identity.fastapi import DEV_TENANT
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.http import Json
@@ -54,7 +54,7 @@ from .header_keys import move_at_start
 from .knowledge_tools import KnowledgeSearch
 from .mailboxes import MailboxSenders, mailboxes_router
 from .mcp_links import mcp_links_router
-from .mcp_server import platform_tools
+from .mcp_server import acting_for_tokens, platform_tools
 from .mock_routes import mocks_router
 from .modules.directory import Directory
 from .modules.policy import CheckBeforeSend, OwnRequests, PublishPolicy, WorkspacePeople, WriteApprovals
@@ -290,11 +290,14 @@ def _app(settings: Settings, engine: Database) -> FastAPI:
             mailbox_sender=mailbox_senders.sender,
             cases=client("agents", agents_url, ["cases:view", "cases:create"]),
             decisions=modules,
-            # read_file and read_document read through documents-service as the calling team.
+            # read_file and read_document read through documents-service as the calling team; the document tools call
+            # files-service as the person asking.
             file_tools=FileTools(
                 FilesClient.from_settings(settings, service="tools", scopes=["files:view"]),
                 DocumentsClient.from_settings(settings, service="tools", scopes=["documents:view", "documents:run"]),
                 ocr=settings.attachments_ocr,
+                people=acting_for_tokens(settings, service_signer(settings), "files"),
+                written_wait_s=settings.tools_letter_timeout_s,
             ),
             # search_knowledge searches the calling team's knowledge bases through kb-service.
             knowledge=KnowledgeSearch(client("kb", settings.kb_url, ["knowledge:view"])) if settings.kb_url else None,

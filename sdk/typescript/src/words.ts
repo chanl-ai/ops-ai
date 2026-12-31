@@ -475,6 +475,119 @@ export class Usage {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
+ * Documents, decks and sheets made of pieces, stored in Files. Each piece says what it is in `kind` and each edit what
+ * it does in `op`. Only a signed-in person writes one; an API key and a service token are refused. The Python SDK has
+ * the same noun (`ops.files.written`).
+ */
+// A download still being made.
+const MAKING = ['preparing', 'checking'];
+
+/** The team's templates for documents, decks and sheets. `load` needs the right to manage templates. */
+export class WrittenTemplates {
+  constructor(private readonly raw: Raw) {}
+
+  /** Every template the team has; `search` and `kind` narrow them. */
+  list(query: Obj = {}): Promise<Obj[]> {
+    return everyPage((q) => call(this.raw, 'files', 'files_list_templates', { query: q }), query);
+  }
+
+  get(templateId: string, { version }: { version?: number } = {}): Promise<Obj> {
+    return call(this.raw, 'files', 'files_get_template', { path: { template_id: templateId }, query: version === undefined ? {} : { version } });
+  }
+
+  /** The body of a new document from this template; `title`, `fields`, `options` and `version` choose it. Nothing is saved: `written.fromTemplate` composes and makes it in one call. */
+  compose(templateId: string, choices: Obj = {}): Promise<Obj> {
+    return call(this.raw, 'files', 'files_compose_template', { path: { template_id: templateId }, body: choices });
+  }
+
+  /** Adds templates that travel as files; loading the same ones again keeps them. */
+  load(templates: Obj[]): Promise<Obj> {
+    return call(this.raw, 'files', 'files_import_templates', { body: { templates } });
+  }
+
+  async delete(templateId: string, { version }: { version?: number } = {}): Promise<void> {
+    await call(this.raw, 'files', 'files_delete_template', { path: { template_id: templateId }, query: version === undefined ? {} : { version } });
+  }
+}
+
+export class Written {
+  readonly templates: WrittenTemplates;
+
+  constructor(private readonly raw: Raw) {
+    this.templates = new WrittenTemplates(raw);
+  }
+
+  /** Puts it in Deleted, from where `undelete` brings it back. */
+  async delete(documentId: string): Promise<void> {
+    await call(this.raw, 'files', 'files_delete_written', { path: { document_id: documentId } });
+  }
+
+  undelete(documentId: string): Promise<Obj> {
+    return call(this.raw, 'files', 'files_undelete_written', { path: { document_id: documentId } });
+  }
+
+  /** Takes back the edits sent under one `turnId`. */
+  undo(documentId: string, turnId: string, { baseRevision }: { baseRevision: number }): Promise<Obj> {
+    return call(this.raw, 'files', 'files_undo_written_turn', { path: { document_id: documentId, turn_id: turnId }, body: { baseRevision } });
+  }
+
+  /** A new document from a template; `title`, `fields`, `options` and `version` choose it. With `idempotencyKey` a repeat answers the same document. */
+  async fromTemplate(templateId: string, choices: Obj = {}, { idempotencyKey }: { idempotencyKey?: string } = {}): Promise<Obj> {
+    const body = await this.templates.compose(templateId, choices);
+    const headers = idempotencyKey === undefined ? {} : { headers: { 'Idempotency-Key': idempotencyKey } };
+    return call(this.raw, 'files', 'files_create_written', { body, ...headers });
+  }
+
+  /** Keeps the document as a template, with its facts emptied; `literal_values` names where one is still typed, and `confirm` saves it anyway. */
+  saveAsTemplate(documentId: string, name: string, more: { description?: string; confirm?: boolean; replaces?: Obj } = {}): Promise<Obj> {
+    return call(this.raw, 'files', 'files_save_as_template', { path: { item_id: documentId }, body: { name, ...more } });
+  }
+
+  /** The formats it can be downloaded in, the downloads made, and what is still to fill in. */
+  exports(documentId: string): Promise<Obj> {
+    return call(this.raw, 'documents', 'written_list_exports', { path: { item_id: documentId } });
+  }
+
+  /** Starts a download as `docx`, `pdf`, `pptx` or `xlsx`. With `wait` (seconds), waits for the file to be made; `status` says where it stands, and `download` fetches a `ready` one. */
+  async export(documentId: string, format: string, { version, wait = 0, idempotencyKey }: { version?: number; wait?: number; idempotencyKey?: string } = {}): Promise<Obj> {
+    const headers = idempotencyKey === undefined ? {} : { headers: { 'Idempotency-Key': idempotencyKey } };
+    const body = { format, ...(version === undefined ? {} : { version }) };
+    let made: Obj = await call(this.raw, 'documents', 'written_start_export', { path: { item_id: documentId }, body, ...headers });
+    const deadline = Date.now() + wait * 1000;
+    while (MAKING.includes(made.status) && Date.now() < deadline) {
+      await new Promise((done) => setTimeout(done, 1000));
+      made = await call(this.raw, 'documents', 'written_get_export', { path: { item_id: documentId, export_id: made.exportId } });
+    }
+    return made;
+  }
+
+  /** The bytes of a made file. */
+  download(documentId: string, exportId: string): Promise<Uint8Array> {
+    return call(this.raw, 'files', 'files_read_written_export', { path: { document_id: documentId, export_id: exportId } });
+  }
+
+  /** A new item at revision 1. With `idempotencyKey` a repeat answers the same item, and the call is retried. */
+  create(title: string, { kind = 'document', pieces = [], ...fields }: Obj = {}, { idempotencyKey }: { idempotencyKey?: string } = {}): Promise<Obj> {
+    const headers = idempotencyKey === undefined ? {} : { headers: { 'Idempotency-Key': idempotencyKey } };
+    return call(this.raw, 'files', 'files_create_written', { body: { kind, title, pieces, ...fields }, ...headers });
+  }
+
+  get(documentId: string, { revision }: { revision?: number } = {}): Promise<Obj> {
+    return call(this.raw, 'files', 'files_get_written', { path: { document_id: documentId }, query: revision === undefined ? {} : { revision } });
+  }
+
+  /** Applies every edit or none; `stale_piece` when a piece one names was written since `baseRevision`. */
+  edit(documentId: string, ops: Obj[], { baseRevision, ...fields }: { baseRevision: number } & Obj): Promise<Obj> {
+    return call(this.raw, 'files', 'files_edit_written', { path: { document_id: documentId }, body: { baseRevision, ops, ...fields } });
+  }
+
+  /** The team's items, the last written first; `search`, `kind` and `owner` narrow them. */
+  list(query: Obj = {}): Promise<Obj[]> {
+    return everyPage((q) => call(this.raw, 'files', 'files_list_written', { query: q }), query);
+  }
+}
+
+/**
  * The team's watched folders (Files > Watched folders): an app's folders a team copies into Files, one entry per
  * source file with a version per change. Adding, changing, checking and deleting one needs watches.manage (Admin and
  * Builder); every member reads them. The Python SDK has the same noun (`ops.files.watches`).

@@ -32,7 +32,9 @@ function diffTokens(a: string[], b: string[]): DiffPart[] | null {
   return out;
 }
 
-export const diffLines = (from: string, to: string) => diffTokens(from.split('\n'), to.split('\n'));
+// Nothing is no line, so a passage added or removed whole draws no empty one beside it.
+const linesIn = (text: string) => (text ? text.split('\n') : []);
+export const diffLines = (from: string, to: string) => diffTokens(linesIn(from), linesIn(to));
 
 type Row = { kind: 'same' | 'add' | 'del'; parts: DiffPart[] };
 
@@ -93,7 +95,7 @@ export function PassageDiff({ before, after, className }: { before: string; afte
             p.type === 'same' ? (
               <React.Fragment key={k}>{p.text}</React.Fragment>
             ) : (
-              <mark key={k} className={cn('rounded-sm px-0.5 text-inherit', p.type === 'add' ? 'bg-success/30' : 'bg-destructive/30 line-through decoration-destructive/50')}>
+              <mark key={k} className={cn('rounded-sm px-0.5 text-inherit', p.type === 'add' ? 'bg-success/30 underline decoration-success/50' :'bg-destructive/30 line-through decoration-destructive/50')}>
                 {p.text}
               </mark>
             ),

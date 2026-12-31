@@ -76,13 +76,26 @@ async def test_a_tool_the_team_holds_in_its_own_module_is_not_copied(
         expected_revision=None,
     )
     await ensure_defaults(store, TeamDefaults(engine), tenant_id=tenant, team_id=OPS, at=NOW)
-    assert await store.get(tenant, f"mod_builtin_files_{OPS}") is None
+    files = await store.get(tenant, f"mod_builtin_files_{OPS}")
+    assert "read_file" not in [o["name"] for o in (files["operations"] if files else [])]
 
 
 async def test_start_brings_every_team_behind_up_to_date(store: ModuleStore, engine: AsyncEngine, tenant: str) -> None:
+    # The team's Files app is as version 2 wrote it, before the document tools.
     defaults = TeamDefaults(engine)
-    await defaults.record(tenant, RETAIL, 0, NOW)
+    await store.insert_if_missing(built_in_module(BUILT_IN[2], ["read_file"], tenant_id=tenant, team_id=RETAIL, at=NOW))
+    await defaults.record(tenant, RETAIL, 2, NOW)
     assert (tenant, RETAIL) in await catch_up(store, defaults)
+    files = await store.get(tenant, f"mod_builtin_files_{RETAIL}")
+    assert files is not None
+    assert {o["name"] for o in files["operations"]} == {
+        "read_file",
+        "create_document",
+        "view_document",
+        "edit_document",
+        "find_templates",
+        "save_as_template",
+    }
     assert await store.get(tenant, f"mod_builtin_knowledge_{RETAIL}") is not None
 
 

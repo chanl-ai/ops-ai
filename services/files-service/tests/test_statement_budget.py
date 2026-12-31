@@ -66,6 +66,7 @@ async def app(
         return Who(tenant_id=p.tenant_id, team="team_security", actor=p.email or p.sub)
 
     built.dependency_overrides[storage_admin] = security_admin
+    built.state.files = files
     yield built
     await engine.dispose()
 
@@ -114,6 +115,21 @@ def seed_team(client: httpx.AsyncClient) -> SeedTeam:
             asked = await client.post(f"/v1/files/{first['file_id']}/read-requests", json=ask, headers=OPS)
             assert asked.status_code == 202, asked.text
             first["key"] = asked.json()["data"]["key"]
+            letter = {
+                "kind": "document",
+                "title": "Annual review letter",
+                "pieces": [{"kind": "text", "text": "Cash"}],
+                "turnId": "tu_seed",
+            }
+            made = await client.post("/v1/files/written", json=letter, headers=OPS)
+            assert made.status_code == 201, made.text
+            first["document_id"] = made.json()["data"]["id"]
+            first["turn_id"] = "tu_seed"
+            page = {"key": "a", "piece": {"kind": "text", "text": "Dear {client}"}}
+            template = {"kind": "document", "name": "Letter", "parts": [page]}
+            added = await client.post("/v1/files/written/templates", json=template, headers=OPS)
+            assert added.status_code == 201, added.text
+            first["template_id"] = added.json()["data"]["id"]
         return Seeded(headers=OPS, ids=dict(first))
 
     return seed

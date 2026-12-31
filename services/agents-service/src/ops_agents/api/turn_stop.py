@@ -2,8 +2,10 @@
 
 The request sets a flag on the thread (`graph_threads.meta.stopRun`, the run's id), so it reaches the run whichever
 process holds its lease. The kernel asks `ThreadStops` before each model call and each tool call of the run's agent
-turns (ops_agent_kernel KernelPorts.stop): once the flag names the run, the turn ends with stop reason `cancelled`
-and no further call starts. The flag names one run, so the thread's next run is not stopped by it.
+turns (ops_agent_kernel KernelPorts.stop): once the flag names the run, the turn ends with stop reason `cancelled`.
+A tool call asked about then does not run. A model call asked about then is still sent, and is cancelled as it
+answers: so a Stop that lands while a tool runs does not keep the next model call from starting. The flag names one
+run, so the thread's next run is not stopped by it.
 """
 
 from __future__ import annotations
@@ -28,13 +30,15 @@ def stop_of(meta: Json, run_id: str) -> Json | None:
 
 
 class ThreadStops:
-    """The kernel's stop port: whether a person stopped the run making this call (the run context names it)."""
+    """The kernel's stop port: whether a person stopped the run making this call, or one that started it (the run
+    context names them all)."""
 
     def __init__(self, store: GraphStore) -> None:
         self.store = store
 
     async def __call__(self) -> bool:
         ctx = current_run_context()
-        if not ctx.thread or not ctx.run_id:
-            return False
-        return stop_of(await self.store.meta(ctx.thread), ctx.run_id) is not None
+        for thread, run_id in ((ctx.thread, ctx.run_id), *ctx.starters):
+            if thread and run_id and stop_of(await self.store.meta(thread), run_id) is not None:
+                return True
+        return False

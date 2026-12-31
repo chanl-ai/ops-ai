@@ -33,6 +33,10 @@ from ops_service_kit.http import Json
 from ..store.tenancy import current_team, current_tenant
 from .catalog import Catalog
 
+# The Files app's document tools (tools-service seed.DOCUMENT_TOOLS): what they write opens beside the chat.
+DOCUMENT_TOOLS = ("create_document", "view_document", "edit_document")
+# How the id of every team's copy of the built-in Files app starts (tools-service built_in_module).
+FILES_APP = "mod_builtin_files_"
 # How long tools-service may take to answer about every tool one save or publish asks about, a second try included:
 # a person waits for it with the page open.
 LOADING_ANSWER_S = 5.0
@@ -78,6 +82,8 @@ class OperationRef:
             cast(Access, self.access),
             self.input_schema,
             self.requires_approval,
+            # By the app as well as the name: a team's own tool may be called the same.
+            opens_beside=self.name in DOCUMENT_TOOLS and (self.module_id or "").startswith(FILES_APP),
         )
 
 

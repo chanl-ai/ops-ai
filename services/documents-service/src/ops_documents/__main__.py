@@ -17,15 +17,16 @@ from fastapi import FastAPI
 from ops_documents.agents_client import type_uses
 from ops_documents.app import create_documents_app
 from ops_documents.document_types import default_document_types
+from ops_documents.exports import Exports
 from ops_documents.extraction import default_extractor
 from ops_documents.files import Files
 from ops_documents.picture_reading import picture_reading
 from ops_documents.readings import Readings
 from ops_documents.renditions import HttpConverter, Renditions
-from ops_documents.store import ReadingsStore, documents_relay, engine_for
+from ops_documents.store import ExportsStore, ReadingsStore, documents_relay, engine_for
 from ops_documents.tools_client import plugin_templates
 from ops_files_client import FilesClient
-from ops_identity import Auth, ServiceClient
+from ops_identity import ActingForTokens, Auth, ServiceClient, service_signer
 from ops_service_kit.serve import Listener, Parts, Service
 from ops_service_kit.serve import main as start
 from ops_service_kit.settings import Settings
@@ -35,6 +36,19 @@ from ops_store.schema_version import require_current_schema
 
 # This service's own migration chain: it starts only on a database that records the chain's head.
 MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
+
+
+def _acting_tokens(settings: Settings) -> Callable[[], ActingForTokens]:
+    """Tokens to read Files as the person who asked for a download, a new holder each time: platform-service signs
+    one once it has checked they are still in the team. In dev mode there is no platform-service to ask, and the token
+    carries no roles, so a download is refused there."""
+    if settings.auth_mode != "platform":
+        signer = service_signer(settings)
+        return lambda: ActingForTokens.for_dev(signer, service="documents", audience="files")
+    platform = ServiceClient.for_settings(
+        settings, service="documents", audience="platform", endpoint="platform_internal"
+    )
+    return lambda: ActingForTokens.from_platform(platform, audience="files")
 
 
 def build(settings: Settings, database: Database | None = None) -> FastAPI:
@@ -70,6 +84,16 @@ def build(settings: Settings, database: Database | None = None) -> FastAPI:
     if targets:
         outbox = documents_relay(engine, targets)
         background.append(lambda: run_relay(outbox, key="documents_relay", stop=asyncio.Event()))
+    exports = Exports(
+        ExportsStore(engine),
+        client,
+        tokens=_acting_tokens(settings),
+        jobs=lambda: readings.jobs,
+        converter=None if readings.renditions is None else readings.renditions.converter,
+        keep_days=settings.written_export_keep_days,
+        draw_seconds=settings.written_export_draw_seconds,
+        draw_memory=settings.written_export_draw_memory_mb * 1024 * 1024,
+    )
     return create_documents_app(
         engine=engine,
         extractor=extractor,
@@ -78,6 +102,7 @@ def build(settings: Settings, database: Database | None = None) -> FastAPI:
         plugin_templates=plugin_templates(settings),
         type_uses=type_uses(settings),
         background=background,
+        exports=exports,
     )
 
 

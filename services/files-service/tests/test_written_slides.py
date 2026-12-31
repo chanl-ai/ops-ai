@@ -1,0 +1,144 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 chanl-ai
+"""A deck's slides, through the routes. By failure mode: a part losing its place or a slide its notes on a save; a slide
+stored that its layout cannot draw; a change of layout dropping a part; a deck saved before parts had places refused or
+rewritten; a deck made from a proposal losing its facts, its look or its sensitivity, or showing somebody else's."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from tests import test_api
+from tests.test_api import OPS, SECURITY, Client, _data  # pyright: ignore[reportPrivateUsage]
+from tests.test_written import FEES, WRITTEN, create, edit, edited, filed, read, slide, text
+
+client = test_api.client
+
+
+def at(slot: str, part: dict[str, Any]) -> dict[str, Any]:
+    return {**part, "slot": slot}
+
+
+TITLE = at("title", {"kind": "heading", "level": 1, "text": "The offer"})
+FIGURES = {"kind": "figures", "items": [{"value": "$480,000", "label": "Loan"}, {"value": "7 years", "label": "Term"}]}
+FACTS = {"kind": "facts", "rows": [["Lender", "Harbor & Pine Bank"], ["First payment", "April 1, 2027"]]}
+POINTS = {"kind": "list", "ordered": False, "items": ["Sign", "Send"]}
+
+
+def placed(layout: str, *parts: dict[str, Any], **more: Any) -> dict[str, Any]:
+    return {"kind": "slide", "layout": layout, "elements": [TITLE, *parts], **more}
+
+
+async def test_a_parts_place_and_the_notes_stay_through_saves(client: Client) -> None:
+    async with client() as c:
+        figures = placed("bigFigures", at("figures", FIGURES), notes="Say the rate is fixed.")
+        made = await create(c, [figures, placed("twoColumns", at("left", FACTS))], kind="deck")
+        doc, (first, second) = made["id"], made["pieces"]
+        assert [e["slot"] for e in first["elements"]] == ["title", "figures"]
+        assert (first["notes"], "notes" in second) == ("Say the rate is fixed.", False)
+
+        # A part replaced with no place named stays where it stood; one added says its own.
+        left = second["elements"][1]["id"]
+        ops = [
+            {"op": "replace", "id": left, "piece": text("One bank, one payment.")},
+            {"op": "insert", "after": left, "piece": at("right", FEES)},
+            {"op": "set", "id": second["id"], "notes": "Ask for questions."},
+        ]
+        await edited(c, doc, ops, base=made["revision"])
+        now = (await read(c, doc))["pieces"]
+        assert now[0] == first
+        assert [(e["kind"], e["slot"]) for e in now[1]["elements"]] == [
+            ("heading", "title"),
+            ("text", "left"),
+            ("table", "right"),
+        ]
+        assert now[1]["notes"] == "Ask for questions."
+
+
+async def test_a_slide_its_layout_cannot_draw_is_refused_and_nothing_is_saved(client: Client) -> None:
+    bad = {
+        "no such layout": placed("poster"),
+        "no such place": placed("message", at("chart", POINTS)),
+        "a kind the place does not take": placed("bigFigures", at("figures", FEES)),
+        "two parts in one place": placed("twoColumns", at("left", FEES), at("left", POINTS)),
+        "a part with no place": placed("twoColumns", POINTS),
+        "more than the place holds": placed("message", at("points", {**POINTS, "items": ["One"] * 7})),
+    }
+    async with client() as c:
+        made = await create(c, [placed("message", at("points", POINTS))], kind="deck")
+        doc, base, held = made["id"], made["revision"], made["pieces"][0]
+        for why, piece in bad.items():
+            refused = await edit(c, doc, [{"op": "insert", "after": held["id"], "piece": piece}], base=base)
+            assert (refused.status_code, refused.json()["error"]["code"]) == (422, "invalid_piece"), why
+            assert refused.json()["error"]["details"]["reason"], why
+        assert (await read(c, doc))["revision"] == base
+
+        # The check is on the slide as the whole call leaves it: its parts may move while the layout changes.
+        to_columns = {"op": "set", "id": held["id"], "layout": "twoColumns"}
+        points = held["elements"][1]["id"]
+        dropped = await edit(c, doc, [to_columns], base=base)
+        assert dropped.status_code == 422 and "points" in dropped.json()["error"]["message"], dropped.text[:300]
+        await edited(c, doc, [to_columns, {"op": "replace", "id": points, "piece": at("left", POINTS)}], base=base)
+        now = (await read(c, doc))["pieces"][0]
+        assert (now["layout"], [e["slot"] for e in now["elements"]]) == ("twoColumns", ["title", "left"])
+
+
+async def test_a_deck_whose_parts_have_no_places_opens_and_saves_as_it_was(client: Client) -> None:
+    async with client() as c:
+        made = await create(c, [slide("Fees", text("Low."), FEES), slide("Terms")], kind="deck")
+        fees, terms = made["pieces"]
+        assert not any("slot" in part or "notes" in part for part in (fees, terms, *fees["elements"]))
+        swap = {"op": "replaceText", "id": fees["elements"][1]["id"], "find": "Low", "with": "Lower"}
+        await edited(c, made["id"], [swap], base=made["revision"])
+        now = (await read(c, made["id"]))["pieces"]
+        assert now[1] == terms
+        assert now[0] == {**fees, "elements": [fees["elements"][0], now[0]["elements"][1], fees["elements"][2]]}
+        assert now[0]["elements"][1] == {**fees["elements"][1], "text": "Lower."}
+        # A part of a document stands in its text, so a place sent with one is not kept.
+        letter = await create(c, [at("title", text("Dear Marisol"))])
+        assert "slot" not in letter["pieces"][0]
+
+
+async def test_a_deck_made_from_a_proposal_has_its_facts_and_look_and_is_a_copy(client: Client, tenant: str) -> None:
+    async with client() as c:
+        body: dict[str, Any] = {
+            "kind": "document",
+            "title": "Alder Street proposal",
+            "pieces": [
+                {"kind": "heading", "level": 1, "text": "The loan"},
+                text("We lend you {amount} for seven years."),
+                FEES,
+                {"kind": "heading", "level": 1, "text": "Terms"},
+                text("Secured by [what secures it]."),
+            ],
+            "ops": [
+                {"op": "setField", "name": "amount", "value": "$480,000", "label": "Loan"},
+                {"op": "setField", "name": "officer", "value": "", "label": "Loan officer", "required": True},
+                {"op": "setTheme", "theme": {"colors": {"brand": "143F33"}}},
+            ],
+            "sources": [{"id": "s1", "kind": "knowledge", "label": "Lending policy"}],
+        }
+        made = _data(await c.post(WRITTEN, json=body, headers=OPS))
+        ask = {"kind": "deck", "title": "Alder Street slides", "fieldsFrom": made["id"]}
+        sent = await c.post(WRITTEN, json=ask, headers=OPS)
+        assert sent.status_code == 201, sent.text[:300]
+        deck = await read(c, _data(sent)["id"])
+
+        slides = deck["pieces"]
+        titles = [next(e["text"] for e in x["elements"] if e["slot"] == "title") for x in slides]
+        assert titles == ["Alder Street proposal", "The loan", "Terms"]
+        assert [e["kind"] for e in slides[1]["elements"]] == ["heading", "table"]
+        assert slides[1]["notes"] == "We lend you {amount} for seven years."
+        # A fact with a value comes along; one that is empty and that no slide names is not asked for again.
+        assert deck["fields"] == {"amount": "$480,000"}
+        assert (deck["theme"], deck["can"]["download"]["ok"]) == (made["theme"], True)
+        assert (await filed(c, tenant, deck["id"]))["sensitivity"] == "restricted"
+
+        change = [{"op": "setField", "name": "amount", "value": "$500,000"}]
+        await edited(c, deck["id"], change, base=deck["revision"])
+        assert (await read(c, made["id"]))["fields"]["amount"] == "$480,000"
+
+        # Only a deck is made from a document, and only from one the caller may open.
+        letter = await c.post(WRITTEN, json={**ask, "kind": "document"}, headers=OPS)
+        assert (letter.status_code, letter.json()["error"]["details"]["field"]) == (422, "fieldsFrom")
+        assert (await c.post(WRITTEN, json=ask, headers=SECURITY)).status_code == 404

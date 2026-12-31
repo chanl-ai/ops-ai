@@ -243,7 +243,7 @@ export function AgentInstructionsEditor() {
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Put the default list back?</AlertDialogTitle>
+            <AlertDialogTitle className="text-base">Put the default list back?</AlertDialogTitle>
             <AlertDialogDescription>Your labels, order, example lines, presets and added sections are replaced by the default list. Agents already saved keep the prompt they have.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

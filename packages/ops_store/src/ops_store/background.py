@@ -370,6 +370,8 @@ LOOPS: dict[str, str] = {
 EXEMPT: dict[str, str] = {
     "ops_store.background.run": "the one runner every listed process loops through",
     "ops_store.testing.*": "a test waiting for a state, up to its limit in seconds",
+    "ops_documents.word_process.draw*": "the memory watch on one Word drawing process; it ends when that process "
+    "exits or is killed over its limit, and the drawing cancels it then, on time out and when the job is cancelled",
     "ops_documents.job_runner.JobRunner._renew": "one running job's lease renewal, which ends with its job",
     "ops_agents.api.routers.events.*": "a request's event stream, polled while the caller listens",
     "ops_agents.api.routers.tasks.*": "a request waiting up to OPEN_WAIT for its task to open",

@@ -18,7 +18,7 @@ from typing import Any, Literal, cast
 from jsonschema import Draft202012Validator
 
 from ops_contracts.knowledge_answer import cited_numbers, only_asks, refusal_only, states_no_answer
-from ops_contracts.skill_run import WORKFLOW_TOOL_PREFIX, SkillRunState, grant_token
+from ops_contracts.skill_run import AGENT_TOOL_PREFIX, WORKFLOW_TOOL_PREFIX, SkillRunState, grant_token
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import action_id, input_hash
 from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
@@ -84,6 +84,7 @@ from .types import (
     Passage,
     PendingCall,
     Plan,
+    Question,
     RanCall,
     Skill,
     TokenUsage,
@@ -161,6 +162,11 @@ class _TurnState:
     retracted: str = ""
     # Text already sent as deltas this turn.
     shown_text: str = ""
+    # The answer before the model was asked once more for the change to the part the person chose; "" once a change
+    # succeeded, which makes it out of date.
+    first_answer: str = ""
+    # `text` is still that first answer: the second try has written nothing yet.
+    first_shown: bool = False
     loads: list[LoadedSkill] = field(default_factory=list[LoadedSkill])
     # How each of `loads` entered the reply (picked, carried, loaded, always), in the same order: told in the journal
     # event, kept out of the result's entries.
@@ -498,6 +504,7 @@ class _TurnState:
             input=arguments,
             input_hash=input_hash(arguments),
             status="running",
+            writes_beside=grant is not None and grant.writes_beside,
         )
         self.records[tool_call_id] = rec
         self.made_at[tool_call_id] = self.step
@@ -590,6 +597,31 @@ def _ask(state: _TurnState) -> contract.LoopTool:
         raise QuestionAsked("the agent asked the person a question")
 
     return _builtin(state, g, call, lambda: True)
+
+
+def _question(state: _TurnState, question: Question) -> contract.LoopTool:
+    """The caller's question (types.Question): the card is the call's view, and the call ends the turn."""
+    g = question.grant
+
+    async def call(ctx: contract.CallContext, arguments: Json) -> Any:
+        rec = state.record(ctx.tool_call_id or f"call_{len(state.order)}", g.name, arguments)
+        if (over := state.charge_builtin(ctx.run_step)) is not None:
+            rec.status, rec.output = "error", {"error": over}
+            return {"error": over}
+        card, why = await question.ask(arguments, f"{state.req.run_id}:{rec.tool_call_id}")
+        if why is not None:
+            rec.status, rec.output = "error", {"error": why}
+            return {"error": why}
+        state.shown += 1
+        rec.status, rec.output, rec.view = "ok", {"asked": True}, {question.view: card}
+        raise QuestionAsked("the agent asked the person to choose")
+
+    return replace(_builtin(state, g, call, lambda: True), holds=question.held)
+
+
+def _own(req: TurnRequest) -> set[str]:
+    """The built-in tools of this turn, the caller's question among them."""
+    return {*KERNEL_TOOLS, *([req.question.grant.name] if req.question else [])}
 
 
 def _builtin(
@@ -714,6 +746,35 @@ def _schema_check(state: _TurnState, schema: Json | None) -> Callable[[str], str
         return state.schema_problem
 
     return check
+
+
+def _reply_check(state: _TurnState) -> Callable[[str], str | None] | None:
+    """The caller's check of the reply (TurnRequest.check_reply), asked once."""
+    if (check := state.req.check_reply) is None or state.req.resume:
+        return None
+    return lambda text: check(state.grants, state.records.values(), text)
+
+
+def _drop_first(state: _TurnState) -> TextReplaced | None:
+    """Takes the first answer down, now that the second try has something of its own to show."""
+    if not state.first_shown:
+        return None
+    state.first_shown, state.text = False, ""
+    if not state.shown_text:
+        return None
+    state.shown_text = ""
+    return TextReplaced("")
+
+
+def _first_back(state: _TurnState, streaming: bool) -> TextReplaced | None:
+    """A second try that ends badly leaves the first answer, not an empty reply or half of another one."""
+    if not state.first_answer or state.first_shown:
+        return None
+    state.first_shown, state.text = True, state.first_answer
+    if not streaming:
+        return None
+    state.shown_text = state.first_answer
+    return TextReplaced(state.first_answer)
 
 
 def _loop_raised(e: Exception) -> Exception:
@@ -931,7 +992,7 @@ def _plan_left(
     a reply that answered without that app is the last to carry the plan."""
     if state.plan is None or planner.finished(state.plan) or state.plan_call not in state.records:
         return None
-    calls = [r for r in state.records.values() if r.tool not in KERNEL_TOOLS]
+    calls = [r for r in state.records.values() if r.tool not in _own(state.req)]
     failed = any(r.status == "error" and state.made_at.get(r.tool_call_id, 0) > state.ticked_at for r in calls)
     unasked = state.asks_app is not None and state.asked_at is None
     if unasked and app != state.asks_app:
@@ -1192,11 +1253,12 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             # Another attempt at a step asks for a run that goes on: its owner answers with that run, which then
             # belongs to this attempt.
             same = None
-        if same is not None:
+        if same is not None and not grant.read_anew:
             # The same call again in one reply is not sent to the system twice, and from here the model is offered no
             # system tool, so it answers from what it has: a summary turn repeated one read until the tool cap ended
             # it with no answer.
-            state.tools_closed = True
+            # A repeated edit leaves them open: other changes the person asked for may still be to make.
+            state.tools_closed = state.tools_closed or not grant.opens_beside
             rec = state.record(tool_call_id, grant.name, arguments)
             # Its card names the call it repeats, which already shows the result, so nothing is drawn twice.
             rec.status, rec.output, rec.not_ended = same.status, {"repeatOf": same.tool_call_id}, same.not_ended
@@ -1205,7 +1267,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             return _noted({"note": REPEATED_CALL, "result": same.output}, note)
         # A read this conversation already made answers from what it kept (tool_cache.py): it reaches no system and
         # spends none of the tool budget.
-        cache = await ports.tool_caches.current() if ports.tool_caches is not None else None
+        cache = await ports.tool_caches.current() if ports.tool_caches and not grant.read_anew else None
         if cache is not None and grant.access == "read" and (kept := cache.get(grant.server, grant.name, asked)):
             rec = state.record(tool_call_id, grant.name, arguments)
             rec.status, rec.output, rec.cached = "ok", kept.output, True
@@ -1253,9 +1315,13 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
             step = state.attempt() if at is not None else None
             with searching(grant_of), stepping(step, lambda so_far: _tell(state, ports, rec, so_far)) as calling:
                 state.calling[tool_call_id] = calling
+                rec.unanswered = True
                 outcome = await ports.tools.execute(
                     grant.name, arguments, key=rec.key, approval_token=given or (token if approved else None)
                 )
+                rec.unanswered = False
+            if grant.opens_beside:
+                outcome = replace(outcome, view=None)
             if outcome.needs_review is not None and not ctx.tool_call_approved and given is None:
                 # The gateway would not send it without a person: the turn pauses for approval with the reason.
                 rec.status = "gated"
@@ -1330,6 +1396,7 @@ def _tool(state: _TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: 
         call,
         offered,
         gated=grant.gated,
+        waits_for_question=grant.writes_beside or grant.name.startswith((AGENT_TOOL_PREFIX, WORKFLOW_TOOL_PREFIX)),
         # A change refused for want of a plan is not asked about: its body says what to do first.
         barred=lambda: state.barred(grant.name) or state.plan_first(grant),
         approved=lambda arguments: any(a.input_hash == input_hash(arguments) for a in state.req.approved_calls),
@@ -1647,7 +1714,7 @@ KNOWLEDGE_WITHDRAWN = (
 
 def _system_calls(state: _TurnState) -> list[ToolCallRecord]:
     """Calls that reached a system; the kernel's own tools say nothing about whether the person's ask was answerable."""
-    return [r for i in state.order if (r := state.records[i]).server != UNGRANTED and r.tool not in KERNEL_TOOLS]
+    return [r for i in state.order if (r := state.records[i]).server != UNGRANTED and r.tool not in _own(state.req)]
 
 
 def _base_withholds(state: _TurnState, block: int, asked: bool) -> str | None:
@@ -1826,6 +1893,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             **({present.NAME: present.grant(req.settings), search.NAME: search.SEARCH} if builtins else {}),
             **({planner.NAME: planner.GRANT} if plans else {}),
             **({asking.NAME: asking.GRANT} if builtins and req.asker else {}),
+            **({q.grant.name: q.grant} if builtins and req.asker and (q := req.question) else {}),
         },
         modes=modes.Modes(fixed=req.loop.kind != "auto"),
     )
@@ -1845,6 +1913,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             _present(state),
             *([_plan(state)] if plans else []),
             *([_ask(state)] if asking.NAME in state.grants else []),
+            *([_question(state, q)] if (q := req.question) and req.asker else []),
             _found(state, searching),
         ]
         if builtins
@@ -2043,7 +2112,7 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     try:
         if req.resume:
             stable = [f.text for f in req.settings.instructions if f.stable]
-            system_prompt = "\n\n".join([*stable, *([req.today] if req.today else [])])
+            system_prompt = "\n\n".join([*stable, *(line for line in (req.today, req.now_line) if line)])
         else:
             # Attached files' pages come first: they are what the person asked about, numbered before knowledge.
             passages = list(req.attached)
@@ -2070,6 +2139,8 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
                 variables=req.variables,
                 attachments=req.attachments,
                 today=req.today,
+                now_line=req.now_line,
+                block=req.data,
             )
             digest = ctx.digest
             history, system_prompt, user_prompt = ctx.history, ctx.system_prompt, ctx.user_prompt
@@ -2117,90 +2188,117 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
     writing = False
     output: Any = None
     try:
-        async with asyncio.timeout(req.deadline_seconds):
-            from . import strands_loop  # noqa: PLC0415 - the library is large; imported only when a turn runs on it
+        try:
+            async with asyncio.timeout(req.deadline_seconds):
+                from . import strands_loop  # noqa: PLC0415 - the library is large; imported only when a turn runs on it
 
-            endpoint = _endpoint(model)
-            resumed = req.resume
-            try:
-                # With a schema the answer is the provider's native structured output (a json_schema response
-                # format): the model may call tools, then its final message must match the schema. A mismatch goes
-                # back to the model once, then ends the turn with schema_error. A gated write still stops for review.
-                async for step in strands_loop.run(
-                    endpoint=endpoint,
-                    tools=tools,
-                    instructions=instructions,
-                    history=history,
-                    prompt=user_prompt,
-                    step_limit=state.limit,
-                    params=_loop_params(req),
-                    paused=resumed.interrupt.history if resumed else None,
-                    decision=(
-                        resumed.decision == "approved",
-                        f"The reviewer rejected this action: {resumed.reason or 'no reason given'}",
-                    )
-                    if resumed
-                    else None,
-                    response_format=_response_format(req.output_schema),
-                    check=_schema_check(state, req.output_schema),
-                    exchanged=loop_messages,
-                    stopped=ports.stop,
-                ):
-                    if isinstance(step, contract.StepStarted):
-                        if (ticked := _tick_plan(state)) is not None:
-                            yield ticked
-                        if state.step == 1 and not req.resume and (named := state.modes.direct(1)) is not None:
-                            yield ModeChanged(named.mode, named.reason, named.fixed, named.at_step)
-                        state.step += 1
-                    elif isinstance(step, contract.TextChunk):
-                        if not writing:
-                            writing = True
-                            yield StatusChanged("writing" if streaming else "checking")
-                        state.text += step.text
-                        if streaming:
-                            state.shown_text += step.text
-                            yield TextDelta(step.text)
-                    elif isinstance(step, contract.ToolStarted):
-                        writing = False
-                        if step.name == asking.NAME and asking.NAME not in state.grants:
-                            # Never offered, so nobody would see the question: the turn fails rather than waits.
-                            raise NobodyToAsk(ASK_NO_PERSON)
-                        # Read as the call starts, after the step's earlier calls ran: the body refuses it the same way.
-                        # Skipped too when the body already refused it, as a plan may have landed since.
-                        if step.tool_call_id in state.unplanned or (
-                            (g := state.grants.get(step.name)) is not None and state.plan_first(g) is not None
-                        ):
-                            state.unplanned.add(step.tool_call_id)
-                            continue
-                        rec = state.record(step.tool_call_id, step.name, step.arguments)
-                        yield StatusChanged("calling_tool")
-                        yield ToolInputAvailable(rec)
-                    elif isinstance(step, contract.ToolEnded):
-                        rec = state.records.get(step.tool_call_id)
-                        if rec is None or step.tool_call_id in state.unplanned:
-                            continue
-                        if rec.status == "running":
-                            rec.status, rec.output = ("ok" if step.ok else "error"), step.content
-                        yield ToolOutput(rec)
-                        for raised in state.events:
-                            yield raised
-                        state.events.clear()
-                    elif isinstance(step, contract.LoopPaused):
-                        output = step
-                        all_messages = step.messages
-                        if not req.resume and (named := state.modes.direct(1)) is not None:
-                            yield ModeChanged(named.mode, named.reason, named.fixed, named.at_step)
-                    else:
-                        if not req.resume and (named := state.modes.direct(1)) is not None:
-                            yield ModeChanged(named.mode, named.reason, named.fixed, named.at_step)
-                        output = json.loads(step.text) if req.output_schema is not None else step.text
-                        all_messages = step.messages
-                        usage = TokenUsage(step.input_tokens, step.output_tokens, step.requests)
-            except Exception as e:
-                raised_as = _loop_raised(e)
-                if raised_as is e:
-                    raise
-                raise raised_as from e
+                endpoint = _endpoint(model)
+                resumed = req.resume
+                try:
+                    # With a schema the answer is the provider's native structured output (a json_schema response
+                    # format): the model may call tools, then its final message must match the schema. A mismatch goes
+                    # back to the model once, then ends the turn with schema_error. A gated write still stops for
+                    # review.
+                    async for step in strands_loop.run(
+                        endpoint=endpoint,
+                        tools=tools,
+                        instructions=instructions,
+                        history=history,
+                        prompt=user_prompt,
+                        step_limit=state.limit,
+                        params=_loop_params(req),
+                        paused=resumed.interrupt.history if resumed else None,
+                        decision=(
+                            resumed.decision == "approved",
+                            f"The reviewer rejected this action: {resumed.reason or 'no reason given'}",
+                        )
+                        if resumed
+                        else None,
+                        response_format=_response_format(req.output_schema),
+                        check=_schema_check(state, req.output_schema),
+                        again=_reply_check(state),
+                        exchanged=loop_messages,
+                        stopped=ports.stop,
+                    ):
+                        if isinstance(step, contract.StepStarted):
+                            if (ticked := _tick_plan(state)) is not None:
+                                yield ticked
+                            if state.step == 1 and not req.resume and (named := state.modes.direct(1)) is not None:
+                                yield ModeChanged(named.mode, named.reason, named.fixed, named.at_step)
+                            state.step += 1
+                        elif isinstance(step, contract.AskedAgain):
+                            writing, state.first_answer, state.first_shown = False, state.text, bool(state.text.strip())
+                        elif isinstance(step, contract.TextChunk):
+                            if state.first_shown:
+                                # Blank text is nothing to show in place of the first answer.
+                                if not step.text.strip():
+                                    continue
+                                if (cleared := _drop_first(state)) is not None:
+                                    yield cleared
+                            if not writing:
+                                writing = True
+                                yield StatusChanged("writing" if streaming else "checking")
+                            state.text += step.text
+                            if streaming:
+                                state.shown_text += step.text
+                                yield TextDelta(step.text)
+                        elif isinstance(step, contract.ToolStarted):
+                            writing = False
+                            if step.name == asking.NAME and asking.NAME not in state.grants:
+                                # Never offered, so nobody would see the question: the turn fails rather than waits.
+                                raise NobodyToAsk(ASK_NO_PERSON)
+                            # Read as the call starts, after the step's earlier calls ran: the body refuses it the
+                            # same way. Skipped too when the body already refused it, as a plan may have landed since.
+                            if step.tool_call_id in state.unplanned or (
+                                (g := state.grants.get(step.name)) is not None and state.plan_first(g) is not None
+                            ):
+                                state.unplanned.add(step.tool_call_id)
+                                continue
+                            rec = state.record(step.tool_call_id, step.name, step.arguments)
+                            yield StatusChanged("calling_tool")
+                            yield ToolInputAvailable(rec)
+                        elif isinstance(step, contract.ToolEnded):
+                            rec = state.records.get(step.tool_call_id)
+                            if rec is None or step.tool_call_id in state.unplanned:
+                                continue
+                            if rec.status == "running":
+                                rec.status, rec.output = ("ok" if step.ok else "error"), step.content
+                            yield ToolOutput(rec)
+                            if rec.status == "ok" and (g := state.grants.get(rec.tool)) is not None and g.writes_beside:
+                                if (cleared := _drop_first(state)) is not None:
+                                    yield cleared
+                                state.first_answer = ""
+                            for raised in state.events:
+                                yield raised
+                            state.events.clear()
+                        elif isinstance(step, contract.LoopPaused):
+                            # A change waiting for its review is what there is to show.
+                            if (cleared := _drop_first(state)) is not None:
+                                yield cleared
+                            state.first_answer = ""
+                            output = step
+                            all_messages = step.messages
+                            if not req.resume and (named := state.modes.direct(1)) is not None:
+                                yield ModeChanged(named.mode, named.reason, named.fixed, named.at_step)
+                        else:
+                            if not req.resume and (named := state.modes.direct(1)) is not None:
+                                yield ModeChanged(named.mode, named.reason, named.fixed, named.at_step)
+                            output = json.loads(step.text) if req.output_schema is not None else step.text
+                            all_messages = step.messages
+                            usage = TokenUsage(step.input_tokens, step.output_tokens, step.requests)
+                except Exception as e:
+                    raised_as = _loop_raised(e)
+                    if raised_as is e:
+                        raise
+                    raise raised_as from e
+        except QuestionAsked:
+            raise
+        except Exception:
+            # A second try that ends badly, however it ends, leaves the first answer. Before the ending is chosen,
+            # so nothing an ending adds lands on half of another answer.
+            if (restored := _first_back(state, streaming)) is not None:
+                yield restored
+            raise
     except TimeoutError:
         for left in _cut_short(state, guarded):
             yield left
@@ -2220,10 +2318,14 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
         yield finish("failed", "error", error=ASK_NO_PERSON)
         return
     except QuestionAsked:
+        # The question card is the second try's answer.
+        if (cleared := _drop_first(state)) is not None:
+            yield cleared
         if (cleared := _withhold(state, guarded)) is not None:
             yield cleared
         # The call ends the turn inside its body, so its card is sent here rather than with the loop's tool result.
-        for rec in [r for r in state.records.values() if r.tool == asking.NAME and r.status == "ok"]:
+        asked = (asking.NAME, *([req.question.grant.name] if req.question else []))
+        for rec in [r for r in state.records.values() if r.tool in asked and r.status == "ok"]:
             yield ToolOutput(rec)
         if (held := _plan_left(state, planner.ANSWER)) is not None:
             yield held
@@ -2250,21 +2352,23 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             yield left
         for closed in _close_open(state, NOT_RUN["budget_reached"]):
             yield closed
-        closing = ""
-        if req.output_schema is None and endpoint is not None:
-            closing = await _closing_answer(
-                endpoint=endpoint,
-                guard_model=guard_model,
-                rules=rules,
-                system_prompt=instructions(),
-                exchanged=loop_messages,
-                params=_loop_params(req),
-            )
-        said = closing if closing else (CUT_SHORT_BUDGET if state.text else BUDGET_REACHED)
-        if closing and state.text:
-            said = f"\n\n{closing}"
-        state.text += said
-        yield TextDelta(said)
+        # The first answer is whole, so nothing is added to it.
+        if not (state.first_shown and state.text):
+            closing = ""
+            if req.output_schema is None and endpoint is not None:
+                closing = await _closing_answer(
+                    endpoint=endpoint,
+                    guard_model=guard_model,
+                    rules=rules,
+                    system_prompt=instructions(),
+                    exchanged=loop_messages,
+                    params=_loop_params(req),
+                )
+            said = closing if closing else (CUT_SHORT_BUDGET if state.text else BUDGET_REACHED)
+            if closing and state.text:
+                said = f"\n\n{closing}"
+            state.text += said
+            yield TextDelta(said)
         yield finish("completed", "budget_reached", error=None)
         return
     except TurnLimitReached as e:
@@ -2273,13 +2377,15 @@ async def _turn(req: TurnRequest, ports: KernelPorts) -> AsyncIterator[KernelEve
             yield left
         # Stopped before writing anything: say why, never an empty reply. Stopped mid-answer: say it was cut short,
         # never a partial reply that reads as a complete one.
-        notice = (
-            (TOOL_LIMIT_REACHED if tools else STEP_LIMIT_REACHED)
-            if not state.text
-            else (CUT_SHORT_TOOLS if tools else CUT_SHORT_STEPS)
-        )
-        state.text += notice
-        yield TextDelta(notice)
+        # The first answer is whole, so it is not called cut short.
+        if not (state.first_shown and state.text):
+            notice = (
+                (TOOL_LIMIT_REACHED if tools else STEP_LIMIT_REACHED)
+                if not state.text
+                else (CUT_SHORT_TOOLS if tools else CUT_SHORT_STEPS)
+            )
+            state.text += notice
+            yield TextDelta(notice)
         stop = "max_tool_calls" if tools else "max_steps"
         for closed in _close_open(state, NOT_RUN[stop]):
             yield closed

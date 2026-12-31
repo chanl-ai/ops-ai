@@ -2413,6 +2413,28 @@
             },
             "title": "Input",
             "type": "object"
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
           }
         },
         "required": [
@@ -3365,6 +3387,66 @@
           "by"
         ],
         "title": "CheckedCredential",
+        "type": "object"
+      },
+      "ChosenPart": {
+        "additionalProperties": false,
+        "description": "The part of a document a chat message is about: its parts, or the part new ones go after.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "documentId": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Documentid",
+            "type": "string"
+          },
+          "notDocuments": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notdocuments"
+          },
+          "pieces": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 5000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pieces"
+          }
+        },
+        "required": [
+          "documentId"
+        ],
+        "title": "ChosenPart",
         "type": "object"
       },
       "CodeCallIn": {
@@ -6008,6 +6090,25 @@
           "data"
         ],
         "title": "Envelope[WaitOut]",
+        "type": "object"
+      },
+      "Envelope_WrittenTurnIds_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/WrittenTurnIds"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[WrittenTurnIds]",
         "type": "object"
       },
       "Envelope_list_AccountChoice__": {
@@ -11286,6 +11387,52 @@
             ],
             "title": "Environment"
           },
+          "message": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "nth": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nth"
+          },
+          "only": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChosenPart"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run"
+          },
           "step": {
             "anyOf": [
               {
@@ -11307,6 +11454,17 @@
               }
             ],
             "title": "Thread"
+          },
+          "turn": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Turn"
           }
         },
         "title": "RunContext",
@@ -15598,6 +15756,24 @@
           "changed"
         ],
         "title": "WaitOut",
+        "type": "object"
+      },
+      "WrittenTurnIds": {
+        "additionalProperties": false,
+        "description": "The replies, of those asked about, that saved a document of the person asked for.",
+        "properties": {
+          "turnIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Turnids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "turnIds"
+        ],
+        "title": "WrittenTurnIds",
         "type": "object"
       },
       "ops_tools__app__SignedIn": {
@@ -38884,6 +39060,164 @@
           }
         },
         "summary": "Tool Access",
+        "tags": [
+          "gateway"
+        ],
+        "x-ops-public": "internal"
+      }
+    },
+    "/v1/written-turns": {
+      "get": {
+        "description": "Internal (service token, `tools:view`): which of the replies `ids`, a comma-separated list, saved a\ndocument of the person the call acts for. agents-service asks before it replaces a reply, so an edit is not\napplied twice. Not a tool: no model calls it.",
+        "operationId": "gateway_written_turns",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "maxLength": 20000,
+              "minLength": 1,
+              "title": "Ids",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-acting-for",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Acting-For"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_WrittenTurnIds_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Service unavailable"
+          }
+        },
+        "summary": "Written Turns",
         "tags": [
           "gateway"
         ],

@@ -11,6 +11,8 @@ root_packages =
     ops_checkpointer
     ops_contracts
     ops_documents
+    ops_document_model
+    ops_office
     ops_documents_client
     ops_email
     ops_engine
@@ -42,6 +44,8 @@ source_modules =
     ops_checkpointer
     ops_contracts
     ops_documents
+    ops_document_model
+    ops_office
     ops_documents_client
     ops_email
     ops_engine
@@ -172,6 +176,8 @@ source_modules =
     ops_agent_kernel
     ops_checkpointer
     ops_contracts
+    ops_document_model
+    ops_office
     ops_documents_client
     ops_email
     ops_engine
@@ -215,6 +221,8 @@ source_modules =
     ops_agents
     ops_checkpointer
     ops_contracts
+    ops_document_model
+    ops_office
     ops_documents
     ops_email
     ops_engine
@@ -287,6 +295,8 @@ source_modules =
     ops_checkpointer
     ops_contracts
     ops_documents
+    ops_document_model
+    ops_office
     ops_documents_client
     ops_email
     ops_engine

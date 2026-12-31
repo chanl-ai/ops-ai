@@ -1,0 +1,157 @@
+{
+  "about": "Which entries of a part's toConfirm still stand, and which parts are the note of a document made from a template. The package's rule (places.standing, places.is_note) and the page's rule (apps/console/src/lib/written/places.ts) both run these cases. An entry stands while the words a reader sees in one string of the part contain the words a reader sees in the entry.",
+  "cases": [
+    {
+      "name": "a place as a template stores it",
+      "piece": {"kind": "text", "text": "Purpose. [Say in two sentences what the loan pays for.]", "toConfirm": ["[Say in two sentences what the loan pays for.]"]},
+      "stands": ["[Say in two sentences what the loan pays for.]"]
+    },
+    {
+      "name": "brackets escaped by a save after 2*3*4 was typed beside the place",
+      "piece": {"kind": "text", "text": "2\\*3\\*4 \\[Say why.\\]", "toConfirm": ["[Say why.]"]},
+      "stands": ["[Say why.]"]
+    },
+    {
+      "name": "bold around the place",
+      "piece": {"kind": "text", "text": "**[Say why.]**", "toConfirm": ["[Say why.]"]},
+      "stands": ["[Say why.]"]
+    },
+    {
+      "name": "one word of the place in bold",
+      "piece": {"kind": "text", "text": "[Say **why**.]", "toConfirm": ["[Say why.]"]},
+      "stands": ["[Say why.]"]
+    },
+    {
+      "name": "an escaped ( straight after the place, so it is no link",
+      "piece": {"kind": "text", "text": "[Say why.]\\(in one line)", "toConfirm": ["[Say why.]"]},
+      "stands": ["[Say why.]"]
+    },
+    {
+      "name": "the passage became a link",
+      "piece": {"kind": "text", "text": "[Say why.](https://example.test/why)", "toConfirm": ["[Say why.]"]},
+      "stands": []
+    },
+    {
+      "name": "the entry was typed over",
+      "piece": {"kind": "text", "text": "The loan pays for two ovens.", "toConfirm": ["[Say why.]"]},
+      "stands": []
+    },
+    {
+      "name": "part of the place was deleted",
+      "piece": {"kind": "text", "text": "[Say .]", "toConfirm": ["[Say why.]"]},
+      "stands": []
+    },
+    {
+      "name": "a person's own brackets with no entry",
+      "piece": {"kind": "text", "text": "More in [see annex 2]."},
+      "stands": []
+    },
+    {
+      "name": "a person's own brackets beside a place",
+      "piece": {"kind": "text", "text": "[Say why.] More in [see annex 2].", "toConfirm": ["[Say why.]"]},
+      "stands": ["[Say why.]"]
+    },
+    {
+      "name": "a place in a list item",
+      "piece": {"kind": "list", "ordered": false, "items": ["Our credit checks are complete", "[Name the insurance.]"], "toConfirm": ["[Name the insurance.]"]},
+      "stands": ["[Name the insurance.]"]
+    },
+    {
+      "name": "the words stand only across two strings",
+      "piece": {"kind": "list", "ordered": false, "items": ["[Say", "why.]"], "toConfirm": ["[Say why.]"]},
+      "stands": []
+    },
+    {
+      "name": "one entry for every cell that holds the same words",
+      "piece": {"kind": "table", "columns": ["Item", "Cost"], "rows": [["Ovens", "[amount]"], ["Fit-out", "[amount]"]], "toConfirm": ["[amount]"]},
+      "stands": ["[amount]"]
+    },
+    {
+      "name": "every cell was filled",
+      "piece": {"kind": "table", "columns": ["Item", "Cost"], "rows": [["Ovens", "$310,000"], ["Fit-out", "$170,000"]], "toConfirm": ["[amount]"]},
+      "stands": []
+    },
+    {
+      "name": "a place in a table's title",
+      "piece": {"kind": "table", "columns": ["Item"], "rows": [["Ovens"]], "title": "[Name the table.]", "toConfirm": ["[Name the table.]"]},
+      "stands": ["[Name the table.]"]
+    },
+    {
+      "name": "a place under the bold first line of a shaded box",
+      "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "**What we need from you**\n[Say what you need.]", "toConfirm": ["[Say what you need.]"]},
+      "stands": ["[Say what you need.]"]
+    },
+    {
+      "name": "a place in a heading",
+      "piece": {"kind": "heading", "level": 2, "text": "[Name this page.]", "toConfirm": ["[Name this page.]"]},
+      "stands": ["[Name this page.]"]
+    },
+    {
+      "name": "a place in a tile",
+      "piece": {"kind": "figures", "items": [{"value": "[amount]", "label": "Loan"}, {"value": "7%", "label": "Rate"}], "toConfirm": ["[amount]"]},
+      "stands": ["[amount]"]
+    },
+    {
+      "name": "a place in a signature",
+      "piece": {"kind": "signature", "parties": [{"for": "Client", "name": "[Name who signs.]", "role": ""}], "toConfirm": ["[Name who signs.]"]},
+      "stands": ["[Name who signs.]"]
+    },
+    {
+      "name": "a chart's figures are not words",
+      "piece": {"kind": "chart", "type": "bar", "title": "Sales by year", "categories": ["[year]"], "series": [{"name": "Sales", "values": [1]}], "toConfirm": ["[year]"]},
+      "stands": []
+    },
+    {
+      "name": "a word the chat was unsure of stands while it is written",
+      "piece": {"kind": "text", "text": "The rate is 7.5% fixed.", "toConfirm": ["7.5%"]},
+      "stands": ["7.5%"]
+    },
+    {
+      "name": "two places, the first written over",
+      "piece": {"kind": "text", "text": "We hold a charge. [Say when it ends.]", "toConfirm": ["[Say what secures the loan.]", "[Say when it ends.]"]},
+      "stands": ["[Say when it ends.]"]
+    }
+  ],
+  "notes": [
+    {
+      "name": "the note as composing adds it",
+      "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "This text is a starting point. Read every sentence and have the terms checked before you send it. Then delete this note."},
+      "note": true
+    },
+    {
+      "name": "as plain text",
+      "piece": {"kind": "text", "text": "This text is a starting point. Read every sentence and have the terms checked before you send it. Then delete this note."},
+      "note": true
+    },
+    {
+      "name": "partly deleted, one whole sentence left",
+      "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "Read every sentence and have the terms checked before you send it."},
+      "note": true
+    },
+    {
+      "name": "one sentence in bold with an escaped sign beside it",
+      "piece": {"kind": "text", "text": "\\* **Then delete this note.**"},
+      "note": true
+    },
+    {
+      "name": "made a heading",
+      "piece": {"kind": "heading", "level": 2, "text": "This text is a starting point."},
+      "note": true
+    },
+    {
+      "name": "half a sentence",
+      "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "Have the terms checked before you send it."},
+      "note": false
+    },
+    {
+      "name": "reworded until no sentence is left",
+      "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "This is where we start. Our lawyers read all of it."},
+      "note": false
+    },
+    {
+      "name": "a list that quotes the note",
+      "piece": {"kind": "list", "ordered": false, "items": ["Then delete this note."]},
+      "note": false
+    }
+  ]
+}

@@ -11,7 +11,7 @@ import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
 import { cn } from '@/lib/utils';
 
-import { BlockedImage, DefaultLink, SAFE_REHYPE as REHYPE } from './safe-markdown';
+import { BlockedImage, DefaultLink, MARKDOWN_TEXT, SAFE_REHYPE as REHYPE } from './safe-markdown';
 
 // The chat surface's AI Elements blocks, wrapped once so pages and chat components never import components/ai-elements
 // directly (docs/console/standards.md: compose registry blocks behind components/shared).
@@ -20,7 +20,7 @@ import { BlockedImage, DefaultLink, SAFE_REHYPE as REHYPE } from './safe-markdow
 export function ChatConversation({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <Conversation className="min-h-0 flex-1">
-      <ConversationContent className={cn('mx-auto w-full max-w-3xl gap-5 px-4 py-5', className)}>{children}</ConversationContent>
+      <ConversationContent className={cn('mx-auto w-full max-w-3xl gap-4 px-4 py-4', className)}>{children}</ConversationContent>
       <ConversationScrollButton aria-label="Jump to the newest reply" />
     </Conversation>
   );
@@ -30,7 +30,7 @@ export function ChatConversation({ children, className }: { children: React.Reac
 export function ChatBubble({ from, children, actions, className }: { from: 'user' | 'assistant'; children: React.ReactNode; actions?: React.ReactNode; className?: string }) {
   return (
     <Message from={from} className={cn(from === 'assistant' && 'max-w-full', className)}>
-      <MessageContent className={cn(from === 'user' && 'whitespace-pre-wrap', from === 'assistant' && 'w-full')}>{children}</MessageContent>
+      <MessageContent className={cn(from === 'user' && 'whitespace-pre-wrap group-[.is-user]:px-3 group-[.is-user]:py-2', from === 'assistant' && 'w-full')}>{children}</MessageContent>
       {actions && <MessageActions className={cn('opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100', from === 'user' && 'justify-end')}>{actions}</MessageActions>}
     </Message>
   );
@@ -77,7 +77,7 @@ export function ChatResponse({ text, renderCitation, streaming, citations = 0 }:
     [renderCitation],
   );
   return (
-    <MessageResponse key={citations} className="text-sm leading-relaxed" components={components} rehypePlugins={REHYPE} isAnimating={streaming}>
+    <MessageResponse key={citations} className={MARKDOWN_TEXT} components={components} rehypePlugins={REHYPE} isAnimating={streaming}>
       {src}
     </MessageResponse>
   );
@@ -95,14 +95,22 @@ const TOOL_STATE: Record<ChatToolState, ToolUIPart['state']> = {
 /** One tool call: its name and state on one line, open to show the input and the output. `summary` stays in view while
  * the card is closed, for a call whose work goes on after it returned. */
 export function ChatToolCall({ name, state, input, output, error, detail, badge, summary }: { name: string; state: ChatToolState; input: unknown; output?: unknown; error?: string; detail?: React.ReactNode; badge?: React.ReactNode; summary?: React.ReactNode }) {
+  // A finished call asks for nothing, so it is one small line, its state in words for a screen reader only.
+  const quiet = state === 'success' && !badge && !summary;
   return (
-    <Tool className="mb-0 bg-muted/30" data-testid="chat-tool-call" data-state={state}>
-      <ToolHeader title={name} type={`tool-${name}`} state={TOOL_STATE[state]} badge={badge} className="p-2 [&_span]:text-xs" />
-      {summary && <div className="px-2 pb-2 text-xs text-muted-foreground">{summary}</div>}
+    <Tool className={cn('mb-0', quiet ? 'rounded-none border-0' : 'bg-muted/30')} data-testid="chat-tool-call" data-state={state}>
+      <ToolHeader
+        title={name}
+        type={`tool-${name}`}
+        state={TOOL_STATE[state]}
+        badge={quiet ? <span className="sr-only">Completed</span> : badge}
+        className={quiet ? 'w-fit justify-start gap-1 rounded-sm p-0 text-left text-muted-foreground hover:text-foreground [&_span]:text-xs [&_span]:font-normal [&_svg]:size-3.5' : 'px-3 py-1.5'}
+      />
+      {summary && <div className="px-3 pb-2 text-xs text-muted-foreground">{summary}</div>}
       <ToolContent>
-        {detail && <div className="px-4 pt-3 text-xs text-muted-foreground">{detail}</div>}
-        <ToolInput input={input} />
-        {state === 'running' && !summary ? <p className="px-4 pb-4 text-xs text-muted-foreground">Waiting for the tool to return…</p> : <ToolOutput output={output as ToolUIPart['output']} errorText={error} />}
+        {detail && <div className="px-3 pt-2 text-xs text-muted-foreground">{detail}</div>}
+        <ToolInput input={input} className="px-3 py-2" />
+        {state === 'running' && !summary ? <p className="px-3 pb-2 text-xs text-muted-foreground">Waiting for the tool to return…</p> : <ToolOutput output={output as ToolUIPart['output']} errorText={error} className="px-3 py-2" />}
       </ToolContent>
     </Tool>
   );

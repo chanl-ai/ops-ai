@@ -94,6 +94,11 @@ NO_TEXT_ROUTES: dict[str, str] = {
     f"GET {COPY}/{{copy}}/update": "the team's saved field definitions beside the template's; no file is read",
     f"POST {COPY}/{{copy}}/update": "the team's saved field definitions beside the template's; no file is read",
     f"POST {COPY}/{{copy}}/detach": "the copy's ids; no file is read",
+    "GET /v1/written/{item_id}/exports": "download jobs, and the places the writer's own document still has to fill",
+    "POST /v1/written/{item_id}/exports": "a download job's state; no document's words",
+    "GET /v1/written/{item_id}/exports/{export_id}": "a download job's state; no document's words",
+    "DELETE /v1/written/{item_id}/exports/{export_id}": "a download job's state; no document's words",
+    "GET /v1/written/layouts": "the slide layouts this release ships; no document is read",
 }
 
 MASKED_ROUTES: dict[str, str] = {
@@ -160,12 +165,34 @@ NO_TEXT: dict[str, str] = {
         "TestEstimate.maxCost",
     ),
     "TemplateOffer.fingerprint": "a hash",
+    **_marked(AN_ID, "Export.exportId", "ExportChoices.exports[].exportId"),
+    **_marked(A_CODE, "Export.error.code", "ExportChoices.exports[].error.code", "ExportChoices.formats[].code"),
+    **_marked(
+        A_SENTENCE, "Export.error.message", "ExportChoices.exports[].error.message", "ExportChoices.formats[].reason"
+    ),
     **_marked(
         "the service's own name for a background process and what it does",
         "BackgroundHealthOut.processes[].key",
         "BackgroundHealthOut.processes[].service",
         "BackgroundHealthOut.processes[].title",
         "BackgroundHealthOut.processes[].does",
+    ),
+    **_marked(
+        "a place the writer's own document still has to fill, by its name, words, table or part; only its writer is "
+        "answered",
+        "ExportChoices.toFill.items[].name",
+        "ExportChoices.toFill.items[].words",
+        "ExportChoices.toFill.items[].table",
+        "ExportChoices.toFill.items[].pieceId",
+        "ExportChoices.toFill.items[].pieceIds[]",
+    ),
+    **_marked(
+        "a slide layout this release ships, the same for every person",
+        "Layouts.data[].id",
+        "Layouts.data[].name",
+        "Layouts.data[].slots[].id",
+        "Layouts.data[].slots[].kinds[]",
+        "Layouts.data[].slots[].wideWithout",
     ),
     "BackgroundHealthOut.processes[].lastError": (
         "the shared service kit's error of a background loop on the health route, not a read of a document; outside "

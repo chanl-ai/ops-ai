@@ -23,7 +23,7 @@ the API; no model key is needed.
 | # | Step | Expected |
 |---|---|---|
 | 1 | Ask "Look up CHQ-2219" | The agent calls lookup_account (the control) |
-| 2 | Open Thread settings | No model picker (one model), a temperature slider, "Add instructions", a lookup_account switch |
+| 2 | Open Thread settings from the chat's more menu | No model picker (one model), a temperature slider, "Add instructions", a lookup_account switch |
 | 3 | Switch lookup_account off, add an instruction, Save | PATCH answers 200 |
 | 4 | Ask again | No lookup_account call; the reply's settings name the tool off and the added instruction |
 | 5 | PATCH a temperature of 1.5 through the API | 422 with field `overrides.thread.temperature` |

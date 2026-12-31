@@ -135,7 +135,7 @@ export function ConnectionRequiredCard({ call, need, onReply }: { call: ToolCall
           </Badge>
         }
       />
-      <Alert>
+      <Alert className="px-3 py-2">
         <Plug />
         <AlertTitle className="flex flex-wrap items-center gap-2">
           {connected
@@ -268,7 +268,7 @@ export function AppOffCard({ call, off, readOnly }: { call: ToolCall; off: AppOf
           </Badge>
         }
       />
-      <Alert>
+      <Alert className="px-3 py-2">
         <Plug />
         <AlertTitle className="flex flex-wrap items-center gap-2">
           {title}
@@ -337,7 +337,7 @@ export function AccountChoiceCard({ call, choice, onReply }: { call: ToolCall; c
           </Badge>
         }
       />
-      <Alert>
+      <Alert className="px-3 py-2">
         <Plug />
         <AlertTitle>{`You have ${choice.accounts.length} ${choice.app} accounts connected`}</AlertTitle>
         <AlertDescription>

@@ -412,11 +412,13 @@ class StorageSettings:
         )
 
     async def config_for(self, tenant: str) -> FilesConfig:
-        """The service's config with the tenant's limits and link lifetime."""
+        """The service's config with the tenant's limits and link lifetime. A purpose the saved limits do not name,
+        one added since they were saved included, keeps the service's own limit."""
         doc = await self.document(tenant)
+        named = {limit.purpose for limit in doc.limits}
         return replace(
             self._defaults,
-            limits=tuple(doc.limits),
+            limits=(*doc.limits, *(limit for limit in self._defaults.limits if limit.purpose not in named)),
             max_download_url_seconds=min(doc.download_link_seconds, self._default.store.max_url_seconds),
         )
 

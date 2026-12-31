@@ -43,6 +43,7 @@ import type { McpLinksApi } from './mcp-links-contract';
 import type { AgentPrompt, AgentPublishCheck, BriefDraft } from '@/lib/types/references';
 import type { ReferencesApi } from './references-contract';
 import type { WikiApi } from './wiki-contract';
+import type { WrittenApi } from './written-contract';
 import type {
   Agent,
   AgentGovernanceChange,
@@ -251,6 +252,7 @@ export interface OpsApi {
   connections: ConnectionsApi;
   integrations: IntegrationsApi;
   files: FilesApi;
+  written: WrittenApi;
   templates: TemplatesApi;
   prompts: PromptsApi;
   skills: SkillsApi;

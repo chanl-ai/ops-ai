@@ -288,6 +288,8 @@ async def test_a_reload_shows_the_question_once_and_the_retrys_reply_where_the_f
     assert reply["content"].startswith("Answered on"), reply
     # The failed reply is superseded: it stays in the log and is not shown, and the retry's reply is a new message.
     assert failed["id"] not in [m["id"] for m in shown] and reply["runId"] != failed["runId"], shown
+    # Saves are recorded under the first attempt's turn, which is what the reply names for the turns routes.
+    assert reply["turnId"] == failed["turnId"] == failed["runId"], (reply, failed)
 
 
 async def _open_turn(rt: Runtime, run_id: str, *, lapsed: bool = False) -> None:

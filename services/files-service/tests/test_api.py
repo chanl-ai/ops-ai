@@ -72,6 +72,7 @@ def client(engine: AsyncEngine, tenant: str, tmp_path: Path) -> Client:
             Settings(), audience="files", name="james", email="james@harborpine.example", tenant_id=tenant
         )
         app = create_files_app(files, engine=engine, auth=auth, reader=reader, watch_uses=watch_uses)
+        app.state.files = files
 
         sign_in(app, tenant, role or ("admin" if admin else "builder"))
         hooks = {"response": [response_checker(app)]}
@@ -94,7 +95,7 @@ def sign_in(app: FastAPI, tenant: str, role: str, email: str = "james@harborpine
         team = x_team_id or "team_ops"
         p = Principal(
             kind="person",
-            sub="usr_dev",
+            sub=f"usr_{email.split('@', maxsplit=1)[0].lower()}",
             email=email,
             name=email.split("@", maxsplit=1)[0],
             tenant_id=tenant,

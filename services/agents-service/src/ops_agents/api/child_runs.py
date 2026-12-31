@@ -12,7 +12,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, cast
 
@@ -29,7 +29,7 @@ from ops_service_kit.ids import input_hash, new_id, now_iso
 from ops_service_kit.logging import get_logger
 from ops_store.retry import try_again
 
-from ..activities.gateway import TEST
+from ..activities.gateway import TEST, on_its_own_thread, outside_the_turn
 from ..store.engine import DatabaseError, EngineTransactions
 from ..store.events import EventLog
 from ..store.graphs import StoredThread
@@ -394,7 +394,7 @@ def _started_by(parent_meta: Json) -> str:
     return f"{email} via {agent}" if email else agent
 
 
-async def run_child(rt: Runtime, thread_id: str, graph_input: Json, *, run_id: str) -> None:
+async def run_child(rt: Runtime, thread_id: str, graph_input: Json, *, run_id: str, own_calls: bool = False) -> None:
     """Runs a child thread (a workflow or a specialist's turn) to its end or its first pause, inside the parent's tool
     call. A retried parent turn meets the child's existing run and reads its outcome instead of starting it again."""
     store = graph_store(rt)
@@ -409,8 +409,9 @@ async def run_child(rt: Runtime, thread_id: str, graph_input: Json, *, run_id: s
         return
     await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
     row, graph = await resolve(rt, thread_id)
-    async for _ in execute(rt, row, graph, graph_input=graph_input, run_id=run_id, kind="input"):
-        pass
+    with on_its_own_thread(thread_id, run_id, generation) if own_calls else nullcontext():
+        async for _ in execute(rt, row, graph, graph_input=graph_input, run_id=run_id, kind="input"):
+            pass
 
 
 class ChildRuns:
@@ -693,7 +694,9 @@ class ChildRuns:
         return run_outcome(run)
 
     async def _run(self, thread_id: str, graph_input: Json, *, run_id: str) -> None:
-        await run_child(self.rt, thread_id, graph_input, run_id=run_id)
+        # A workflow's run is read by its team, so it does not act in the asker's chat turn. A helper agent does.
+        with outside_the_turn():
+            await run_child(self.rt, thread_id, graph_input, run_id=run_id, own_calls=True)
 
     async def _outcome(self, workflow: str, thread_id: str) -> ToolOutcome:
         _, graph = await resolve(self.rt, thread_id)

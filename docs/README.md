@@ -608,6 +608,8 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `services/files-service/tests.md` | files-service failure modes and the test guarding each |
 | `services/runner-service/overview.md` | runner-service on :8770: code tools' Python on WASM, its walls, `ops.call` back through tools-service |
 | `services/documents-service/overview.md` | documents-service on :8760: extractions, document types, samples and test runs, reading bytes through files-service; the sample documents as requirements |
+| `packages/ops_document_model/overview.md` | Document rules library: the rules of written documents, decks and sheets, with no storage |
+| `packages/ops_office/overview.md` | Office files library: a PowerPoint file made from slides |
 | `packages/ops_sources/overview.md` | Source reading library: changes since a saved place with every page read, paced fetches, the state port |
 | `packages/ops_ingest/overview.md` | Knowledge ingestion library: parsing, splitting, metadata, dedupe, source rules |
 | `packages/ops_ingest/tests.md` | Knowledge ingestion failure modes and the test guarding each |
@@ -791,9 +793,12 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
 | `usecases/kb-service/add-word-forms-and-macro-enabled.md` | uc-1011: Add Word forms and macro-enabled Office files |
 | `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
+| `usecases/agents-service/a-reply-that-changes-nothing-says.md` | uc-1340: a reply that changes nothing says so |
 | `usecases/agents-service/chat-gives-the-conversation-the-screen.md` | uc-1014: Chat gives the conversation the screen, on a laptop and on a phone |
 | `usecases/agents-service/an-agent-names-its-owner.md` | uc-agents-8: An agent names its owner, sponsor and data class, and a team can require an owner to publish |
 | `usecases/agents-service/a-builder-works-on-an-agent.md` | uc-1015: A builder works on an agent's page with its limits and accounts |
 | `usecases/agents-service/a-builder-opens-every-step-type.md` | uc-1016: A builder opens every step type and reads only plain words |
 | `usecases/agents-service/a-workflow-asks-a-person-a-question.md` | uc-1017: A workflow asks a person a question and goes on with the answer |
 | `usecases/agents-service/every-publish-decision-is-in-the.md` | uc-1321: Every publish decision is in the audit log |
+| `usecases/files-service/start-a-document-from-a-template.md` | uc-1342: Start a document from a template |
+| `usecases/files-service/make-a-client-s-investment-proposal.md` | uc-1407: Make a client's investment proposal as slides |

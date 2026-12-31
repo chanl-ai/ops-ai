@@ -482,5 +482,64 @@ export const documentsOperations = {
       "ids"
     ],
     "stream": false
+  },
+  "written_cancel_export": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/written/{item_id}/exports/{export_id}",
+    "pathParams": [
+      "item_id",
+      "export_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "written_get_export": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/written/{item_id}/exports/{export_id}",
+    "pathParams": [
+      "item_id",
+      "export_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "written_list_exports": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/written/{item_id}/exports",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [
+      "version"
+    ],
+    "stream": false
+  },
+  "written_list_layouts": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/written/layouts",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "written_start_export": {
+    "body": "json",
+    "headers": [
+      "idempotency-key"
+    ],
+    "method": "POST",
+    "path": "/v1/written/{item_id}/exports",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
   }
 } as const;

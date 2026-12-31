@@ -682,6 +682,33 @@ erDiagram
 | `storage_settings` | One versioned document per organisation: where each kind of file is stored, its limits and retention class, and how long a download link lasts. A save names the version it was made from, so two admins cannot overwrite each other | built |
 | `storage_credentials` | A storage credential by name, sealed with AES-256-GCM and never shown again; the settings document refers to it by name | built |
 | `storage_settings_audit` | One row for every settings save and every credential set or deletion, written with the change; a credential is named and never valued | built |
+| `written_items` | One row per written document, deck or sheet, beside its `files` row of the same id, which has no stored object: `files.maker_id` is the maker's sign-in id | built |
+| `written_units` | The parts of an item, each as it read from one save to another, so an earlier version can be read back | built |
+| `written_versions` | One row per version people see: who wrote it, the chat and reply it came from when it was made, and each changed part before and after | built |
+| `written_saves` | One row per save, to find two writers of one part and to answer a save sent again; removed after 7 days | built |
+| `written_threads` | The number a chat gives each item it made, counted per maker | built |
+| `written_brands` | A team's brand, one row per saved version; the newest is the one in force | built |
+| `written_templates` | What a team's people start a document from, one row per template: its parts, look, facts to fill in and passages to choose, and the first page the list draws. `seed_version` names the release's text a row came from and is empty once a person changed it, so the seed never writes over a team's change. It names no source document, no file and no fact's value; `created_by` is who added it | planned |
+| `written_made` | Which file was made from which version of an item (its downloads) | built |
+
+### Draft decision: where a written document's words are kept
+
+Status: draft, not decided. The first choice is what is built.
+
+A written document, deck or sheet is kept as database rows, one for each part and version, and its `files` row has no stored object. Every other file's bytes sit in the object storage an admin chose. The question is whether unfinished documents are an exception.
+
+| | A. Rows in the database (built) | B. A stored object for each save, in the team's chosen storage |
+|---|---|---|
+| What a save writes | The changed parts | The whole document, up to 2 MB |
+| Growth | The changed parts of each version | The document's size for each version |
+| Two writers of different parts | Both stay | The second reads, composes and writes again |
+| Undo and compare | Read the rows that changed | Load two copies and compare them |
+| A customer who requires all content in their own storage | Not met for unfinished documents | Met |
+| Retention and legal hold | Must be applied to the rows; not built, nor is deleting a document | Follows the storage the enterprise already governs, once built for documents |
+| Database size | Grows with the text | Holds only metadata |
+| Work to change | None | The save, history and Undo are written again, and documents already saved are moved |
+
+Under either choice, a file made from a document (a download) goes to the team's storage. If A is chosen, the storage settings page says that written documents are kept in the database until they are downloaded.
 
 ## Documents
 
@@ -786,6 +813,7 @@ erDiagram
 | `document_type_samples, document_type_tests` | Files with the values a version should read, and priced test runs against them | built |
 | `document_type_examples` | What corrections teach a type: the field, the line its value was printed on and the corrected value, one per read and field, per team. Later reads are given the newest few; a field keeps its newest 10, and a deleted file's examples go with its reads. People see the line and value masked as their team masks personal data | built |
 | `documents_outbox` | Correction events written with the correction and relayed to agents-service; delivered and replaced rows are pruned after 7 days | built |
+| `documents_exports` | One row per file a person asked to have made from a version of a written item: who, the format, the state and the person's time zone; one is made at a time for a person, version and format | built |
 | examples | Confirmed corrections as few-shot examples for the type | planned (planned) |
 
 ## Databases

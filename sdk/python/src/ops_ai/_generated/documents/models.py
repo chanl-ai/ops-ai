@@ -113,6 +113,17 @@ class ErrorEnvelope(TypedDict, closed=True):
     success: Literal[False]
 
 
+class ExportError(TypedDict, closed=True):
+    code: str
+    message: str
+
+
+class ExportIn(TypedDict, closed=True):
+    format: Literal["docx", "pdf", "xlsx", "pptx"]
+    timeZone: NotRequired[str | None]
+    version: NotRequired[int | None]
+
+
 class ExtractionError(TypedDict, closed=True):
     cause: NotRequired[str | None]
     code: str | None
@@ -164,6 +175,13 @@ class FileFacts(TypedDict, closed=True):
     sizeBytes: int
     title: NotRequired[str | None]
     warnings: NotRequired[list[str]]
+
+
+class FormatChoice(TypedDict, closed=True):
+    available: bool
+    code: NotRequired[str | None]
+    format: Literal["docx", "pdf", "xlsx", "pptx"]
+    reason: NotRequired[str | None]
 
 
 class Health(TypedDict, closed=True):
@@ -356,6 +374,23 @@ class SegmentIn(TypedDict, closed=True):
     typeId: NotRequired[str | None]
 
 
+class Slot(TypedDict, closed=True):
+    categories: int | None
+    columns: int | None
+    h: float
+    id: str
+    items: int | None
+    kinds: list[str]
+    length: int | None
+    rows: int | None
+    series: int | None
+    size: float
+    w: float
+    wideWithout: str | None
+    x: float
+    y: float
+
+
 class SplitError(TypedDict, closed=True):
     code: str | None
     message: str | None
@@ -474,6 +509,15 @@ class TierPage(TypedDict, closed=True):
     reader: Literal["model", "text", "ocr"]
 
 
+class ToFillItem(TypedDict, closed=True):
+    kind: Literal["fact", "place", "figures", "note"]
+    name: NotRequired[str | None]
+    pieceId: NotRequired[str | None]
+    pieceIds: NotRequired[list[str] | None]
+    table: NotRequired[str | None]
+    words: NotRequired[str | None]
+
+
 class TypedValue(TypedDict, closed=True):
     field: str
     record: NotRequired[int | None]
@@ -490,6 +534,13 @@ class UpdateInput(TypedDict, closed=True):
     confirm: NotRequired[bool]
     expect: NotRequired[UpdateExpect | None]
     mode: NotRequired[Literal["merge", "reset"] | None]
+
+
+class OpsDocumentModelSlideLayoutsLayout(TypedDict, closed=True):
+    dark: bool
+    id: str
+    name: str
+    slots: list[Slot]
 
 
 class BackgroundHealthOut(TypedDict, closed=True):
@@ -588,6 +639,17 @@ class EnvelopeListTemplateOffer(TypedDict, closed=True):
     success: Literal[True]
 
 
+class Export(TypedDict, closed=True):
+    error: NotRequired[ExportError | None]
+    exportId: str
+    format: Literal["docx", "pdf", "xlsx", "pptx"]
+    newerExists: bool
+    progress: int
+    size: NotRequired[int | None]
+    status: Literal["preparing", "checking", "ready", "failed", "cancelled"]
+    version: int
+
+
 class ExtractionCorrection(TypedDict, closed=True):
     action: NotRequired[Literal["set", "confirm", "add_row", "remove_row"]]
     corrected: JsonValue
@@ -626,6 +688,10 @@ class LayoutBlock(TypedDict, closed=True):
     order: int
     page: int
     text: str
+
+
+class Layouts(TypedDict, closed=True):
+    data: list[OpsDocumentModelSlideLayoutsLayout]
 
 
 class ListResultTemplateView(TypedDict, closed=True):
@@ -693,6 +759,11 @@ class Split(TypedDict, closed=True):
     status: Literal["queued", "running", "done", "failed"]
 
 
+class ToFill(TypedDict, closed=True):
+    count: int
+    items: list[ToFillItem]
+
+
 class UpdateReview(TypedDict, closed=True):
     appliesNow: bool
     changes: list[str]
@@ -705,6 +776,13 @@ class UpdateReview(TypedDict, closed=True):
     taken: bool
     toVersion: int
     version: int | None
+
+
+class OpsDocumentsModelsLayout(TypedDict, closed=True):
+    blocks: list[LayoutBlock]
+    engine: str
+    pages: list[LayoutPage]
+    words: list[LayoutWord]
 
 
 class DocumentType(TypedDict, closed=True):
@@ -760,6 +838,21 @@ class EnvelopeDocumentType(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeExport(TypedDict, closed=True):
+    data: Export
+    success: Literal[True]
+
+
+class EnvelopeLayout(TypedDict, closed=True):
+    data: OpsDocumentsModelsLayout
+    success: Literal[True]
+
+
+class EnvelopeLayouts(TypedDict, closed=True):
+    data: Layouts
+    success: Literal[True]
+
+
 class EnvelopeListResultTemplateView(TypedDict, closed=True):
     data: ListResultTemplateView
     success: Literal[True]
@@ -775,9 +868,20 @@ class EnvelopeSplit(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeUnionLayoutNoneType(TypedDict, closed=True):
+    data: OpsDocumentsModelsLayout | None
+    success: Literal[True]
+
+
 class EnvelopeUpdateReview(TypedDict, closed=True):
     data: UpdateReview
     success: Literal[True]
+
+
+class ExportChoices(TypedDict, closed=True):
+    exports: list[Export]
+    formats: list[FormatChoice]
+    toFill: ToFill
 
 
 class Extraction(TypedDict, closed=True):
@@ -833,17 +937,15 @@ class FileReading(TypedDict, closed=True):
     status: Literal["none", "queued", "reading", "done", "failed"]
 
 
-class Layout(TypedDict, closed=True):
-    blocks: list[LayoutBlock]
-    engine: str
-    pages: list[LayoutPage]
-    words: list[LayoutWord]
-
-
 class ListResultExtraction(TypedDict, closed=True):
     data: list[Extraction]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
+
+
+class EnvelopeExportChoices(TypedDict, closed=True):
+    data: ExportChoices
+    success: Literal[True]
 
 
 class EnvelopeExtraction(TypedDict, closed=True):
@@ -856,16 +958,6 @@ class EnvelopeFileReading(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeLayout(TypedDict, closed=True):
-    data: Layout
-    success: Literal[True]
-
-
 class EnvelopeListResultExtraction(TypedDict, closed=True):
     data: ListResultExtraction
-    success: Literal[True]
-
-
-class EnvelopeUnionLayoutNoneType(TypedDict, closed=True):
-    data: Layout | None
     success: Literal[True]

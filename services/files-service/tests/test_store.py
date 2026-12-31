@@ -11,6 +11,7 @@ from typing import get_args
 
 from ops_files.models import FilePurpose
 from ops_files.store import AsyncEngine, FilesStore, NewUpload, NewVersion, UploadCompleted
+from ops_files.store.written import Save, WrittenStore
 from ops_service_kit.listing import ListParams
 from ops_store import isolation
 
@@ -83,7 +84,7 @@ async def test_two_completions_of_the_same_bytes_leave_one_available_file(engine
     loser = ids[1 - results.index(None)]
     assert results[ids.index(loser)] == winner
     with isolation.scope(tenant, "team_ops"):
-        listed, _ = await store.list("team_ops", ListParams(page_size=10), purposes=PURPOSES)
+        listed, _ = await store.list("team_ops", ListParams(page_size=10), purposes=PURPOSES, viewer=None)
         loser_row = await store.get(loser)
     assert [row["id"] for row in listed["data"]] == [winner]
     assert loser_row is not None and loser_row.file.status == "uploading"
@@ -107,4 +108,74 @@ async def test_a_file_is_not_found_from_another_tenant(engine: AsyncEngine, tena
         await store.insert_upload(_upload(mine, tenant))
     with isolation.scope(f"{tenant}_other", "team_ops"):
         assert await store.get(mine) is None
-        assert (await store.list("team_ops", ListParams(), purposes=PURPOSES))[0]["pagination"]["total"] == 0
+        assert (await store.list("team_ops", ListParams(), purposes=PURPOSES, viewer=None))[0]["pagination"][
+            "total"
+        ] == 0
+
+
+async def test_another_persons_picture_and_document_are_neither_listed_nor_counted(
+    engine: AsyncEngine, tenant: str
+) -> None:
+    store = FilesStore(engine)
+    lena = "usr_lena"
+    rows = {
+        "team": ("chat_attachment", lena),
+        "mine": ("written_picture", "usr_james"),
+        "theirs": ("written_picture", lena),
+        "letter": ("written_document", lena),
+    }
+    ids = {name: f"fil_{tenant}_{name}" for name in rows}
+    with isolation.scope(tenant, "team_ops"):
+        for name, (purpose, maker) in rows.items():
+            await store.insert_upload({**_upload(ids[name], tenant), "purpose": purpose, "maker_id": maker})
+            version = _version(ids[name], tenant)
+            assert await store.make_available(ids[name], _available(), version, claim=False) is None
+        viewer = "usr_james"
+        listed, views = await store.list("team_ops", ListParams(page_size=10), purposes=PURPOSES, viewer=viewer)
+        picked = await store.options("team_ops", search="", offset=0, limit=10, ids=list(ids.values()), viewer=viewer)
+    seen = {ids["team"], ids["mine"]}
+    assert {row["id"] for row in listed["data"]} == seen
+    assert listed["pagination"]["total"] == 2 and views["all"] == 2, (listed["pagination"], views)
+    assert {row.id for row in picked} == seen
+
+
+async def test_the_list_of_documents_holds_only_the_callers_own(engine: AsyncEngine, tenant: str) -> None:
+    store = WrittenStore(engine)
+    with isolation.scope(tenant, "team_ops"):
+        for name, maker in (("mine", "usr_james"), ("theirs", "usr_lena")):
+            file_id = f"fil_{tenant}_{name}"
+            new: NewUpload = {
+                **_upload(file_id, tenant),
+                "purpose": "written_document",
+                "maker_id": maker,
+                "status": "available",
+                "scan_status": "clean",
+                "version_count": 1,
+            }
+            save = Save(
+                file_id=file_id,
+                maker_id=maker,
+                team="team_ops",
+                rev=1,
+                number=1,
+                turn_id=None,
+                sitting_id=None,
+                run_id=None,
+                thread_id=None,
+                author="james@harborpine.example",
+                request_hash=None,
+                changed=[],
+                touched=[],
+                after=[],
+                sources=[],
+                preview=None,
+                size=0,
+                digest="d",
+                at=NOW,
+            )
+            assert (
+                await store.create(new, save, title=name, kind="document", type_id=None, type_version=None, pictures=())
+                is None
+            )
+        listed = await store.summaries("team_ops", ListParams(page_size=10), maker="usr_james")
+    assert [row["title"] for row in listed["data"]] == ["mine"] and listed["pagination"]["total"] == 1, listed

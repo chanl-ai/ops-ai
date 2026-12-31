@@ -414,6 +414,43 @@ the agents host's disk). Those rows were not moved to files-service: their bytes
 reads. A thread that named one keeps its name, and a later turn tells the agent it is no longer in Files. Proof:
 `tests/api/test_chat_attachments.py`, uc-620 steps 6-11 (step 7 deletes an attached file).
 
+## The question card
+
+`ask_person` sends a question and 1 to 6 fields: `text`, `textarea`, `number`, `date`, `select`, `multi` or `boolean`.
+Answers are text: `Yes` or `No`, `YYYY-MM-DD`, digits with an optional decimal point, and the options of a `multi` one
+to a line. The route refuses a choice that was not offered and a number or date that does not read (400), naming the
+field. Only the person asked answers. The line their next message sends names nobody: the one value, or
+`Label: value` for each filled field, or `I don't know yet`. Who answered stays on the `question_answered` event.
+Proof: `tests/api/test_ask_person.py`.
+
+## Which document or part was meant
+
+In a chat that has documents and a person in it, the agent holds `ask_which_one` beside `ask_person`. It sends a
+question and 2 to 6 choices, each a document id and, for one part of it, a part id. The server makes each label from
+the document as it reads now for the person asking, so a document that is not in the chat, one they may not read and a
+part that is not there are refused to the model. The reply ends at the question, which is kept on the message
+(`question`) and sent as the `question` event. A document edit, a helper agent or a workflow called in the same model
+step does not run; reading tools do. A later message is
+told the question and the ids of its choices.
+
+The next message may carry `answer`, a `questionId` with a `choiceId` or a `text`. Only the person asked gives it,
+once (409 `already_answered`). A choice is read again as that person: one that is gone or may no longer be read is
+422 `choice_gone` and shows as `unavailable: gone`. A choice taken becomes the open document and, if it names one,
+the chosen part. The other documents the question offered are refused to that reply's edits; documents it did not
+name are not limited. An answer in words sets no limit. An answer cannot be sent with `selection`, `regenerate` or
+`edit` (422).
+Code: `graphs/which_one.py` (the kernel offers it and ends the reply, `types.Question`), `api/chat_answer.py`; proof: `tests/api/test_chat_which_one.py` and
+`test_chat_which_answered.py`.
+
+## A reply that changed a document
+
+A reply that saved a document carries `documentChanged: true`. Such a reply is not written again, because its change
+would be made twice: a `regenerate` of it, an `edit` of a message above it and its retry answer 409
+`changed_document`, and "Think harder" alone after it is an ordinary message. Whether a reply saved anything is read
+from Files through tools-service (`GET /v1/written-turns`), for every attempt at the same message, and is read again
+at the time of the request. Only a reply that called a document write or a helper is asked about. If it cannot be read, replacing such a reply answers 503.
+Code: `api/routers/chat.py`; proof: `tests/api/test_chat_changed_document.py`.
+
 ## Testing an agent and its replies
 
 | Part | Detail |

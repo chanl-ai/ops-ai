@@ -16,7 +16,7 @@ export function PromptModeDialogs({ to, onCancel, onConfirm, pending }: { to: Pr
     <AlertDialog open={to !== null} onOpenChange={(open) => !open && onCancel()}>
       <AlertDialogContent data-testid="prompt-mode-dialog">
         <AlertDialogHeader>
-          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
+          <AlertDialogTitle className="text-base">{copy.title}</AlertDialogTitle>
           <AlertDialogDescription>{copy.body}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

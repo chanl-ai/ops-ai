@@ -296,8 +296,8 @@ async def test_a_run_whose_reply_then_failed_still_passes_its_step(
     c, rt = desk
     thread = await chat_with_the_skill(c, rt)
 
-    async def short(node: str, req: TurnRequest, *rest: Any) -> TurnResult:
-        return await kernel_turn(node, replace(req, deadline_seconds=3.0), *rest)
+    async def short(node: str, req: TurnRequest, *rest: Any, **named: Any) -> TurnResult:
+        return await kernel_turn(node, replace(req, deadline_seconds=3.0), *rest, **named)
 
     with monkeypatch.context() as limited:
         if fails == "the time limit":

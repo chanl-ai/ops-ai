@@ -489,3 +489,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1016 | agents-service | A builder opens every step type and reads only plain words | ui | current |
 | uc-1017 | agents-service | A workflow asks a person a question and goes on with the answer | sdk, cli | current |
 | uc-1321 | agents-service | Every publish decision is in the audit log | api, sdk, cli | current |
+| uc-1340 | agents-service | a reply that changes nothing says so | ui | passing |
+| uc-1341 | files-service | A box open on a document writes over nothing changed meanwhile | ui | current |
+| uc-1342 | files-service | Start a document from a template | api | current |
+| uc-1407 | files-service | Make a client's investment proposal as slides | api | current |

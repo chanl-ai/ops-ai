@@ -1,0 +1,409 @@
+/*
+ * A slide as the PowerPoint file draws it (`ops_office.slides_file`), so what is typed here breaks and fits there alike.
+ * It is laid out at 960 by 540 and scaled to its room (components/documents/slide-drawing.tsx): one point of the file is
+ * one pixel, an inch is 72. Unlayered on purpose, like sheet.css: it wins over the editor's utility classes.
+ */
+[data-slide] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 960px;
+  height: 540px;
+  overflow: hidden;
+  transform-origin: top left;
+  background: var(--doc-paper);
+  color: var(--doc-text);
+  font-family: var(--doc-text-font);
+  font-kerning: none;
+  overflow-wrap: anywhere;
+}
+[data-slide][data-dark] {
+  background: var(--doc-brand);
+  color: var(--doc-onBrand);
+  caret-color: var(--doc-onBrand);
+}
+/* The opening slide without a picture has the cover's lines (lib/written/cover-lines.ts). */
+[data-slide][data-lined] {
+  background: var(--doc-brand) var(--cover-lines, none) center / cover no-repeat;
+}
+/* A notice that opens over the slide pushes it down. Held in place by the browser, its title would go under the bar. */
+div:has([data-deck]) {
+  overflow-anchor: none;
+}
+[data-slide-footer] {
+  position: absolute;
+  top: 489.6px;
+  right: 54px;
+  left: 54px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--doc-line);
+  color: var(--doc-muted);
+  font-size: 11px;
+  line-height: 19px;
+}
+[data-slide-rule] {
+  position: absolute;
+  width: 86px;
+  height: 3px;
+  background: var(--doc-accent);
+}
+
+/* Buttons over a slide keep their size, however small the slide is drawn. */
+[data-slide] :is([data-slide-tools], [data-block-tools]) {
+  transform: scale(calc(1 / var(--slide-scale, 1)));
+}
+[data-slide] [data-block-tools] {
+  transform-origin: top right;
+}
+
+/* ── a place ── */
+
+[data-slide-place] {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--size);
+  line-height: 1.34;
+
+  &[data-at='middle'] {
+    justify-content: center;
+  }
+  &[data-at='bottom'] {
+    justify-content: flex-end;
+  }
+  .ProseMirror {
+    min-height: 1em;
+    outline: none;
+    white-space: pre-wrap;
+  }
+  /* A chart, a picture, tiles and steps take the whole of their place. */
+  &[data-fills] :is([data-slide-text], [data-slide-text] > div, .ProseMirror) {
+    height: 100%;
+  }
+  p,
+  :is(h1, h2, h3, h4, h5, h6) {
+    margin: 0;
+    font: inherit;
+  }
+  a {
+    color: inherit;
+    text-decoration: underline;
+  }
+  [data-align='center'] {
+    text-align: center;
+  }
+  [data-align='right'] {
+    text-align: right;
+  }
+}
+[data-slide-place='title'] {
+  color: var(--doc-brand);
+  font-family: var(--doc-heading-font);
+  font-weight: 700;
+  line-height: 1.17;
+}
+[data-dark] [data-slide-place='title'] {
+  color: var(--doc-onBrand);
+}
+[data-slide-place='label'] {
+  color: color-mix(in srgb, var(--doc-accent) 65%, white);
+  font-weight: 700;
+}
+:is([data-slide-place='source'], [data-slide-place='caption']) {
+  color: var(--doc-muted);
+}
+[data-slide-place][data-aside] {
+  justify-content: center;
+  padding: 7px 18px 7px 22px;
+  border-left: 4px solid var(--doc-accent);
+  background: var(--doc-tint);
+}
+/* What an empty place is for, while the slide can be changed. */
+[data-slide-hint] {
+  position: absolute;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* ── lists ── */
+
+[data-slide-place] :is(ul, ol) {
+  margin: 0;
+  padding: 0 0 0 23px;
+  list-style: none;
+}
+[data-slide-place] li {
+  margin-bottom: 0.6em;
+}
+[data-slide-place] [data-mark]::before {
+  color: var(--doc-accent);
+}
+
+/* ── tables and facts ── */
+
+[data-slide-place] {
+  :is([data-table-block], [data-chart-block], [data-facts], [data-figures]) {
+    margin: 0;
+    background: none;
+    font-size: inherit;
+  }
+  :is([data-table-title], [data-chart-title]) {
+    color: var(--doc-brand);
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  :is([data-chart-unit], [data-chart-note], [data-table-note]) {
+    color: var(--doc-muted);
+    font-size: 14px;
+    line-height: 1.3;
+  }
+  [data-table-block] > .tableWrapper {
+    margin: 6px 0;
+    overflow: visible;
+  }
+  table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--cell);
+    line-height: 1.2;
+  }
+  tr {
+    height: var(--row);
+  }
+  :is(td, th) {
+    position: relative;
+    padding: 2px 10px;
+    border-bottom: 1px solid var(--doc-line);
+    text-align: left;
+    vertical-align: middle;
+  }
+  th {
+    background: var(--doc-brand);
+    color: var(--doc-onBrand);
+    font-weight: 700;
+  }
+  td[data-total] {
+    border-bottom: 1px solid var(--doc-brand);
+    background: var(--doc-tint);
+    color: var(--doc-brand);
+    font-weight: 700;
+  }
+  .selectedCell::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--doc-accent) 25%, transparent);
+    pointer-events: none;
+  }
+  [data-facts] {
+    border-top: 0;
+    font-size: var(--cell);
+    line-height: 1.2;
+  }
+  [data-fact] {
+    grid-template-columns: 34fr 66fr;
+    align-items: center;
+    gap: 0;
+    min-height: var(--row);
+    padding: 2px 0;
+  }
+  [data-fact] > * {
+    padding: 0 10px;
+  }
+}
+
+/* ── big figures ── */
+
+[data-slide-place] {
+  [data-figures] {
+    height: 100%;
+    border-radius: 0;
+  }
+  [data-figures] > [data-sheet-box] {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-columns: none;
+    gap: 16px;
+    height: 100%;
+  }
+  [data-tile] {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 6px 11px 3px 18px;
+    border-top: 3px solid var(--doc-accent);
+  }
+  :is([data-figure-label], [data-figure-note]) {
+    font-size: 16px;
+    line-height: 1.28;
+  }
+  [data-figure-value] {
+    font-size: 38px;
+    font-weight: 700;
+    line-height: 1.23;
+  }
+  &[data-stacked] [data-figures] > [data-sheet-box] {
+    grid-auto-flow: row;
+    grid-auto-columns: auto;
+    grid-auto-rows: minmax(0, 1fr);
+  }
+  &[data-stacked] :is([data-figure-label], [data-figure-note]) {
+    font-size: 14px;
+  }
+  &[data-stacked] [data-figure-value] {
+    font-size: 28px;
+  }
+}
+
+/* A tile with nothing in it yet says what goes there. */
+.ProseMirror[contenteditable='true'] [data-tile]:not([data-chosen]):has([data-figure-label] > br:only-child):has([data-figure-value] > br:only-child) :is([data-figure-label], [data-figure-value])::before {
+  content: attr(data-hint);
+  float: left;
+  height: 0;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+/* ── charts and pictures ── */
+
+[data-slide-place] {
+  [data-chart-block] {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  .node-chart {
+    flex: 1;
+    min-height: 0;
+  }
+  :is(.node-chart, .node-picture) > figure {
+    height: 100%;
+    margin: 0;
+  }
+  .node-picture {
+    height: 100%;
+  }
+  .node-chart > figure {
+    display: flex;
+    flex-direction: column;
+  }
+  .node-chart [data-sheet-box] {
+    flex: 1;
+    min-height: 0;
+  }
+  .node-picture [data-sheet-box] {
+    height: 100%;
+  }
+  .node-chart [data-sheet-box] > div:not([data-chart-target]) {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+  /* What shows only while a chart is worked on stands under it, so the chart keeps its size. */
+  [data-chart-block] {
+    position: relative;
+  }
+  [data-chart-note]:has(> br:only-child) {
+    display: none !important;
+  }
+  [data-chart-target] {
+    position: absolute;
+    z-index: 2;
+    top: 100%;
+    right: 0;
+    left: 0;
+    flex-wrap: nowrap;
+    margin: 0;
+    background: var(--doc-paper);
+  }
+  [data-slot='chart'] {
+    flex: 1;
+    width: 100%;
+    height: auto !important;
+    min-height: 0;
+    aspect-ratio: auto !important;
+  }
+}
+
+/* ── steps along a line ── */
+
+/* A row of the table, or an item of the list, is one step: when over the line, what and who under it. */
+[data-slide-place][data-steps] {
+  &::before {
+    content: '';
+    position: absolute;
+    top: 52.5px;
+    right: 0;
+    left: 0;
+    height: 3px;
+    background: var(--doc-line);
+  }
+  :is([data-table-title], [data-table-note], tr:has(th)) {
+    display: none;
+  }
+  :is([data-table-block], .tableWrapper, table) {
+    display: block;
+    margin: 0;
+  }
+  :is(tbody, ul, ol) {
+    display: flex;
+    padding: 0;
+    font-size: var(--size);
+  }
+  :is(tr, li) {
+    position: relative;
+    display: block;
+    flex: 1 0 0;
+    width: 0;
+    height: auto;
+    margin: 0;
+    padding-right: 13px;
+    line-height: 1.3;
+  }
+  li {
+    padding-top: 79px;
+  }
+  :is(tr, li)::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    top: 44.6px;
+    left: 0;
+    width: 18.7px;
+    height: 18.7px;
+    border-radius: 50%;
+    background: var(--doc-brand);
+  }
+  li [data-mark]::before {
+    content: none;
+  }
+  td {
+    display: block;
+    width: auto !important;
+    padding: 0;
+    border: 0;
+    color: var(--doc-muted);
+    font-size: 14px;
+  }
+  td:first-child {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    height: 36px;
+    margin-bottom: 43px;
+    color: var(--doc-brand);
+    font-size: var(--size);
+    font-weight: 700;
+  }
+  td:nth-child(2) {
+    margin-bottom: 6px;
+    color: var(--doc-text);
+    font-size: var(--size);
+  }
+}

@@ -89,3 +89,13 @@ queries = 1
 
 ["GET /v1/resources/{resource}/copies/{copy}/update"]
 queries = 4
+
+# Reads the layouts kept with the code; no row.
+["GET /v1/written/layouts"]
+queries = 0
+
+["GET /v1/written/{item_id}/exports"]
+not_budgeted = "Declared and not built: it answers 503 and reads nothing."
+
+["GET /v1/written/{item_id}/exports/{export_id}"]
+not_budgeted = "Declared and not built: it answers 503 and reads nothing."

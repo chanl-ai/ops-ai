@@ -783,6 +783,13 @@ class DeprecateInput(TypedDict, closed=True):
     reason: str
 
 
+class DocumentSelection(TypedDict, closed=True):
+    after: NotRequired[str | None]
+    pieces: NotRequired[list[str]]
+    revision: NotRequired[int | None]
+    words: NotRequired[str | None]
+
+
 class DraftItem(TypedDict, closed=True):
     access: NotRequired[str | None]
     description: NotRequired[str]
@@ -1037,7 +1044,7 @@ class FormWidgetField(TypedDict, closed=True):
     label: str
     options: list[str] | None
     required: bool | None
-    type: Literal["text", "select", "textarea"]
+    type: Literal["text", "textarea", "number", "date", "select", "multi", "boolean"]
     value: str | None
 
 
@@ -1337,6 +1344,36 @@ class Installed(TypedDict, closed=True):
     copies: int
     newerAvailable: bool
     version: int | None
+
+
+class ItemFailedEvent(TypedDict, closed=True):
+    code: str
+    id: str
+    message: str
+    pieces: list[str]
+    type: NotRequired[Literal["item_failed"]]
+
+
+class ItemOpenEvent(TypedDict, closed=True):
+    id: str
+    kind: Literal["document", "deck", "sheet"]
+    number: int
+    revision: int
+    title: str
+    type: NotRequired[Literal["item_open"]]
+
+
+class ItemSavedEvent(TypedDict, closed=True):
+    changed: list[str]
+    id: str
+    revision: int
+    type: NotRequired[Literal["item_saved"]]
+
+
+class ItemWorkingEvent(TypedDict, closed=True):
+    id: str
+    pieces: list[str]
+    type: NotRequired[Literal["item_working"]]
 
 
 class JobArmed(TypedDict, closed=True):
@@ -1987,6 +2024,25 @@ class PublishRequestInput(TypedDict, closed=True):
     follows: NotRequired[str | None]
     note: NotRequired[str]
     version: int
+
+
+class QuestionAnswer(TypedDict, closed=True):
+    choiceId: NotRequired[str | None]
+    questionId: str
+    text: NotRequired[str | None]
+
+
+class QuestionChoice(TypedDict, closed=True):
+    documentId: str
+    id: str
+    label: str
+    pieceId: str | None
+    unavailable: Literal["gone"] | None
+
+
+class QuestionReply(TypedDict, closed=True):
+    choiceId: str | None
+    text: str | None
 
 
 class QueuePlace(TypedDict, closed=True):
@@ -3364,11 +3420,14 @@ class TurnHelper(TypedDict, closed=True):
 
 
 class TurnMessage(TypedDict, closed=True):
+    answer: NotRequired[QuestionAnswer | None]
     attachments: NotRequired[list[ChatAttachment] | None]
     content: str
     edit: NotRequired[str | None]
+    openDocument: NotRequired[str | None]
     overrides: NotRequired[dict[str, JsonValue] | None]
     regenerate: NotRequired[str | None]
+    selection: NotRequired[DocumentSelection | None]
     skill: NotRequired[SkillPick | None]
     timeZone: NotRequired[str | None]
 
@@ -4294,6 +4353,13 @@ class DefinitionView(TypedDict, closed=True):
     workingCopy: NotRequired[WorkingCopyView | None]
 
 
+class DocumentQuestion(TypedDict, closed=True):
+    answer: QuestionReply | None
+    choices: list[QuestionChoice]
+    id: str
+    text: str
+
+
 class DraftSection(TypedDict, closed=True):
     items: list[DraftItem]
     name: Literal[
@@ -5176,6 +5242,14 @@ class PublishRequestInfo(TypedDict, closed=True):
     workflowId: str
 
 
+class QuestionEvent(TypedDict, closed=True):
+    answer: NotRequired[QuestionReply | None]
+    choices: list[QuestionChoice]
+    id: str
+    text: str
+    type: NotRequired[Literal["question"]]
+
+
 class ReferenceAdded(TypedDict, closed=True):
     added: list[ReferenceItem]
     agentVersion: int
@@ -5577,6 +5651,7 @@ class ToolCall(TypedDict, closed=True):
     server: str
     signedIn: SignedIn | None
     status: Literal["running", "waiting", "success", "failed"]
+    writesDocument: bool | None
 
 
 class ToolEndEvent(TypedDict, closed=True):
@@ -6645,6 +6720,9 @@ class ChatMessage(TypedDict, closed=True):
     canRetry: bool
     citations: list[Citation] | None
     content: str
+    documentChanged: bool | None
+    documentUnchanged: bool | None
+    documentUnchangedReason: Literal["outside_choice", "chosen_part_gone"] | None
     error: str | None
     errorCode: str | None
     feedback: MessageFeedback | None
@@ -6655,6 +6733,7 @@ class ChatMessage(TypedDict, closed=True):
     model: str | None
     noAnswer: bool | None
     parts: list[WidgetPart] | None
+    question: DocumentQuestion | None
     remembered: list[RememberedItem] | None
     role: Literal["user", "assistant"]
     runId: str | None
@@ -6667,6 +6746,7 @@ class ChatMessage(TypedDict, closed=True):
     toolCalls: list[ToolCall] | None
     trace: dict[str, JsonValue] | None
     turn: TurnBlocks | None
+    turnId: str | None
     usage: StepUsage | None
     widgets: list[Widgets1] | None
 
@@ -6677,6 +6757,7 @@ class ChatThread(TypedDict, closed=True):
     agentVersion: int
     archived: bool
     createdAt: str
+    documentIds: list[str] | None
     id: str
     kbIds: list[str]
     kbNames: list[str]
@@ -6685,6 +6766,7 @@ class ChatThread(TypedDict, closed=True):
     messages: list[ChatMessage]
     owner: str
     pinned: bool
+    private: bool | None
     startAgentId: str | None
     startAgentName: str | None
     test: bool
@@ -6758,6 +6840,11 @@ class ChatFrame(TypedDict, closed=True):
         | PlanEvent
         | AgentAskedEvent
         | HandoffEvent
+        | ItemOpenEvent
+        | ItemWorkingEvent
+        | ItemSavedEvent
+        | ItemFailedEvent
+        | QuestionEvent
         | DoneEvent
         | ErrorEvent
     )

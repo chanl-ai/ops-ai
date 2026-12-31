@@ -176,6 +176,7 @@ for (const f of files) {
     'src/app/data/knowledge/page.tsx': 'opens the new knowledge base',
     'src/app/build/widgets/page.tsx': 'opens the new widget',
     'src/app/data/document-types/page.tsx': 'opens the new document type',
+    'src/app/work/library/page.tsx': 'opens the new document',
     'src/app/govern/access/roles/page.tsx': 'opens the new role',
     // Not yet: the invite answers with links, not the invited members' rows (platform-service), so there is no row to show.
     'src/components/access/members-panel.tsx': 'invite returns links, not member rows',
@@ -704,6 +705,10 @@ if (process.argv.includes('--write-baseline')) {
   writeFileSync(baselinePath, JSON.stringify(Object.fromEntries(Object.entries(counts).sort()), null, 2) + '\n');
   console.log(`check-standards: baseline written, ${Object.keys(counts).length} files, ${Object.values(counts).reduce((a, b) => a + b, 0)} uses`);
 }
+// Release only: a call marked MOCKED_ROUTE has no service to answer it (lib/api/*-contract.ts).
+if (process.argv.includes('--release'))
+  for (const f of files) for (const m of f.text.matchAll(/: MOCKED_ROUTE\b/g)) report(f, m.index, 'release: this call is still mocked; its route has to be built first');
+
 for (const f of Object.keys(baseline)) if (!files.some((x) => x.rel === f)) notes.push(`${f}: listed in palette-baseline.json but gone; run with --write-baseline`);
 if (unread.length)
   notes.push(`rule 25: ${unread.length} button labels hold an expression, so their length is not checked${process.argv.includes('--unread-labels') ? `:\n    ${unread.join('\n    ')}` : ' (--unread-labels lists them)'}`);

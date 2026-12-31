@@ -4,20 +4,19 @@ import * as React from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, Check, Loader2, Pencil } from 'lucide-react';
 
+import { AnswerField } from '@/components/shared/answer-field';
 import { FormField } from '@/components/shared/form-field';
 import { AppLogo } from '@/components/shared/app-logo';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { Textarea } from '@/components/ui/textarea';
 import { useCardAppPage } from '@/hooks/systems-queries';
 import { titleWithoutCount } from '@/lib/format';
-import { inputShown } from '@/lib/masked-values';
 import { consolePath } from '@/lib/safe-href';
 import type { Cell, KindAction, KindNode, KindStatus, Tone } from '@/lib/types/widgets';
 import { cn } from '@/lib/utils';
+
+import { FACTS } from './widget-card';
 
 // Cards drawn for an app's records (chat-presentation.html, assistant-routing screens): the app's mark and a title in
 // words in the header, the content, and a footer naming the app with one Open link. The link's host is never in the
@@ -106,8 +105,8 @@ function AppCard({
 }) {
   return (
     <section className={cn('overflow-hidden rounded-lg border bg-card text-card-foreground', ENTER)} data-kind={kind}>
-      <header className="flex items-start gap-2 border-b px-3 py-2">
-        {app ? <AppLogo name={app.name} logo={app.logo} className="mt-0.5" /> : <AppLogo name={title} className="mt-0.5" />}
+      <header className={cn('flex gap-2 border-b px-3 py-2', subtitle ? 'items-start' : 'items-center')}>
+        <AppLogo name={app?.name ?? title} logo={app?.logo} className={subtitle && 'mt-0.5'} />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium break-words">{title}</p>
           {subtitle && <p className="text-xs break-words text-muted-foreground">{subtitle}</p>}
@@ -115,7 +114,7 @@ function AppCard({
         {aside}
       </header>
       {children}
-      {footer && <footer className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">{footer}</footer>}
+      {footer && <footer className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">{footer}</footer>}
     </section>
   );
 }
@@ -202,11 +201,11 @@ export function EntityKind({ node, onReply }: { node: Extract<KindNode, { type: 
       subtitle={subtitle || undefined}
       aside={<StatusBadge status={node.status} />}
       footer={
-        app || node.actions?.length ? (
+        app ? (
           <>
-            {app && <span>{app.name}</span>}
+            <span>{app.name}</span>
             <span className="ml-auto flex items-center gap-3">
-              <OpenLink origin={app?.origin} open={node.open} testId="entity-open" />
+              <OpenLink origin={app.origin} open={node.open} testId="entity-open" />
             </span>
           </>
         ) : undefined
@@ -214,7 +213,7 @@ export function EntityKind({ node, onReply }: { node: Extract<KindNode, { type: 
     >
       {node.fields.length > 0 &&
         (changes ? (
-          <ul className="flex flex-col gap-1.5 px-3 py-3" data-testid="entity-changes">
+          <ul className="flex flex-col gap-1 px-3 py-2.5" data-testid="entity-changes">
             {node.fields.map((f, i) => (
               <li key={i} className="grid grid-cols-[minmax(0,7rem)_1fr] gap-x-3 text-sm">
                 <span className="text-xs leading-5 text-muted-foreground">{f.label}</span>
@@ -235,11 +234,11 @@ export function EntityKind({ node, onReply }: { node: Extract<KindNode, { type: 
             ))}
           </ul>
         ) : (
-          <dl className="grid grid-cols-[minmax(0,9rem)_1fr] gap-x-4 gap-y-2 px-3 py-3 text-sm">
+          <dl className={cn(FACTS, 'px-3 py-2.5')}>
             {node.fields.map((f, i) => (
               <React.Fragment key={i}>
-                <dt className="text-muted-foreground">{f.label}</dt>
-                <dd className="min-w-0 font-medium break-words tabular-nums">
+                <dt>{f.label}</dt>
+                <dd className="min-w-0 break-words tabular-nums">
                   <FieldValue field={f} />
                 </dd>
               </React.Fragment>
@@ -297,7 +296,7 @@ export function FormKind({
           );
         }}
       >
-        <div className="grid gap-3 px-3 py-3 sm:grid-cols-2">
+        <div className="grid gap-2.5 px-3 py-2.5 sm:grid-cols-2">
           {node.fields.map((f) => {
             const id = `wk-${f.name}`;
             if (f.type === 'boolean')
@@ -306,38 +305,19 @@ export function FormKind({
                   <Switch id={id} checked={values[f.name] === true} disabled={disabled} onCheckedChange={(v) => set(f.name, v)} /> {f.label}
                 </label>
               );
-            const invalid = f.error ? true : undefined;
-            // A masked prefill draws as "Hidden" while the state keeps its token, so a submit still says it was masked.
-            const typed = inputShown(String(values[f.name] ?? ''));
             return (
               <FormField key={f.name} id={id} label={f.label} optional={!f.required} error={f.error} className={cn(f.type === 'textarea' && 'sm:col-span-2')}>
-                {f.type === 'select' ? (
-                  <Select value={String(values[f.name] ?? '')} disabled={disabled} onValueChange={(v) => set(f.name, v)}>
-                    <SelectTrigger id={id} className="w-full" aria-invalid={invalid}>
-                      <SelectValue placeholder={f.placeholder ?? 'Choose'} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {(f.options ?? []).map((o) => (
-                        <SelectItem key={o} value={o}>
-                          {o}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                ) : f.type === 'textarea' ? (
-                  <Textarea id={id} rows={3} placeholder={typed.placeholder ?? f.placeholder} value={typed.value} disabled={disabled} aria-invalid={invalid} onChange={(e) => set(f.name, e.target.value)} />
-                ) : (
-                  <Input
-                    id={id}
-                    type={f.type === 'date' ? 'date' : 'text'}
-                    inputMode={f.type === 'number' ? 'decimal' : undefined}
-                    placeholder={typed.placeholder ?? f.placeholder}
-                    value={typed.value}
-                    disabled={disabled}
-                    aria-invalid={invalid}
-                    onChange={(e) => set(f.name, f.type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value)}
-                  />
-                )}
+                <AnswerField
+                  type={f.type}
+                  id={id}
+                  testId={`card-form-${f.name}`}
+                  value={String(values[f.name] ?? '')}
+                  options={f.options}
+                  placeholder={f.placeholder ?? (f.type === 'select' ? 'Choose' : undefined)}
+                  disabled={disabled}
+                  invalid={!!f.error}
+                  onChange={(v) => set(f.name, f.type === 'number' && v !== '' ? Number(v) : v)}
+                />
               </FormField>
             );
           })}

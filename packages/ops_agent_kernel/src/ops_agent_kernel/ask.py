@@ -12,7 +12,9 @@ from .types import ToolGrant
 NAME = "ask_person"
 SERVER = "kernel"
 MAX_FIELDS = 6
-TYPES = ("text", "textarea", "select")
+TYPES = ("text", "textarea", "number", "date", "select", "multi", "boolean")
+# The types that are answered from a list the model sends.
+CHOICES = ("select", "multi")
 
 GRANT = ToolGrant(
     NAME,
@@ -20,7 +22,8 @@ GRANT = ToolGrant(
     "Ask the person in this conversation for something only they can tell you (a choice between options, a missing "
     "detail), as a short form. Use it only when no tool can find the answer. Your reply ends with the question; their "
     "answer comes back as their next message. Send the question and 1 to 6 fields, each {key, label, type, options?, "
-    "required?}, type text, textarea or select (select needs options).",
+    "required?}. type: text; textarea for more than a few words; boolean for yes or no; select to pick one and multi "
+    "to pick several (both need options); number; date.",
     "read",
     {
         "type": "object",
@@ -57,9 +60,10 @@ def given(arguments: Json) -> tuple[Json | None, str | None]:
     for raw in json_list(arguments.get("fields"))[:MAX_FIELDS]:
         f = json_object(raw)
         key, label, kind = str(f.get("key") or ""), str(f.get("label") or ""), f.get("type")
-        options: list[JsonValue] = [str(o) for o in json_list(f.get("options"))]
-        if not key or not label or kind not in TYPES or (kind == "select" and not options):
-            return None, "Each field needs a key, a label and a type of text, textarea or select with options."
+        # A picked answer is kept one option to a line, so an option is one line.
+        options: list[JsonValue] = [" ".join(str(o).split()) for o in json_list(f.get("options"))]
+        if not key or not label or kind not in TYPES or (kind in CHOICES and not options):
+            return None, f"Each field needs a key, a label and a type of {', '.join(TYPES)}; select and multi, options."
         field: Json = {
             "key": key,
             "label": label,

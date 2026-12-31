@@ -744,7 +744,7 @@ case "${1:-}" in
     box_load_ok "$sprite"
     if on_real_box "$sprite"; then standin_address "$sprite"; fi
     resume_services "$sprite"
-    sprite_exec "$sprite" env "BOX_LOCAL_PORT=$port" bash -s dev <"$(dirname "$0")/box-stack.sh" \
+    sprite_exec "$sprite" env "BOX_LOCAL_PORT=$port" "BOX_DEV_BUILT=${BUILT:-}" bash -s dev <"$(dirname "$0")/box-stack.sh" \
       || die "the box's console did not come up in dev mode (above)"
     echo "dev: $sprite serves its console in dev mode at port $port; make box-open NAME=$2 forwards it to http://localhost:$port"
     ;;

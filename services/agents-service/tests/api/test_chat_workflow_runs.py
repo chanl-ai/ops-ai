@@ -251,8 +251,8 @@ async def test_a_call_cut_off_by_the_reply_time_limit_is_stored_as_started_and_m
     c, rt = desk
     thread = await chat(c)
 
-    async def short(node: str, req: TurnRequest, *rest: Any) -> TurnResult:
-        return await kernel_turn(node, replace(req, deadline_seconds=1.5), *rest)
+    async def short(node: str, req: TurnRequest, *rest: Any, **named: Any) -> TurnResult:
+        return await kernel_turn(node, replace(req, deadline_seconds=1.5), *rest, **named)
 
     with monkeypatch.context() as limited:
         # The reply may take 1.5 seconds and its call waits 30 for a run nobody works: the limit ends the wait.

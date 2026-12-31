@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Checks run before a stack starts (make up, so make wt too): enough free memory, and at most two stacks running.
+"""Checks run before a stack starts (make up, so make wt too): enough free memory, and at most three stacks running.
 
-  stack_guard.py check --tree DIR --run-dir DIR [--limit 2]
+  stack_guard.py check --tree DIR --run-dir DIR [--limit 3]
 
 Memory: the free percentage from macOS `memory_pressure`. Under 15% the start is refused, under 25% it warns. Swap is
 printed with the message and never decides: a Mac with a full swap file and free pages is fine, and the reverse is not.
@@ -9,9 +9,9 @@ On a Mac where memory_pressure is missing or fails, one line says the check was 
 
 Stacks: every stack keeps its pids and stamp in the main checkout's .run/ (offset 0) or .run/offset-N/ (make/env.mk
 STACK_HOME), whichever checkout runs it, so those folders are the whole list. A stack runs while the pid in its
-console.pid is a live `next` process (stack.sh's own test, so a pid the system reused does not count). Two stacks fill
-the Mac's memory whichever offset they use, so the default stack counts too. The stack being started is not counted,
-so a restart is not a third stack.
+console.pid is a live `next` process (stack.sh's own test, so a pid the system reused does not count). Every
+stack takes memory whichever offset it uses, so the default stack counts too. Three fit when they run as one process
+(MONO=1, about 700 MB each against 1,500). The stack being started is not counted, so a restart is not a fourth.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from pathlib import Path
 
 REFUSE_BELOW = 15
 WARN_BELOW = 25
-LIMIT = 2
+LIMIT = 3
 
 
 def out(cmd: list[str]) -> str:

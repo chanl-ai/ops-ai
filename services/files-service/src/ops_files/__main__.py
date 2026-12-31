@@ -63,6 +63,8 @@ PURPOSE_LIMITS = (
         allowed_types=["pdf", "docx", "xlsx", "pptx", "csv", "html", "txt", "md", "png", "jpg", "jpeg"],
         max_size_mb=10,
     ),
+    PurposeLimit(purpose="written_picture", allowed_types=["png", "jpg", "jpeg"], max_size_mb=10),
+    PurposeLimit(purpose="written_export", allowed_types=["docx", "pptx", "pdf"], max_size_mb=50),
 )
 
 # This service's own migration chain: it starts only on a database that records the chain's head.
@@ -72,7 +74,15 @@ MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 def files_config(settings: Settings) -> FilesConfig:
     environment = "dev" if settings.environment == "dev" else "test" if settings.environment == "test" else "prod"
     return FilesConfig(
-        retention_classes=RETENTION_CLASSES,
+        retention_classes=(
+            *RETENTION_CLASSES,
+            RetentionClass(
+                id="written-export",
+                name="Downloaded document file",
+                days=settings.written_export_keep_days,
+                purposes=["written_export"],
+            ),
+        ),
         default_retention_class="standard",
         limits=PURPOSE_LIMITS,
         environment=environment,

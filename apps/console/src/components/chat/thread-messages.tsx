@@ -6,9 +6,12 @@ import { Sparkles } from 'lucide-react';
 
 import { BudgetCard } from '@/components/chat/budget-card';
 import type { OpenDocument } from '@/components/chat/citation-popover';
+import { DocumentQuestionCard } from '@/components/chat/document-question';
 import { SendFailedAlert } from '@/components/chat/send-failed';
 import { SkillEnded, SkillTracker } from '@/components/chat/skill-status';
 import { AssistantMessage, UserMessage } from '@/components/chat/message-view';
+import { answerOnly } from '@/lib/asked';
+import { resendable } from '@/lib/written/in-chat';
 import { ChatConversation } from '@/components/shared/chat-blocks';
 import { type LiveTurn, useAnswerBudget } from '@/hooks/chat-queries';
 import { visibleMessages } from '@/components/chat/visible-messages';
@@ -114,6 +117,7 @@ export function ThreadMessages({
 }) {
   const streaming = !!live?.streaming;
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
+  const mayResend = resendable(messages);
   const answerBudget = useAnswerBudget();
   // Raise is a team admin's; the server checks it again from the token.
   const canRaise = useCan('chat', 'manage') === true;
@@ -129,10 +133,10 @@ export function ThreadMessages({
             return (
               <UserMessage
                 key={m.id}
-                message={m}
+                message={{ ...m, content: answerOnly(m.content, messages[i - 1]) }}
                 skill={picked && (picked.part ? `${picked.name} · ${picked.part.replace(/-/g, ' ')}` : picked.name)}
                 disabled={streaming || readOnly}
-                onEdit={readOnly ? undefined : (text) => onSend({ content: text, edit: m.id }, m.id)}
+                onEdit={readOnly || !mayResend(i) ? undefined : (text) => onSend({ content: text, edit: m.id }, m.id)}
               />
             );
           }
@@ -145,6 +149,7 @@ export function ThreadMessages({
               streaming={isLive && streaming && !!m.content}
               phaseLabel={isLive && streaming ? phaseLabel(live, kbNames) : undefined}
               readOnly={readOnly || isLive}
+              arriving={isLive && !readOnly}
               noAnswerHint={
                 kbIds[0] && (
                   <Link href={`/data/knowledge/${kbIds[0]}?tab=playground`} className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
@@ -156,8 +161,8 @@ export function ThreadMessages({
               onOpenTrace={onOpenTrace}
               runTraceHref={m.runId ? `/chat/${threadId}/runs/${m.runId}` : undefined}
               onCopy={(text) => onCopy(text)}
-              onRegenerate={m.id === lastAssistant?.id && !streaming ? () => onSend({ content: '', regenerate: m.id }, m.id) : undefined}
-              onRetry={m.id === lastAssistant?.id && !streaming && m.error ? () => onSend({ content: '', retry: m.id }, m.id) : undefined}
+              onRegenerate={m.id === lastAssistant?.id && !streaming && mayResend(i) ? () => onSend({ content: '', regenerate: m.id }, m.id) : undefined}
+              onRetry={m.id === lastAssistant?.id && !streaming && mayResend(i) && m.error ?() => onSend({ content: '', retry: m.id }, m.id) : undefined}
               onFeedback={(fb) => onFeedback(m.id, fb)}
               onWidgetAction={(widgetId, action) => onWidgetAction(m.id, widgetId, action)}
               onReply={streaming ? undefined : (text) => onSend({ content: text })}
@@ -175,6 +180,13 @@ export function ThreadMessages({
                 )
               }
             />
+            {m.question && (
+              <DocumentQuestionCard
+                question={m.question}
+                sending={streaming}
+                onAnswer={readOnly || streaming || i !== messages.length - 1 ? undefined : (choiceId, label) => onSend({ content: label, answer: { questionId: m.question!.id, choiceId } })}
+              />
+            )}
             {afterReply && !(isLive && streaming) ? afterReply(m) : null}
             {endedInReply(m).map((e, n) => (
               // A skill can end twice in one reply (left by the agent, started again), so its place is part of the key.
@@ -183,7 +195,7 @@ export function ThreadMessages({
             </React.Fragment>
           );
         })}
-        {live?.failed && <SendFailedAlert message={live.failed.message} onRetry={() => onSend(live.failed!.input, live.cutFrom)} onDismiss={onDismissFailed} />}
+        {live?.failed && <SendFailedAlert message={live.failed.message} onRetry={live.failed.final ? undefined : () => onSend(live.failed!.input, live.cutFrom)} onDismiss={onDismissFailed} />}
     </ChatConversation>
     <SkillTracker run={newestRun(messages, streaming ? live?.assistant.id : undefined)} />
     </>

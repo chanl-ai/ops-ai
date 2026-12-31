@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-30",
+  "title": "An agent knows what it asked you",
+  "description": "After a question card, the agent reads its own question, the choices it offered and what you filled in beside each one.",
+  "tag": "improved"
+}

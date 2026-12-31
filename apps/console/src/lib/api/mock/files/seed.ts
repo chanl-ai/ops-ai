@@ -16,6 +16,7 @@ export const LIMITS: PurposeLimit[] = [
   { purpose: 'knowledge_source', allowedTypes: ['pdf', 'docx', 'xlsx', 'pptx', 'csv', 'txt', 'md', 'html'], maxSizeMb: 50 },
   { purpose: 'chat_attachment', allowedTypes: ['pdf', 'docx', 'xlsx', 'csv', 'html', 'txt', 'md'], maxSizeMb: 10 },
   { purpose: 'case_attachment', allowedTypes: ['pdf', 'png', 'jpg', 'jpeg', 'docx', 'docm', 'xlsx', 'csv', 'eml', 'msg', 'zip'], maxSizeMb: 25 },
+  { purpose: 'written_picture', allowedTypes: ['png', 'jpg', 'jpeg'], maxSizeMb: 10 },
   { purpose: 'test_import', allowedTypes: ['csv'], maxSizeMb: 5 },
   { purpose: 'evidence_bundle', allowedTypes: ['zip'], maxSizeMb: 500 },
   { purpose: 'export', allowedTypes: ['csv', 'zip'], maxSizeMb: 200 },
@@ -77,6 +78,9 @@ export const SUGGESTED: Record<FilePurpose, FileSensitivity> = {
   avatar: 'public',
   skill_resource: 'internal',
   idp_metadata: 'internal',
+  written_document: 'confidential',
+  written_picture: 'confidential',
+  written_export: 'confidential',
 };
 
 export interface FileSeed {

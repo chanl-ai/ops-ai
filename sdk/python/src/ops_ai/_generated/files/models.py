@@ -8,6 +8,12 @@ from typing import Any, Literal, NotRequired, TypeAlias
 from typing_extensions import TypedDict
 
 
+class Allowed(TypedDict, closed=True):
+    code: str | None
+    ok: bool
+    reason: str | None
+
+
 class BackgroundProcessOut(TypedDict, closed=True):
     does: str
     doneHour: int
@@ -24,8 +30,32 @@ class BackgroundProcessOut(TypedDict, closed=True):
     waiting: int | None
 
 
+class BrandCan(TypedDict, closed=True):
+    edit: bool
+
+
+class BrandColorsOut(TypedDict, closed=True):
+    accent: str
+    brand: str
+    text: str
+
+
 class BulkDeleteIn(TypedDict, closed=True):
     ids: list[str]
+
+
+class ChartAttrs(TypedDict, closed=True):
+    height: int | None
+    labels: bool | Literal["ends"] | None
+
+
+class ChartTarget(TypedDict, closed=True):
+    label: str
+    value: int | float
+
+
+class ChatNumber(TypedDict, closed=True):
+    number: int
 
 
 class CheckAsked(TypedDict, closed=True):
@@ -34,6 +64,50 @@ class CheckAsked(TypedDict, closed=True):
 
 class CheckIn(TypedDict, closed=True):
     by: NotRequired[str | None]
+
+
+Piece: TypeAlias = str
+
+
+class ChosenPieces(TypedDict, closed=True):
+    documentId: str
+    pieces: list[Piece]
+
+
+class ClosedVersion(TypedDict, closed=True):
+    version: int
+
+
+Width: TypeAlias = int
+
+
+class ColumnsAttrs(TypedDict, closed=True):
+    widths: list[Width]
+
+
+class ComposeIn(TypedDict, closed=True):
+    fields: NotRequired[dict[str, str]]
+    options: NotRequired[list[str] | None]
+    title: NotRequired[str | None]
+    version: NotRequired[int | None]
+
+
+Id: TypeAlias = str
+
+
+class ContextIn(TypedDict, closed=True):
+    budgetChars: int
+    chosen: NotRequired[ChosenPieces | None]
+    ids: list[Id]
+    lastRead: NotRequired[dict[str, int]]
+    open: NotRequired[str | None]
+    threadId: str
+
+
+Fact: TypeAlias = list[str]
+
+
+Figure: TypeAlias = list[str]
 
 
 class CredentialInput(TypedDict, closed=True):
@@ -58,8 +132,18 @@ class DownloadLink(TypedDict, closed=True):
     url: str
 
 
+class EnvelopeChatNumber(TypedDict, closed=True):
+    data: ChatNumber
+    success: Literal[True]
+
+
 class EnvelopeCheckAsked(TypedDict, closed=True):
     data: CheckAsked
+    success: Literal[True]
+
+
+class EnvelopeClosedVersion(TypedDict, closed=True):
+    data: ClosedVersion
     success: Literal[True]
 
 
@@ -93,11 +177,51 @@ class ErrorEnvelope(TypedDict, closed=True):
     success: Literal[False]
 
 
+class ExportScan(TypedDict, closed=True):
+    exportId: str
+    fileId: str
+    format: Literal["docx", "pdf", "xlsx", "pptx"]
+    scanStatus: Literal["pending", "clean", "infected", "failed"]
+    size: int
+    version: int
+
+
+RowItem: TypeAlias = str
+
+
+Row: TypeAlias = list[RowItem]
+
+
 class FailedFile(TypedDict, closed=True):
     code: NotRequired[str | None]
     path: str | None
     reason: str | None
     size: int | None
+
+
+class FieldInfo(TypedDict, closed=True):
+    dateOrder: str | None
+    hint: str | None
+    label: str
+    missing: bool
+    options: list[str] | None
+    required: bool
+    type: str
+    unread: bool
+
+
+class FieldPart(TypedDict, closed=True):
+    id: str
+    kind: Literal["field"]
+    label: str
+    type: str
+    value: str
+
+
+class Figure1(TypedDict, closed=True):
+    label: str
+    note: str
+    value: str
 
 
 class FileData(TypedDict, closed=True):
@@ -137,6 +261,7 @@ class FileReference(TypedDict, closed=True):
         "evidence",
         "export",
         "tool_module",
+        "written",
     ]
 
 
@@ -179,12 +304,29 @@ class Folder(TypedDict, closed=True):
     name: str
 
 
+class HeadingAttrs(TypedDict, closed=True):
+    align: Literal["left", "center", "right"] | None
+
+
 class Health(TypedDict, closed=True):
     reason: NotRequired[str | None]
     status: str
 
 
+class ImageAttrs(TypedDict, closed=True):
+    align: Literal["left", "center", "right"] | None
+    caption: str | None
+    width: int | None
+
+
 JsonValue: TypeAlias = Any
+
+
+class KeptExport(TypedDict, closed=True):
+    digest: str
+    fileId: str
+    scanStatus: Literal["pending", "clean", "infected", "failed"]
+    size: int
 
 
 class LastCheck(TypedDict, closed=True):
@@ -195,6 +337,12 @@ class LastCheck(TypedDict, closed=True):
     removed: NotRequired[int]
     status: str
     stopped: NotRequired[str]
+
+
+class Leftover(TypedDict, closed=True):
+    documentId: str
+    pieceId: str
+    text: str
 
 
 class LegalHold(TypedDict, closed=True):
@@ -209,6 +357,21 @@ class LegalHoldIn(TypedDict, closed=True):
     reason: str
 
 
+class ListAttrs(TypedDict, closed=True):
+    levels: list[int] | None
+
+
+class ListCan(TypedDict, closed=True):
+    create: Allowed
+
+
+class Margins(TypedDict, closed=True):
+    bottom: int
+    left: int
+    right: int
+    top: int
+
+
 class Option(TypedDict, closed=True):
     disabled: NotRequired[str | None]
     hint: NotRequired[str | None]
@@ -221,6 +384,31 @@ class OptionsPage(TypedDict, closed=True):
     nextCursor: NotRequired[str | None]
 
 
+class Origin(TypedDict, closed=True):
+    changedSince: bool
+    documentId: str
+    pieceId: str
+    version: int
+
+
+class OutlineEntry(TypedDict, closed=True):
+    id: str
+    kind: str
+    length: int
+    level: int | None
+    starts: str
+
+
+class PageBreak(TypedDict, closed=True):
+    column: NotRequired[int | None]
+    id: str | None
+    kind: Literal["pageBreak"]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    slot: NotRequired[str | None]
+    toConfirm: list[str] | None
+
+
 class Pagination(TypedDict, closed=True):
     hasNext: bool
     hasPrev: bool
@@ -228,6 +416,38 @@ class Pagination(TypedDict, closed=True):
     pageSize: int
     total: int
     totalPages: int
+
+
+Party = TypedDict(
+    "Party",
+    {
+        "for": str,
+        "name": str,
+        "role": str,
+    },
+    closed=True,
+)
+
+
+class PieceDetails(TypedDict, closed=True):
+    field: str | None
+    piece: str
+    reason: str
+
+
+class PieceError(TypedDict, closed=True):
+    code: str
+    details: NotRequired[PieceDetails | None]
+    kind: Literal["input", "refused", "upstream", "timeout", "internal"]
+    message: str
+    requestId: str
+    retryable: bool
+    status: int
+
+
+class PieceRefusal(TypedDict, closed=True):
+    error: PieceError
+    success: Literal[False]
 
 
 class ProbeStep(TypedDict, closed=True):
@@ -253,6 +473,9 @@ class PurposeLimit(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
+        "written_picture",
+        "written_export",
     ]
 
 
@@ -273,6 +496,9 @@ class PurposeLimitIn(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
+        "written_picture",
+        "written_export",
     ]
 
 
@@ -291,6 +517,9 @@ class PurposeRetention(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
+        "written_picture",
+        "written_export",
     ]
     retentionClass: str
 
@@ -310,6 +539,9 @@ class PurposeRetentionIn(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
+        "written_picture",
+        "written_export",
     ]
     retentionClass: str
 
@@ -347,7 +579,13 @@ class ReferenceIn(TypedDict, closed=True):
         "evidence",
         "export",
         "tool_module",
+        "written",
     ]
+
+
+class RestoreIn(TypedDict, closed=True):
+    baseRevision: int
+    version: int
 
 
 class RetentionClassView(TypedDict, closed=True):
@@ -365,9 +603,42 @@ class ScanResultIn(TypedDict, closed=True):
     version: NotRequired[int | None]
 
 
+class Series(TypedDict, closed=True):
+    name: str
+    values: list[int | float]
+
+
+class Shape(TypedDict, closed=True):
+    column: NotRequired[int | None]
+    id: str | None
+    kind: Literal["shape"]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    shape: Literal["rectangle", "ellipse", "arrow", "line"]
+    slot: NotRequired[str | None]
+    text: str
+    toConfirm: list[str] | None
+
+
+class Signature(TypedDict, closed=True):
+    column: NotRequired[int | None]
+    id: str | None
+    kind: Literal["signature"]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    parties: list[Party]
+    slot: NotRequired[str | None]
+    toConfirm: list[str] | None
+
+
 class Skipped(TypedDict, closed=True):
     id: str
     reason: str
+
+
+class Span(TypedDict, closed=True):
+    max: int
+    min: int
 
 
 class StorageLocation(TypedDict, closed=True):
@@ -401,6 +672,9 @@ class StorageTarget(TypedDict, closed=True):
             "export",
             "tool_spec",
             "avatar",
+            "written_document",
+            "written_picture",
+            "written_export",
         ]
         | Literal["default"]
     )
@@ -429,11 +703,203 @@ class StorageTargetIn(TypedDict, closed=True):
             "export",
             "tool_spec",
             "avatar",
+            "written_document",
+            "written_picture",
+            "written_export",
         ]
         | Literal["default"]
     )
     region: NotRequired[str]
     uploadPath: NotRequired[Literal["direct", "proxy"]]
+
+
+class TableAttrs(TypedDict, closed=True):
+    align: list[Literal["left", "center", "right"]] | None
+    columnWidths: list[int] | None
+    totalRow: bool | None
+
+
+class TemplateCan(TypedDict, closed=True):
+    delete: Allowed
+    edit: Allowed
+
+
+class TemplateChange(TypedDict, closed=True):
+    baseVersion: int
+    description: NotRequired[str | None]
+    name: NotRequired[str | None]
+
+
+class TemplateDeleted(TypedDict, closed=True):
+    id: str
+
+
+class TemplateFile(TypedDict, closed=True):
+    description: NotRequired[str]
+    id: str
+    kind: Literal["document", "deck", "sheet"]
+    name: str
+    needs: NotRequired[list[dict[str, JsonValue]]]
+    options: NotRequired[list[dict[str, JsonValue]]]
+    page: NotRequired[dict[str, JsonValue] | None]
+    parts: list[dict[str, JsonValue]]
+    theme: NotRequired[dict[str, JsonValue] | None]
+    version: int
+
+
+class TemplateNeed(TypedDict, closed=True):
+    dateOrder: str | None
+    hint: str | None
+    label: str
+    name: str
+    options: list[str] | None
+    required: bool
+    type: str
+
+
+class TemplateNow(TypedDict, closed=True):
+    id: str
+    kind: Literal["document", "deck", "sheet"]
+    name: str
+    version: int
+
+
+class TemplateOption(TypedDict, closed=True):
+    hint: str | None
+    id: str
+    label: str
+    on: bool
+
+
+class TemplateOver(TypedDict, closed=True):
+    baseVersion: int
+    id: str
+
+
+class TemplateReplace(TypedDict, closed=True):
+    baseVersion: NotRequired[int | None]
+    description: NotRequired[str]
+    id: NotRequired[str | None]
+    kind: Literal["document", "deck", "sheet"]
+    name: str
+    needs: NotRequired[list[dict[str, JsonValue]]]
+    options: NotRequired[list[dict[str, JsonValue]]]
+    page: NotRequired[dict[str, JsonValue] | None]
+    parts: list[dict[str, JsonValue]]
+    theme: NotRequired[dict[str, JsonValue] | None]
+    version: NotRequired[int | None]
+
+
+class TemplateSource(TypedDict, closed=True):
+    description: str
+    id: str
+    kind: Literal["document", "deck", "sheet"]
+    name: str
+    needs: list[dict[str, JsonValue]]
+    options: list[dict[str, JsonValue]]
+    page: dict[str, JsonValue] | None
+    parts: list[dict[str, JsonValue]]
+    theme: dict[str, JsonValue] | None
+    version: int
+
+
+class TemplateWrite(TypedDict, closed=True):
+    description: NotRequired[str]
+    kind: Literal["document", "deck", "sheet"]
+    name: str
+    needs: NotRequired[list[dict[str, JsonValue]]]
+    options: NotRequired[list[dict[str, JsonValue]]]
+    page: NotRequired[dict[str, JsonValue] | None]
+    parts: list[dict[str, JsonValue]]
+    theme: NotRequired[dict[str, JsonValue] | None]
+
+
+class TemplatesImport(TypedDict, closed=True):
+    templates: list[TemplateFile]
+
+
+class TemplatesImported(TypedDict, closed=True):
+    added: list[str]
+    kept: list[str]
+    nameTaken: list[str]
+    updated: list[str]
+
+
+class TextAttrs(TypedDict, closed=True):
+    align: Literal["left", "center", "right"] | None
+    style: Literal["quote", "callout"] | None
+
+
+class ThemeColors(TypedDict, closed=True):
+    accent: str
+    brand: str
+    line: str
+    muted: str
+    onBrand: str
+    text: str
+    tint: str
+
+
+class ThemeLook(TypedDict, closed=True):
+    chart: list[str]
+    colors: ThemeColors
+    headingFont: str
+    textFont: str
+    textSize: int
+
+
+class ThemePart(TypedDict, closed=True):
+    id: Literal["theme"]
+    kind: Literal["theme"]
+    theme: ThemeLook
+
+
+class TitlePart(TypedDict, closed=True):
+    id: Literal["title"]
+    kind: Literal["title"]
+    title: str
+
+
+class ToFillItem(TypedDict, closed=True):
+    kind: Literal["fact", "place", "figures", "note"]
+    name: NotRequired[str | None]
+    pieceId: NotRequired[str | None]
+    pieceIds: NotRequired[list[str] | None]
+    table: NotRequired[str | None]
+    words: NotRequired[str | None]
+
+
+class TurnAllowed(TypedDict, closed=True):
+    code: str | None
+    laterTurnId: str | None
+    ok: bool
+    reason: str | None
+
+
+class TurnItem(TypedDict, closed=True):
+    documentId: str
+    kind: Literal["document", "deck", "sheet"]
+    leftovers: list[Leftover]
+    line: str
+    made: bool
+    number: int
+    redo: TurnAllowed
+    title: str
+    unavailable: Literal["deleted"] | None
+    undo: TurnAllowed
+    undone: bool
+    version: int
+
+
+class TypedValue(TypedDict, closed=True):
+    label: str
+    name: str
+    pieceId: str | None
+    words: str
+
+
+class TypedValues(TypedDict, closed=True):
+    places: list[TypedValue]
 
 
 class UploadLimits(TypedDict, closed=True):
@@ -459,6 +925,9 @@ class UploadRequest(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
+        "written_picture",
+        "written_export",
     ]
     retentionClass: NotRequired[str | None]
     sensitivity: NotRequired[Literal["public", "internal", "confidential", "restricted"]]
@@ -478,6 +947,17 @@ class UsedBy(TypedDict, closed=True):
     live: bool
     name: str
     workflowId: str
+
+
+class VersionRow(TypedDict, closed=True):
+    alsoByYou: bool
+    at: str
+    by: Literal["you", "assistant"]
+    current: bool
+    line: str
+    threadId: str | None
+    turnId: str | None
+    version: int
 
 
 class WatchChange(TypedDict, closed=True):
@@ -534,8 +1014,106 @@ class WatchView(TypedDict, closed=True):
     values: dict[str, JsonValue]
 
 
+class WrittenBase(TypedDict, closed=True):
+    baseRevision: int
+
+
+class WrittenCan(TypedDict, closed=True):
+    ask: Allowed
+    delete: Allowed
+    download: Allowed
+    edit: Allowed
+    rename: Allowed
+    restore: Allowed
+    saveAsTemplate: Allowed
+
+
+class WrittenDeleted(TypedDict, closed=True):
+    restorableUntil: str | None
+
+
+OnlyPiece: TypeAlias = str
+
+
+class WrittenSource(TypedDict, closed=True):
+    app: NotRequired[str | None]
+    callKey: NotRequired[str | None]
+    fileId: NotRequired[str | None]
+    id: str
+    itemId: NotRequired[str | None]
+    kind: Literal["app", "knowledge", "file"]
+    label: NotRequired[str | None]
+    page: NotRequired[int | None]
+    pieces: NotRequired[list[str]]
+    quote: NotRequired[str | None]
+    readAt: NotRequired[str | None]
+    recordId: NotRequired[str | None]
+    section: NotRequired[str | None]
+    signedInAs: NotRequired[str | None]
+    tool: NotRequired[str | None]
+    unavailable: NotRequired[str | None]
+    version: NotRequired[int | None]
+
+
+class WrittenSourceIn(TypedDict, closed=True):
+    app: NotRequired[str | None]
+    callKey: NotRequired[str | None]
+    fileId: NotRequired[str | None]
+    id: str
+    itemId: NotRequired[str | None]
+    kind: Literal["app", "knowledge", "file"]
+    label: NotRequired[str | None]
+    page: NotRequired[int | None]
+    quote: NotRequired[str | None]
+    readAt: NotRequired[str | None]
+    recordId: NotRequired[str | None]
+    section: NotRequired[str | None]
+    signedInAs: NotRequired[str | None]
+    tool: NotRequired[str | None]
+    version: NotRequired[int | None]
+
+
+class WrittenUndeleted(TypedDict, closed=True):
+    id: str
+    revision: int
+    version: int
+
+
+class ZonePicture(TypedDict, closed=True):
+    alt: str
+    fileId: str
+    kind: Literal["image"]
+    widthMm: float
+
+
+class ZoneText(TypedDict, closed=True):
+    bold: bool
+    italic: bool
+    kind: Literal["text"]
+    text: str
+
+
+class ZoneValue(TypedDict, closed=True):
+    field: Literal["pageNumber", "pageCount", "date", "title", "version"]
+    kind: Literal["field"]
+
+
 class BackgroundHealthOut(TypedDict, closed=True):
     processes: list[BackgroundProcessOut]
+
+
+class BrandSave(TypedDict, closed=True):
+    baseVersion: int | None
+    chart: NotRequired[list[str] | None]
+    colors: NotRequired[dict[str, JsonValue]]
+    footer: NotRequired[dict[str, JsonValue] | None]
+    header: NotRequired[dict[str, JsonValue] | None]
+    headingFont: NotRequired[str | None]
+    logoFileId: NotRequired[str | None]
+    logoOnBrandFileId: NotRequired[str | None]
+    name: NotRequired[str]
+    textFont: NotRequired[str | None]
+    textSize: NotRequired[int | None]
 
 
 class BulkResult(TypedDict, closed=True):
@@ -543,8 +1121,75 @@ class BulkResult(TypedDict, closed=True):
     updated: list[str]
 
 
+class Bullets(TypedDict, closed=True):
+    attrs: ListAttrs | None
+    column: NotRequired[int | None]
+    id: str | None
+    items: list[str]
+    kind: Literal["list"]
+    ordered: bool
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    slot: NotRequired[str | None]
+    toConfirm: list[str] | None
+
+
+class Chart(TypedDict, closed=True):
+    attrs: ChartAttrs | None
+    categories: list[str]
+    column: NotRequired[int | None]
+    id: str | None
+    kind: Literal["chart"]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    series: list[Series]
+    slot: NotRequired[str | None]
+    sourceNote: str | None
+    target: ChartTarget | None
+    title: str | None
+    toConfirm: list[str] | None
+    type: Literal["bar", "line", "pie"]
+    unit: str | None
+
+
+class Composed(TypedDict, closed=True):
+    kind: Literal["document", "deck", "sheet"]
+    ops: list[dict[str, JsonValue]]
+    pieces: list[dict[str, JsonValue]]
+    title: str
+    typeId: str
+    typeVersion: int
+
+
+class Cover(TypedDict, closed=True):
+    column: NotRequired[int | None]
+    facts: list[Fact] | None
+    figures: list[Figure] | None
+    id: str | None
+    kind: Literal["cover"]
+    label: str | None
+    logoFileId: str | None
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    pictureFileId: str | None
+    slot: NotRequired[str | None]
+    subtitle: str | None
+    title: str
+    toConfirm: list[str] | None
+
+
 class EnvelopeBulkResult(TypedDict, closed=True):
     data: BulkResult
+    success: Literal[True]
+
+
+class EnvelopeComposed(TypedDict, closed=True):
+    data: Composed
+    success: Literal[True]
+
+
+class EnvelopeKeptExport(TypedDict, closed=True):
+    data: KeptExport
     success: Literal[True]
 
 
@@ -555,6 +1200,21 @@ class EnvelopeOptionsPage(TypedDict, closed=True):
 
 class EnvelopeReadRequest(TypedDict, closed=True):
     data: ReadRequest
+    success: Literal[True]
+
+
+class EnvelopeTemplateDeleted(TypedDict, closed=True):
+    data: TemplateDeleted
+    success: Literal[True]
+
+
+class EnvelopeTemplateSource(TypedDict, closed=True):
+    data: TemplateSource
+    success: Literal[True]
+
+
+class EnvelopeTemplatesImported(TypedDict, closed=True):
+    data: TemplatesImported
     success: Literal[True]
 
 
@@ -576,6 +1236,45 @@ class EnvelopeWatchEvents(TypedDict, closed=True):
 class EnvelopeWatchView(TypedDict, closed=True):
     data: WatchView
     success: Literal[True]
+
+
+class EnvelopeWrittenDeleted(TypedDict, closed=True):
+    data: WrittenDeleted
+    success: Literal[True]
+
+
+class EnvelopeWrittenUndeleted(TypedDict, closed=True):
+    data: WrittenUndeleted
+    success: Literal[True]
+
+
+class ExportScans(TypedDict, closed=True):
+    data: list[ExportScan]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+    version: int
+
+
+class Facts(TypedDict, closed=True):
+    column: NotRequired[int | None]
+    id: str | None
+    kind: Literal["facts"]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    rows: list[Row]
+    slot: NotRequired[str | None]
+    toConfirm: list[str] | None
+
+
+class Figures(TypedDict, closed=True):
+    column: NotRequired[int | None]
+    id: str | None
+    items: list[Figure1]
+    kind: Literal["figures"]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    slot: NotRequired[str | None]
+    toConfirm: list[str] | None
 
 
 class FileDetail(TypedDict, closed=True):
@@ -604,6 +1303,9 @@ class FileDetail(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
+        "written_picture",
+        "written_export",
     ]
     referenceCount: int
     references: list[FileReference]
@@ -643,6 +1345,9 @@ class FileRow(TypedDict, closed=True):
         "export",
         "tool_spec",
         "avatar",
+        "written_document",
+        "written_picture",
+        "written_export",
     ]
     referenceCount: int
     retention: FileRetention
@@ -657,6 +1362,38 @@ class FileRow(TypedDict, closed=True):
     versionCount: int
 
 
+class Heading(TypedDict, closed=True):
+    attrs: HeadingAttrs | None
+    column: NotRequired[int | None]
+    id: str | None
+    kind: Literal["heading"]
+    level: int
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    slot: NotRequired[str | None]
+    text: str
+    toConfirm: list[str] | None
+
+
+class Image(TypedDict, closed=True):
+    alt: str
+    attrs: ImageAttrs | None
+    column: NotRequired[int | None]
+    fileId: str
+    id: str | None
+    kind: Literal["image"]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    slot: NotRequired[str | None]
+    toConfirm: list[str] | None
+
+
+class ListResultVersionRow(TypedDict, closed=True):
+    data: list[VersionRow]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
 class ListResultWatchView(TypedDict, closed=True):
     data: list[WatchView]
     facets: dict[str, dict[str, int]]
@@ -666,6 +1403,42 @@ class ListResultWatchView(TypedDict, closed=True):
 class ProbeResult(TypedDict, closed=True):
     ok: bool
     steps: list[ProbeStep]
+
+
+class SaveAsError(TypedDict, closed=True):
+    code: str
+    details: NotRequired[TypedValues | PieceDetails | None]
+    kind: Literal["input", "refused", "upstream", "timeout", "internal"]
+    message: str
+    requestId: str
+    retryable: bool
+    status: int
+
+
+class SaveAsRefusal(TypedDict, closed=True):
+    error: SaveAsError
+    success: Literal[False]
+
+
+class SaveAsTemplate(TypedDict, closed=True):
+    confirm: NotRequired[bool]
+    description: NotRequired[str | None]
+    name: str
+    replaces: NotRequired[TemplateOver | None]
+
+
+class Sheet(TypedDict, closed=True):
+    cells: dict[str, str | bool | int | float]
+    charts: list[Chart] | None
+    column: NotRequired[int | None]
+    formats: dict[str, str] | None
+    id: str | None
+    kind: Literal["sheet"]
+    name: str
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    slot: NotRequired[str | None]
+    toConfirm: list[str] | None
 
 
 class StorageDocument(TypedDict, closed=True):
@@ -696,9 +1469,150 @@ class StorageSettingsView(TypedDict, closed=True):
     version: int
 
 
+class Table(TypedDict, closed=True):
+    attrs: TableAttrs | None
+    column: NotRequired[int | None]
+    columns: list[str]
+    id: str | None
+    kind: Literal["table"]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    rows: list[list[str]]
+    slot: NotRequired[str | None]
+    sourceNote: str | None
+    title: str | None
+    toConfirm: list[str] | None
+
+
+class TemplateError(TypedDict, closed=True):
+    code: str
+    details: NotRequired[TemplateNow | None]
+    kind: Literal["input", "refused", "upstream", "timeout", "internal"]
+    message: str
+    requestId: str
+    retryable: bool
+    status: int
+
+
+class Text(TypedDict, closed=True):
+    attrs: TextAttrs | None
+    column: NotRequired[int | None]
+    id: str | None
+    kind: Literal["text"]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    slot: NotRequired[str | None]
+    text: str
+    toConfirm: list[str] | None
+
+
+class ToFill(TypedDict, closed=True):
+    count: int
+    items: list[ToFillItem]
+
+
+class Turn(TypedDict, closed=True):
+    items: list[TurnItem]
+    turnId: str
+
+
+class WrittenEditIn(TypedDict, closed=True):
+    baseRevision: int
+    onlyAfter: NotRequired[str | None]
+    onlyPieces: NotRequired[list[OnlyPiece] | None]
+    ops: list[dict[str, JsonValue]]
+    runId: NotRequired[str | None]
+    sittingId: NotRequired[str | None]
+    sources: NotRequired[list[WrittenSourceIn] | None]
+    threadId: NotRequired[str | None]
+    turnId: NotRequired[str | None]
+
+
+class WrittenIn(TypedDict, closed=True):
+    fieldsFrom: NotRequired[str | None]
+    kind: Literal["document", "deck", "sheet"]
+    ops: NotRequired[list[dict[str, JsonValue]] | None]
+    pieces: NotRequired[list[dict[str, JsonValue]]]
+    runId: NotRequired[str | None]
+    sources: NotRequired[list[WrittenSourceIn]]
+    threadId: NotRequired[str | None]
+    title: str
+    turnId: NotRequired[str | None]
+    typeId: NotRequired[str | None]
+    typeVersion: NotRequired[int | None]
+
+
+class WrittenTurns(TypedDict, closed=True):
+    turns: list[Turn]
+
+
+CenterItem1: TypeAlias = ZoneText | ZoneValue | ZonePicture
+
+
+CenterItem: TypeAlias = list[CenterItem1]
+
+
+LeftItem1: TypeAlias = ZoneText | ZoneValue | ZonePicture
+
+
+LeftItem: TypeAlias = list[LeftItem1]
+
+
+RightItem1: TypeAlias = ZoneText | ZoneValue | ZonePicture
+
+
+RightItem: TypeAlias = list[RightItem1]
+
+
+class Zone(TypedDict, closed=True):
+    center: list[CenterItem]
+    left: list[LeftItem]
+    right: list[RightItem]
+
+
+class BrandOut(TypedDict, closed=True):
+    can: BrandCan
+    chart: list[str]
+    colors: BrandColorsOut
+    footer: Zone | None
+    header: Zone | None
+    headingFont: str
+    logoFileId: str | None
+    logoOnBrandFileId: str | None
+    name: str
+    savedAt: NotRequired[str | None]
+    savedBy: NotRequired[str | None]
+    textFont: str
+    textSize: int
+    version: int | None
+
+
+Part1: TypeAlias = Heading | Text | Bullets | Chart | Image
+
+
+Part: TypeAlias = list[Part1]
+
+
+class Columns(TypedDict, closed=True):
+    attrs: ColumnsAttrs | None
+    column: NotRequired[int | None]
+    id: str | None
+    kind: Literal["columns"]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    parts: NotRequired[list[Part] | None]
+    slot: NotRequired[str | None]
+    toConfirm: list[str] | None
+
+
 class CompletedUpload(TypedDict, closed=True):
     deduplicated: bool
     file: FileDetail
+
+
+class EnvelopeBrandOut(TypedDict, closed=True):
+    data: BrandOut
+    success: Literal[True]
 
 
 class EnvelopeCompletedUpload(TypedDict, closed=True):
@@ -706,8 +1620,18 @@ class EnvelopeCompletedUpload(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeExportScans(TypedDict, closed=True):
+    data: ExportScans
+    success: Literal[True]
+
+
 class EnvelopeFileDetail(TypedDict, closed=True):
     data: FileDetail
+    success: Literal[True]
+
+
+class EnvelopeListResultVersionRow(TypedDict, closed=True):
+    data: ListResultVersionRow
     success: Literal[True]
 
 
@@ -726,6 +1650,11 @@ class EnvelopeStorageSettingsView(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeWrittenTurns(TypedDict, closed=True):
+    data: WrittenTurns
+    success: Literal[True]
+
+
 class FileList(TypedDict, closed=True):
     data: list[FileRow]
     facets: dict[str, dict[str, int]]
@@ -733,6 +1662,435 @@ class FileList(TypedDict, closed=True):
     viewCounts: dict[str, int]
 
 
+class PageSettings(TypedDict, closed=True):
+    differentFirstPage: bool
+    firstFooter: Zone | None
+    firstHeader: Zone | None
+    footer: Zone
+    header: Zone
+    margins: Margins
+    orientation: Literal["portrait", "landscape"]
+    size: Literal["A4", "Letter", "Legal"]
+
+
+Elements: TypeAlias = Heading | Text | Bullets | Table | Chart | Image | Shape | Figures | Facts
+
+
+class Slide(TypedDict, closed=True):
+    column: NotRequired[int | None]
+    elements: list[Elements]
+    id: str | None
+    kind: Literal["slide"]
+    layout: str
+    notes: NotRequired[str | None]
+    origin: Origin | None
+    parent: NotRequired[str | None]
+    slot: NotRequired[str | None]
+    toConfirm: list[str] | None
+
+
+class TemplateConflict(TypedDict, closed=True):
+    error: TemplateError
+    success: Literal[False]
+
+
+class TemplateOne(TypedDict, closed=True):
+    description: str
+    id: str
+    kind: Literal["document", "deck", "sheet"]
+    name: str
+    needs: list[TemplateNeed]
+    options: list[TemplateOption]
+    page: PageSettings
+    pieces: list[dict[str, JsonValue]]
+    theme: ThemeLook | None
+    version: int
+
+
+Preview: TypeAlias = (
+    Heading
+    | Text
+    | Bullets
+    | Table
+    | Chart
+    | Image
+    | Cover
+    | PageBreak
+    | Figures
+    | Facts
+    | Signature
+    | Columns
+    | Shape
+    | Slide
+    | Sheet
+)
+
+
+class TemplateSummary(TypedDict, closed=True):
+    can: TemplateCan
+    description: str
+    fieldLabels: dict[str, str]
+    id: str
+    kind: Literal["document", "deck", "sheet"]
+    name: str
+    preview: list[Preview]
+    theme: ThemeLook | None
+    updatedAt: str
+    version: int
+
+
+Pieces: TypeAlias = (
+    Heading
+    | Text
+    | Bullets
+    | Table
+    | Chart
+    | Image
+    | Cover
+    | PageBreak
+    | Figures
+    | Facts
+    | Signature
+    | Columns
+    | Shape
+    | Slide
+    | Sheet
+)
+
+
+class WrittenSummary(TypedDict, closed=True):
+    can: WrittenCan
+    fieldLabels: dict[str, str]
+    fields: dict[str, str]
+    id: str
+    kind: Literal["document", "deck", "sheet"]
+    number: int | None
+    preview: list[Preview] | None
+    removeAfter: str | None
+    restorableUntil: str | None
+    revision: int
+    theme: ThemeLook | None
+    title: str
+    unavailable: Literal["deleted"] | None
+    updatedAt: str
+    version: int
+
+
+class ContextItem(TypedDict, closed=True):
+    changedByPerson: list[str]
+    content: Literal["full", "chosen", "outline", "head"]
+    id: str
+    kind: Literal["document", "deck", "sheet"]
+    number: int
+    open: bool
+    outline: list[OutlineEntry] | None
+    pieces: list[Pieces] | None
+    revision: int
+    title: str
+    version: int
+
+
 class EnvelopeFileList(TypedDict, closed=True):
     data: FileList
+    success: Literal[True]
+
+
+class EnvelopeTemplateOne(TypedDict, closed=True):
+    data: TemplateOne
+    success: Literal[True]
+
+
+class PageChoices(TypedDict, closed=True):
+    defaults: PageSettings
+    margins: Span
+    orientations: list[Literal["portrait", "landscape"]]
+    sizes: list[Literal["A4", "Letter", "Legal"]]
+    textMax: int
+
+
+class PagePart(TypedDict, closed=True):
+    id: Literal["page"]
+    kind: Literal["page"]
+    page: PageSettings
+
+
+class PartChange(TypedDict, closed=True):
+    after: (
+        Heading
+        | Text
+        | Bullets
+        | Table
+        | Chart
+        | Image
+        | Cover
+        | PageBreak
+        | Figures
+        | Facts
+        | Signature
+        | Columns
+        | Shape
+        | Slide
+        | Sheet
+        | TitlePart
+        | ThemePart
+        | PagePart
+        | FieldPart
+        | None
+    )
+    before: (
+        Heading
+        | Text
+        | Bullets
+        | Table
+        | Chart
+        | Image
+        | Cover
+        | PageBreak
+        | Figures
+        | Facts
+        | Signature
+        | Columns
+        | Shape
+        | Slide
+        | Sheet
+        | TitlePart
+        | ThemePart
+        | PagePart
+        | FieldPart
+        | None
+    )
+    change: Literal["same", "changed", "added", "removed", "moved"]
+    pieceId: str
+
+
+Pieces2: TypeAlias = (
+    Heading
+    | Text
+    | Bullets
+    | Table
+    | Chart
+    | Image
+    | Cover
+    | PageBreak
+    | Figures
+    | Facts
+    | Signature
+    | Columns
+    | Shape
+    | Slide
+    | Sheet
+    | TitlePart
+    | ThemePart
+    | PagePart
+    | FieldPart
+)
+
+
+class StaleDetails(TypedDict, closed=True):
+    ids: list[str]
+    others: list[str]
+    pieces: list[Pieces2]
+    revision: int
+
+
+class StaleError(TypedDict, closed=True):
+    code: str
+    details: NotRequired[StaleDetails | None]
+    kind: Literal["input", "refused", "upstream", "timeout", "internal"]
+    message: str
+    requestId: str
+    retryable: bool
+    status: int
+
+
+class StaleRefusal(TypedDict, closed=True):
+    error: StaleError
+    success: Literal[False]
+
+
+class TemplateList(TypedDict, closed=True):
+    can: ListCan
+    data: list[TemplateSummary]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class TurnChanges(TypedDict, closed=True):
+    changes: list[PartChange]
+    redo: TurnAllowed
+    undo: TurnAllowed
+    version: int
+
+
+class WrittenChanges(TypedDict, closed=True):
+    can: WrittenCan | None
+    changed: bool
+    fieldInfo: dict[str, FieldInfo] | None
+    ids: list[str] | None
+    others: list[str] | None
+    page: PageSettings | None
+    pieces: list[Pieces2] | None
+    revision: int
+    sources: list[WrittenSource] | None
+    title: str | None
+    toFill: ToFill | None
+    updatedAt: str | None
+    version: int | None
+
+
+class WrittenContext(TypedDict, closed=True):
+    budgetUsed: int
+    items: list[ContextItem]
+
+
+class WrittenEdited(TypedDict, closed=True):
+    changed: list[str]
+    ids: list[str]
+    leftovers: list[Leftover] | None
+    others: list[str]
+    pieces: list[Pieces2]
+    revision: int
+    toFill: ToFill
+    updatedAt: str
+    version: int
+
+
+class WrittenItem(TypedDict, closed=True):
+    can: WrittenCan
+    fieldInfo: dict[str, FieldInfo]
+    fields: dict[str, str]
+    id: str
+    kind: Literal["document", "deck", "sheet"]
+    latestThreadId: str | None
+    mayEdit: bool
+    outline: list[OutlineEntry] | None
+    page: PageSettings
+    pageChoices: PageChoices
+    pieces: list[Pieces]
+    removeAfter: str | None
+    restoreDays: int
+    revision: int
+    sources: list[WrittenSource]
+    theme: ThemeLook | None
+    threadId: str | None
+    title: str
+    toFill: ToFill
+    updatedAt: str
+    version: int
+
+
+class WrittenList(TypedDict, closed=True):
+    can: ListCan
+    data: list[WrittenSummary]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class WrittenRestored(TypedDict, closed=True):
+    changed: list[str]
+    ids: list[str]
+    others: list[str]
+    pieces: list[Pieces2]
+    previousVersion: int
+    revision: int
+    toFill: ToFill
+    updatedAt: str
+    version: int
+
+
+class WrittenUndone(TypedDict, closed=True):
+    changed: list[str]
+    ids: list[str]
+    others: list[str]
+    pieces: list[Pieces2]
+    revision: int
+    toFill: ToFill
+    undone: bool
+    updatedAt: str
+    version: int
+
+
+class ChangedDetails(TypedDict, closed=True):
+    ids: list[str]
+    others: list[str]
+    pieces: list[Pieces2]
+    reason: Literal["edited", "later_change"] | None
+    revision: int
+
+
+class ChangedError(TypedDict, closed=True):
+    code: str
+    details: NotRequired[ChangedDetails | None]
+    kind: Literal["input", "refused", "upstream", "timeout", "internal"]
+    message: str
+    requestId: str
+    retryable: bool
+    status: int
+
+
+class ChangedRefusal(TypedDict, closed=True):
+    error: ChangedError
+    success: Literal[False]
+
+
+Comparison = TypedDict(
+    "Comparison",
+    {
+        "count": int,
+        "current": int,
+        "from": int,
+        "parts": list[PartChange],
+        "to": int,
+    },
+    closed=True,
+)
+
+
+class EnvelopeComparison(TypedDict, closed=True):
+    data: Comparison
+    success: Literal[True]
+
+
+class EnvelopeTemplateList(TypedDict, closed=True):
+    data: TemplateList
+    success: Literal[True]
+
+
+class EnvelopeTurnChanges(TypedDict, closed=True):
+    data: TurnChanges
+    success: Literal[True]
+
+
+class EnvelopeWrittenChanges(TypedDict, closed=True):
+    data: WrittenChanges
+    success: Literal[True]
+
+
+class EnvelopeWrittenContext(TypedDict, closed=True):
+    data: WrittenContext
+    success: Literal[True]
+
+
+class EnvelopeWrittenEdited(TypedDict, closed=True):
+    data: WrittenEdited
+    success: Literal[True]
+
+
+class EnvelopeWrittenItem(TypedDict, closed=True):
+    data: WrittenItem
+    success: Literal[True]
+
+
+class EnvelopeWrittenList(TypedDict, closed=True):
+    data: WrittenList
+    success: Literal[True]
+
+
+class EnvelopeWrittenRestored(TypedDict, closed=True):
+    data: WrittenRestored
+    success: Literal[True]
+
+
+class EnvelopeWrittenUndone(TypedDict, closed=True):
+    data: WrittenUndone
     success: Literal[True]

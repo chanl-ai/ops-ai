@@ -9,10 +9,12 @@ import { toast } from 'sonner';
 import { CommandPalette, type PaletteAction, type PalettePage, SearchButton } from '@/components/header/command-palette';
 import { useFlagged } from '@/hooks/flag-queries';
 import { useNavAllows } from '@/hooks/me-queries';
+import { type MenuPanel, useMenuPanel } from '@/hooks/use-menu-panel';
 import { useRecentSearches, useSearch, useVisitSearchHit } from '@/hooks/search-queries';
 import { comboLabel, usePageShortcuts } from '@/hooks/use-shortcut';
 import { teamOptions } from '@/hooks/options-queries';
 import { useTeam } from '@/hooks/use-team';
+import { heldByPage } from '@/lib/leave';
 import { AREA_LABEL, childrenOffered, itemOffered, NAV, SETTINGS_VIEW } from '@/lib/nav';
 import type { NavNeed } from '@/lib/nav';
 import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
@@ -30,13 +32,13 @@ const EXTRA_PAGES: (PalettePage & { flag?: FlagName; needs?: NavNeed })[] = [
 
 /**
  * The ⌘K palette and its top-bar button. ⌘K / Ctrl+K opens it from anywhere, including inside chat, where
- * "New chat" is offered first.
+ * "New chat" is offered first. With `panel` a menu item opens it and it draws no button.
  */
-export function HeaderSearch({ iconOnly }: { iconOnly?: boolean }) {
+export function HeaderSearch({ panel }: { panel?: MenuPanel }) {
   const router = useRouter();
   const allows = useNavAllows();
   const pathname = usePathname();
-  const [open, setOpen] = React.useState(false);
+  const { open, setOpen } = useMenuPanel(panel);
   const [query, setQuery] = React.useState('');
   const search = useSearch(query, open);
   const recents = useRecentSearches(open);
@@ -47,11 +49,18 @@ export function HeaderSearch({ iconOnly }: { iconOnly?: boolean }) {
   // The palette has no trigger of its own to give focus back to, so closing it without a choice returns to where the
   // person was.
   const from = React.useRef<HTMLElement | null>(null);
-  const toggle = React.useCallback((next: boolean) => {
-    if (next) from.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    else requestAnimationFrame(() => from.current?.focus());
+  // Before the palette's own effect takes the focus.
+  React.useLayoutEffect(() => {
+    if (open) from.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }, [open]);
+  const toggle = (next: boolean) => {
+    if (!next) requestAnimationFrame(() => from.current?.focus());
     setOpen(next);
-  }, []);
+  };
+  const latest = React.useRef(toggle);
+  React.useEffect(() => {
+    latest.current = toggle;
+  });
 
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -59,18 +68,18 @@ export function HeaderSearch({ iconOnly }: { iconOnly?: boolean }) {
       e.preventDefault();
       // Capture phase plus stopPropagation keeps page-level ⌘K handlers from also firing.
       e.stopPropagation();
-      toggle(!open);
+      latest.current(!open);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, toggle]);
+  }, [open]);
   React.useEffect(() => {
     if (!open) setQuery('');
   }, [open]);
 
   const go = (href: string) => {
     setOpen(false);
-    router.push(href);
+    if (!heldByPage(href)) router.push(href);
   };
   // Every page the person's cells open, grouped by area as the header offers them. Child routes are tabs, not sidebar
   // rows, so they are listed here to stay reachable by name. The chat entry is the New chat action below.
@@ -104,7 +113,7 @@ export function HeaderSearch({ iconOnly }: { iconOnly?: boolean }) {
 
   return (
     <>
-      <SearchButton onClick={() => toggle(true)} iconOnly={iconOnly} />
+      {!panel && <SearchButton onClick={() => toggle(true)} />}
       <CommandPalette
         open={open}
         onOpenChange={toggle}

@@ -15,6 +15,7 @@ import re
 from collections.abc import AsyncIterator, Coroutine, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, field, replace
+from datetime import date
 from typing import Annotated, Any, TypeAlias, cast
 
 from fastapi import APIRouter, Body, Depends, Query, Request
@@ -43,13 +44,16 @@ from ops_contracts.chat import (
     ChatStreamEvent,
     ChatThreadInput,
     ChatThreadPatch,
+    DocumentSelection,
     DoneEvent,
     EffectiveSettings,
     ErrorEvent,
     FeedbackInput,
     FormWidget,
+    FormWidgetField,
     KbRef,
     PaginationMeta,
+    QuestionAnswer,
     RejectAction,
     SendInput,
     StartEvent,
@@ -60,7 +64,9 @@ from ops_contracts.chat import (
     WidgetAction,
 )
 from ops_contracts.errors import run_error
+from ops_contracts.skill_run import AGENT_TOOL_PREFIX
 from ops_engine.store import Work, WorkQueue
+from ops_identity import ServiceCallError, ServiceUnreachable
 from ops_identity.fastapi import Tx
 from ops_service_kit.errors import (
     ApiError,
@@ -77,22 +83,31 @@ from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import json_object
 from ops_store import isolation
 
-from ...graphs.common import known_zone, sent_now
+from ...activities.gateway import GatewayRefused, acting_as
+from ...graphs.common import chosen_part, item_id, known_zone, sent_now
 from ...graphs.metering import step_calls
 from ...store.chat_list import ChatListQuery, ChatPage, chat_facets, chat_page
 from ...store.events import EventLog
-from ...store.graphs import StoredThread
+from ...store.graphs import QuestionTaken, StoredThread
 from ...store.leases import LeaseHeldError
 from ...store.team_defaults import TeamDefaults
 from ...store.tenancy import current_tenant
-from .. import chat_frames, chat_turns, hitl_facade
+from .. import chat_answer, chat_frames, chat_turns, hitl_facade
 from ..agent_calls import agent_team
 from ..agent_registry import definition_of, live_agent, pinned_definition, refuse_new_turns, registry
 from ..auth import Principal, caller_of, principal, require_asker, require_chat_change, require_chat_use
 from ..chat_attachments import ChatAttachmentReader
 from ..chat_budget import ensure_budget, run_answer, start_answer
 from ..chat_frames import as_read
-from ..chat_history import COMPACT_AFTER, SUMMARY_PROMPT, compacted, history_entry
+from ..chat_history import (
+    COMPACT_AFTER,
+    SUMMARY_PROMPT,
+    WRITES_DOCUMENT,
+    compacted,
+    history_entry,
+    with_questions,
+    within_total,
+)
 from ..chat_threads import (
     ANSWERED,
     CHAT_GRAPH,
@@ -100,8 +115,10 @@ from ..chat_threads import (
     THINK_HARDER,
     AssistantBuilder,
     MessageDraft,
+    about_documents,
     assistant_id,
     chat_row,
+    documents_of,
     may_open_helper,
     may_read,
     messages_of,
@@ -317,6 +334,7 @@ async def list_threads(
             states=request.query_params.getlist("state"),
             agents=request.query_params.getlist("agentId"),
             kbs=request.query_params.getlist("kbIds"),
+            documents=request.query_params.getlist("documentId"),
             search=search,
             sort_by=sort_by if sort_by in ("title", "createdAt", "messageCount", "lastMessageAt") else "default",
             descending=(sort_order or ("asc" if sort_by == "title" else "desc")) == "desc",
@@ -691,6 +709,26 @@ def _frame(event: ChatStreamEvent) -> dict[str, str]:
 START_FAILED = "The reply could not start. Send the message again."
 
 
+def _already_answered() -> Conflict:
+    return Conflict("This question was already answered.", code="already_answered")
+
+
+async def _lost_to(rt: Runtime, thread_id: str, holder: str, run_input: Json) -> bool:
+    """Whether the run holding the thread answers the question this one would. The holder takes the thread a moment
+    before it is recorded, so an unrecorded one is waited for briefly."""
+    if "answered" not in json_object(run_input["input"]):
+        return False
+    store = graph_store(rt)
+    for _ in range(20):
+        recorded = await store.run(holder) is not None
+        if await store.question_taken(thread_id, run_input):
+            return True
+        if recorded:
+            break
+        await asyncio.sleep(0.05)
+    return False
+
+
 async def _start_run(
     rt: Runtime,
     thread_id: str,
@@ -721,9 +759,16 @@ async def _start_run(
         # Taking over a lease nobody released records the reply that died holding it as crashed (Leases.on_dead_run).
         generation = await rt.leases.acquire(thread_id, run_id)
     except LeaseHeldError as e:
+        if kind != "retry" and await _lost_to(rt, thread_id, e.held.run_id, {"input": graph_input}):
+            raise _already_answered() from e
         raise Conflict("A reply is already being written in this conversation.", code="run_active") from e
     recorded: Json = {"input": graph_input, **(journal or {})}
-    if not await store.start_run(run_id, thread_id, kind, now_iso(), recorded, generation=generation):
+    try:
+        started = await store.start_run(run_id, thread_id, kind, now_iso(), recorded, generation=generation)
+    except QuestionTaken as e:
+        await rt.leases.release(thread_id, run_id)
+        raise _already_answered() from e
+    if not started:
         await rt.leases.release(thread_id, run_id)
         raise Conflict("That run id is already in use.", code="run_active")
     try:
@@ -860,10 +905,20 @@ async def _prepare_message(
     rt: Runtime, me: Principal, row: StoredThread, agent: AgentDefinition, body: SendInput
 ) -> _Prepared:
     """A message's reply: the graph input built from the conversation so far, the message and its settings."""
+    if body.selection is not None and body.selection.revision is not None:
+        raise Unavailable("Checking a choice against the revision it was made on is not built yet.")
+    if body.answer is not None and (body.selection or body.regenerate or body.edit):
+        raise ValidationFailed("An answer is sent on its own, not with a selection, a regenerate or an edit.")
     thread_id, meta = row.id, _meta(row)
     pinned = meta.get("agentVersion") if meta.get("deploymentId") else None
     test = bool(meta.get("test"))
     current = (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id]
+
+    # The choice taken stands as the open document and part, whatever the message came with.
+    answered: Json | None = None
+    left: list[str] = []
+    if body.answer is not None:
+        body, answered, left = await _answered(rt, me, row, current, body)
 
     question = body.content.strip()
     user_message: ChatMessage | None = None
@@ -878,7 +933,8 @@ async def _prepare_message(
         and THINK_HARDER_ASK.search(question) is not None
         and (last is not None or not alone)
     )
-    if think and alone and last is not None:
+    # Thinking harder about a reply that changed a document would apply its edit again, so it is asked afresh.
+    if think and alone and last is not None and not await _changed_one(rt, me, row, current, _asked(current, last.id)):
         body = body.model_copy(update={"regenerate": last.id})
     if body.regenerate:
         i = next((n for n, m in enumerate(current) if m.id == body.regenerate), None)
@@ -887,8 +943,9 @@ async def _prepare_message(
         prior_user = next((n for n in range(i - 1, -1, -1) if current[n].role == "user"), None)
         if prior_user is None:
             raise Unprocessable("There is no question before that reply to answer again.")
-        question = current[prior_user].content
+        question, asked_message = current[prior_user].content, current[prior_user].id
         transcript, replaced = current[:prior_user], [m.id for m in current[i:]]
+        await _refuse_changed(rt, me, row, current, _asked(current, body.regenerate))
     else:
         transcript = current
         if body.edit:
@@ -896,19 +953,33 @@ async def _prepare_message(
             if i is None:
                 raise NotFound("Message")
             transcript, replaced = current[:i], [m.id for m in current[i:]]
+            await _refuse_changed(rt, me, row, current, {m.id for m in current[i:] if m.role == "user"})
         user_message = ChatMessage(
             id=new_id("m"), role="user", content=question, at=now_iso(), attachments=body.attachments or None
         )
+        asked_message = user_message.id
 
     graph_input: Json = {
         "agent_id": agent.id,
         **({"agent_version": agent.version} if pinned is not None else {}),
         **({"test_agent": agent.model_dump(mode="json")} if test else {}),
         "message": question,
-        "history": [*await _compacted(rt, thread_id, meta, [history_entry(m) for m in transcript])],
+        # Whichever try at it this is; `user_message_id` below is a message this run adds to the chat.
+        "asked_message": asked_message,
+        "history": [
+            *with_questions(await _compacted(rt, thread_id, meta, within_total([history_entry(m) for m in transcript])))
+        ],
         "requested_by": me.email,
         "asker": me.email,
         "time_zone": known_zone(body.time_zone),
+        "open_document": item_id(body.open_document),
+        "chosen_part": chosen_part(s.pieces, s.words, s.after)
+        if (s := body.selection) and item_id(body.open_document)
+        else None,
+        "chat_documents": [*documents_of(meta, transcript)],
+        # Kept with the run, so the question reads as answered only once a reply to the answer exists.
+        **({"answered": answered} if answered else {}),
+        **({"not_documents": [*left]} if left else {}),
         "sent_at": sent_now(),
     }
     # The / menu needs skills: view in the conversation's team; a part picked earlier keeps loading only while the
@@ -993,6 +1064,84 @@ async def _prepare_message(
     )
 
 
+def _asked(current: Sequence[ChatMessage], reply: str) -> set[str]:
+    """The messages that asked for `reply` and for every reply after it."""
+    at = next((n for n, m in enumerate(current) if m.id == reply), len(current))
+    first = next((n for n in range(at - 1, -1, -1) if current[n].role == "user"), at)
+    return {m.id for m in current[first:] if m.role == "user"}
+
+
+async def _changed_one(
+    rt: Runtime, me: Principal, row: StoredThread, current: Sequence[ChatMessage], asked: set[str]
+) -> bool:
+    """Whether any reply to the messages `asked`, one since replaced included, saved a document. Asked of the store
+    as it is now, so a save that landed after the reply ended counts."""
+    gateway = rt.tools
+    # Asked only when a reply being replaced made a call that can save one, so no other reply waits on Files.
+    first = next((n for n, m in enumerate(current) if m.id in asked), len(current))
+    wrote = any(
+        c.name in WRITES_DOCUMENT or c.name.startswith(AGENT_TOOL_PREFIX)
+        for m in current[first:]
+        for c in m.tool_calls or []
+    )
+    if gateway is None or not wrote:
+        return False
+    turns: list[str] = []
+    for run in await graph_store(rt).runs(row.id):
+        kept = json_object(run.input)
+        if json_object(kept.get("input")).get("asked_message") in asked:
+            turns.append(str(kept.get("turn") or run.id))
+    if not turns:
+        return False
+    try:
+        with acting_for(me):
+            return bool(await gateway.written_turns([*dict.fromkeys(turns)]))
+    except (ServiceCallError, ServiceUnreachable, GatewayRefused) as e:
+        raise Unavailable("What that reply changed could not be read; try again shortly.") from e
+
+
+async def _refuse_changed(
+    rt: Runtime, me: Principal, row: StoredThread, current: Sequence[ChatMessage], asked: set[str]
+) -> None:
+    if await _changed_one(rt, me, row, current, asked):
+        raise Conflict(
+            "That reply changed a document, so it is not written again; its change would be made twice.",
+            code="changed_document",
+        )
+
+
+async def _answered(
+    rt: Runtime, me: Principal, row: StoredThread, current: Sequence[ChatMessage], body: SendInput
+) -> tuple[SendInput, Json, list[str]]:
+    """An answer to "which one?": the message as it then runs, what is kept of the answer, and the documents the
+    person did not take. Only the person asked gives it, once. Words typed instead set no limit."""
+    answer = cast(QuestionAnswer, body.answer)
+    require_asker(me, str(_meta(row).get("ownerEmail") or ""), what="the agent's question")
+    question = chat_answer.asked(current, answer.question_id)
+    kept: Json = {"questionId": question.id, "choiceId": answer.choice_id, "text": answer.text}
+    if answer.choice_id is None:
+        return body, kept, []
+    choice = chat_answer.taken(question, answer.choice_id)
+    if rt.ports is None:
+        raise ServiceUnavailable(rt.model_error or "No model is configured.")
+    # The read tool answers only inside a chat turn; a read records nothing under this one.
+    agent, turn = f"agent:{_meta(row).get('agentId')}", f"answer:{question.id}"
+    with acting_for(me), acting_as(agent, turn=turn):
+        found = await chat_answer.there(rt.ports.tools, choice)
+    if not found:
+        await EventLog(graph_store(rt).engine).append(
+            thread_id=row.id,
+            team_id=row.team_id,
+            run_id=None,
+            type_=chat_answer.CHOICE_GONE,
+            data={"questionId": question.id, "choiceId": choice.id},
+        )
+        raise Unprocessable("What that choice names is no longer there.", code="choice_gone")
+    part = DocumentSelection(pieces=[choice.piece_id]) if choice.piece_id else None
+    chosen = body.model_copy(update={"open_document": choice.document_id, "selection": part})
+    return chosen, kept, chat_answer.not_taken(question, choice)
+
+
 async def _prepare_retry(rt: Runtime, me: Principal, row: StoredThread, message_id: str) -> _Prepared:
     """A failed reply run again from its run's stored input as it was, under the turn id of its first attempt: a
     model call answered before the failure hashes and keys the same, so models-service answers it from its record,
@@ -1014,6 +1163,7 @@ async def _prepare_retry(rt: Runtime, me: Principal, row: StoredThread, message_
         raise Conflict("The failed reply is still closing; try again in a moment.", code="turn_unfinished")
     journal = json_object(run.input)
     given = json_object(journal.get("input"))
+    await _refuse_changed(rt, me, row, current, {str(given.get("asked_message"))})
     asked = next((n for n in range(i - 1, -1, -1) if current[n].role == "user"), 0)
     return _Prepared(
         graph_input=given,
@@ -1058,12 +1208,14 @@ async def _reply(
     """Starts the prepared reply's run and answers its frames: bare (the private route and the widget) or, `logged`,
     as thread-stream envelopes whose every frame is a log row first (chat_frames)."""
     thread_id, meta = row.id, _meta(row)
-    graph_input, question, effective = prepared.graph_input, prepared.question, prepared.effective
+    question, effective = prepared.question, prepared.effective
+    run_id = run_id or new_id("run")
+    turn_id = prepared.turn_id or run_id
+    graph_input: Json = {**prepared.graph_input, "chat_turn": turn_id}
     transcript, user_message, notes = prepared.transcript, prepared.user_message, prepared.notes
     run_id, thread_row, graph, turn = await _start_run(
         rt, thread_id, graph_input, run_id, kind=prepared.kind, journal=prepared.journal, turn_id=prepared.turn_id
     )
-    turn_id = prepared.turn_id or run_id
     replaced = prepared.replaced
     if replaced:
         # The supersede rule: the replaced turns stay in the log and drop out of the conversation.
@@ -1075,6 +1227,8 @@ async def _reply(
             data={"messageIds": replaced, "byRun": run_id},
         )
     patch: Json = {"lastMessageAt": now_iso()}
+    if beside := graph_input.get("open_document"):
+        patch |= about_documents(meta, str(beside))
     if meta.get("title") == NEW_TITLE:
         patch["title"] = question if len(question) <= 48 else question[:47].rstrip() + "…"
     await update_meta(rt, thread_id, **patch)
@@ -1092,6 +1246,7 @@ async def _reply(
         agent_id=agent.id,
         agent_name=agent.name,
         run_id=run_id,
+        turn_id=turn_id,
     )
     builder = AssistantBuilder(
         rt.catalog,
@@ -1289,6 +1444,38 @@ async def feedback(rt: Rt, me: Me, thread_id: str, message_id: str, body: Feedba
     return ok(None)
 
 
+_NUMBER = re.compile(r"[0-9]+(\.[0-9]+)?")
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def _offered(asked: FormWidgetField, value: str) -> str:
+    """`value` as kept, when it is an answer `asked` takes: an offered choice, a number or a date."""
+    options = [o.strip() for o in asked.options or []]
+    match asked.type:
+        case "select":
+            fits, need = value in options, "one of its choices"
+        case "boolean":
+            fits, need = value in ("Yes", "No"), "Yes or No"
+        case "multi":
+            picked = list(dict.fromkeys(p for line in value.split("\n") if (p := line.strip())))
+            fits, need = all(p in options for p in picked), "only its choices"
+            value = "\n".join(picked)
+        case "number":
+            fits, need = bool(_NUMBER.fullmatch(value)), "a number, with no separators"
+        case "date":
+            fits, need = bool(_DATE.fullmatch(value)), "a date as YYYY-MM-DD"
+            if fits:
+                try:
+                    date.fromisoformat(value)
+                except ValueError:
+                    fits = False
+        case _:
+            return value
+    if not fits:
+        raise ValidationFailed(f"{asked.label} needs {need}.")
+    return value
+
+
 async def _answer(
     rt: Runtime, me: Principal, row: StoredThread, *, message_id: str, widget: FormWidget, action: object
 ) -> FormWidget:
@@ -1308,6 +1495,9 @@ async def _answer(
     if missing:
         raise ValidationFailed(f"Fill in {', '.join(missing)}.")
     values = {k: v.strip() for k, v in action.values.items() if k in keys}
+    for asked in widget.fields:
+        if value := values.get(asked.key):
+            values[asked.key] = _offered(asked, value)
     await EventLog(graph_store(rt).engine).append(
         thread_id=row.id,
         team_id=row.team_id,

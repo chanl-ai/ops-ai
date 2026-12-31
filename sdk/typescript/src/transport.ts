@@ -290,8 +290,12 @@ function parse(text: string): unknown {
 }
 
 const FILE_TYPES = ['text/csv', 'application/x-ndjson'];
+const BYTE_TYPES = ['application/pdf', 'application/vnd.openxmlformats-officedocument.'];
 
 export async function result(response: Response): Promise<unknown> {
+  // A PDF or an Office file comes back as its bytes; read as text they would be damaged.
+  const made = response.headers.get('content-type') ?? '';
+  if (response.ok && BYTE_TYPES.some((t) => made.startsWith(t))) return new Uint8Array(await response.arrayBuffer());
   const text = await response.text();
   // A file (an audit export, a batch's CSV) comes back as its text, as sent: one JSON line would otherwise parse.
   const media = response.headers.get('content-type') ?? '';

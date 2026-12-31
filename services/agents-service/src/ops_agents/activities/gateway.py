@@ -10,11 +10,11 @@ the call's idempotency key, which a resumed call keeps across processes.
 
 from __future__ import annotations
 
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
-from typing import NotRequired, Protocol, TypedDict, cast, runtime_checkable
+from typing import Any, NotRequired, Protocol, TypedDict, cast, runtime_checkable
 
 import httpx
 
@@ -39,11 +39,25 @@ class RunContext:
     environment: str | None = None
     # The engine run making the call, whose starter the call acts for; None outside a run.
     run_id: str | None = None
+    # The chat turn the call belongs to; None outside a chat (a workflow's step, a schedule).
+    turn: str | None = None
+    # The person's message the turn answers; None outside a chat.
+    message: str | None = None
+    # The documents started in the turn so far: each agent's start calls by key, in the order it made them. One
+    # record for the whole turn, the agents asked in it included.
+    starts: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
     # A call a person chose to run on the team's account in place of their own: it acts for nobody.
     team_account: bool = False
     # The account each app's calls use, app id to account name, as a step, an agent or a chat chose; tools-service
     # reads the entry for each call's own app and checks it (plugins/host.py for_call). Empty: each app's default.
     accounts: Mapping[str, str] = field(default_factory=dict[str, str])
+    # The thread and run of each turn or case above a case that started it, the first one first, for Stop alone: an
+    # agent turn in the case asks whether any of them was stopped. The case itself goes on, and its tool steps, writes
+    # included, do not ask. Nothing is sent, claimed, recorded or allowed by these.
+    starters: tuple[tuple[str, str], ...] = ()
+    # The part of a document the person's message is about (common.part_limit): an edit of that document may
+    # change nothing else. Sent with edit_document only, and the model has no say in it.
+    only: Json | None = None
 
 
 TEST, LIVE = "test", "live"
@@ -76,14 +90,35 @@ def current_run_context() -> RunContext:
 
 
 @contextmanager
-def acting_as(act: str, environment: str | None = None, accounts: Mapping[str, str] | None = None) -> Generator[None]:
+def acting_as(
+    act: str,
+    environment: str | None = None,
+    accounts: Mapping[str, str] | None = None,
+    turn: str | None = None,
+    *,
+    message: str | None = None,
+    starts: dict[str, list[str]] | None = None,
+    only: Json | None = None,
+) -> Generator[None]:
     """Calls made inside name `act` (e.g. `agent:ag_dispute`) as their actor in the gateway's log, on the run's thread
     and lease generation, in `environment` when given, else the run's, on `accounts` (app id to account name, as
-    domain/accounts.py chose them) when given, else the run's."""
+    domain/accounts.py chose them) when given, else the run's, and in the chat turn `turn`, for the person's
+    message `message` and onto the record of started documents `starts`, when given, else the run's."""
     base = current_run_context()
     env = environment or base.environment
     chosen = base.accounts if accounts is None else accounts
-    token = RUN_CONTEXT.set(replace(base, act=act, environment=env, accounts=chosen))
+    token = RUN_CONTEXT.set(
+        replace(
+            base,
+            act=act,
+            environment=env,
+            accounts=chosen,
+            turn=turn or base.turn,
+            message=message or base.message,
+            starts=base.starts if starts is None else starts,
+            only=only or base.only,
+        )
+    )
     try:
         yield
     finally:
@@ -102,7 +137,63 @@ def using_accounts(accounts: Mapping[str, str] | None) -> Generator[None]:
         RUN_CONTEXT.reset(token)
 
 
+@contextmanager
+def outside_the_turn() -> Generator[None]:
+    """Calls made inside are in no chat turn: they answer no message and start no document for one. For work the
+    turn starts that others can read."""
+    if (base := RUN_CONTEXT.get()) is None:
+        # No turn to leave, and setting one would count this run among the starters of a case it opens.
+        yield
+        return
+    token = RUN_CONTEXT.set(replace(base, turn=None, message=None, starts={}, only=None))
+    try:
+        yield
+    finally:
+        RUN_CONTEXT.reset(token)
+
+
+@contextmanager
+def on_its_own_thread(thread: str, run_id: str, generation: int) -> Generator[None]:
+    """Calls made inside go under a child's thread and lease number, the two the gateway tells writes apart and fences
+    them by; one never changes without the other. What was there before is kept as a starter, which Stop asks about
+    (RunContext.starters)."""
+    if (base := RUN_CONTEXT.get()) is None:
+        # The child graph's own config names all three.
+        yield
+        return
+    starters = base.starters
+    if base.thread and base.run_id:
+        starters = (*starters, (base.thread, base.run_id))
+    own = replace(base, thread=thread, run_id=run_id, generation=generation, starters=starters)
+    token = RUN_CONTEXT.set(own)
+    try:
+        yield
+    finally:
+        RUN_CONTEXT.reset(token)
+
+
 SEARCH_TOOL = "search_knowledge"
+CREATE_DOCUMENT = "create_document"
+EDIT_DOCUMENT = "edit_document"
+
+
+def document_start(ctx: RunContext, tool: str, key: str) -> Json:
+    """What a document's start says of itself beside its turn: the message it answers and which of the agent's
+    starts in the turn it is. A call sent again under its key keeps its number. Nothing for any other call."""
+    if tool != CREATE_DOCUMENT or ctx.message is None:
+        return {}
+    made = ctx.starts.setdefault(ctx.act or "", [])
+    if key not in made:
+        made.append(key)
+    return {"message": ctx.message, "nth": made.index(key) + 1}
+
+
+def with_starts(starts: dict[str, list[str]], more: Mapping[str, list[str]]) -> None:
+    """Adds to `starts` the calls `more` holds that it does not: what an agent asked in the turn started while it
+    went on by itself after a pause."""
+    for act, keys in more.items():
+        made = starts.setdefault(act, [])
+        made.extend(k for k in keys if k not in made)
 
 
 class GatewayRefused(Exception):
@@ -292,6 +383,7 @@ class GatewayClient:
         gateway verifies, so it can hold the two-person rule; a refusal raises ServiceCallError with its code
         (own_request, interrupt_closed, asker_required, approver_not_recorded)."""
         headers: dict[str, str] = {}
+        ctx = current_run_context()
         # The thread's team when the mint is asked outside its run (a review decision): the acting-for token and the
         # service token both name it, as the gateway requires of a person in a team.
         tenant_id, team_id = self.tools.tenant(), ask.team or self.tools.team()
@@ -299,7 +391,7 @@ class GatewayClient:
             headers = await self.people.for_person(ask.asker, tenant_id=tenant_id, team_id=team_id)
         elif ask.asker is None and self.people is not None:
             # A mint at the call (a workflow's approved write) acts for whom the call itself acts for.
-            headers = await self._person_headers(current_run_context(), tenant_id, team_id)
+            headers = await self._person_headers(ctx, tenant_id, team_id)
         if not headers:
             # No person to name: the gateway takes the marker only when agents' record names no one for the thread.
             headers = {ACTING_FOR_HEADER: ACTING_FOR_NO_PERSON}
@@ -316,6 +408,8 @@ class GatewayClient:
             "input": ask.input,
             "approvers": list(ask.approvers),
             **({"environment": ask.environment} if ask.environment else {}),
+            **({"turn": ctx.turn} if ctx.turn else {}),
+            **({"run": ctx.run_id} if ctx.run_id else {}),
         }
         minting = replace(self._approving(), team=lambda: team_id)
         data = cast(Json, await minting.post("/v1/approvals", body, headers=headers))
@@ -334,6 +428,13 @@ class GatewayClient:
     def _approving(self) -> ServiceClient:
         """The client for the two calls that claim tools:approve, so no other call of this client carries it."""
         return replace(self.tools, scopes=[*self.tools.scopes, "tools:approve"])
+
+    async def written_turns(self, turns: Sequence[str]) -> list[str]:
+        """Which of the replies `turns` saved a document of the person this call acts for, as Files holds it."""
+        headers = await self._person_headers(current_run_context(), self.tools.tenant(), self.tools.team())
+        asked = {"ids": ",".join(turns)}
+        data = cast(Json, await self.tools.get("/v1/written-turns", params=asked, headers=headers))
+        return [str(t) for t in cast(list[Any], data.get("turnIds") or [])]
 
     async def call(self, tool: str, arguments: Json, *, key: str, approval_token: str | None) -> GatewayAnswer:
         try:
@@ -364,6 +465,8 @@ class GatewayClient:
     ) -> tuple[dict[str, str], Json]:
         """The headers and body of one call as the gateway reads it, for the call and for its decision alike."""
         ctx = current_run_context()
+        # Counted before anything is awaited, so two starts of one step are numbered in the order they were asked.
+        start = document_start(ctx, tool, key)
         # The lease generation travels as a header; the gateway fences writes on it (E2b).
         headers = {"X-Lease-Generation": str(ctx.generation)} if ctx.generation is not None else {}
         if self.people is not None:
@@ -376,8 +479,12 @@ class GatewayClient:
                 "thread": ctx.thread,
                 "step": key,
                 "act": ctx.act,
+                **({"turn": ctx.turn} if ctx.turn else {}),
+                **({"run": ctx.run_id} if ctx.run_id else {}),
                 **({"environment": ctx.environment} if ctx.environment else {}),
                 **({"accounts": dict(ctx.accounts)} if ctx.accounts else {}),
+                **start,
+                **({"only": ctx.only} if ctx.only and tool == EDIT_DOCUMENT else {}),
             },
             "approvalToken": approval_token,
         }

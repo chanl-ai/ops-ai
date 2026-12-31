@@ -203,6 +203,8 @@ ENTRIES: dict[str, set[str]] = {
         "packages/ops_checkpointer/src/ops_checkpointer/saver.py",
         "packages/ops_store/src/ops_store/outbox.py",
         "services/documents-service/src/ops_documents/document_types.py",
+        # A queued download is made in the team that asked for it.
+        "services/documents-service/src/ops_documents/exports.py",
         "services/documents-service/src/ops_documents/extraction.py",
         # The retention process deletes each released snapshot as its own tenant and team.
         "services/files-service/src/ops_files/tenant_files.py",

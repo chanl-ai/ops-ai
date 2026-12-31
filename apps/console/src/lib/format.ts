@@ -115,3 +115,7 @@ export const localTimeZone = () => {
     return 'UTC';
   }
 };
+
+/** A number as a chart's axis has room for it: 260k, 1.2M. */
+const SHORT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
+export const shortNumber = (n: number) => SHORT.format(n).replace('K', 'k');

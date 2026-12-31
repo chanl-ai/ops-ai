@@ -155,6 +155,9 @@ class ApprovalIn(In):
     # The run the call is made in, as POST /v1/calls' runContext carries it: it picks the account, and so the answer.
     environment: str | None = None
     accounts: dict[str, str] | None = Field(default=None, max_length=50)
+    # The chat turn and the run of the call, as runContext carries them.
+    turn: str | None = None
+    run: str | None = None
     approvers: list[str] = Field(min_length=1, max_length=20)
 
 
@@ -238,6 +241,10 @@ class ApprovalMint:
             run_context["environment"] = body.environment
         if body.accounts:
             run_context["accounts"] = dict(body.accounts)
+        if body.turn:
+            run_context["turn"] = body.turn
+        if body.run:
+            run_context["run"] = body.run
         req = CallRequest(tool=b.tool, input=body.input, key=b.step, run_context=run_context, acting_for=acting)
         decided = await self.calls.call(caller, req, sees=sees, decide_only=True)
         if isinstance(decided, Refused):

@@ -10,17 +10,17 @@ import { Separator } from '@/components/ui/separator';
 import type { TurnBlocks, TurnHandoff, TurnHelper, TurnMode } from '@/lib/types/chat';
 import type { KindNode } from '@/lib/types/widgets';
 
-import { KindView } from './widgets/kind-view';
+import { PlanLine } from './widgets/kind-view';
 
 const MODE_LABEL: Record<TurnMode['mode'], string> = { direct: 'Direct', plan: 'Plan', helpers: 'Helpers', sandbox: 'Workspace' };
 
 const PLAN_STATE = { pending: 'pending', doing: 'active', done: 'done', skipped: 'pending' } as const;
 
-/** The plan frame drawn by the one plan component. A step a stopped turn never finished reads Stopped; one the agent dropped reads Skipped. */
+/** The turn's plan in the shape the plan's line draws. A step a stopped turn never finished reads Stopped; one the agent dropped reads Skipped. */
 function planNode(plan: NonNullable<TurnBlocks['plan']>, stopped: boolean): Extract<KindNode, { type: 'plan' }> {
   return {
     type: 'plan',
-    title: `${plan.title === 'Plan' ? 'Plan' : plan.title} · ${plan.steps.length} ${plan.steps.length === 1 ? 'step' : 'steps'}`,
+    title: plan.title,
     steps: plan.steps.map((s) => ({
       label: s.text,
       detail: s.note,
@@ -58,7 +58,7 @@ export function TurnBlocksView({ turn, stopped, planShown = false }: { turn: Tur
           <span>{turn.mode.reason}</span>
         </div>
       )}
-      {turn.plan && !planShown && <KindView node={planNode(turn.plan, stopped)} />}
+      {turn.plan && !planShown && <PlanLine kind="plan" {...planNode(turn.plan, stopped)} />}
       {turn.helpers?.map((h) => (
         <ChatToolCall
           key={h.callId}

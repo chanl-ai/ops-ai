@@ -173,6 +173,8 @@ export function useFileUpload({ purpose, team, retentionClass, multiple, upload 
       }
       setItems((xs) => (multiple ? [...xs, ...next] : next));
       for (const it of next) if (it.phase !== 'error') void run(it.key, sources.current.get(it.key)!);
+      // For a caller that follows each file from its start.
+      return next.map((it) => it.key);
     },
     [limit, multiple, run],
   );

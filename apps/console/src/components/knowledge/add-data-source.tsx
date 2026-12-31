@@ -13,6 +13,7 @@ import { AddSourceWizard } from '@/components/sources/add-source-wizard';
 import { useAddDocuments, useAddPage } from '@/hooks/knowledge-queries';
 import { addedSummary } from '@/lib/added-files';
 import { plural } from '@/lib/format';
+import { heldByPage } from '@/lib/leave';
 import type { DocumentRow, KnowledgeBaseDetail, Source } from '@/lib/types/knowledge';
 
 type Choice = 'files' | 'folder' | 'website' | 'apps' | 'push' | 'text' | 'attach';
@@ -106,7 +107,7 @@ export function useAddDataSource(kb: KnowledgeBaseDetail, on?: { pageAdded?: (d:
                 : approval.state === 'approved'
                   ? 'First sync started, with its questions and FAQ steps approved.'
                   : 'First sync started.',
-            action: { label: 'View source', onClick: () => router.push(`/data/sources/${s.id}`) },
+            action: { label: 'View source', onClick: () => void (heldByPage(`/data/sources/${s.id}`) || router.push(`/data/sources/${s.id}`)) },
           });
         }}
       />

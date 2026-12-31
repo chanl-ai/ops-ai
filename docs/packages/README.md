@@ -11,6 +11,8 @@ page of their own.
 |---|---|
 | [Sign-in library](ops_signin/overview.md) | The protocols behind password, OIDC and SAML sign-in; the platform service is its one consumer |
 | [Email library](ops_email/overview.md) | Mail in and out behind two protocols, with the provider picked by settings |
+| [Document rules](ops_document_model/overview.md) | The rules of written documents, decks and sheets, with no storage |
+| [Office files](ops_office/overview.md) | A PowerPoint file made from slides |
 | [Source reading](ops_sources/overview.md) | One loop that reads a source through its tools: every page of changes since a saved place, paced fetches, gone-twice |
 | [Knowledge ingestion](ops_ingest/overview.md) | Parsing, splitting, metadata mapping, dedupe and versions, and source rules for knowledge bases |
 | [Logging](ops_service_kit/logging.md) | One JSON object per line on stdout from every Python service |

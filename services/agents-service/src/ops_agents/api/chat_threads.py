@@ -38,6 +38,7 @@ from ops_contracts.chat import (
     ChatThreadRow,
     Citation,
     CitationsEvent,
+    DocumentQuestion,
     EffectiveSettings,
     FormWidget,
     FormWidgetField,
@@ -52,6 +53,8 @@ from ops_contracts.chat import (
     PartEvent,
     PlanEvent,
     PlanStepOut,
+    QuestionEvent,
+    QuestionReply,
     RecordWidget,
     RememberedItem,
     ReplaceEvent,
@@ -80,6 +83,7 @@ from ops_service_kit.ids import now_iso
 from ops_service_kit.narrow import json_list, json_object
 
 from ..activities.gateway import asks_person
+from ..graphs.common import item_id
 from ..store.chat_list import ChatListQuery, unsummarised_rows
 from ..store.chat_search import index_thread, indexed_ids, matching_threads
 from ..store.events import EventLog, EventOut
@@ -88,7 +92,8 @@ from ..store.reviews import DecisionOut, ReviewStore
 from ..store.tenancy import current_team
 from ..store.thread_list import ThreadReader
 from .auth import Principal, caller_of, graph_target, key_scope
-from .chat_history import PLAN_PART
+from .chat_answer import CHOICE_GONE
+from .chat_history import PLAN_PART, WRITES_DOCUMENT
 from .deps import Runtime
 from .event_log import designed_type
 from .memory import fill_remembered
@@ -278,6 +283,7 @@ class AssistantBuilder:
             else "success",
             duration_ms=int(cast(float | str, c.get("durationMs") or 0)),
             gated=gated,
+            writes_document=True if c.get("writesDocument") else None,
             signed_in=SignedIn.model_validate(c["signedIn"]) if isinstance(c.get("signedIn"), dict) else None,
         )
 
@@ -384,7 +390,12 @@ class AssistantBuilder:
                     # The built-in present tool: the answer is the part, so no tool card is shown or kept. A search
                     # of the agent's own tools (search_tools) is shown like any call, so a person sees what it found.
                     view = json_object(data).get("view")
-                    if view and json_object(data).get("status") == "ok" and "question" in json_object(view):
+                    ok = json_object(data).get("status") == "ok"
+                    if view and ok and "documentQuestion" in json_object(view):
+                        asked = DocumentQuestion.model_validate(json_object(view)["documentQuestion"])
+                        m.question = asked
+                        return [QuestionEvent(id=asked.id, text=asked.text, choices=asked.choices)]
+                    if view and ok and "question" in json_object(view):
                         card = json_object(json_object(view)["question"])
                         form = FormWidget(
                             id=f"wg_{call.id}",
@@ -536,10 +547,18 @@ class AssistantBuilder:
                 self.modes = [ModeStep.model_validate(json_object(x)) for x in json_list(d.get("modes"))]
                 # The turn event as the agent graph writes it: its fields are strings.
                 m.model = cast(str | None, d.get("model"))
-                if self.think_alias and m.model != self.think_alias and _worth_more_thought(m):
+                if d.get("documentChanged"):
+                    m.document_changed = True
+                # Thinking again would write the reply again and apply its edit twice.
+                again = self.think_alias and m.model != self.think_alias and not m.document_changed
+                if again and _worth_more_thought(m):
                     m.follow_ups = [*(m.follow_ups or [])[: MAX_FOLLOW_UPS - 1], THINK_HARDER]
                 if d.get("noAnswer"):
                     m.no_answer = True
+                # The last turn of the reply says.
+                m.document_unchanged = True if d.get("documentUnchanged") else None
+                why = d.get("documentUnchangedReason")
+                m.document_unchanged_reason = why if why in ("outside_choice", "chosen_part_gone") else None
                 if d.get("stopReason") == "cancelled":
                     m.stopped = True  # a person stopped it (POST .../runs/{run}/cancel)
                 if d.get("status") == "failed":
@@ -750,6 +769,7 @@ async def _thread_messages(
     # Each question card's answer, by card: the first answer stands (the route refuses a second).
     answers: dict[str, Json] = {}
     finished_children: dict[str, list[Any]] = {}
+    gone: set[tuple[str, str]] = set()
     for e in events:
         if e.type == "superseded":
             superseded |= set(cast(list[str], json_object(e.data).get("messageIds") or []))
@@ -757,13 +777,18 @@ async def _thread_messages(
             finished_children.setdefault(str(json_object(e.data).get("parentRunId")), []).append(e)
         elif e.type == "feedback":
             feedback[str(json_object(e.data).get("messageId"))] = json_object(e.data).get("feedback")
+        elif e.type == CHOICE_GONE:
+            gone.add((str(json_object(e.data).get("questionId")), str(json_object(e.data).get("choiceId"))))
         elif e.type == ANSWERED:
             answers.setdefault(str(json_object(e.data).get("widgetId")), json_object(e.data))
         elif e.run_id:
             per_run.setdefault(e.run_id, []).append(e)
     messages: list[MessageDraft] = []
+    turn = ""
     for run in runs:
         given = json_object(json_object(run.input).get("input"))
+        # A resumed run stores no input: it goes on with the turn its graph kept.
+        turn = str(given.get("chat_turn") or (run.id if run.kind in ASKED_KINDS or not turn else turn))
         if run.kind == "input" and given.get("user_message_id"):
             messages.append(
                 MessageDraft.model_validate(
@@ -777,6 +802,7 @@ async def _thread_messages(
                 )
             )
         reply = MessageDraft(id=assistant_id(run.id), role="assistant", content="", at=run.created_at, run_id=run.id)
+        reply.turn_id = turn
         if run.kind in ASKED_KINDS and given.get("settings"):
             settings = EffectiveSettings.model_validate(given["settings"])
             reply.settings = seen_by(me, settings) if me is not None else settings
@@ -816,7 +842,15 @@ async def _thread_messages(
             reply.stopped = True  # its process died; a run that recovers it writes a reply of its own
         # A reply a person stopped is kept though it said nothing, so the thread shows where it stopped.
         stopped_by_person = bool(reply.stopped and builder.ended)
-        shown = reply.content or reply.tool_calls or reply.widgets or reply.error or reply.budget or stopped_by_person
+        shown = (
+            reply.content
+            or reply.tool_calls
+            or reply.widgets
+            or reply.question
+            or reply.error
+            or reply.budget
+            or stopped_by_person
+        )
         if shown or (run.status == "running" and not reply.stopped):
             messages.append(reply)
         for e in finished_children.get(run.id, []):
@@ -835,13 +869,14 @@ async def _thread_messages(
                     update={
                         "state": "submitted",
                         "values": cast(dict[str, str], a["values"]),
-                        "result": answered_line(a),
+                        "result": answered_line(w.fields, a),
                     }
                 )
                 if isinstance(w, FormWidget) and (a := answers.get(w.id)) is not None
                 else w
                 for w in m.widgets
             ]
+    _answered_questions(messages, runs, superseded, gone)
     await _with_usage(rt, thread_id, runs, messages)
     shown = [m for m in messages if m.id not in superseded]
     last = shown[-1] if shown else None
@@ -849,6 +884,32 @@ async def _thread_messages(
         kinds = {r.id: r.kind for r in runs}
         last.can_retry = retry_refusal(last, latest=True, kind=kinds.get(last.run_id)) is None
     return shown
+
+
+def _answered_questions(
+    messages: list[MessageDraft], runs: list[RunRow], superseded: set[str], gone: set[tuple[str, str]]
+) -> None:
+    """Each "which one?" question with its answer, which the run that took it keeps (one whose message was later
+    replaced no longer counts), and the choices found gone."""
+    answers: dict[str, Json] = {}
+    for run in runs:
+        given = json_object(json_object(run.input).get("input"))
+        if (a := json_object(given.get("answered"))) and given.get("user_message_id") not in superseded:
+            answers.setdefault(str(a.get("questionId")), a)
+    for m in messages:
+        if (q := m.question) is None:
+            continue
+        a = answers.get(q.id)
+        m.question = q.model_copy(
+            update={
+                "choices": [
+                    c.model_copy(update={"unavailable": "gone"}) if (q.id, c.id) in gone else c for c in q.choices
+                ],
+                "answer": QuestionReply.model_validate({"choiceId": a.get("choiceId"), "text": a.get("text")})
+                if a
+                else None,
+            }
+        )
 
 
 async def _with_usage(rt: Runtime, thread_id: str, runs: list[RunRow], messages: list[MessageDraft]) -> None:
@@ -908,7 +969,9 @@ def thread_base(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage])
 
 
 def thread_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage], me: Principal) -> ChatThread:
-    return ChatThread.model_validate({**thread_base(rt, seen_by(me, row), messages), "messages": messages})
+    about = documents_of(json_object(row.meta), messages) or None
+    base = thread_base(rt, seen_by(me, row), messages)
+    return ChatThread.model_validate({**base, "messages": messages, "document_ids": about})
 
 
 def thread_row_view(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage], me: Principal) -> ChatThreadRow:
@@ -959,12 +1022,18 @@ def may_read_thread(row: Json, me: Principal) -> bool:
 ANSWERED = "question_answered"
 
 
-def answered_line(answer: Json) -> str:
-    """The answered card's line, and the answer the person's next message sends: who answered, then each value."""
+def answered_line(fields: list[FormWidgetField], answer: Json) -> str:
+    """The answered card's line, and the answer the person's next message sends. It names nobody: only the chat's own
+    person can have answered, and the logged event keeps who."""
     values = cast(dict[str, str], answer.get("values") or {})
-    return (
-        f"Answered by {answer.get('byName') or answer.get('by')}: " + ", ".join(v for v in values.values() if v) + "."
-    )
+    said = [
+        (f.label, ", ".join(values[f.key].split("\n")) if f.type == "multi" else values[f.key])
+        for f in fields
+        if values.get(f.key)
+    ]
+    if not said:
+        return "I don't know yet"
+    return said[0][1] if len(fields) == 1 else ", ".join(f"{label}: {value}" for label, value in said)
 
 
 def may_open_helper(me: Principal, team: str | None) -> bool:
@@ -1130,6 +1199,33 @@ def summary(messages: Sequence[ChatMessage]) -> Json:
     }
 
 
+# A chat's list of the documents it is about keeps this many, the latest ones.
+MAX_DOCUMENTS = 50
+
+
+def about_documents(meta: Json, *found: str) -> Json:
+    """The patch that adds `found` to the documents a chat is about: the ones opened beside it, made in it or changed
+    in it. The Library finds a document's chat by them. Empty when the chat has them all."""
+    held = [str(d) for d in cast(list[Any], meta.get("documentIds") or [])]
+    new = [d for d in dict.fromkeys(found) if d not in held]
+    return {"documentIds": list[JsonValue]([*held, *new][-MAX_DOCUMENTS:])} if new else {}
+
+
+def written_in(messages: Sequence[ChatMessage]) -> list[str]:
+    """The ids of the documents the chat's replies made or changed. Another app may have a tool of the same name: only
+    ours answers an id with a revision."""
+    calls = (c for m in messages for c in m.tool_calls or [] if c.name in WRITES_DOCUMENT and c.status == "success")
+    ids = (item_id(c.output.get("id")) for c in calls if isinstance(c.output, dict) and "revision" in c.output)
+    return [i for i in ids if i is not None]
+
+
+def documents_of(meta: Json, messages: Sequence[ChatMessage]) -> list[str]:
+    """The ids of the documents a chat is about, the first it met first. The replies are read beside the kept list,
+    which is written only once a reply has ended."""
+    kept = (item_id(d) for d in cast(list[Any], meta.get("documentIds") or []))
+    return list(dict.fromkeys([*(d for d in kept if d is not None), *written_in(messages)]))
+
+
 async def index_chat(rt: Runtime, row: StoredThread, messages: Sequence[ChatMessage]) -> None:
     """The thread's search row: title, agent, last reply and every question, as plain columns (store/chat_search)."""
     meta = json_object(row.meta)
@@ -1150,8 +1246,10 @@ async def index_chat(rt: Runtime, row: StoredThread, messages: Sequence[ChatMess
 async def store_summary(rt: Runtime, thread_id: str) -> None:
     """After a turn or a rename: the list's summary in meta and the thread's search row."""
     messages = (await messages_of(rt, [thread_id]))[thread_id]
-    await update_meta(rt, thread_id, **summary(messages))
-    if (row := await graph_store(rt).thread_row(thread_id)) is not None:
+    row = await graph_store(rt).thread_row(thread_id)
+    about = about_documents(json_object(row.meta), *written_in(messages)) if row is not None else {}
+    await update_meta(rt, thread_id, **summary(messages), **about)
+    if row is not None:
         await index_chat(rt, row, messages)
 
 

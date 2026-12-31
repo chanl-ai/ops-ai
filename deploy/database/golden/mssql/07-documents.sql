@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- documents-service, stamped at documents_0026
+-- documents-service, stamped at 20261228_1338_documents_exports
 CREATE TABLE document_types (
 	tenant_id VARCHAR(64) NOT NULL, 
 	id VARCHAR(64) NOT NULL, 
@@ -110,6 +110,31 @@ CREATE TABLE documents_jobs (
 );
 GO
 CREATE INDEX ix_documents_jobs_due ON documents_jobs (status, available_at);
+GO
+CREATE TABLE documents_exports (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	item_id VARCHAR(64) NOT NULL, 
+	requested_by VARCHAR(320) NOT NULL, 
+	requester_email VARCHAR(320) NOT NULL, 
+	format VARCHAR(8) NOT NULL, 
+	version INTEGER NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	progress INTEGER NOT NULL, 
+	error_code VARCHAR(64) NULL, 
+	error_message VARCHAR(500) NULL, 
+	time_zone VARCHAR(64) NULL, 
+	key_hash VARCHAR(64) NOT NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	updated_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT documents_exports_pkey PRIMARY KEY (id), 
+	CONSTRAINT uq_documents_exports_key UNIQUE (tenant_id, requested_by, key_hash)
+);
+GO
+CREATE INDEX ix_documents_exports_item ON documents_exports (tenant_id, item_id, created_at);
+GO
+CREATE UNIQUE INDEX uq_documents_exports_making ON documents_exports (tenant_id, requested_by, item_id, version, format) WHERE status = 'preparing';
 GO
 CREATE TABLE extractions (
 	id VARCHAR(64) NOT NULL, 
@@ -388,6 +413,12 @@ CREATE SECURITY POLICY ops_security.documents_jobs_isolation
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_jobs AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.documents_exports_isolation
+    ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.documents_exports,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_exports AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_exports AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.extractions_isolation
     ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.extractions,
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.extractions AFTER INSERT,
@@ -453,5 +484,5 @@ CREATE TABLE alembic_version_documents (
     CONSTRAINT alembic_version_documents_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_documents (version_num) VALUES ('documents_0026');
+INSERT INTO alembic_version_documents (version_num) VALUES ('20261228_1338_documents_exports');
 GO

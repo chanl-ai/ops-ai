@@ -65,7 +65,7 @@ export function EmptyState({
       <div className="flex h-14 w-14 items-center justify-center rounded-full bg-muted mb-4">
         <Icon className="h-7 w-7 text-muted-foreground" />
       </div>
-      <Heading className="text-lg font-semibold mb-1 text-center wrap-break-word">{title}</Heading>
+      <Heading className="text-base font-semibold mb-1 text-center wrap-break-word">{title}</Heading>
       <p className="text-muted-foreground text-center text-sm max-w-sm mb-5 whitespace-normal wrap-break-word">
         {description}
       </p>

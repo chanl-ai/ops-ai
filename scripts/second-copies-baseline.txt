@@ -9,7 +9,6 @@ apps/console/src/app/build/agents/page.tsx nameOf
 apps/console/src/app/build/skills/page.tsx nameOf
 apps/console/src/app/build/workflows/page.tsx nameOf
 apps/console/src/app/settings/policies/gates/page.tsx nameOf
-apps/console/src/components/access/members-panel.tsx nameOf
 apps/console/src/components/deployments/deployments-table.tsx nameOf
 
 apps/console/src/app/build/skills/[id]/_parts/skill-editor.tsx same

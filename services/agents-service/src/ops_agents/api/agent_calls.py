@@ -21,13 +21,14 @@ closing call of its own, and the asking agent reads `budget_reached`.
 from __future__ import annotations
 
 import hashlib
-from typing import Any
+from typing import Any, cast
 
 from langgraph.config import get_config
 
 from ops_access import can
 from ops_agent_kernel.ports import ToolOutcome
 from ops_agent_kernel.types import ToolGrant
+from ops_agents.activities.gateway import current_run_context, with_starts
 from ops_agents.graphs.common import TURN_TIME, Asker
 from ops_contracts.chain import ChainRecord, ChainRefusedError
 from ops_contracts.skill_run import called_as
@@ -314,12 +315,19 @@ class AgentCalls:
                 # Who an approval's card names as the asker, the one its call acts for; a run with no person has
                 # none to name.
                 "requested_by": turn_email(),
+                # The helper's edits are held to what the asking reply's are.
+                "part_limit": current_run_context().only,
                 # The helper is told the same day as the agent that asks it.
                 **(TURN_TIME.get() or {}),
             }
             await run_child(self.rt, thread_id, graph_input, run_id=run_id)
         _, graph = await resolve(self.rt, thread_id)
         snap = await graph.aget_state(config(thread_id))
+        values = narrow.an_object(snap.values or {}, "the specialist's values")
+        # The helper's documents count in this turn, those it started after a pause of its own included, so the next
+        # ask of the same helper starts another.
+        kept = cast("dict[str, list[str]]", values.get("letter_starts") or {})
+        with_starts(current_run_context().starts, kept)
         base = base | {"threadId": thread_id, "runId": run_id, "teamId": team}
         if waiting := pending(snap):
             # The helper waits on a person: the asking turn pauses on the same decision (the interrupt names the
@@ -334,7 +342,6 @@ class AgentCalls:
         runs = await store.runs(thread_id)
         if runs and runs[-1].status == "error":
             return ToolOutcome(ok=False, output=base | {"status": "failed"})
-        values = narrow.an_object(snap.values or {}, "the specialist's values")
         if values.get("stop") == "budget_reached":
             # The specialist's reply ended at the budget its chain shares: the asking agent reads what it had written
             # and answers from that.

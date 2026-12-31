@@ -1,0 +1,120 @@
+# One investment proposal as slides, from a chat to a PowerPoint file, as a wealth adviser at a made-up bank.
+#   make demo-live STORY=investment-proposal N=1 ORIGIN=http://localhost:<port>
+# Part 1 asks for slides for a client by name: one yes to the portfolio that was found, four answers, and the slides are
+# made. Every amount on them is worked out by the sample bank and none by the model. It asks a real model. Part 2 makes
+# the same slides from New, without a model. Part 3 is part 1 with the download, in one film.
+# The client and every figure are invented, and nothing in it is advice.
+# The slides are named "Investment proposal: <client>". The unfilmed `setup` of a part deletes what its own last play
+# left under that name, so the result stays to try until then.
+# Needs the team Wealth Advisory with its people (make sample-teams), then its tools, template and assistant
+# (python3 scripts/sample-team/add_lending_tools.py --data wealth-tools.json --yes-add-to "Wealth Advisory").
+series: investment-proposal
+team: ""  # her own first team, whose id each copy makes itself
+as: helena.brooks@harborpine.example
+betweenSteps: 500
+start: {url: /work/library, waitTestId: library-deleted}
+
+blocks:
+  forget:
+    - {kind: goto, url: /work/library, waitTestId: library-deleted}
+    - {kind: click, testid: library-kind-deck, optional: true, timeout: 5000}
+    - {kind: fill, css: 'input[placeholder="Search slides…"]', value: "{{title}}", optional: true, timeout: 5000}
+    - {kind: click, css: 'button[aria-label^="Actions for {{title}}"] >> nth=0', optional: true, timeout: 5000}
+    - {kind: click, testid: library-delete, optional: true, timeout: 1500}
+    - {kind: click, testid: delete-document-confirm-btn, optional: true, timeout: 1500}
+    - {kind: waitTestId, testid: delete-document-dialog, state: hidden, timeout: 20000}
+
+  ask:
+    - {kind: caption, kicker: Ask, text: "Say which client you meet.", keep: true, ms: 2500}
+    - {kind: type, css: textarea >> nth=-1, value: "I need an investment proposal for the Okafor Family Trust"}
+    - {kind: press, key: Enter, css: textarea >> nth=-1}
+    - {kind: caption, kicker: Ask, text: "It finds the portfolio and asks for one yes.", keep: true, ms: 1500}
+    - {kind: wait, css: 'form[data-question=open]:has-text("Is this the one")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: click, role: button, name: "Yes", exact: true}
+    - {kind: caption, kicker: Answer, text: "Four short questions, one at a time.", keep: true, ms: 1500}
+    - {kind: wait, css: 'form[data-question=open]:has-text("What is the money for")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: type, css: 'form[data-question=open]:has-text("What is the money for") :is(input, textarea)', value: "College for two children"}
+    - {kind: click, role: button, name: Send answer, timeout: 10000}
+    - {kind: wait, css: 'form[data-question=open]:has-text("When do they need it")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: click, role: button, name: "/^In 8 years/"}
+    - {kind: wait, css: 'form[data-question=open]:has-text("anything they do not want")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: type, css: 'form[data-question=open]:has-text("anything they do not want") :is(input, textarea)', value: "No single company's shares"}
+    - {kind: click, role: button, name: Send answer, timeout: 10000}
+    - {kind: wait, css: 'form[data-question=open]:has-text("When would the changes start")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: click, role: button, name: "/^February 1, 2027/"}
+    - {kind: caption, kicker: Slides, text: "The amounts and the fee come from the portfolio system, not from the model.", keep: true, ms: 1500}
+    - {kind: waitTestId, testid: document-card, timeout: 240000}
+    - {kind: wait, role: button, name: "/^Stop/", state: hidden, timeout: 240000}
+    - {kind: pause, ms: 3000}
+
+  # The slides are opened in the Library, where they have the whole window.
+  look:
+    - {kind: caption, kicker: Look, text: "The slides, ready for the meeting.", keep: true, ms: 1500}
+    - {kind: goto, url: /work/library, waitTestId: library-new}
+    - {kind: click, testid: library-kind-deck, optional: true, timeout: 5000}
+    - {kind: click, css: 'a[data-testid^="library-card-"] >> nth=0', hasText: "{{title}}"}
+    - {kind: waitTestId, testid: slide, timeout: 60000}
+    - {kind: pause, ms: 3000}
+    - {kind: clearCaption}
+    - {kind: click, testid: slide-tab-2, highlight: false}
+    - {kind: pause, ms: 3000}
+    - {kind: click, testid: slide-tab-3, highlight: false}
+    - {kind: pause, ms: 3000}
+    - {kind: click, testid: slide-tab-4, highlight: false}
+    - {kind: pause, ms: 4000}
+    - {kind: click, testid: slide-tab-5, highlight: false}
+    - {kind: pause, ms: 4000}
+    - {kind: click, testid: slide-tab-6, highlight: false}
+    - {kind: pause, ms: 3000}
+    - {kind: click, testid: slide-tab-7, highlight: false}
+    - {kind: pause, ms: 3000}
+    - {kind: click, testid: slide-tab-8, highlight: false}
+    - {kind: pause, ms: 3000}
+    - {kind: click, testid: slide-tab-9, highlight: false}
+    - {kind: pause, ms: 3000}
+
+  powerpoint:
+    - {kind: caption, kicker: Download, text: "Take it along as PowerPoint. PDF is in the same menu.", keep: true, ms: 1500}
+    - {kind: click, testid: document-download}
+    - {kind: pause, ms: 1500}
+    - {kind: click, testid: document-download-pptx}
+    - {kind: wait, css: '[data-sonner-toast]:has-text("PowerPoint file ready")', timeout: 60000}
+    - {kind: pause, ms: 1500}
+
+  from-new:
+    - {kind: caption, kicker: New, text: "Or start from the team's slides yourself.", keep: true, ms: 2000}
+    - {kind: goto, url: /work/library, waitTestId: library-deleted}
+    - {kind: click, css: '[data-testid="library-new"], button:text-is("New document") >> nth=0', timeout: 20000}
+    - {kind: type, testid: template-search, value: Investment}
+    - {kind: click, role: radio, name: "/^Investment proposal/"}
+    - {kind: wait, css: '[data-testid="template-pages"] [data-testid="slide"] >> nth=0', timeout: 30000}
+    - {kind: pause, ms: 3000}
+    - {kind: type, testid: template-title, value: "New slides: Okafor Family Trust"}
+    - {kind: click, testid: template-use}
+    - {kind: waitTestId, testid: deck-add-slide, timeout: 60000}
+    - {kind: pause, ms: 3000}
+
+videos:
+  - n: 1
+    name: ask
+    setup:
+      - {use: forget, args: {title: "Investment proposal:"}}
+      - {kind: goto, url: /chat}
+      - {kind: wait, css: textarea >> nth=-1, timeout: 60000}
+    film: [ask, {use: look, args: {title: "Investment proposal:"}}]
+  - n: 2
+    name: from-new
+    setup: [{use: forget, args: {title: "New slides:"}}]
+    film: [from-new]
+  - n: 3
+    name: whole
+    setup:
+      - {use: forget, args: {title: "Investment proposal:"}}
+      - {kind: goto, url: /chat}
+      - {kind: wait, css: textarea >> nth=-1, timeout: 60000}
+    film: [ask, {use: look, args: {title: "Investment proposal:"}}, powerpoint]

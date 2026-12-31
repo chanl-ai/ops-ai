@@ -3,6 +3,7 @@
 """documents-service's door to its database; only this package imports the driver."""
 
 from ops_documents.store.document_types import DocumentTypesStore, NameTakenError
+from ops_documents.store.exports import ExportsStore
 from ops_documents.store.extractions import ExtractionRow, ExtractionsStore
 from ops_documents.store.jobs import documents_jobs
 from ops_documents.store.metadata import engine_for, metadata
@@ -14,6 +15,7 @@ from ops_documents.store.template_copies import TemplateCopies
 __all__ = [
     "ROUTES",
     "DocumentTypesStore",
+    "ExportsStore",
     "ExtractionRow",
     "ExtractionsStore",
     "NameTakenError",

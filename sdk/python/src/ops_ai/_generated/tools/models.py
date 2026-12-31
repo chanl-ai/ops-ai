@@ -197,6 +197,13 @@ class CheckedCredential(TypedDict, closed=True):
     status: Literal["ok", "failed"]
 
 
+class ChosenPart(TypedDict, closed=True):
+    after: NotRequired[str | None]
+    documentId: str
+    notDocuments: NotRequired[list[str] | None]
+    pieces: NotRequired[list[str] | None]
+
+
 class CodeCallIn(TypedDict, closed=True):
     input: NotRequired[dict[str, Any]]
     tool: str
@@ -909,8 +916,13 @@ class RunContext(TypedDict, closed=True):
     accounts: NotRequired[dict[str, str] | None]
     act: NotRequired[str | None]
     environment: NotRequired[Literal["test", "live"] | None]
+    message: NotRequired[str | None]
+    nth: NotRequired[int | None]
+    only: NotRequired[ChosenPart | None]
+    run: NotRequired[str | None]
     step: NotRequired[str | None]
     thread: NotRequired[str | None]
+    turn: NotRequired[str | None]
 
 
 class RunContextOption(TypedDict, closed=True):
@@ -1388,6 +1400,10 @@ class WaitOut(TypedDict, closed=True):
     changed: bool
 
 
+class WrittenTurnIds(TypedDict, closed=True):
+    turnIds: list[str]
+
+
 class OpsToolsAppSignedIn(TypedDict, closed=True):
     app: str
     login: str
@@ -1520,6 +1536,8 @@ class ApprovalIn(TypedDict, closed=True):
     binding: ApprovalBindingIn
     environment: NotRequired[str | None]
     input: dict[str, JsonValue]
+    run: NotRequired[str | None]
+    turn: NotRequired[str | None]
 
 
 class AuthKind(TypedDict, closed=True):
@@ -1759,6 +1777,11 @@ class EnvelopeUnionSendPolicyViewNoneType(TypedDict, closed=True):
 
 class EnvelopeWaitOut(TypedDict, closed=True):
     data: WaitOut
+    success: Literal[True]
+
+
+class EnvelopeWrittenTurnIds(TypedDict, closed=True):
+    data: WrittenTurnIds
     success: Literal[True]
 
 

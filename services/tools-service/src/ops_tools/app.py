@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import APIRouter, FastAPI, Header
+from fastapi import APIRouter, FastAPI, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import Field
@@ -19,11 +19,12 @@ from starlette.types import Receive, Scope, Send
 
 from ops_access import Access, can
 from ops_contracts.data_class import DataClass
-from ops_identity import ACTING_FOR_NO_PERSON, Auth, CurrentService, Principal, install_auth
+from ops_identity import ACTING_FOR_NO_PERSON, Auth, CurrentService, Principal, install_auth, principal_of
+from ops_identity.acting_for import refused as acting_for_refused
 from ops_identity.fastapi import Tx
 from ops_policy import input_hash
 from ops_service_kit.background import BackgroundHealthOut
-from ops_service_kit.errors import Unprocessable
+from ops_service_kit.errors import Forbidden, Unprocessable
 from ops_service_kit.flags import Flags
 from ops_service_kit.http import (
     Envelope,
@@ -81,7 +82,17 @@ from .store.mcp_links import McpLinks
 from .store.mocks import MockStore
 from .store.modules import Module
 from .store.rate_windows import RateWindows
-from .tools import ToolRunner
+from .tools import LocalToolRunner, ToolRunner
+
+
+class ChosenPart(In):
+    """The part of a document a chat message is about: its parts, or the part new ones go after."""
+
+    document_id: str = Field(min_length=1, max_length=64)
+    pieces: list[str] | None = Field(default=None, max_length=5000)
+    after: str | None = Field(default=None, min_length=1, max_length=64)
+    # Documents a question offered and the person did not take: no edit of them in this reply.
+    not_documents: list[str] | None = Field(default=None, max_length=20)
 
 
 class RunContext(In):
@@ -90,6 +101,15 @@ class RunContext(In):
     thread: str | None = None
     step: str | None = None
     act: str | None = None
+    # The chat turn and the run the call belongs to, recorded with a document's write; nothing else stands in for them.
+    turn: str | None = None
+    run: str | None = None
+    # The person's message a reply answers, and which of the acting agent's document starts in that reply this is,
+    # from 1. With both, a start made again for the message goes on in the document the first one made.
+    message: str | None = Field(default=None, min_length=1, max_length=200)
+    nth: int | None = Field(default=None, ge=1)
+    # What an edit of one document is held to; files-service judges it. Never from the model's input.
+    only: ChosenPart | None = None
     # The kind of run the call is made in: live runs send production, everything else test. Absent is test,
     # so a caller that does not say never reaches a live account's write unseen.
     environment: RunKind | None = None
@@ -123,6 +143,12 @@ class SignedInIn(In):
     key: str = Field(min_length=3, max_length=300)
     # The refusal's `after`: only a sign-in at or after it counts.
     after: datetime
+
+
+class WrittenTurnIds(Out):
+    """The replies, of those asked about, that saved a document of the person asked for."""
+
+    turn_ids: list[str]
 
 
 class SignedInResult(Out):
@@ -682,6 +708,30 @@ def create_gateway_app(
         token = await ConnectionStore(log.engine).token(caller.tenant_id, connection_id, person)
         fresh = token is not None and token.refused_at is None and _utc(token.refreshed_at) >= _utc(body.after)
         return ok(SignedInResult(signed_in=fresh).model_dump(by_alias=True))
+
+    @app.get(
+        "/v1/written-turns", tags=["gateway"], response_model=Envelope[WrittenTurnIds], responses=error_responses()
+    )
+    async def written_turns(  # pyright: ignore[reportUnusedFunction]
+        caller: CurrentService,
+        ids: Annotated[str, Query(min_length=1, max_length=20_000)],
+        x_acting_for: Annotated[str | None, Header()] = None,
+    ) -> JSONResponse:
+        """Internal (service token, `tools:view`): which of the replies `ids`, a comma-separated list, saved a
+        document of the person the call acts for. agents-service asks before it replaces a reply, so an edit is not
+        applied twice. Not a tool: no model calls it."""
+        can(caller, "tools", "view", what="what a reply changed")
+        if not x_acting_for:
+            raise acting_for_refused("the call names no person")
+        if caller.team_id is None:
+            raise Forbidden("What a reply changed is read in a team.", code="team_required")
+        acting = await resolved_auth.identity.acting_for(x_acting_for, caller)
+        if not isinstance(runner, LocalToolRunner) or runner.file_tools is None:
+            return ok(WrittenTurnIds(turn_ids=[]).model_dump(by_alias=True))
+        asked = [i for i in dict.fromkeys(ids.split(",")) if i]
+        person = principal_of(acting, caller.tenant_id)
+        wrote = await runner.file_tools.written.wrote(asked, caller.tenant_id, caller.team_id, person)
+        return ok(WrittenTurnIds(turn_ids=wrote).model_dump(by_alias=True))
 
     @app.post("/v1/calls", tags=["gateway"], response_model=Envelope[CallResult], responses=error_responses())
     async def call(  # pyright: ignore[reportUnusedFunction]

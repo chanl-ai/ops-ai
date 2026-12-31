@@ -7,10 +7,11 @@ import { ArrowUpRight, Briefcase, CheckCircle2, Circle, Loader2, LockKeyhole, Mo
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { CardBody, CardButton, CardFact, CardRecordType, CardStepState, CardTone, OpsCardSpec } from '@/lib/types/ops-card';
 import { cn } from '@/lib/utils';
+
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './widgets/widget-card';
 
 const TONE: Record<CardTone, string> = {
   neutral: '',
@@ -38,13 +39,13 @@ const STEP_ICON: Record<CardStepState, React.ReactNode> = {
 export function OpsCard({ spec, buttons = [], outcome, children, className }: { spec: OpsCardSpec; buttons?: CardButton[]; outcome?: string; children?: React.ReactNode; className?: string }) {
   const Icon = ICON[spec.record.type];
   return (
-    <Card className={cn('gap-3 shadow-none', className)} data-testid="ops-card" data-record={spec.record.type} data-state={outcome ? 'acted' : 'open'}>
-      <CardHeader className="gap-1 px-4 pt-4">
+    <Card className={className} data-testid="ops-card" data-record={spec.record.type} data-state={outcome ? 'acted' : 'open'}>
+      <CardHeader>
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <Icon className="size-3.5 shrink-0" />
           <span className="truncate">{spec.record.label}</span>
         </div>
-        <CardTitle className="text-base leading-snug">{spec.title}</CardTitle>
+        <CardTitle>{spec.title}</CardTitle>
         {spec.subtitle && <CardDescription>{spec.subtitle}</CardDescription>}
         {spec.status && (
           <CardAction>
@@ -55,12 +56,12 @@ export function OpsCard({ spec, buttons = [], outcome, children, className }: { 
         )}
       </CardHeader>
       {(spec.body.kind !== 'none' || children) && (
-        <CardContent className="flex flex-col gap-3 px-4 pb-0">
+        <CardContent className="flex flex-col gap-2">
           <Body body={spec.body} />
           {children}
         </CardContent>
       )}
-      <CardFooter className="flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 pb-3 [.border-t]:pt-3">
+      <CardFooter className="flex-wrap items-center gap-x-3 gap-y-2">
         <Button asChild variant="link" size="sm" className="h-auto px-0 text-muted-foreground">
           <Link href={spec.record.href} data-testid="ops-card-open">
             {spec.record.open}

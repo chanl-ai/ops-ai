@@ -142,9 +142,13 @@ await withUiStack(
             check(`20 at ${width}: Ravi, a viewer, is offered the cited document, with no 403`, passage && opens === 1 && refused.length === 0, { passage, opens, chips, refused });
           } else {
             check(`18 at ${width}: Lena reads the cited passage with no Open document link and no 403`, passage && opens === 0 && chips === 0 && refused.length === 0, { passage, opens, chips, refused });
-            const picker = await chatter.getByRole('button', { name: /^(Add knowledge|Knowledge)$/ }).count();
+            // The more menu is where knowledge is chosen, so it is opened, and seen to hold its other items, first.
+            await chatter.getByRole('button', { name: 'Chat actions' }).click({ timeout: 15_000 });
+            const menu = await chatter.getByRole('menuitem', { name: 'Share' }).waitFor({ timeout: 15_000 }).then(() => true, () => false);
+            const picker = await chatter.getByRole('menuitem', { name: /^(Add knowledge|Knowledge:)/ }).count();
             const menus = await chatter.getByRole('dialog').count();
-            check(`19 at ${width}: no Add knowledge, so no empty knowledge menu`, picker === 0 && menus === 0, { picker, menus });
+            check(`19 at ${width}: no Add knowledge, so no empty knowledge menu`, menu && picker === 0 && menus === 0, { menu, picker, menus });
+            await chatter.keyboard.press('Escape');
           }
         }
         await chatter.context().close();

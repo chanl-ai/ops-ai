@@ -15,10 +15,10 @@ import { ChainOfThought, ChainOfThoughtContent, ChainOfThoughtHeader, ChainOfTho
 import { Plan, PlanContent, PlanDescription, PlanFooter, PlanHeader, PlanTitle, PlanTrigger } from '@/components/ai-elements/plan';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableWithViews } from '@/components/data-table-with-views';
+import { FinishedLine } from '@/components/chat/finished-line';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { type ChartConfig, ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -36,11 +36,12 @@ import { EmailPreview } from '@/components/shared/email-preview';
 import { useChatRun } from '@/hooks/engine-queries';
 import { useFile } from '@/hooks/file-queries';
 import { type ChatRunView, followed, type RunStep, stepRun, stepsByRuns } from '@/lib/chat-run';
-import { initials, money } from '@/lib/format';
+import { initials, money, shortNumber } from '@/lib/format';
 import { shown } from '@/lib/masked-values';
 import { cn } from '@/lib/utils';
 import { BriefKind, EntityKind, FormKind } from './app-cards';
-import { dateCell, isEmptyColumn, isIsoDate, readingOrder, shownLabel } from '@/lib/widgets/table-columns';
+import { BODY, Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, FACTS, FOOTER, FRAME, HEADER, NOTE, ROWS, TITLE } from './widget-card';
+import { dateCell, inWords, isEmptyColumn, isIsoDate, readingOrder, shownLabel } from '@/lib/widgets/table-columns';
 import type { Cell, ChartNode, ColumnFormat, KindAction, KindNode, KindStatus, MetricNode, Rows, StepStateKind, TableNode, Tone } from '@/lib/types/widgets';
 
 /** What the thread lets a widget do. Undefined when the conversation is read-only. */
@@ -102,11 +103,11 @@ function ActionButtons({ actions, onReply, primaryLast = true }: { actions?: Kin
 const STEP_WORD: Record<StepStateKind, string> = { done: 'Done', active: 'In progress', waiting: 'Waiting', failed: 'Failed', pending: 'Not started', unknown: 'State unknown' };
 
 function StepIcon({ state }: { state: StepStateKind | 'done' | 'active' | 'pending' }) {
-  if (state === 'done') return <Check className="size-4 shrink-0 text-success-text" aria-label="Done" />;
-  if (state === 'active') return <Loader2 className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-label="In progress" />;
-  if (state === 'waiting') return <Clock className="size-4 shrink-0 text-warning-text" aria-label="Waiting" />;
-  if (state === 'failed') return <CircleX className="size-4 shrink-0 text-destructive-text" aria-label="Failed" />;
-  return <CircleDashed className="size-4 shrink-0 text-muted-foreground" aria-label={STEP_WORD[state]} />;
+  if (state === 'done') return <Check className="mt-0.5 size-4 shrink-0 text-success-text" aria-label="Done" />;
+  if (state === 'active') return <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-label="In progress" />;
+  if (state === 'waiting') return <Clock className="mt-0.5 size-4 shrink-0 text-warning-text" aria-label="Waiting" />;
+  if (state === 'failed') return <CircleX className="mt-0.5 size-4 shrink-0 text-destructive-text" aria-label="Failed" />;
+  return <CircleDashed className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label={STEP_WORD[state]} />;
 }
 
 /**
@@ -135,13 +136,12 @@ function MetricKind({ node }: { node: MetricNode }) {
   const good = node.goodWhen ? (node.goodWhen === 'up' ? delta > 0 : delta < 0) : undefined;
   const config = { v: { label: node.label, color: 'var(--chart-1)' } } satisfies ChartConfig;
   return (
-    <Card className={cn(ENTER, 'min-w-36 flex-1 gap-2')} data-kind="metric">
-      {/* The card has no padding of its own; without a trend below, the header carries the bottom space. */}
-      <CardHeader className={node.trend ? undefined : 'pb-6'}>
+    <Card className={cn(ENTER, 'min-w-36 flex-1')} data-kind="metric">
+      <CardHeader className="border-b-0">
         <CardDescription>{node.label}</CardDescription>
-        <CardTitle className="text-3xl tabular-nums">
+        <CardTitle className="text-xl leading-7 font-semibold tabular-nums">
           {typeof node.value === 'number' ? node.value.toLocaleString() : node.value}
-          {node.unit && <span className="ml-1 text-base font-normal text-muted-foreground">{node.unit}</span>}
+          {node.unit && <span className="ml-1 text-sm font-normal text-muted-foreground">{node.unit}</span>}
         </CardTitle>
         {delta !== 0 && (
           <CardAction>
@@ -155,7 +155,7 @@ function MetricKind({ node }: { node: MetricNode }) {
         )}
       </CardHeader>
       {node.trend && (
-        <CardContent>
+        <CardContent className="pt-0">
           <ChartContainer config={config} className="aspect-auto h-10 w-full">
             <AreaChart data={node.trend.map((v, i) => ({ i, v }))} margin={{ top: 2, bottom: 2, left: 0, right: 0 }}>
               <Area dataKey="v" type="monotone" fill="var(--color-v)" fillOpacity={0.15} stroke="var(--color-v)" strokeWidth={1.5} />
@@ -203,10 +203,10 @@ function TableKind({ node, truncatedFrom }: { node: TableNode; truncatedFrom?: n
     [cols],
   );
   return (
-    <div className="p-2" data-kind="table" data-testid="widget-table">
+    <div className="p-1 in-data-widget-body:px-0 [&_[data-testid=data-table-container]]:space-y-2 [&_[data-testid=data-table-container]]:py-0 in-data-widget-body:[&_[data-testid=table-view]]:rounded-none in-data-widget-body:[&_[data-testid=table-view]]:border-0 [&_th]:h-8 [&_th]:text-xs [&_th_button]:text-xs" data-kind="table" data-testid="widget-table">
       {node.rows.length === 1 ? (
         // One record reads as its fields; a one-row grid has nothing to compare.
-        <dl className="grid grid-cols-[minmax(0,9rem)_1fr] gap-x-4 gap-y-2 px-2 py-2 text-sm" data-testid="widget-record">
+        <dl className={cn(FACTS, 'px-2 py-1.5')} data-testid="widget-record">
           {cols
             // Ids are details read once: the record view leaves them out, as the table keeps them behind View.
             .filter((c) => hidden[c.key] !== false && !reading.hidden.includes(c.key))
@@ -223,8 +223,8 @@ function TableKind({ node, truncatedFrom }: { node: TableNode; truncatedFrom?: n
           data={node.rows}
           hideViewSwitcher
           hidePaginationOnOnePage
-          // Named columns have nothing behind View, so the table shows bare; inferred ones keep View for their ids.
-          hideToolbar={!!node.columns}
+          // View is there only when it brings back a hidden column.
+          hideToolbar={!Object.keys(hidden).length}
           initialColumnVisibility={hidden}
         />
       )}
@@ -241,14 +241,15 @@ function ChartKind({ node }: { node: ChartNode }) {
   const kind = node.kind ?? 'line';
   // Series keys can hold spaces, so each is drawn as s0, s1, … and labelled with its name.
   const keys = node.y.map((_, i) => `s${i}`);
-  const config = Object.fromEntries(node.y.map((name, i) => [`s${i}`, { label: name, color: COLORS[i % COLORS.length] }])) satisfies ChartConfig;
-  const rows = node.rows.map((r) => Object.fromEntries([['x', r[node.x]], ...node.y.map((name, i) => [`s${i}`, r[name]])]));
-  const label = `${kind[0].toUpperCase()}${kind.slice(1)} chart of ${node.y.join(' and ')} by ${node.x}`;
+  const config = Object.fromEntries(node.y.map((name, i) => [`s${i}`, { label: inWords(name), color: COLORS[i % COLORS.length] }])) satisfies ChartConfig;
+  // A number sent as text is a number here, so the axis and the tooltip can write it with separators.
+  const rows = node.rows.map((r) => Object.fromEntries([['x', r[node.x]], ...node.y.map((name, i) => [`s${i}`, typeof r[name] === 'string' && r[name].trim() && Number.isFinite(Number(r[name])) ? Number(r[name]) : r[name]])]));
+  const label = `${kind[0].toUpperCase()}${kind.slice(1)} chart of ${node.y.map(inWords).join(' and ')} by ${inWords(node.x)}`;
   const grid = (
     <>
       <CartesianGrid vertical={false} />
       <XAxis dataKey="x" tickLine={false} axisLine={false} tickMargin={8} fontSize={11} interval="preserveStartEnd" />
-      <YAxis tickLine={false} axisLine={false} width={44} fontSize={11} />
+      <YAxis tickLine={false} axisLine={false} width="auto" fontSize={11} tickFormatter={shortNumber} />
       <ChartTooltip cursor={false} content={<ChartTooltipContent indicator={kind === 'bar' ? 'dot' : 'line'} />} />
       {keys.length > 1 && <ChartLegend content={<ChartLegendContent />} />}
     </>
@@ -260,7 +261,7 @@ function ChartKind({ node }: { node: ChartNode }) {
           {grid}
           {keys.map((k) => (
             <Bar key={k} dataKey={k} fill={`var(--color-${k})`} radius={4}>
-              {keys.length === 1 && <LabelList dataKey={k} position="top" className="fill-foreground" fontSize={11} />}
+              {keys.length === 1 && <LabelList dataKey={k} position="top" fill="var(--foreground)" fontSize={11} />}
             </Bar>
           ))}
         </BarChart>
@@ -294,13 +295,13 @@ function TimelineKind({ node }: { node: Extract<KindNode, { type: 'timeline' }> 
         </CardHeader>
       )}
       <CardContent>
-        <ol className="relative flex flex-col gap-4 border-l pl-5">
+        <ol className="relative ml-1 flex flex-col gap-2.5 border-l pl-4">
           {node.events.map((e, i) => (
             <li key={i} className="relative">
-              <span className={cn('absolute top-1.5 -left-[25px] size-2.5 rounded-full ring-4 ring-card', TONE_DOT[e.tone ?? 'neutral'])} aria-hidden />
+              <span className={cn('absolute top-1 -left-5 size-2 rounded-full ring-3 ring-card', TONE_DOT[e.tone ?? 'neutral'])} aria-hidden />
               <p className="text-xs text-muted-foreground tabular-nums">{e.at}</p>
               <p className="text-sm font-medium">{e.title}</p>
-              {e.detail && <p className="text-sm text-muted-foreground">{e.detail}</p>}
+              {e.detail && <p className="text-xs text-muted-foreground">{e.detail}</p>}
             </li>
           ))}
         </ol>
@@ -309,8 +310,10 @@ function TimelineKind({ node }: { node: Extract<KindNode, { type: 'timeline' }> 
   );
 }
 
+const doneOf = (steps: { state: StepStateKind }[]) => steps.filter((s) => s.state === 'done').length;
+
 function TrackerKind({ node }: { node: Extract<KindNode, { type: 'tracker' }> }) {
-  const done = node.steps.filter((s) => s.state === 'done').length;
+  const done = doneOf(node.steps);
   const current = node.steps.find((s) => s.state === 'active' || s.state === 'waiting' || s.state === 'failed');
   return (
     <Card className={ENTER} data-kind="tracker">
@@ -321,11 +324,11 @@ function TrackerKind({ node }: { node: Extract<KindNode, { type: 'tracker' }> })
           {done} of {node.steps.length} done{current ? ` · ${current.label}` : ''}
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex flex-col gap-2.5">
         <Progress value={(done / node.steps.length) * 100} aria-label={`${done} of ${node.steps.length} steps done`} />
-        <ol className="flex flex-col gap-3">
+        <ol className="flex flex-col gap-1.5">
           {node.steps.map((s, i) => (
-            <li key={i} className="flex gap-3">
+            <li key={i} className="flex gap-2">
               <StepIcon state={s.state} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline justify-between gap-x-2">
@@ -342,6 +345,48 @@ function TrackerKind({ node }: { node: Extract<KindNode, { type: 'tracker' }> })
   );
 }
 
+/** Where a plan stands, in a few words: the step being worked, and what holds it up. */
+function standing(steps: { state: StepStateKind; word?: string }[]): string {
+  const at = steps.findIndex((s) => s.state !== 'done');
+  if (at < 0) return `${steps.length} of ${steps.length} done`;
+  const now = steps.findIndex((s) => s.state === 'failed' || s.state === 'waiting' || s.state === 'active');
+  const step = steps[now < 0 ? at : now];
+  const held = step.word ?? (step.state === 'failed' || step.state === 'waiting' ? STEP_WORD[step.state] : '');
+  return `Step ${(now < 0 ? at : now) + 1} of ${steps.length}${held ? ` · ${held}` : ''}`;
+}
+
+/** The reply's own plan as one small line that opens to its steps, each with its state. */
+export function PlanLine({ kind, title, steps: given }: { kind: 'plan' | 'tracker'; title?: string; steps: Extract<KindNode, { type: 'plan' }>['steps'] | Extract<KindNode, { type: 'tracker' }>['steps'] }) {
+  return (
+    <StepsByRuns steps={given as (RunStep & { label: string; detail?: string; word?: string })[]}>
+      {(steps) => (
+        <div data-kind={kind}>
+          <FinishedLine small keep line={standing(steps)} testId="plan-line">
+            <div className="flex flex-col gap-1.5 pl-6">
+              <p className="text-xs text-muted-foreground">
+                {title ? `${title} · ` : ''}
+                {doneOf(steps)} of {steps.length} done
+              </p>
+              <ol className="flex flex-col gap-1.5 text-sm">
+                {steps.map((s, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <StepIcon state={s.state} />
+                    <span className={cn('min-w-0 flex-1', s.state === 'pending' && 'text-muted-foreground')}>
+                      {s.label}
+                      {s.detail && <span className="block text-xs text-muted-foreground">{s.detail}</span>}
+                    </span>
+                    {s.word && <span className="shrink-0 text-xs leading-5 text-muted-foreground">{s.word}</span>}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </FinishedLine>
+        </div>
+      )}
+    </StepsByRuns>
+  );
+}
+
 function ChecklistKind({ node }: { node: Extract<KindNode, { type: 'checklist' }> }) {
   const done = node.items.filter((i) => i.done).length;
   return (
@@ -353,9 +398,9 @@ function ChecklistKind({ node }: { node: Extract<KindNode, { type: 'checklist' }
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <ul className="flex flex-col gap-3">
+        <ul className="flex flex-col gap-1.5">
           {node.items.map((it, i) => (
-            <li key={i} className="flex items-start gap-3">
+            <li key={i} className="flex items-start gap-2">
               <Checkbox checked={it.done} disabled aria-label={it.label} className="mt-0.5" />
               <div>
                 <p className={cn('text-sm', it.done && 'text-muted-foreground line-through')}>{it.label}</p>
@@ -371,16 +416,16 @@ function ChecklistKind({ node }: { node: Extract<KindNode, { type: 'checklist' }
 
 function PlanKind({ node, onReply }: { node: Extract<KindNode, { type: 'plan' }>; onReply?: (t: string) => void }) {
   return (
-    <Plan defaultOpen className={ENTER} data-kind="plan">
-      <PlanHeader>
+    <Plan defaultOpen className={cn(ENTER, FRAME)} data-kind="plan">
+      <PlanHeader className={HEADER}>
         <div>
-          <PlanTitle>{node.title}</PlanTitle>
-          {node.description && <PlanDescription>{node.description}</PlanDescription>}
+          <PlanTitle className={TITLE}>{node.title}</PlanTitle>
+          {node.description && <PlanDescription className={NOTE}>{node.description}</PlanDescription>}
         </div>
-        <PlanTrigger />
+        <PlanTrigger className="size-6" />
       </PlanHeader>
-      <PlanContent>
-        <ol className="flex flex-col gap-2 text-sm">
+      <PlanContent className={BODY}>
+        <ol className="flex flex-col gap-1.5 text-sm">
           {node.steps.map((s, i) => (
             <li key={i} className="flex items-start gap-2">
               <StepIcon state={s.state} />
@@ -388,7 +433,7 @@ function PlanKind({ node, onReply }: { node: Extract<KindNode, { type: 'plan' }>
                 {s.label}
                 {s.detail && <span className="block text-xs text-muted-foreground">{s.detail}</span>}
               </span>
-              <span className="shrink-0 text-xs text-muted-foreground" data-testid="plan-step-status">
+              <span className="shrink-0 text-xs leading-5 text-muted-foreground" data-testid="plan-step-status">
                 {s.word ?? STEP_WORD[s.state]}
               </span>
             </li>
@@ -396,7 +441,7 @@ function PlanKind({ node, onReply }: { node: Extract<KindNode, { type: 'plan' }>
         </ol>
       </PlanContent>
       {node.action && (
-        <PlanFooter className="justify-end">
+        <PlanFooter className={cn(FOOTER, 'justify-end')}>
           <ActionButtons actions={[node.action]} onReply={onReply} />
         </PlanFooter>
       )}
@@ -437,7 +482,7 @@ function CopyLine({ icon: Icon, text }: { icon: typeof Phone; text: string }) {
       <Button
         size="icon"
         variant="ghost"
-        className="size-7"
+        className="size-6"
         aria-label={`Copy ${text}`}
         onClick={() => navigator.clipboard?.writeText(text).then(() => (setCopied(true), setTimeout(() => setCopied(false), 1500)), () => undefined)}
       >
@@ -450,8 +495,8 @@ function CopyLine({ icon: Icon, text }: { icon: typeof Phone; text: string }) {
 function ContactKind({ node, onReply }: { node: Extract<KindNode, { type: 'contact' }>; onReply?: (t: string) => void }) {
   return (
     <Card className={ENTER} data-kind="contact">
-      <CardHeader className="flex flex-row items-center gap-3">
-        <Avatar className="size-10">
+      <CardHeader className="flex flex-row items-center gap-2">
+        <Avatar className="size-8 text-xs">
           <AvatarFallback>{initials(node.name)}</AvatarFallback>
         </Avatar>
         <div className="min-w-0">
@@ -459,7 +504,7 @@ function ContactKind({ node, onReply }: { node: Extract<KindNode, { type: 'conta
           {(node.role || node.organisation) && <CardDescription className="truncate">{[node.role, node.organisation].filter(Boolean).join(' · ')}</CardDescription>}
         </div>
       </CardHeader>
-      <CardContent className="flex flex-col gap-1">
+      <CardContent className="flex flex-col gap-0.5">
         {/* Shown as text to copy: a kind carries no link (ops_agent_kernel.kinds). */}
         {node.phone && <CopyLine icon={Phone} text={node.phone} />}
         {node.email && <CopyLine icon={Mail} text={node.email} />}
@@ -487,8 +532,8 @@ function ComparisonKind({ node, onReply }: { node: Extract<KindNode, { type: 'co
           <CardTitle>{node.title}</CardTitle>
         </CardHeader>
       )}
-      <CardContent className="overflow-x-auto">
-        <Table>
+      <CardContent className="overflow-x-auto p-1">
+        <Table className={ROWS}>
           <TableHeader>
             <TableRow>
               <TableHead className="w-36" />
@@ -501,7 +546,7 @@ function ComparisonKind({ node, onReply }: { node: Extract<KindNode, { type: 'co
                         {o.badge}
                       </Badge>
                     )}
-                    <span className="font-semibold text-foreground">{o.name}</span>
+                    <span className="font-medium text-foreground">{o.name}</span>
                   </span>
                 </TableHead>
               ))}
@@ -526,7 +571,7 @@ function ComparisonKind({ node, onReply }: { node: Extract<KindNode, { type: 'co
                 {node.options.map((o) => (
                   <TableCell key={o.name}>
                     {o.action && (
-                      <Button size="sm" variant={o.recommended ? 'default' : 'outline'} className="h-auto w-full py-1.5 whitespace-normal" disabled={!onReply} onClick={() => onReply?.(o.action!.reply)}>
+                      <Button size="sm" variant={o.recommended ? 'default' : 'outline'} className="h-auto w-full py-1 text-xs whitespace-normal" disabled={!onReply} onClick={() => onReply?.(o.action!.reply)}>
                         {o.action.label}
                       </Button>
                     )}
@@ -553,8 +598,8 @@ function ReceiptKind({ node }: { node: Extract<KindNode, { type: 'receipt' }> })
           </CardAction>
         )}
       </CardHeader>
-      <CardContent>
-        <Table>
+      <CardContent className="p-1">
+        <Table className={ROWS}>
           <TableHeader>
             <TableRow>
               <TableHead>Item</TableHead>
@@ -575,7 +620,7 @@ function ReceiptKind({ node }: { node: Extract<KindNode, { type: 'receipt' }> })
             ))}
           </TableBody>
         </Table>
-        <dl className="mt-3 ml-auto grid w-full max-w-64 grid-cols-2 gap-y-1 text-sm tabular-nums">
+        <dl className="mt-1 ml-auto grid w-full max-w-56 grid-cols-2 gap-y-0.5 px-2 pb-1.5 text-xs tabular-nums">
           {node.subtotal != null && (
             <>
               <dt className="text-muted-foreground">Subtotal</dt>
@@ -588,8 +633,8 @@ function ReceiptKind({ node }: { node: Extract<KindNode, { type: 'receipt' }> })
               <dd className="text-right">{amount(node.tax, node.currency)}</dd>
             </>
           )}
-          <dt className="border-t pt-1 font-semibold">Total</dt>
-          <dd className="border-t pt-1 text-right font-semibold">{amount(node.total, node.currency)}</dd>
+          <dt className="border-t pt-1 text-sm font-medium">Total</dt>
+          <dd className="border-t pt-1 text-right text-sm font-medium">{amount(node.total, node.currency)}</dd>
         </dl>
       </CardContent>
     </Card>
@@ -621,14 +666,14 @@ function EmailKind({ node }: { node: Extract<KindNode, { type: 'email' }> }) {
 
 function DocumentKind({ node, onOpenFile }: { node: Extract<KindNode, { type: 'document' }>; onOpenFile?: (fileId: string, page?: number) => void }) {
   return (
-    <Artifact className={ENTER} data-kind="document">
-      <ArtifactHeader>
+    <Artifact className={cn(ENTER, FRAME, 'bg-card')} data-kind="document">
+      <ArtifactHeader className={cn(HEADER, 'bg-transparent')}>
         <div className="min-w-0">
-          <ArtifactTitle className="flex items-center gap-2">
+          <ArtifactTitle className={cn(TITLE, 'flex items-center gap-2')}>
             <FileText className="size-4 shrink-0" aria-hidden /> <span className="truncate">{node.name}</span>
           </ArtifactTitle>
           {node.page && (
-            <ArtifactDescription>
+            <ArtifactDescription className={NOTE}>
               Page {node.page}
               {node.pages ? ` of ${node.pages}` : ''}
             </ArtifactDescription>
@@ -636,12 +681,12 @@ function DocumentKind({ node, onOpenFile }: { node: Extract<KindNode, { type: 'd
         </div>
         {node.fileId && onOpenFile && (
           <ArtifactActions>
-            <ArtifactAction tooltip="Open the file at this page" label="Open" icon={ExternalLink} onClick={() => onOpenFile(node.fileId!, node.page)} />
+            <ArtifactAction tooltip="Open the file at this page" label="Open" className="size-6" icon={ExternalLink} onClick={() => onOpenFile(node.fileId!, node.page)} />
           </ArtifactActions>
         )}
       </ArtifactHeader>
-      <ArtifactContent>
-        <div className="rounded-md border bg-background p-4 font-serif text-sm leading-relaxed shadow-xs">
+      <ArtifactContent className={BODY}>
+        <div className="font-serif text-sm">
           {node.before}
           <mark className="rounded-sm bg-warning/25 px-0.5 text-foreground">{node.passage}</mark>
           {node.after}
@@ -656,10 +701,10 @@ function QuoteKind({ node, onOpenFile }: { node: Extract<KindNode, { type: 'quot
   return (
     <Card className={ENTER} data-kind="quote">
       <CardHeader>
-        <CardDescription className="flex items-center gap-2">
-          <BookOpen className="size-4" aria-hidden /> {node.source}
-          {node.page ? ` · page ${node.page}` : ''}
-        </CardDescription>
+        <CardTitle className="flex items-center gap-2">
+          <BookOpen className="size-4 shrink-0" aria-hidden /> {node.source}
+        </CardTitle>
+        {node.page && <CardDescription>Page {node.page}</CardDescription>}
         {pct !== undefined && (
           <CardAction>
             <Badge variant="outline" className="tabular-nums">
@@ -668,8 +713,8 @@ function QuoteKind({ node, onOpenFile }: { node: Extract<KindNode, { type: 'quot
           </CardAction>
         )}
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <blockquote className="border-l-2 border-primary pl-3 text-sm leading-relaxed">{node.passage}</blockquote>
+      <CardContent className="flex flex-col gap-2">
+        <blockquote className="border-l-2 border-primary pl-3 text-sm">{node.passage}</blockquote>
         {pct !== undefined && <Progress value={pct} aria-label="How closely the passage matches" />}
       </CardContent>
       {node.fileId && onOpenFile && (
@@ -724,11 +769,11 @@ function ConfirmKind({ node, actions }: { node: Extract<KindNode, { type: 'confi
       </CardHeader>
       {!!node.details?.length && (
         <CardContent>
-          <dl className="grid grid-cols-[minmax(0,9rem)_1fr] gap-x-4 gap-y-1.5 rounded-md bg-muted/50 p-3 text-sm">
+          <dl className={FACTS}>
             {node.details.map((d, i) => (
               <React.Fragment key={i}>
                 <dt className="text-muted-foreground">{d.label}</dt>
-                <dd className="font-medium break-words tabular-nums">{cellText(d.value)}</dd>
+                <dd className="min-w-0 break-words tabular-nums">{cellText(d.value)}</dd>
               </React.Fragment>
             ))}
           </dl>
@@ -764,11 +809,11 @@ function SlotsKind({ node, onReply }: { node: Extract<KindNode, { type: 'slots' 
         <CardTitle>{node.title}</CardTitle>
         {node.timezone && <CardDescription>Times in {node.timezone}</CardDescription>}
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent className="flex flex-col gap-2.5">
         {node.days.map((d) => (
-          <div key={d.day} className="flex flex-col gap-2">
-            <p className="text-sm font-medium">{d.day}</p>
-            <div className="flex flex-wrap gap-2" role="group" aria-label={d.day}>
+          <div key={d.day} className="flex flex-col gap-1">
+            <p className="text-xs text-muted-foreground">{d.day}</p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label={d.day}>
               {d.slots.map((s) => {
                 const key = `${d.day} ${s.label}`;
                 return (
@@ -898,7 +943,7 @@ export function KindLoading({ label = 'Loading' }: { label?: string }) {
 export function KindEmpty({ text }: { text: string }) {
   return (
     <Card data-state="empty">
-      <CardContent className="py-6 text-center text-sm text-muted-foreground">{text}</CardContent>
+      <CardContent className="py-4 text-center text-sm text-muted-foreground">{text}</CardContent>
     </Card>
   );
 }
@@ -906,9 +951,9 @@ export function KindEmpty({ text }: { text: string }) {
 export function KindError({ text, onRetry }: { text: string; onRetry?: () => void }) {
   return (
     <Card className="border-destructive/40" role="alert" data-state="error">
-      <CardContent className="flex flex-col items-start gap-2 pt-6 text-sm">
+      <CardContent className="flex flex-col items-start gap-1.5 text-sm">
         <span className="font-medium text-destructive-text">{text}</span>
-        <span className="text-muted-foreground">The service did not answer in time.</span>
+        <span className="text-xs text-muted-foreground">The service did not answer in time.</span>
         {onRetry && (
           <Button size="sm" variant="outline" onClick={onRetry}>
             Try again

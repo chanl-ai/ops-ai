@@ -6,7 +6,7 @@ console's camelCase JSON unchanged."""
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import ConfigDict, Field
 
@@ -34,13 +34,19 @@ FilePurpose = Literal[
     "export",
     "tool_spec",
     "avatar",
+    # A document, deck or sheet made of pieces, stored as JSON. Made only by /v1/files/written.
+    "written_document",
+    "written_picture",
+    "written_export",
 ]
 ScanStatus = Literal["pending", "clean", "infected", "failed"]
 FileSensitivity = Literal["public", "internal", "confidential", "restricted"]
 # `local` is the development backend; the console's `StorageBackend` has only the two cloud values.
 StorageBackendName = Literal["s3", "azure_blob", "local"]
 StorageEnvironment = Literal["dev", "test", "prod"]
-FileReferenceType = Literal["source", "case", "chat", "eval_set", "test_set", "evidence", "export", "tool_module"]
+FileReferenceType = Literal[
+    "source", "case", "chat", "eval_set", "test_set", "evidence", "export", "tool_module", "written"
+]
 FileStatus = Literal["uploading", "available", "rejected"]
 
 
@@ -319,3 +325,10 @@ class BulkResult(Out):
 class UploadLimits(Out):
     per_purpose: list[PurposeLimit]
     scanning: bool
+
+
+# A NUL or another control character in an id is refused here, not by the database.
+NO_CONTROL = r"^[^\x00-\x1f\x7f]*$"
+# The widest number an integer column holds.
+MAX_NUMBER = 2_147_483_647
+RecordId = Annotated[str, Field(min_length=1, max_length=128, pattern=NO_CONTROL)]

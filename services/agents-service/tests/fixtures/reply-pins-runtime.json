@@ -97,6 +97,7 @@
         "agentVersion": 7,
         "archived": false,
         "createdAt": "<timeZ>",
+        "documentIds": null,
         "id": "<th>",
         "kbIds": [
           "kb_people"
@@ -109,6 +110,7 @@
         "messages": [],
         "owner": "James Richardson",
         "pinned": false,
+        "private": null,
         "startAgentId": null,
         "startAgentName": null,
         "test": false,
@@ -148,6 +150,9 @@
           "canRetry": false,
           "citations": null,
           "content": "What is the daily wire limit for a personal account?",
+          "documentChanged": null,
+          "documentUnchanged": null,
+          "documentUnchangedReason": null,
           "error": null,
           "errorCode": null,
           "feedback": null,
@@ -158,6 +163,7 @@
           "model": null,
           "noAnswer": null,
           "parts": null,
+          "question": null,
           "remembered": null,
           "role": "user",
           "runId": null,
@@ -170,6 +176,7 @@
           "toolCalls": null,
           "trace": null,
           "turn": null,
+          "turnId": null,
           "usage": null,
           "widgets": null
         }
@@ -257,6 +264,9 @@
             }
           ],
           "content": "The daily wire limit for a personal account is $25,000 online [1].",
+          "documentChanged": null,
+          "documentUnchanged": null,
+          "documentUnchangedReason": null,
           "error": null,
           "errorCode": null,
           "feedback": null,
@@ -267,6 +277,7 @@
           "model": "bank-standard",
           "noAnswer": null,
           "parts": null,
+          "question": null,
           "remembered": null,
           "role": "assistant",
           "runId": "<run>",
@@ -308,6 +319,7 @@
             },
             "plan": null
           },
+          "turnId": "<run>",
           "usage": {
             "calls": 1,
             "cost": "0.02",
@@ -340,6 +352,7 @@
         "agentVersion": 7,
         "archived": false,
         "createdAt": "<timeZ>",
+        "documentIds": null,
         "id": "<th>",
         "kbIds": [
           "kb_people"
@@ -359,6 +372,9 @@
             "canRetry": false,
             "citations": null,
             "content": "What is the daily wire limit for a personal account?",
+            "documentChanged": null,
+            "documentUnchanged": null,
+            "documentUnchangedReason": null,
             "error": null,
             "errorCode": null,
             "feedback": null,
@@ -369,6 +385,7 @@
             "model": null,
             "noAnswer": null,
             "parts": null,
+            "question": null,
             "remembered": null,
             "role": "user",
             "runId": null,
@@ -381,6 +398,7 @@
             "toolCalls": null,
             "trace": null,
             "turn": null,
+            "turnId": null,
             "usage": null,
             "widgets": null
           },
@@ -412,6 +430,9 @@
               }
             ],
             "content": "The daily wire limit for a personal account is $25,000 online [1].",
+            "documentChanged": null,
+            "documentUnchanged": null,
+            "documentUnchangedReason": null,
             "error": null,
             "errorCode": null,
             "feedback": null,
@@ -422,6 +443,7 @@
             "model": "bank-standard",
             "noAnswer": null,
             "parts": null,
+            "question": null,
             "remembered": null,
             "role": "assistant",
             "runId": "<run>",
@@ -463,6 +485,7 @@
               },
               "plan": null
             },
+            "turnId": "<run>",
             "usage": {
               "calls": 1,
               "cost": "0.02",
@@ -476,6 +499,7 @@
         ],
         "owner": "James Richardson",
         "pinned": false,
+        "private": null,
         "startAgentId": null,
         "startAgentName": null,
         "test": false,

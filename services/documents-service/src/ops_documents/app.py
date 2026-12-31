@@ -38,6 +38,7 @@ from ops_documents.errors import (
     RequiredFieldsEmptyError,
     StateError,
 )
+from ops_documents.exports import Exports, exports_router
 from ops_documents.extraction import Extractor
 from ops_documents.files import Who
 from ops_documents.masking import (
@@ -245,6 +246,7 @@ def create_documents_app(
     type_uses: TypeUses | None = None,
     background: Sequence[Callable[[], Coroutine[Any, Any, None]]] = (),
     splits: Splits | None = None,
+    exports: Exports | None = None,
 ) -> FastAPI:
     """`extractor` and `document_types` read bytes through files-service as the caller's team; `auth` resolves
     callers through ops_identity, by default from Settings for audience "documents". `readings` serves the reading
@@ -272,6 +274,8 @@ def create_documents_app(
         # The supervisor every queued reading, extraction and test run starts on; leaving it cancels what still runs.
         async with background_tasks.supervisor():
             # Readings, extractions and test runs queued or running when the process stopped run again.
+            if exports is not None:
+                exports.register()
             await readings.resume()
             await extractor.resume()
             await document_types.resume()
@@ -898,6 +902,7 @@ def create_documents_app(
 
     app.include_router(docs)
     app.include_router(types)
+    app.include_router(exports_router(exports), responses=errors)
     app.state.plugin_templates = plugin_templates
     app.include_router(
         templates_router(

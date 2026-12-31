@@ -48,10 +48,10 @@ export function BudgetCard({ pause, canContinue, canRaise, onAnswer }: { pause: 
     );
   }
   return (
-    <Alert data-testid="budget-card">
+    <Alert className="px-3 py-2" data-testid="budget-card">
       <Gauge className="size-4" />
       <AlertTitle>This conversation reached its budget</AlertTitle>
-      <AlertDescription className="flex flex-col gap-3">
+      <AlertDescription className="flex flex-col gap-2">
         <p>
           It has used {spentText(pause)}. The agent stops here until {canContinue ? 'you continue' : 'its owner continues'}
           {canRaise ? ' or you raise the budget' : ''}.
@@ -94,7 +94,7 @@ export function BudgetCard({ pause, canContinue, canRaise, onAnswer }: { pause: 
         }
       >
         <FormField id="budget-cap" label={pause.limit === 'cost' ? 'New cost cap' : 'New model-call cap'} error={error}>
-          <Input id="budget-cap" type="number" min={pause.limit === 'cost' ? 0.01 : 1} step={pause.limit === 'cost' ? 0.01 : 1} value={cap} onChange={(e) => (setCap(e.target.value), setError(undefined))} placeholder={`More than ${pause.spent}`} />
+          <Input id="budget-cap" data-testid="budget-cap" type="number" min={pause.limit === 'cost' ? 0.01 : 1} step={pause.limit === 'cost' ? 0.01 : 1} value={cap} onChange={(e) => (setCap(e.target.value), setError(undefined))} placeholder={`More than ${pause.spent}`} />
         </FormField>
       </DialogShell>
     </Alert>

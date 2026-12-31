@@ -38,6 +38,7 @@ rewrites a published version. A copy changes only when a person acts; nothing up
 | No team content written at start or on first read | Designed, not built yet | seed loaders still run: `services/agents-service/src/ops_agents/api/app.py:451`, `:457-459`; `store/typed_records.py:111` |
 | Skill names unique per team | Designed, not built yet | the slug is unique across every team: `store/skills.py:31` |
 | Core case and task types offered from an empty list | Designed, not built yet | |
+| Written templates, not a kind of this page (see Kinds) | Designed, not built yet | `services/files-service/src/ops_files/written_templates.py` (`/v1/files/written/templates`); `packages/ops_document_model/src/ops_document_model/templates.py` |
 
 ## Domain model
 
@@ -65,6 +66,41 @@ template id and version (`template_copies.py:51-61`).
 | Knowledge source | kb | Not merged: a source is added to a base the team chooses | the base | Not a template kind |
 
 Tool modules and widgets are not template kinds.
+
+Written templates, which a person starts a document from, are not one of these kinds. Each is a row of its team in
+files-service (`written_templates`), with no copy link and no update to take. A document made from one is an ordinary
+private document that keeps its own parts, facts and look, and records only the template's id and version (`typeId`,
+`typeVersion`); a later version never changes it.
+
+The code names no template: each is data that arrives through the API. `POST /v1/files/written/templates` adds one,
+`PATCH` gives one a new name or description, `PUT` replaces one whole, `DELETE` removes one, each over the version
+last read, and `GET .../{id}/source` answers one as it is stored, which `PUT` takes back. A template keeps its kind. `POST .../import` takes up to 100 with their own ids and versions: a second import changes nothing, a higher
+version brings its text to a template the team has not changed, and one the team changed stays. What is saved is first
+composed with all its passages, with none and as it comes, and checked as a new document is, so every stored template
+can be used.
+
+`POST /v1/files/written/{id}/save-as-template` adds one made from the caller's own document, which stays as it is. With
+`replaces` (`id`, `baseVersion`) it writes over that template of the team instead, which keeps its id; the passages that
+could be left out are not carried by a document, so the new version has none.
+`snapshot` in `ops_document_model` decides what goes along:
+
+| In the document | In the template |
+|---|---|
+| Facts | Kept as questions, without their values |
+| Pictures, in the text, on the cover and in headers and footers | Left out |
+| Charts | Type, titles and series names; no categories, values or target |
+| Where a part came from, its sources and its id, and the note on page one | Left out |
+| Tables | Titles, column names, the first cell of each row and cells in words; a cell with a figure becomes a place to fill in |
+| Other words and links | Kept as typed |
+
+Because typed words are kept, the first call answers 422 `literal_values` with the places where a fact's value is still
+typed, and saves nothing; the same call with `confirm` saves it as it is. A figure in a sentence, or a table whose
+prices are the same for every client, is not told apart: the first is kept and the second emptied, so whoever saves
+the template looks at both.
+
+A loan proposal and a monthly report are files in `scripts/sample-team/templates`, which
+`make templates-load AS=admin` imports. No team gets one by itself. A pack cannot carry a written template: that needs an entry kind of its own here first. Who may read, use and
+add them is in [roles and permissions](roles-and-permissions.md#surfaces-checked-with-another-areas-cell).
 
 ### States of a copy
 

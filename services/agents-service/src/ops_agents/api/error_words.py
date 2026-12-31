@@ -100,7 +100,16 @@ WORDS: dict[str, Words] = {
 }
 UNKNOWN = Words("The call to {app} failed", "Try again or ask an admin", "tool_failed")
 # The platform's own reads, named as the console names their areas.
-APPS = {"search_knowledge": "the knowledge bases", "read_file": "Files", "read_document": "Documents"}
+APPS = {
+    "search_knowledge": "the knowledge bases",
+    "read_file": "Files",
+    "read_document": "Documents",
+    "create_document": "Files",
+    "view_document": "Files",
+    "edit_document": "Files",
+    "find_templates": "Files",
+    "save_as_template": "Files",
+}
 # A code the person must never read: upper case joined by underscores. A field name (account_id) is kept, so the model
 # can fix the argument it names.
 _CODE = re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b")

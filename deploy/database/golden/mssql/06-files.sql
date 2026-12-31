@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- files-service, stamped at 20261126_0900_watch_event_links
+-- files-service, stamped at 20261229_0900_written_templates
 CREATE TABLE files (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -29,6 +29,7 @@ CREATE TABLE files (
 	declared_digest VARCHAR(64) NULL, 
 	upload_expires_at DATETIMEOFFSET NULL, 
 	uploaded_by VARCHAR(320) NOT NULL, 
+	maker_id VARCHAR(320) NULL, 
 	uploaded_at DATETIMEOFFSET NOT NULL, 
 	version_count INTEGER NOT NULL, 
 	data NVARCHAR(max) NULL, 
@@ -155,6 +156,156 @@ CREATE TABLE file_legal_holds (
 );
 GO
 CREATE INDEX ix_file_legal_holds_file ON file_legal_holds (file_id, released_at);
+GO
+CREATE TABLE written_items (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	maker_id VARCHAR(320) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	kind VARCHAR(16) NOT NULL, 
+	title NVARCHAR(400) NOT NULL, 
+	revision INTEGER NOT NULL, 
+	version INTEGER NOT NULL, 
+	bytes INTEGER NOT NULL, 
+	parts INTEGER NOT NULL, 
+	preview NVARCHAR(max) NULL, 
+	format INTEGER NOT NULL, 
+	type_id VARCHAR(64) NULL, 
+	type_version INTEGER NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	updated_at DATETIMEOFFSET NOT NULL, 
+	deleted_at DATETIMEOFFSET NULL, 
+	purge_after DATETIMEOFFSET NULL, 
+	CONSTRAINT written_items_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_written_items_list ON written_items (tenant_id, team, maker_id, updated_at, id);
+GO
+CREATE INDEX ix_written_items_purge ON written_items (purge_after);
+GO
+CREATE INDEX ix_written_items_title ON written_items (tenant_id, maker_id, title);
+GO
+CREATE TABLE written_units (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	maker_id VARCHAR(320) NOT NULL, 
+	item_id VARCHAR(64) NOT NULL, 
+	unit_id VARCHAR(64) NOT NULL, 
+	from_rev INTEGER NOT NULL, 
+	to_rev INTEGER NOT NULL, 
+	written_by VARCHAR(320) NOT NULL, 
+	parent_id VARCHAR(64) NOT NULL, 
+	slot SMALLINT NOT NULL, 
+	pos VARCHAR(64) NOT NULL, 
+	kind VARCHAR(16) NOT NULL, 
+	body NVARCHAR(max) NOT NULL, 
+	body_hash VARCHAR(64) NOT NULL, 
+	CONSTRAINT written_units_pkey PRIMARY KEY (item_id, unit_id, from_rev)
+);
+GO
+CREATE INDEX ix_written_units_current ON written_units (item_id, to_rev, parent_id, slot, pos);
+GO
+CREATE INDEX ix_written_units_from ON written_units (item_id, from_rev);
+GO
+CREATE TABLE written_versions (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	maker_id VARCHAR(320) NOT NULL, 
+	item_id VARCHAR(64) NOT NULL, 
+	number INTEGER NOT NULL, 
+	first_rev INTEGER NOT NULL, 
+	last_rev INTEGER NOT NULL, 
+	turn_id VARCHAR(128) NULL, 
+	sitting_id VARCHAR(128) NULL, 
+	run_id VARCHAR(128) NULL, 
+	thread_id VARCHAR(128) NULL, 
+	author VARCHAR(320) NOT NULL, 
+	author_kind VARCHAR(16) NOT NULL, 
+	also_by_person BIT NOT NULL, 
+	changes NVARCHAR(max) NOT NULL, 
+	closed_at DATETIMEOFFSET NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	updated_at DATETIMEOFFSET NOT NULL, 
+	line NVARCHAR(400) NULL, 
+	CONSTRAINT written_versions_pkey PRIMARY KEY (item_id, number)
+);
+GO
+CREATE INDEX ix_written_versions_turn ON written_versions (tenant_id, turn_id);
+GO
+CREATE TABLE written_saves (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	maker_id VARCHAR(320) NOT NULL, 
+	item_id VARCHAR(64) NOT NULL, 
+	rev INTEGER NOT NULL, 
+	number INTEGER NOT NULL, 
+	author VARCHAR(320) NOT NULL, 
+	turn_id VARCHAR(128) NULL, 
+	sitting_id VARCHAR(128) NULL, 
+	request_hash VARCHAR(64) NULL, 
+	changed NVARCHAR(max) NOT NULL, 
+	touched NVARCHAR(max) NOT NULL, 
+	leftovers NVARCHAR(max) NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT written_saves_pkey PRIMARY KEY (item_id, rev)
+);
+GO
+CREATE INDEX ix_written_saves_created ON written_saves (created_at);
+GO
+CREATE TABLE written_brands (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	version INTEGER NOT NULL, 
+	body NVARCHAR(max) NOT NULL, 
+	created_by VARCHAR(320) NOT NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT written_brands_pkey PRIMARY KEY (tenant_id, team, version)
+);
+GO
+CREATE TABLE written_templates (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	kind VARCHAR(16) NOT NULL, 
+	name NVARCHAR(200) NOT NULL, 
+	name_key NVARCHAR(200) NOT NULL, 
+	description NVARCHAR(1000) NOT NULL, 
+	version INTEGER NOT NULL, 
+	seed_version INTEGER NULL, 
+	preview NVARCHAR(max) NOT NULL, 
+	body NVARCHAR(max) NOT NULL, 
+	created_by VARCHAR(320) NOT NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	updated_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT written_templates_pkey PRIMARY KEY (tenant_id, team, id), 
+	CONSTRAINT uq_written_templates_name UNIQUE (tenant_id, team, name_key)
+);
+GO
+CREATE TABLE written_threads (
+	tenant_id VARCHAR(64) NOT NULL, 
+	thread_id VARCHAR(128) NOT NULL, 
+	item_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	maker_id VARCHAR(320) NOT NULL, 
+	number INTEGER NOT NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT written_threads_pkey PRIMARY KEY (tenant_id, thread_id, item_id), 
+	CONSTRAINT uq_written_threads_number UNIQUE (tenant_id, team, thread_id, maker_id, number)
+);
+GO
+CREATE TABLE written_made (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	maker_id VARCHAR(320) NOT NULL, 
+	item_id VARCHAR(64) NOT NULL, 
+	export_id VARCHAR(64) NOT NULL, 
+	file_id VARCHAR(64) NOT NULL, 
+	version INTEGER NOT NULL, 
+	format VARCHAR(8) NOT NULL, 
+	created_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT written_made_pkey PRIMARY KEY (item_id, export_id), 
+	CONSTRAINT uq_written_made_file UNIQUE (tenant_id, file_id)
+);
 GO
 CREATE TABLE file_read_requests (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -310,6 +461,54 @@ CREATE SECURITY POLICY ops_security.file_legal_holds_isolation
     ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.file_legal_holds AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.written_items_isolation
+    ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.written_items,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_items AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_items AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.written_units_isolation
+    ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.written_units,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_units AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_units AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.written_versions_isolation
+    ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.written_versions,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_versions AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_versions AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.written_saves_isolation
+    ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.written_saves,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_saves AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_saves AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.written_brands_isolation
+    ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.written_brands,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_brands AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_brands AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.written_templates_isolation
+    ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.written_templates,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_templates AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_templates AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.written_threads_isolation
+    ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.written_threads,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_threads AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_threads AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.written_made_isolation
+    ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.written_made,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_made AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.written_made AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.file_read_requests_isolation
     ADD FILTER PREDICATE ops_security.files_team_read(tenant_id, team) ON dbo.file_read_requests,
     ADD BLOCK PREDICATE ops_security.files_team_write(tenant_id, team) ON dbo.file_read_requests AFTER INSERT,
@@ -351,5 +550,5 @@ CREATE TABLE alembic_version_files (
     CONSTRAINT alembic_version_files_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_files (version_num) VALUES ('20261126_0900_watch_event_links');
+INSERT INTO alembic_version_files (version_num) VALUES ('20261229_0900_written_templates');
 GO

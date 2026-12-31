@@ -321,6 +321,9 @@ api: ## make api GET /v1/me AS=<role>|<org>/<role>|james|<email> [Q='pageSize=5'
 	@uv run --quiet python scripts/api_as.py api $(word 1,$(API_WORDS)) '$(word 2,$(API_WORDS))$(if $(Q),?$(Q))' --as '$(AS)' --env $(ENV) \
 		$(if $(BODY),--body '$(BODY)') $(if $(TEAM),--team $(TEAM)) $(if $(SVC),--service $(SVC))
 
+templates-load: ## Give a team written templates from files through the API (AS=, TEAM=, ENV=staging; FILES='a.json b.json', default scripts/sample-team/templates); a second run changes nothing
+	@uv run --quiet python scripts/load_templates.py $(FILES) --as '$(AS)' --env $(ENV) $(if $(TEAM),--team $(TEAM))
+
 sdk-call: ## make sdk-call CALL='ops.raw.platform.me_get()' AS=<role> [TEAM=] [ENV=staging]: one Python SDK call as that dev user
 	@[ -n "$(CALL)" ] || { echo "make sdk-call: give the call, e.g. CALL='ops.raw.platform.me_get()' (double quotes inside it)" >&2; exit 2; }
 	@uv run --quiet python scripts/api_as.py sdk '$(CALL)' --as '$(AS)' --env $(ENV) $(if $(TEAM),--team $(TEAM))

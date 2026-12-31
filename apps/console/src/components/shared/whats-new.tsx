@@ -4,10 +4,11 @@ import * as React from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useChangelog } from '@/hooks/use-changelog';
+import { type MenuPanel, useMenuPanel } from '@/hooks/use-menu-panel';
 import { type ChangelogEntry, type ChangelogRelease, groupByRelease } from '@/lib/changelog';
 import { dateOnly } from '@/lib/format';
 
@@ -73,16 +74,17 @@ function ReleaseSection({ release: r }: { release: ChangelogRelease }) {
  * What's new: a button in the header beside notifications, on every console page, where it covers no page control
  * (a floating corner button sat over table Copy buttons and the chat's Send at phone width). Its popover opens downward
  * with a Coming next tab for the roadmap and the build's version in its header. A dot marks an entry this
- * person has not opened, and a ring pulses now and then while it is closed; opening the popover clears the dot.
+ * person has not opened, and a ring pulses now and then while it is closed; opening the popover clears the dot. With
+ * `panel` a menu item opens it, and it draws no button.
  */
-export function WhatsNew() {
+export function WhatsNew({ panel }: { panel?: MenuPanel }) {
   const { entries, roadmap, unseen, markSeen, version } = useChangelog();
-  const [open, setOpen] = React.useState(false);
+  const { open, setOpen, onCloseAutoFocus } = useMenuPanel(panel);
   const [pulsing, setPulsing] = React.useState(false);
   const releases = React.useMemo(() => groupByRelease(entries), [entries]);
   // An attention pulse: once after three seconds, then every eighteen, never while the popover is open.
   React.useEffect(() => {
-    if (open) return;
+    if (open || panel) return;
     const pulse = () => {
       setPulsing(true);
       window.setTimeout(() => setPulsing(false), 2000);
@@ -93,6 +95,8 @@ export function WhatsNew() {
       window.clearTimeout(first);
       window.clearInterval(every);
     };
+    // Only whether a menu holds it matters, and that does not change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
   return (
     <Popover
@@ -102,6 +106,9 @@ export function WhatsNew() {
         if (next) markSeen();
       }}
     >
+      {panel ? (
+        <PopoverAnchor virtualRef={panel.anchor as React.RefObject<HTMLButtonElement>} />
+      ) : (
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="relative size-8" aria-label="What’s new" data-testid="whats-new-trigger">
           {pulsing && <span className="pointer-events-none absolute inset-0 animate-ping rounded-full border-2 border-primary/40" aria-hidden />}
@@ -109,7 +116,8 @@ export function WhatsNew() {
           {unseen && <span className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-background" data-testid="whats-new-dot" role="img" aria-label="New changes" />}
         </Button>
       </PopoverTrigger>
-        <PopoverContent side="bottom" align="end" sideOffset={8} className="w-80 max-w-[calc(100vw-2rem)] p-0" data-testid="whats-new-popup">
+      )}
+        <PopoverContent onCloseAutoFocus={onCloseAutoFocus} side="bottom" align="end" sideOffset={8} className="w-80 max-w-[calc(100vw-2rem)] p-0" data-testid="whats-new-popup">
           <Tabs defaultValue="new" className="gap-0">
             <div className="flex items-center justify-between gap-2 p-3">
               <TabsList>

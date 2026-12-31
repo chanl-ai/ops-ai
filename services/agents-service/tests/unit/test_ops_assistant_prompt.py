@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-from ops_agents.api.ops_tools import ASSISTANT_FRAGMENTS, BUILT_IN_READS, OPS_ASSISTANT, TOOLS
+from ops_agents.api.ops_tools import ASSISTANT_FRAGMENTS, OPS_ASSISTANT, TOOLS
 
 # The core's share of the prompt (smart-assistant.html, Skills): under 2,000 tokens in all before history.
 CORE_TOKENS = 700
@@ -53,7 +53,7 @@ def test_the_core_names_no_app_team_or_record_type() -> None:
 
 def test_every_tool_the_core_names_is_one_the_assistant_holds() -> None:
     named = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", " ".join(ASSISTANT_FRAGMENTS.values())))
-    assert named - (set(TOOLS) | set(BUILT_IN_READS) | BUILT_INS) == set()
+    assert named - (set(TOOLS) | set(OPS_ASSISTANT["tools"]) | BUILT_INS) == set()
 
 
 def test_the_seed_serves_the_core_fragments_and_room_for_reads_in_one_step() -> None:

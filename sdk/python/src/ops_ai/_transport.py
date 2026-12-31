@@ -139,6 +139,9 @@ def _result(response: httpx.Response) -> Any:
     media = response.headers.get("content-type", "")
     if response.is_success and media.startswith(("text/csv", "application/x-ndjson")):
         return response.text
+    # A PDF or an Office file comes back as its bytes; read as JSON it would be nothing.
+    if response.is_success and media.startswith(("application/pdf", "application/vnd.openxmlformats-officedocument.")):
+        return response.content
     try:
         payload = response.json() if response.content else None
     except json.JSONDecodeError:

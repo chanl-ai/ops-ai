@@ -184,7 +184,7 @@ export function SkillInputsDialog({ picked, onDone, onCancel }: { picked: Picked
                   {words(f.name)}
                   {f.required && <span className="text-destructive-text">*</span>}
                 </FieldLabel>
-                <Input {...field} id={`skill-input-${f.name}`} autoFocus={i === 0} aria-invalid={fieldState.invalid} placeholder={f.required ? undefined : 'Optional'} />
+                <Input {...field} id={`skill-input-${f.name}`} data-testid={`skill-input-${f.name}`} autoFocus={i === 0} aria-invalid={fieldState.invalid} placeholder={f.required ? undefined : 'Optional'} />
                 {f.description && <FieldDescription>{f.description}</FieldDescription>}
                 <FieldError errors={[fieldState.error]} />
               </Field>

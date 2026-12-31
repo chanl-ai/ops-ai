@@ -1,8 +1,8 @@
 """The built-in Files and Document types tools, by failure mode: another team's file or type read, an
 install not serving or showing them, a name matching several files read at random, a long file flooding the model, a
 large file's read still running when the tool answers, a second read paying again, documents-service's refusal
-reaching the agent as a crash, a file the scan has not cleared, and a knowledge base's file read for a person who
-may not read knowledge. files-service is ops_files_client's fake;
+reaching the agent as a crash, a file the scan has not cleared, a knowledge base's file read for a person who
+may not read knowledge, and a letter tool run for a caller that is no person. files-service is ops_files_client's fake;
 documents-service is faked on the routes the tools call, refusing a reused key with a different request as it does
 (409)."""
 
@@ -22,7 +22,7 @@ from ops_access.catalogue import Grant, encode_grid
 from ops_documents_client import DocumentsClient
 from ops_files_client import Purpose
 from ops_files_client.testing import FakeFilesService
-from ops_identity import ActingForPerson, ServiceClient, dev_service_signer
+from ops_identity import ActingForPerson, ActingForTokens, Principal, ServiceClient, dev_service_signer
 from ops_identity.acting_for import HeldAccess
 from ops_tools.file_tools import MATCHES, TEXT_LIMIT, FileTools
 from ops_tools.modules.seed import BUILT_IN
@@ -349,6 +349,47 @@ async def test_a_person_with_knowledge_an_ordinary_file_and_a_call_with_nobody_b
     # A schedule has nobody behind it: the team acts, and it reads its knowledge base's file.
     as_team = await _ask(tools, "read_file", None, file=rates)
     assert as_team.ok and as_team.output["text"] == RATES, as_team.output
+
+
+async def test_the_document_tools_act_for_no_caller_that_is_not_a_person() -> None:
+    """An API key keeps the email of whoever made it, and a key's code run is a person whose rights and email are not
+    known. Neither is somebody a document can be written or read for."""
+    files, documents = FakeFilesService(), FakeDocuments()
+    people = ActingForTokens.for_dev(dev_service_signer(), service="tools", audience="files")
+    tools = FileTools(files.client(service="tools"), documents.client(), people=people)
+    runner = LocalToolRunner([], file_tools=tools)  # pyright: ignore[reportArgumentType]
+    key = Principal(
+        kind="api_key",
+        sub="key_1",
+        email="lena@bank.test",
+        name="Lending key",
+        tenant_id=TENANT,
+        team_id=OPS,
+        team_ids=[OPS],
+        roles={},
+        scopes=["read", "write"],
+        auth_method="api_key",
+    )
+    origin: dict[str, Any] = {"thread": "thr_1", "turn": "turn_1", "run": "run_1"}
+    service: dict[str, Any] = {"tenant_id": TENANT, "team_id": OPS, "sub": "service:agents", "kind": "service"}
+    callers = {
+        "an API key with an email": ToolCaller.of(key, run_context=origin),
+        "a person with no email": ToolCaller(
+            tenant_id=TENANT, team_id=OPS, sub="key_1", kind="api_key", thread="thr_1", turn="turn_1", run="run_1"
+        ),
+        "nobody": ToolCaller(**service, **origin),
+        "a person": ToolCaller(**service, **origin, acting_for=_person(CASES)),
+    }
+    told: dict[str, set[bool]] = {}
+    for who, caller in callers.items():
+        ran = [
+            await runner.run(tool, {}, key="k1", caller=caller)
+            for tool in ("create_document", "view_document", "edit_document", "find_templates", "save_as_template")
+        ]
+        assert not any(out.ok for out in ran), (who, ran)
+        told[who] = {out.output.get("code") == "acting_for_required" for out in ran}
+    # The fake files-service has no written item routes, so the person's calls fail there, past this refusal.
+    assert told == {who: {who != "a person"} for who in callers}, told
 
 
 SEARCH_DOWN = "The team's files cannot be searched right now. Try again in a moment."

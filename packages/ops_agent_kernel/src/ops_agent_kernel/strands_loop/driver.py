@@ -27,6 +27,7 @@ from strands.types.tools import AgentTool, ToolContext, ToolGenerator, ToolSpec,
 from ops_service_kit.http import Json
 
 from ..contract import (
+    AskedAgain,
     CallContext,
     LoopDone,
     LoopEvent,
@@ -236,8 +237,8 @@ def _result(call_id: str, ok: bool, said: Any) -> ToolResultEvent:
 
 
 class _Stop(HookProvider):
-    """A run a person stopped makes no further model call and starts no further tool: Strands' own cancel, set at
-    the next call, ends the run with stop reason `cancelled` and the call not run."""
+    """Ends a run a person stopped, with Strands' own cancel, set at the next call: stop reason `cancelled`. A tool
+    call asked about then does not run. A model call asked about then is still sent, and is cancelled as it answers."""
 
     def __init__(self, run: _Run) -> None:
         self.run = run
@@ -249,6 +250,13 @@ class _Stop(HookProvider):
     async def before(self, event: BeforeModelCallEvent | BeforeToolCallEvent) -> None:
         if self.run.stopped is not None and await self.run.stopped():
             event.agent.cancel()
+
+
+def _held(run: _Run, event: BeforeToolCallEvent) -> str | None:
+    """What this call is told when the model's step that holds it also asks the caller's question: the calls of a step
+    run one at a time in the model's order, so one listed before the question would otherwise save."""
+    uses = (use for b in event.agent.messages[-1]["content"] if (use := b.get("toolUse")))
+    return next((spec.holds for use in uses if (spec := run.tools.get(use["name"])) and spec.holds), None)
 
 
 class _Gate(HookProvider):
@@ -273,6 +281,11 @@ class _Gate(HookProvider):
             arguments = cast(Json, dict(use.get("input") or {}))
             said = _unknown(str(use["name"]), run.offered)
             run.events.append(ToolStarted(call_id, str(use["name"]), arguments))
+            run.events.append(ToolEnded(call_id, False, said))
+            event.cancel_tool = said
+            return
+        if spec.waits_for_question and (said := _held(run, event)) is not None:
+            run.events.append(ToolStarted(call_id, spec.name, cast(Json, dict(use.get("input") or {}))))
             run.events.append(ToolEnded(call_id, False, said))
             event.cancel_tool = said
             return
@@ -323,12 +336,15 @@ async def run(
     decision: tuple[bool, str] | None = None,
     response_format: Json | None = None,
     check: Callable[[str], str | None] | None = None,
+    again: Callable[[str], str | None] | None = None,
     exchanged: list[Json] | None = None,
     stopped: Callable[[], Awaitable[bool]] | None = None,
 ) -> AsyncIterator[LoopEvent]:
     """One run of the loop: a new one from `history` and `prompt`, or the run `paused` wrote, resumed with the
     person's `decision` (approved, and the words the model is told on a rejection). Ends with LoopPaused or LoopDone.
-    `check` names what is wrong with a final answer (its schema); the model gets one more try. `exchanged` is kept
+    `check` names what is wrong with a final answer (its schema); the model gets one more try. `again` reads a
+    final answer and may give the words that ask the model once more, when the run has steps left.
+    `exchanged` is kept
     filled with the run's messages, so a caller still has them when the run raises. `stopped` says whether a person
     stopped the run; asked before each model and tool call, a yes raises TurnStopped."""
     kept = exchanged if exchanged is not None else []
@@ -344,6 +360,7 @@ async def run(
         decision,
         response_format,
         check,
+        again,
         kept,
         stopped,
     ):
@@ -362,6 +379,7 @@ async def _run(  # noqa: PLR0917 - run()'s keywords, passed on in order
     decision: tuple[bool, str] | None,
     response_format: Json | None,
     check: Callable[[str], str | None] | None,
+    again: Callable[[str], str | None] | None,
     exchanged: list[Json],
     stopped: Callable[[], Awaitable[bool]] | None,
 ) -> AsyncIterator[LoopEvent]:
@@ -383,16 +401,20 @@ async def _run(  # noqa: PLR0917 - run()'s keywords, passed on in order
         agent = _agent(model, loop, copy.deepcopy(history))
         asked = prompt if prompt is not None else []
     try:
-        async for event in _turns(agent, loop, asked, check):
+        async for event in _turns(agent, loop, asked, check, again):
             yield event
     finally:
         exchanged[:] = _messages(agent)
 
 
 async def _turns(
-    agent: Agent, loop: _Run, asked: Any, check: Callable[[str], str | None] | None
+    agent: Agent,
+    loop: _Run,
+    asked: Any,
+    check: Callable[[str], str | None] | None,
+    again: Callable[[str], str | None] | None,
 ) -> AsyncIterator[LoopEvent]:
-    tries = 2 if check is not None else 1
+    tries = 2 if check is not None or again is not None else 1
     for attempt in range(tries):
         text = ""
         result: Any = None
@@ -441,6 +463,18 @@ async def _turns(
             # pays for the same refusal, and "not JSON" would misname it.
             raise ReplyEnded("empty")
         problem = check(text) if check is not None else None
+        limit = loop.step_limit()
+        if (
+            problem is None
+            and again is not None
+            and attempt == 0
+            # The last step offers no tools, so a second try needs one step to call and one to answer.
+            and (limit is None or loop.requests + 1 < limit)
+            and (words := again(text)) is not None
+        ):
+            yield AskedAgain()
+            asked = words
+            continue
         if problem is None:
             usage = cast(dict[str, int], result.metrics.accumulated_usage if result is not None else {})
             yield LoopDone(

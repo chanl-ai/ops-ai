@@ -1,32 +1,32 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.12.*"
 
 [options]
 exclude-newer = "2026-09-27T00:00:00Z"
 
 [options.exclude-newer-package]
-asyncpg = "2026-10-07T00:00:00Z"
-black = "2026-10-11T00:00:00Z"
-boto3 = "2026-11-05T00:00:00Z"
-botocore = "2026-11-05T00:00:00Z"
-certifi = "2026-10-21T00:00:00Z"
+setuptools = "2026-10-20T00:00:00Z"
+s3transfer = "2026-11-05T00:00:00Z"
+pillow = "2026-10-17T00:00:00Z"
+opentelemetry-api = "2026-10-30T00:00:00Z"
 dnspython = "2026-11-04T00:00:00Z"
 joserfc = "2026-10-19T00:00:00Z"
-langgraph = "2026-10-07T00:00:00Z"
-langgraph-sdk = "2026-10-07T00:00:00Z"
-litellm = "2026-11-05T00:00:00Z"
-opentelemetry-api = "2026-10-30T00:00:00Z"
-opentelemetry-instrumentation = "2026-10-30T00:00:00Z"
-opentelemetry-instrumentation-threading = "2026-10-30T00:00:00Z"
-opentelemetry-sdk = "2026-10-30T00:00:00Z"
+black = "2026-10-11T00:00:00Z"
+asyncpg = "2026-10-07T00:00:00Z"
 opentelemetry-semantic-conventions = "2026-10-30T00:00:00Z"
-pillow = "2026-10-17T00:00:00Z"
-s3transfer = "2026-11-05T00:00:00Z"
-setuptools = "2026-10-20T00:00:00Z"
-soupsieve = "2026-11-04T00:00:00Z"
-strands-agents = "2026-11-26T00:00:00Z"
+litellm = "2026-11-05T00:00:00Z"
+boto3 = "2026-11-05T00:00:00Z"
+opentelemetry-sdk = "2026-10-30T00:00:00Z"
+langgraph-sdk = "2026-10-07T00:00:00Z"
+opentelemetry-instrumentation-threading = "2026-10-30T00:00:00Z"
+botocore = "2026-11-05T00:00:00Z"
 werkzeug = "2026-09-28T00:00:00Z"
+certifi = "2026-10-21T00:00:00Z"
+strands-agents = "2026-11-26T00:00:00Z"
+opentelemetry-instrumentation = "2026-10-30T00:00:00Z"
+soupsieve = "2026-11-04T00:00:00Z"
+langgraph = "2026-10-07T00:00:00Z"
 
 [manifest]
 members = [
@@ -37,6 +37,7 @@ members = [
     "ops-ai-workspace",
     "ops-checkpointer",
     "ops-contracts",
+    "ops-document-model",
     "ops-documents-client",
     "ops-documents-service",
     "ops-email",
@@ -50,6 +51,7 @@ members = [
     "ops-metering",
     "ops-models-service",
     "ops-mono",
+    "ops-office",
     "ops-pii",
     "ops-platform-service",
     "ops-plugin-sdk",
@@ -1911,6 +1913,7 @@ dependencies = [
     { name = "ops-ai", extra = ["plugin"] },
     { name = "ops-checkpointer" },
     { name = "ops-contracts" },
+    { name = "ops-document-model" },
     { name = "ops-documents-client" },
     { name = "ops-documents-service" },
     { name = "ops-email" },
@@ -1965,6 +1968,7 @@ requires-dist = [
     { name = "ops-ai", extras = ["plugin"], editable = "sdk/python" },
     { name = "ops-checkpointer", editable = "packages/ops_checkpointer" },
     { name = "ops-contracts", editable = "packages/contracts" },
+    { name = "ops-document-model", editable = "packages/ops_document_model" },
     { name = "ops-documents-client", editable = "packages/ops_documents_client" },
     { name = "ops-documents-service", editable = "services/documents-service" },
     { name = "ops-email", editable = "packages/ops_email" },
@@ -2039,6 +2043,21 @@ dependencies = [
 requires-dist = [{ name = "pydantic", specifier = ">=2.9,<3" }]
 
 [[package]]
+name = "ops-document-model"
+version = "0.1.0"
+source = { editable = "packages/ops_document_model" }
+dependencies = [
+    { name = "ops-contracts" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ops-contracts", editable = "packages/contracts" },
+    { name = "pydantic", specifier = ">=2.7,<3" },
+]
+
+[[package]]
 name = "ops-documents-client"
 version = "0.1.0"
 source = { editable = "packages/ops_documents_client" }
@@ -2068,13 +2087,16 @@ dependencies = [
     { name = "httpx" },
     { name = "ops-access" },
     { name = "ops-contracts" },
+    { name = "ops-document-model" },
     { name = "ops-extract" },
     { name = "ops-files-client" },
     { name = "ops-identity" },
     { name = "ops-ingest" },
+    { name = "ops-office" },
     { name = "ops-pii" },
     { name = "ops-service-kit" },
     { name = "ops-store" },
+    { name = "pillow" },
     { name = "pydantic" },
     { name = "regex" },
     { name = "sqlalchemy" },
@@ -2094,13 +2116,16 @@ requires-dist = [
     { name = "httpx", specifier = ">=0.27" },
     { name = "ops-access", editable = "packages/ops_access" },
     { name = "ops-contracts", editable = "packages/contracts" },
+    { name = "ops-document-model", editable = "packages/ops_document_model" },
     { name = "ops-extract", editable = "packages/ops_extract" },
     { name = "ops-files-client", editable = "packages/ops_files_client" },
     { name = "ops-identity", editable = "packages/ops_identity" },
     { name = "ops-ingest", editable = "packages/ops_ingest" },
+    { name = "ops-office", editable = "packages/ops_office" },
     { name = "ops-pii", editable = "packages/ops_pii" },
     { name = "ops-service-kit", editable = "packages/ops_service_kit" },
     { name = "ops-store", editable = "packages/ops_store" },
+    { name = "pillow", specifier = ">=10" },
     { name = "pydantic", specifier = ">=2.7,<3" },
     { name = "regex", specifier = ">=2024.11.6" },
     { name = "sqlalchemy", specifier = ">=2.0" },
@@ -2212,6 +2237,8 @@ dependencies = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "ops-access" },
+    { name = "ops-document-model" },
+    { name = "ops-files-client" },
     { name = "ops-identity" },
     { name = "ops-service-kit" },
     { name = "ops-sources" },
@@ -2225,7 +2252,6 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "ops-files-client" },
     { name = "ops-service-kit", extra = ["testing"] },
 ]
 
@@ -2238,6 +2264,8 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "ops-access", editable = "packages/ops_access" },
+    { name = "ops-document-model", editable = "packages/ops_document_model" },
+    { name = "ops-files-client", editable = "packages/ops_files_client" },
     { name = "ops-identity", editable = "packages/ops_identity" },
     { name = "ops-service-kit", editable = "packages/ops_service_kit" },
     { name = "ops-sources", editable = "packages/ops_sources" },
@@ -2250,10 +2278,7 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [
-    { name = "ops-files-client", editable = "packages/ops_files_client" },
-    { name = "ops-service-kit", extras = ["testing"], editable = "packages/ops_service_kit" },
-]
+dev = [{ name = "ops-service-kit", extras = ["testing"], editable = "packages/ops_service_kit" }]
 
 [[package]]
 name = "ops-identity"
@@ -2449,6 +2474,27 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "ops-service-kit", extras = ["testing"], editable = "packages/ops_service_kit" }]
+
+[[package]]
+name = "ops-office"
+version = "0.1.0"
+source = { editable = "packages/ops_office" }
+dependencies = [
+    { name = "lxml" },
+    { name = "ops-contracts" },
+    { name = "ops-document-model" },
+    { name = "pillow" },
+    { name = "python-pptx" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "lxml", specifier = ">=5" },
+    { name = "ops-contracts", editable = "packages/contracts" },
+    { name = "ops-document-model", editable = "packages/ops_document_model" },
+    { name = "pillow", specifier = ">=10" },
+    { name = "python-pptx", specifier = ">=1.0.2" },
+]
 
 [[package]]
 name = "ops-pii"

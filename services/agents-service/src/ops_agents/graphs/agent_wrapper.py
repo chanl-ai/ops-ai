@@ -7,9 +7,10 @@ no work before interrupt(), runs twice."""
 from __future__ import annotations
 
 import operator
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
-from typing import Annotated, Any, Final, Literal, NotRequired, TypedDict, cast
+from functools import partial
+from typing import Annotated, Any, Final, Literal, NamedTuple, NotRequired, TypedDict, cast
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.config import get_config
@@ -17,11 +18,13 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import interrupt
 
+from ops_agent_kernel.ports import ToolExecutor
 from ops_agent_kernel.types import (
     AgentSettings,
     AttachedFile,
     EarlierRun,
     Passage,
+    PastCall,
     Resume,
     Skill,
     SkillInput,
@@ -38,9 +41,10 @@ from ops_agents.activities.tool_directory import CatalogTools, OperationRef
 from ops_agents.activities.tools import fill
 from ops_agents.domain.accounts import chosen_accounts
 from ops_contracts.chat import EffectiveSettings
-from ops_contracts.skill_run import SkillProgram, SkillRunState
+from ops_contracts.skill_run import AGENT_TOOL_PREFIX, SkillProgram, SkillRunState
 from ops_service_kit.http import Json, JsonList, JsonValue
 
+from .chat_items import chat_items, data_block, left_as_it_was, open_revision, part_gone, saved_in
 from .common import (
     GraphDeps,
     PendingApproval,
@@ -50,8 +54,11 @@ from .common import (
     in_turn_time,
     interrupt_from_state,
     interrupt_to_state,
+    item_id,
     kernel_turn,
     needs_step_up,
+    open_beside,
+    part_limit,
     ports_with_workflows,
     today,
     turn_time,
@@ -60,7 +67,9 @@ from .common import (
 )
 from .handovers import Handovers, HandoverTools, run_with_handovers
 from .handovers import grants as handover_grants
-from .metering import turn_ids
+from .metering import STEP_KEY, turn_ids
+from .part_chosen import ask_again
+from .which_one import which_one
 
 # How many earlier lines of reads a turn is given, newest kept.
 EARLIER_READS = 8
@@ -73,6 +82,24 @@ def _earlier(source: Sequence[Mapping[str, JsonValue]]) -> tuple[list[Json], lis
     carried = list(cast(list[Json], replies[-1].get("skills") or [])) if replies else []
     reads = [str(r) for m in replies[-2:] for r in cast(JsonList, m.get("reads") or [])]
     return [c for c in carried if c.get("how") != "started"], reads[-EARLIER_READS:]
+
+
+def _said(source: Sequence[Json], tools: Sequence[ToolGrant]) -> list[TranscriptMessage]:
+    """The conversation as the model reads it. A reply's document calls are shown only to an agent that still holds
+    the tool: a provider refuses a call of a tool the request does not offer."""
+    held = {t.name for t in tools if t.opens_beside}
+    return [
+        TranscriptMessage(
+            "user" if m["role"] == "user" else "assistant",
+            str(m["content"]),
+            tuple(
+                PastCall(str(c["name"]), cast(Json, c["input"]), c["output"])
+                for c in cast(list[Json], m.get("edits") or [])
+                if c["name"] in held
+            ),
+        )
+        for m in source
+    ]
 
 
 def _carried_run(source: Sequence[Mapping[str, JsonValue]]) -> SkillRunState | None:
@@ -157,7 +184,8 @@ class AgentState(TypedDict):
     tool_results: Annotated[list[Json], operator.add]
     # Set by a chat run: the transcript to answer from (earlier turns minus superseded ones) and who asked, which
     # the approval carries so the reviewer's requester check can refuse the asker.
-    # Each assistant entry may carry the skills that turn loaded (`skills`) and lines for what it read (`reads`).
+    # Each assistant entry may carry the skills that turn loaded (`skills`), lines for what it read (`reads`) and
+    # the documents it wrote (`edits`).
     history: NotRequired[list[Json] | None]
     requested_by: NotRequired[str | None]
     # Set by a chat run only: the person in the conversation, who the agent may ask a question (kernel ask.py). A
@@ -168,6 +196,19 @@ class AgentState(TypedDict):
     # approval may come days later and is told the day it runs on.
     time_zone: NotRequired[str | None]
     sent_at: NotRequired[str]
+    # The id of the document open beside the chat when the message was sent.
+    open_document: NotRequired[str | None]
+    # The part of it the message is about (common.chosen_part).
+    chosen_part: NotRequired[Json | None]
+    # Documents a "which one?" question offered and the person did not take.
+    not_documents: NotRequired[list[str] | None]
+    # Set on a helper's run only: the limit of the reply that asked it (common.part_limit), kept for its pauses.
+    part_limit: NotRequired[Json | None]
+    # Kept when a part was chosen: the open document's revision when the message was sent, for a reply that goes on
+    # after an approval, as a run of its own.
+    open_revision: NotRequired[int | None]
+    # The ids of the documents the chat is about, the first it met first.
+    chat_documents: NotRequired[list[str]]
     # The apps the person answered "Allow for this chat" for (module id, else server name): kept by the thread's
     # checkpoint. A turn's own tool list does not pause for them; the tools service still decides each call.
     writes_allowed: NotRequired[list[str]]
@@ -185,10 +226,31 @@ class AgentState(TypedDict):
     # Set by a chat run (api/skills.py skill_turn): kernel skills beyond the pins (team skills the agent may use, a
     # picked part filled with its inputs, carried picks) and the skills this reply carries or was picked.
     skill_turn: NotRequired[Json | None]
+    # Set by a chat run: the turn its message is. The agent step keeps here the turn it ran in, or None, so a resume
+    # after an approval, a run of its own, writes as the turn that asked.
+    chat_turn: NotRequired[str | None]
+    # Set by a chat run: the person's message its reply answers, the same one when the reply is regenerated or
+    # retried. Kept by the agent step as chat_turn is.
+    asked_message: NotRequired[str | None]
+    # The documents the turn started so far (gateway.RunContext.starts), kept so a resume counts on from there.
+    letter_starts: NotRequired[dict[str, list[str]]]
     # The agent a hand-over left the conversation with (swarm kind), and each agent's own history, so the agent handed
     # to answers from what it was told, and the first agent's history is intact when the conversation comes back.
     active_agent: NotRequired[str | None]
     loop_states: NotRequired[dict[str, list[Json]]]
+
+
+class ChatTurn(NamedTuple):
+    """The chat turn a step's calls belong to, the message it answers and the documents started in it."""
+
+    turn: str | None
+    message: str | None
+    starts: dict[str, list[str]]
+
+    def kept(self) -> Json:
+        """The turn as the state keeps it for a resume."""
+        starts = cast(JsonValue, {act: list(keys) for act, keys in self.starts.items()})
+        return {"chat_turn": self.turn, "asked_message": self.message, "letter_starts": starts}
 
 
 # The fields the server sets for one turn. A thread keeps every field it was given, so a turn that has none of one
@@ -205,6 +267,10 @@ OF_ONE_TURN: Final = (
     "attached_passages",
     "attached_files",
     "skill_turn",
+    "open_document",
+    "chosen_part",
+    "not_documents",
+    "part_limit",
 )
 
 
@@ -264,10 +330,12 @@ def build(
         # An agent handed to on an earlier message answers from its own history, not the conversation's.
         if (active := state.get("active_agent")) and active != (agent_id or state.get("agent_id")):
             source = (state.get("loop_states") or {}).get(active) or []
-        loop = a.loop_settings()
+        loop, turn = a.loop_settings(), turn_of(state)
         states = {k: list(v) for k, v in (state.get("loop_states") or {}).items()}
+        # The open document's revision as the reply's first turn read it (one_turn).
+        sent_at_revision: list[int | None] = []
         if loop.kind != "swarm" or not a.handoffs:
-            result = await one_turn(state, a, state["message"], source, None)
+            result = await one_turn(state, a, state["message"], source, None, chat=turn, seen=sent_at_revision)
             pair: list[Json] = [
                 {"role": "user", "content": state["message"]},
                 {"role": "assistant", "content": result.text},
@@ -277,6 +345,8 @@ def build(
                 "pending": interrupt_to_state(result.interrupt) if result.interrupt else None,
                 "reply": result.text,
                 "stop": result.stop_reason,
+                "open_revision": next(iter(sent_at_revision), None),
+                **turn.kept(),
                 # The agent this turn ran on, for the resume after an approval and for the next message.
                 "active_agent": state.get("active_agent"),
             }
@@ -291,7 +361,7 @@ def build(
             if who is None:
                 raise ValueError(f"Agent {aid} is not live, so it takes no new turns.")
             own = source if aid == a.id else states.get(aid) or []
-            r = await one_turn(state, who, said, own, h)
+            r = await one_turn(state, who, said, own, h, chat=turn, seen=sent_at_revision)
             states[aid] = [
                 *states.get(aid, []),
                 {"role": "user", "content": said},
@@ -315,14 +385,24 @@ def build(
             "pending": interrupt_to_state(result.interrupt) if result.interrupt else None,
             "reply": text,
             "stop": result.stop_reason,
+            "open_revision": next(iter(sent_at_revision), None),
+            **turn.kept(),
             "active_agent": last,
             "loop_states": cast(JsonValue, states),
         }
 
     async def one_turn(
-        state: AgentState, a: AgentDefinition, message: str, source: list[Json], h: Handovers | None
+        state: AgentState,
+        a: AgentDefinition,
+        message: str,
+        source: list[Json],
+        h: Handovers | None,
+        *,
+        chat: ChatTurn,
+        seen: list[int | None],
     ) -> TurnResult:
-        """One agent's turn on `message`, answering from `source`; with `h`, it may hand the conversation over."""
+        """One agent's turn on `message`, answering from `source`; with `h`, it may hand the conversation over. Its
+        calls belong to `chat`."""
         ports, offers = await ports_with_workflows(deps, list(a.tools), agent_id=a.id, version=a.version)
         if h is not None:
             # Only agents the turn's caller may chat with, as for an ask; with no runner there is no one to check.
@@ -331,7 +411,6 @@ def build(
             targets = {t.id: t.name for i in allowed if (t := deps.catalog.agent(i)) is not None}
             ports = replace(ports, tools=HandoverTools(ports.tools, h, a.id, frozenset(targets)))
             offers = [*offers, *handover_grants(targets)]
-        transcript = [TranscriptMessage(m["role"], m["content"]) for m in source]  # pyright: ignore[reportArgumentType]
         carried, reads = _earlier(source)
         if (turn := state.get("skill_turn")) is not None:
             carried = list(cast(list[Json], turn.get("carried") or []))
@@ -354,6 +433,7 @@ def build(
         ]
         ids = turn_ids("agent")
         at = turn_time(state.get("sent_at"))
+        tools = [*await asked(state, _switched_on(await agent_grants(deps, a), effective)), *offers]
         req = TurnRequest(
             run_id=ids[0],
             turn_id=ids[1],
@@ -367,8 +447,8 @@ def build(
             ),
             loop=a.loop_settings(),
             asker=state.get("asker") or None,
-            tools=[*await asked(state, _switched_on(await agent_grants(deps, a), effective)), *offers],
-            transcript=transcript,
+            tools=tools,
+            transcript=_said(source, tools),
             carried_skills=carried,
             earlier_reads=reads,
             carried_plan=open_plan,
@@ -389,14 +469,48 @@ def build(
             # gets the agent's passages when they match, and finding none is not a no-answer.
             knowledge_asked=bool(chosen.get("kb_ids")) or bool(attached),
             today=today(state.get("time_zone"), at),
+            now_line=open_beside(state.get("open_document"), state.get("chosen_part")),
+            check_reply=ask_again if state.get("chosen_part") else None,
         )
         # The agent is the actor of every call its turn makes, in the gateway's log, on the accounts it and the chat
         # chose.
         with (
-            acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)),
+            acting_as(
+                f"agent:{a.id}",
+                turn_environment(state),
+                turn_accounts(a, state),
+                chat.turn,
+                message=chat.message,
+                starts=chat.starts,
+                only=_limit(state),
+            ),
             in_turn_time(state.get("time_zone"), at),
         ):
-            return await kernel_turn("agent", req, ports, deps.meter, deps.model_alias)
+            # Read as the person, by the agent's own tool, so it is told of nothing it could not read itself.
+            items = await chat_items(
+                ports.tools,
+                req.tools,
+                state.get("chat_documents"),
+                state.get("open_document"),
+                state.get("chosen_part"),
+            )
+            unchanged = None
+            if state.get("chosen_part"):
+                if not seen:
+                    seen.append(open_revision(items))
+                unchanged = partial(left_as_it_was, ports.tools, req.tools, state.get("open_document"), seen[0])
+            gone = _gone(ports.tools, req.tools, state)
+            req = replace(req, data=data_block(items), question=which_one(ports.tools, req.tools, items))
+            return await kernel_turn(
+                "agent",
+                req,
+                ports,
+                deps.meter,
+                deps.model_alias,
+                unchanged=unchanged,
+                gone=gone,
+                changed=_changed(deps, req.tools, chat.turn),
+            )
 
     async def operations() -> list[OperationRef]:
         return await (deps.tools or CatalogTools(deps.catalog)).operations()
@@ -500,12 +614,38 @@ def build(
                 deps, state.get("sent_at"), interrupt_from_state(state.get("pending") or {}).plan
             ),
             today=today(state.get("time_zone"), at),
+            now_line=open_beside(state.get("open_document"), state.get("chosen_part")),
         )
+        kept = {act: list(keys) for act, keys in (state.get("letter_starts") or {}).items()}
+        chat = ChatTurn(state.get("chat_turn"), state.get("asked_message"), kept)
         with (
-            acting_as(f"agent:{a.id}", turn_environment(state), turn_accounts(a, state)),
+            acting_as(
+                f"agent:{a.id}",
+                turn_environment(state),
+                turn_accounts(a, state),
+                chat.turn,
+                message=chat.message,
+                starts=chat.starts,
+                only=_limit(state),
+            ),
             in_turn_time(state.get("time_zone"), at),
         ):
-            result = await kernel_turn("resume", req, ports, deps.meter, deps.model_alias)
+            unchanged = None
+            if state.get("chosen_part"):
+                unchanged = partial(
+                    left_as_it_was, ports.tools, req.tools, state.get("open_document"), state.get("open_revision")
+                )
+            gone = _gone(ports.tools, req.tools, state)
+            result = await kernel_turn(
+                "resume",
+                req,
+                ports,
+                deps.meter,
+                deps.model_alias,
+                unchanged=unchanged,
+                gone=gone,
+                changed=_changed(deps, req.tools, chat.turn),
+            )
         out: Json = {
             "messages": [{"role": "assistant", "content": result.text}],
             "pending": interrupt_to_state(result.interrupt) if result.interrupt else None,
@@ -514,6 +654,7 @@ def build(
             "reply": result.text,
             "stop": result.stop_reason,
             "tool_results": [{"tool": c.tool, "status": c.status, "output": c.output} for c in result.tool_calls],
+            **chat.kept(),
         }
         return out | _resumed_states(state, a.id, result.text)
 
@@ -531,6 +672,32 @@ def build(
     return g.compile(checkpointer=checkpointer, name=f"agent:{agent_id}" if agent_id else "agent_wrapper")
 
 
+def _gone(tools: ToolExecutor, grants: Sequence[ToolGrant], state: AgentState) -> Callable[[], Awaitable[bool]] | None:
+    """Asks whether the chosen part is still in the open document, for a message that chose one."""
+    chosen, document = state.get("chosen_part"), item_id(state.get("open_document"))
+    return partial(part_gone, tools, grants, document, chosen) if chosen and document else None
+
+
+def _changed(deps: GraphDeps, tools: Sequence[ToolGrant], turn: str | None) -> Callable[[], Awaitable[bool]] | None:
+    """Asks whether the reply `turn` saved a document, for an agent that holds a document tool or a helper."""
+    held = any(t.read_anew or t.name.startswith(AGENT_TOOL_PREFIX) for t in tools)
+    if deps.written is None or not turn or not held:
+        return None
+    return partial(saved_in, deps.written, turn)
+
+
+def turn_of(state: AgentState) -> ChatTurn:
+    """The chat turn an agent step runs in: the one its chat run's input names, while that turn is the one running.
+    The state keeps an earlier turn's id, and a workflow's step runs under its own key, so neither is taken for this
+    run's. A turn's own step starts with no documents, so a try at it again counts them from the first. A helper
+    agent's step has the turn of the chat that asked it, and its record of documents."""
+    named = state.get("chat_turn")
+    if named is not None and named == STEP_KEY.get():
+        return ChatTurn(named, state.get("asked_message"), {})
+    ctx = current_run_context()
+    return ChatTurn(ctx.turn, ctx.message, ctx.starts)
+
+
 def turn_accounts(agent: AgentDefinition, state: AgentState) -> dict[str, str]:
     """The account each app's calls use in a turn: the chat's pick (its thread's `accounts`) over the agent's own."""
     chosen = cast(dict[str, str], (state.get("thread_overrides") or {}).get("accounts") or {})
@@ -540,6 +707,13 @@ def turn_accounts(agent: AgentDefinition, state: AgentState) -> dict[str, str]:
 def app_of(op: OperationRef) -> str:
     """The app an "Allow for this chat" answer covers: the operation's module, else its server's name."""
     return op.module_id or op.module_name
+
+
+def _limit(state: AgentState) -> Json | None:
+    """What this turn's edits are held to: the asking reply's limit for a helper, else its own message's."""
+    return state.get("part_limit") or part_limit(
+        state.get("open_document"), state.get("chosen_part"), state.get("not_documents")
+    )
 
 
 def asks_person(op: OperationRef | None, *, live: bool) -> bool:

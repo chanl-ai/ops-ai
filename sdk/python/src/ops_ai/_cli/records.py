@@ -14,6 +14,7 @@ from ops_ai import OpsAI
 from ops_ai._transport import every_page
 
 from .common import client, emit, marked, parser, refuse, table, verb_options
+from .written import add_written, run_written
 
 
 def _area(prog: str, text: str) -> tuple[argparse.ArgumentParser, Any, list[argparse.ArgumentParser]]:
@@ -50,6 +51,7 @@ def cases_main(argv: list[str]) -> int:
 
 def files_main(argv: list[str]) -> int:
     ap, sub, common = _area("opsai files", "Files: list, show, upload.")
+    add_written(sub, common)
     listing = sub.add_parser("list", parents=common, help="files")
     listing.add_argument("--search")
     listing.add_argument("--purpose", action="append")
@@ -83,6 +85,8 @@ def files_main(argv: list[str]) -> int:
         files = ops.raw.files
         if ns.verb == "watch":
             return _watch(ns, ops)
+        if ns.verb in ("written", "template"):
+            return run_written(ns, ops)
         if ns.verb == "list":
             rows = every_page(files.files_list, search=ns.search, purpose=ns.purpose)
             return table(ns, rows, "id", "name", "purpose", "size", "uploadedBy", "scan.status")

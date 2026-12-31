@@ -317,9 +317,9 @@ async def list_threads(  # noqa: PLR0917 - FastAPI reads each query parameter fr
     first (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the
     list's SQL (`store.thread_list`), so the page and its total count only readable threads.
     `conversation=true` lists the caller's own conversations instead, hidden ones left out, as the chat list does:
-    search over titles and questions; filters `state`, `agentId`, `kbIds`, `test`; `sortBy` title, createdAt,
-    messageCount or lastMessageAt, pinned first by default; facets; and `recent` for the sidebar's one read (the pinned,
-    then that many of the newest)."""
+    search over titles and questions; filters `state`, `agentId`, `kbIds`, `documentId` (the chats a document was
+    opened beside, made in or changed in), `test`; `sortBy` title, createdAt, messageCount or lastMessageAt, pinned
+    first by default; facets; and `recent` for the sidebar's one read (the pinned, then that many of the newest)."""
     if conversation:
         return await chat_routes.list_threads(
             request=request,

@@ -124,7 +124,7 @@ await withUiStack(
       check('3 Share copies the chat link from the more menu', copied && link === `${consoleUrl}/chat/${created.data.id}`, { link });
       await focusBack('3 after Share focus is back on the more button');
 
-      // Step 4: the phone bar draws no chip, so the chip in the knowledge dialog is where a base comes off the chat.
+      // Step 4: the chip in the knowledge dialog is where a base comes off the chat.
       await openMenu();
       await item(`Knowledge: ${BASE}`).click();
       const picker = page.getByRole('dialog', { name: 'Knowledge' });
@@ -154,15 +154,11 @@ await withUiStack(
       const there = await page.waitForURL((u) => u.pathname.startsWith(`/build/agents/${AGENT}`), { timeout: 60_000 }).then(() => true, () => false);
       check('5 the agent opens from the more menu', there, page.url());
 
-      // Step 6: a title as long as the service keeps must not push the knowledge button or a base's remove button out of
-      // the bar, and keyboard focus shows the whole title. A bar under 480px keeps the button in the more menu (step 2).
-      // At 768 the open side menu leaves 492px, which keeps the button in the bar and folds the chips into the Knowledge
-      // list. The chat list must stay folded here: open, it takes the bar under 480px.
+      // Step 6: a title as long as the service keeps must not push the more button out of the bar, and keyboard focus
+      // shows the whole title. The open side menu at 768 leaves the narrowest bar beside it.
       const bar = page.getByTestId('chat-bar');
-      // By accessible name: a folded button also says how many bases are chosen, which its aria-label does not always carry.
-      const knowledge = bar.getByRole('button', { name: /^(Knowledge(, \d+ selected)?|Add knowledge)$/ });
+      const more = bar.getByRole('button', { name: 'Chat actions' });
       const title = bar.locator('button').filter({ hasText: LONG_TITLE });
-      const remove = bar.getByRole('button', { name: `Remove ${BASE}` });
       // Whether a button is whole inside the window and every box that cuts what overflows it, with nothing over it.
       const measure = (button) =>
         button.evaluate((el) => {
@@ -181,13 +177,10 @@ await withUiStack(
         const at = menuOpen ? `${width} with the side menu open` : `${width}`;
         await page.setViewportSize({ width, height: 800 });
         await page.goto(`${consoleUrl}/chat/${long.data.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        if (!(await waitOrFail(`6 at ${at} the knowledge button is in the bar under a 190-character title`, () => knowledge.waitFor({ state: 'attached', timeout: 60_000 })))) continue;
+        if (!(await waitOrFail(`6 at ${at} the more button is in the bar under a 190-character title`, () => more.waitFor({ timeout: 60_000 })))) continue;
         const sideMenu = bar.getByRole('button', { name: 'Toggle Sidebar' });
-        // The chip is in the page whether it is shown or folded away, so wait for it before asking which.
-        await waitOrFail(`6 at ${at} the chosen base has its remove button`, () => bar.locator(`button[aria-label="Remove ${BASE}"]`).waitFor({ state: 'attached', timeout: 30_000 }));
-        // The menu may already be open, so it is clicked only while the chips still show.
-        const opensMenu = menuOpen && (await remove.isVisible());
-        if (opensMenu) {
+        await title.waitFor({ timeout: 30_000 }).catch(() => undefined);
+        if (menuOpen) {
           await waitOrFail(`6 at ${at} the side menu opens`, () => sideMenu.click({ timeout: 10_000 }));
           // The menu slides open, so the bar is measured once its width has stopped changing.
           await page.evaluate(() => delete window.barWidth);
@@ -200,16 +193,9 @@ await withUiStack(
           await waitOrFail(`6 at ${at} the bar stops resizing`, () => page.waitForFunction(settled, undefined, { polling: 250, timeout: 10_000 }));
         }
         // Measured before any click: a click scrolls its target into view, which would hide a cut button.
-        const box = { ...(await measure(knowledge)), longTitle: (await title.count()) === 1 };
+        const box = { ...(await measure(more)), longTitle: (await title.count()) === 1 };
         await page.screenshot({ path: join(SHOTS, `long-title-${width}${menuOpen ? '-menu' : ''}.png`) });
-        check(`6 at ${at} the knowledge button is whole inside the bar under a 190-character title`, box.longTitle && whole(box), box);
-        const folded = width === 768 && !(await remove.isVisible());
-        // Without this the checks on the folded list below could all be skipped and the step still pass.
-        if (menuOpen) check(`6 at ${at} the chips are folded into the Knowledge list`, folded);
-        if (!folded && (await waitOrFail(`6 at ${at} the remove button is shown in the bar`, () => remove.waitFor({ timeout: 5_000 })))) {
-          const dropped = await measure(remove);
-          check(`6 at ${at} Remove ${BASE} is whole inside the window and on top`, whole(dropped), dropped);
-        }
+        check(`6 at ${at} the more button is whole inside the bar under a 190-character title`, box.longTitle && whole(box), box);
         // A tooltip does not open when focus comes within milliseconds of the pointer leaving another one.
         await page.mouse.move(width / 2, 600);
         await page.waitForTimeout(600);
@@ -219,31 +205,11 @@ await withUiStack(
           .then(() => true, () => false);
         check(`6 at ${at} focus on the cut title shows the whole title in a tooltip`, named, { tooltips: await page.getByRole('tooltip').allTextContents() });
         await page.keyboard.press('Escape');
-        const opened = await knowledge
-          .click({ timeout: 10_000 })
-          .then(() => knowledge.and(page.locator('[data-state="open"]')).waitFor({ timeout: 10_000 }))
-          .then(() => true, () => false);
-        check(`6 at ${at} the knowledge button opens its list when clicked`, opened);
-        if (folded && opened) {
-          const onSearch = await page.waitForFunction(() => document.activeElement?.hasAttribute('cmdk-input'), undefined, { timeout: 5_000 }).then(() => true, () => false);
-          const on = await page.evaluate(() => `${document.activeElement?.tagName} ${document.activeElement?.getAttribute('aria-label') ?? ''}`);
-          check(`6 at ${at} opening the folded list puts focus on its search box`, onSearch, { focusOn: on });
-          const listed = page.getByRole('dialog').filter({ has: page.locator('[cmdk-input]') }).getByRole('button', { name: `Remove ${BASE}` });
-          if (await waitOrFail(`6 at ${at} the folded list holds the remove button`, () => listed.waitFor({ timeout: 5_000 }))) {
-            const dropped = await measure(listed);
-            check(`6 at ${at} Remove ${BASE} in the folded list is whole inside the window and on top`, whole(dropped), dropped);
-            // Last, since it takes the base off this chat: the button leaves with its chip, so focus has to move.
-            const kept = await listed
-              .click({ timeout: 10_000 })
-              .then(() => listed.waitFor({ state: 'detached', timeout: 10_000 }))
-              .then(() => page.waitForFunction(() => document.activeElement?.hasAttribute('cmdk-input'), undefined, { timeout: 5_000 }))
-              .then(() => true, () => false);
-            check(`6 at ${at} removing ${BASE} in the list leaves focus on its search box`, kept);
-          }
-        }
+        await openMenu();
+        check(`6 at ${at} the more menu names the chosen knowledge`, (await item(`Knowledge: ${BASE}`).count()) === 1);
         await page.keyboard.press('Escape');
         // The console keeps the side menu open across visits, so put it back for the steps that follow.
-        if (opensMenu) await sideMenu.click({ timeout: 10_000 }).catch(() => undefined);
+        if (menuOpen) await sideMenu.click({ timeout: 10_000 }).catch(() => undefined);
       }
 
       // Step 7: the search has no button of its own to hand focus back to, so closing it returns to the message box.

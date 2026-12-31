@@ -29,7 +29,7 @@ from ops_agent_kernel.ports import ToolOutcome
 from ops_identity import ACTING_FOR_HEADER, ActingForTokens, Principal, ServiceClient
 from ops_policy import Ed25519Signer
 from ops_service_kit.errors import ApiError
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonValue
 
 from .executor import Query
 from .modules.seed import WORKSPACE_TOOLS
@@ -341,7 +341,7 @@ class PlatformTools:
                 {o.wrap: out} if o.wrap else (cast(Json, out) if isinstance(out, dict) else {"result": out}),
             )
         err = cast(Json, body.get("error") or {})
-        return _failed(str(err.get("code") or r.status_code), r.status_code, str(err.get("message") or r.reason_phrase))
+        return _refused(err, r)
 
     async def start_workflow(self, workflow_id: str, args: Json, *, who: Principal, team: str) -> ToolOutcome:
         """Starts the live version of a workflow an MCP link picked, as the person: agents-service decides with
@@ -366,7 +366,7 @@ class PlatformTools:
             started = cast(Json, body.get("data") or {})
             return ToolOutcome(True, {k: started.get(k) for k in ("runId", "workflowId", "version", "status")})
         err = cast(Json, body.get("error") or {})
-        return _failed(str(err.get("code") or r.status_code), r.status_code, str(err.get("message") or r.reason_phrase))
+        return _refused(err, r)
 
     async def _get(self, path: str, *, who: Principal, team: str, params: Json | None = None) -> Any:
         headers = self._headers(who, team, "agents", SKILLS_VIEW)
@@ -447,9 +447,7 @@ class PlatformTools:
         body = cast(Json, raw) if isinstance(raw, dict) else {}
         if not r.is_success:
             err = cast(Json, body.get("error") or {})
-            return _failed(
-                str(err.get("code") or r.status_code), r.status_code, str(err.get("message") or r.reason_phrase)
-            )
+            return _refused(err, r)
         rendered = cast(Json, body.get("data") or {})
         return ToolOutcome(
             True,
@@ -487,8 +485,15 @@ def _prompt_names(
     return out
 
 
-def _failed(code: str, status: int, message: str) -> ToolOutcome:
-    return ToolOutcome(False, {"error": {"code": code, "status": status, "message": message}})
+def _failed(code: str, status: int, message: str, details: JsonValue = None) -> ToolOutcome:
+    error: Json = {"code": code, "status": status, "message": message}
+    return ToolOutcome(False, {"error": {**error, "details": details} if details else error})
+
+
+def _refused(err: Json, r: httpx.Response) -> ToolOutcome:
+    """A service's refusal as it gave it, its details with it: they hold what a caller needs to go on."""
+    code, message = str(err.get("code") or r.status_code), str(err.get("message") or r.reason_phrase)
+    return _failed(code, r.status_code, message, err.get("details"))
 
 
 def _status(e: Exception) -> int:

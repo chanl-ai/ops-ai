@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Brain, ChevronRight, Copy, ListTree, Paperclip, Pencil, RefreshCw, SearchX, ShieldAlert, Square, ThumbsDown, ThumbsUp, Users } from 'lucide-react';
+import { AlertTriangle, Brain, ChevronRight, Copy, FileX2, ListTree, Paperclip, Pencil, RefreshCw, SearchX, ShieldAlert, Square, ThumbsDown, ThumbsUp, Users } from 'lucide-react';
 
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { FormField } from '@/components/shared/form-field';
@@ -27,6 +27,7 @@ import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib
 import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
 
 import { CitationPopover, SourcesList, type OpenDocument } from './citation-popover';
+import { DocumentCard, DocumentsInChat } from './document-card';
 import { OpsCallCards, opsCards } from './ops-call-cards';
 import { InviteCard } from './invite-card';
 import { ToolCallCard } from './tool-call-card';
@@ -36,10 +37,12 @@ import { rememberedLine } from '@/components/memory/remembered-line';
 import { SkillChip } from '@/components/chat/skill-menu';
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
 import { LayoutWidget } from './widget-layout';
+import { isQuestion } from './question-card';
 import { HandoffDivider, splitAtHandoffs, TurnBlocksView } from './turn-blocks';
 import { WidgetView } from './widget-view';
 import { ChatWidgetView } from './widgets';
 import { wasNotRun } from '@/lib/tool-calls';
+import { isWrite, savedNothing, unchangedWhy, writtenIn } from '@/lib/written/in-chat';
 
 const FEEDBACK_REASONS = ['Wrong answer', 'Missing from the knowledge base', 'Cited the wrong document', 'Tool returned the wrong data', 'Not what I asked'];
 
@@ -56,6 +59,8 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
           rows={3}
           autoFocus
           aria-label="Edit message"
+          placeholder="Your message"
+          data-testid="chat-message-edit"
           onKeyDown={(e) => {
             if (e.key === 'Escape') setEditing(false);
           }}
@@ -114,11 +119,23 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
   );
 }
 
+/** The way from a reply to the run that wrote it. */
+function RunTrace({ href }: { href: string }) {
+  return (
+    <Button asChild variant="ghost" size="sm" className="w-fit text-muted-foreground">
+      <Link href={href} data-testid="run-trace">
+        <ListTree className="size-3.5" /> Run trace
+      </Link>
+    </Button>
+  );
+}
+
 export function AssistantMessage({
   message: given,
   phaseLabel,
   streaming,
   readOnly,
+  arriving,
   noAnswerHint,
   onOpenDocument,
   onCopy,
@@ -147,6 +164,8 @@ export function AssistantMessage({
   phaseLabel?: string;
   streaming?: boolean;
   readOnly?: boolean;
+  /** Read-only only until this reply ends: the person may then act on its cards. */
+  arriving?: boolean;
   noAnswerHint?: React.ReactNode;
   onOpenDocument: OpenDocument;
   onCopy: (text: string) => void;
@@ -182,6 +201,8 @@ export function AssistantMessage({
     return c ? <CitationPopover citation={c} onOpenDocument={onOpenDocument} onOpenTrace={message.trace && onOpenTrace ? () => onOpenTrace(message.trace!) : undefined} /> : null;
   };
   const settled = !streaming && !phaseLabel;
+  // The server says this for an ask about a chosen part; for the rest the reply's own calls say it.
+  const unchanged = message.documentUnchanged || savedNothing(message);
   // A refused model call reads by its code, worded for whether this reader manages settings; live and on reload alike.
   // Undefined while permissions load; the wording then waits rather than guessing the reader is a member. A failed
   // permissions request never answers, so it reads as a member rather than leaving the placeholder up.
@@ -199,14 +220,18 @@ export function AssistantMessage({
   const suggested = (message.remembered ?? []).filter((r) => r.status === 'suggested' && !!r.value);
   const kept = (message.remembered ?? []).filter((r) => !suggested.includes(r));
   const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c) || !!inviteAnswer(c);
+  // What the reply wrote is a card of its own, and the calls that wrote it are not listed as steps.
+  const written = React.useContext(DocumentsInChat) ? writtenIn(message) : [];
   // An invite's card says its result in words, in place of the part the reply drew for the call.
   const invites = new Set((message.toolCalls ?? []).filter((c) => inviteAnswer(c)).map((c) => partOf(c.id)));
-  const ordered = orderReply((message.toolCalls ?? []).filter((c) => !wasNotRun(c)), (message.parts ?? []).filter((p) => !invites.has(p.id)), isCard);
+  const ordered = orderReply((message.toolCalls ?? []).filter((c) => !wasNotRun(c) && !(written.length && isWrite(c))), (message.parts ?? []).filter((p) => !invites.has(p.id)), isCard);
   // A call its app asks about first waits for the person who asked, as the card under it does.
   const ownAnswer = message.widgets?.find((w) => w.kind === 'approval' && w.askFirst && w.state === 'pending');
   const askedFirst = ownAnswer?.kind === 'approval' ? (ownAnswer.canDecide === false ? 'asker' : 'you') : undefined;
+  // What asks the person something, or what the reply wrote, comes first; its tables and charts back that up.
+  const aside = written.length > 0 || !!message.widgets?.some((w) => w.kind === 'form' && isQuestion(w));
   const renderPart = (p: MessagePart) =>
-    isLayoutPart(p) ? <LayoutWidget key={p.id} part={p} onReply={readOnly ? undefined : onReply} /> : <WidgetView key={p.id} part={p} />;
+    isLayoutPart(p) ? <LayoutWidget key={p.id} part={p} onReply={readOnly ? undefined : onReply} /> : <WidgetView key={p.id} part={p} aside={aside} />;
 
   return (
     <div className="group flex flex-col gap-2">
@@ -238,8 +263,11 @@ export function AssistantMessage({
           <span className="min-w-0 break-words">{line}</span>
         </p>
       ))}
+      {written.map((w, i) => (
+        <DocumentCard key={w.id ?? i} item={w} turnId={message.turnId} />
+      ))}
       {message.widgets?.map((w) => (
-        <ChatWidgetView key={w.id} widget={w} onAction={readOnly || !onWidgetAction ? undefined : (a) => onWidgetAction(w.id, a)} />
+        <ChatWidgetView key={w.id} widget={w} onAction={readOnly || !onWidgetAction ? undefined : (a) => onWidgetAction(w.id, a)} arriving={arriving} />
       ))}
       {ordered.parts.map(renderPart)}
 
@@ -281,10 +309,11 @@ export function AssistantMessage({
         </button>
       )}
 
-      {settled && runTraceHref && (
-        <Link href={runTraceHref} className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="run-trace">
-          <ListTree className="size-3" /> Run trace
-        </Link>
+      {/* A reply with no row of actions (it failed, or wrote nothing) still shows where to look. */}
+      {settled && runTraceHref && (message.error || !message.content) && (
+        <div className={message.error ? undefined : 'opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100'}>
+          <RunTrace href={runTraceHref} />
+        </div>
       )}
 
       {settled && onReply && !readOnly && !!followUps?.length && (
@@ -343,6 +372,17 @@ export function AssistantMessage({
       {message.stopped && settled && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Square className="size-3" /> Stopped. The answer above is what arrived before you stopped it.
+        </p>
+      )}
+
+      {(unchanged || message.documentUnchangedReason) && settled && (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="reply-document-unchanged">
+          <FileX2 className="size-3 shrink-0" aria-hidden />
+          <span>
+            {unchanged && 'No change made to the document'}
+            {unchanged && message.documentUnchangedReason && '. '}
+            {unchangedWhy(message.documentUnchangedReason)}
+          </span>
         </p>
       )}
 
@@ -407,6 +447,7 @@ export function AssistantMessage({
               </ChatAction>
             </>
           )}
+          {runTraceHref && <RunTrace href={runTraceHref} />}
         </div>
       )}
       {readOnly && message.feedback && (
@@ -450,7 +491,7 @@ export function AssistantMessage({
             ))}
           </RadioGroup>
           <FormField id="fb-comment" label="Details" optional>
-            <Textarea id="fb-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="The playbook was updated to v5.1 last week" />
+            <Textarea id="fb-comment" data-testid="chat-feedback-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="e.g. The playbook was updated to v5.1 last week" />
           </FormField>
         </div>
       </DialogShell>
@@ -462,7 +503,7 @@ export function AssistantMessage({
 function FoldedCalls({ calls, askedFirst }: { calls: ToolCall[]; askedFirst?: 'you' | 'asker' }) {
   return (
     <Collapsible className="group/fold">
-      <CollapsibleTrigger className="flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground" data-testid="folded-calls">
+      <CollapsibleTrigger className="flex w-fit items-center gap-1 text-left text-xs text-muted-foreground hover:text-foreground" data-testid="folded-calls">
         <ChevronRight className="size-3 transition-transform group-data-[state=open]/fold:rotate-90" aria-hidden />
         {foldedLine(calls)}
       </CollapsibleTrigger>

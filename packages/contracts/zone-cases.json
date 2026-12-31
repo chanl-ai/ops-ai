@@ -1,0 +1,79 @@
+{
+  "about": [
+    "The widths of the three places of a header or footer that holds a picture, and the size the picture is drawn at. The Word writer and the screen run these same cases.",
+    "They apply only where the header or footer holds a picture. Without one, neither side changes.",
+    "A line's width is 1.746 mm for each character (0.55 of 9 pt), counting code points of the words as printed, plus its pictures' widths. A page number or page count counts as 3 characters. A place asks for its longest line.",
+    "Something in the middle: the middle is what it asks for plus 4.233 mm (the room to both sides), at most two thirds of the text's width, and the two sides are equal halves of the rest.",
+    "Nothing in the middle: the middle is 1 mm. Where left and right both fit in the rest, each gets what it asks for and half of what is left; else they share the rest in proportion to what they ask.",
+    "The places touch: there is no gap between columns.",
+    "A picture is drawn at its own width, but no wider than its place and no taller than tallMm, which is a third of the page's height, less 3.873 mm for each other line of its place that holds no picture. It keeps its shape, height over width.",
+    "Widths are in millimetres and agree within 0.3."
+  ],
+  "cases": [
+    {
+      "name": "a wide picture is held to its side beside words in the middle",
+      "textMm": 160,
+      "tallMm": 99,
+      "shape": 0.6666667,
+      "zone": {
+        "left": [[{ "kind": "image", "fileId": "fil_art", "widthMm": 80, "alt": "Mark" }]],
+        "center": [[{ "kind": "text", "text": "Confidential and draft" }]],
+        "right": [[{ "kind": "field", "field": "pageNumber" }]]
+      },
+      "columnsMm": [58.675, 42.65, 58.675],
+      "pictureMm": [58.675, 39.117]
+    },
+    {
+      "name": "a picture in the middle is held to two thirds of the text",
+      "textMm": 110,
+      "tallMm": 99,
+      "shape": 0.6666667,
+      "zone": {
+        "left": [],
+        "center": [[{ "kind": "image", "fileId": "fil_art", "widthMm": 80, "alt": "Mark" }]],
+        "right": []
+      },
+      "columnsMm": [18.333, 73.333, 18.333],
+      "pictureMm": [73.333, 48.889]
+    },
+    {
+      "name": "with nothing in the middle, a picture and a long line share the width",
+      "textMm": 160,
+      "tallMm": 99,
+      "shape": 0.6666667,
+      "zone": {
+        "left": [[{ "kind": "image", "fileId": "fil_art", "widthMm": 80, "alt": "Mark" }]],
+        "center": [],
+        "right": [[{ "kind": "text", "text": "Prepared for the board of Alder Street Bakery and not to be passed on without its written agreement." }]]
+      },
+      "columnsMm": [49.961, 1, 109.039],
+      "pictureMm": [49.961, 33.307]
+    },
+    {
+      "name": "a tall picture leaves room for the lines beside it in its place",
+      "textMm": 160,
+      "tallMm": 99,
+      "shape": 3,
+      "zone": {
+        "left": [[{ "kind": "text", "text": "Alder" }], [{ "kind": "text", "text": "Private" }], [{ "kind": "image", "fileId": "fil_art", "widthMm": 80, "alt": "Mast" }]],
+        "center": [[{ "kind": "text", "text": "Draft" }]],
+        "right": []
+      },
+      "columnsMm": [73.518, 12.964, 73.518],
+      "pictureMm": [30.418, 91.254]
+    },
+    {
+      "name": "a small picture keeps its own width",
+      "textMm": 160,
+      "tallMm": 99,
+      "shape": 0.6666667,
+      "zone": {
+        "left": [[{ "kind": "image", "fileId": "fil_art", "widthMm": 25, "alt": "Mark" }]],
+        "center": [[{ "kind": "text", "text": "Confidential and draft" }]],
+        "right": []
+      },
+      "columnsMm": [58.675, 42.65, 58.675],
+      "pictureMm": [25, 16.667]
+    }
+  ]
+}

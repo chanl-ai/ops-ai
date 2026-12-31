@@ -1,6 +1,7 @@
 """A chat turn stopped while it runs (POST /v1/threads/{id}/runs/{run}/cancel), by failure mode: the stop is asked of
 a process that does not run the turn, and the turn still calls the tool the model asked for, or the model again; the
-reply is not shown as stopped; and the stop of one run stops the thread's next.
+reply is not shown as stopped; the stop of one run stops the thread's next; and an agent step of a workflow the reply
+started goes on after the stop.
 
 Two app instances on one database stand in for two processes, as test_chat_turns.py does. The model is held on its
 first call until the stop is asked, so the stop lands while the turn runs."""
@@ -9,8 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
@@ -18,7 +20,12 @@ from httpx import AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 
 from ops_agent_kernel.testing import Answer
+from ops_agents.api.deps import Runtime
+from ops_agents.api.workflow_registry import move_pointer
+from ops_agents.graphs.definition import WorkflowDefinition
+from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
 from ops_service_kit.http import Json
+from ops_service_kit.ids import now_iso
 from ops_service_kit.settings import Settings
 from tests import conftest
 from tests.api.test_chat import new_thread
@@ -26,19 +33,24 @@ from tests.conftest import SEED, FakeGraphModels, empty_engine, sse_events, star
 
 
 class Held:
-    """The scripted model, held on the turn's first call until `release` is set; counts the turn's calls."""
+    """The scripted model, held on one call until `release` is set: the turn's first, or the first whose user text
+    starts with `held_at`. Counts the calls, and in `matched` those whose user text starts so."""
 
     def __init__(self) -> None:
         self.asked = asyncio.Event()
         self.release = asyncio.Event()
         self.calls = 0
+        self.held_at = ""
+        self.matched = 0
         self.inner = conftest.scripted
 
     async def __call__(self, messages: list[Json], tools: list[Json]) -> Answer:
         if conftest.last_user_text(messages).startswith("<remember>"):
             return self.inner(messages, tools)  # what the chat learns is a model call of its own, after the reply
         self.calls += 1
-        if self.calls == 1:
+        matches = conftest.last_user_text(messages).startswith(self.held_at)
+        self.matched += matches
+        if matches and not self.asked.is_set():
             self.asked.set()
             await self.release.wait()
         return self.inner(messages, tools)
@@ -131,3 +143,56 @@ async def test_the_stop_of_one_run_leaves_the_threads_next_run_alone(
     read = await a.get(f"/chat/threads/{tid}")
     last = [m for m in read.json()["data"]["messages"] if m["role"] == "assistant"][-1]
     assert not last.get("stopped"), last
+
+
+async def test_a_stop_reaches_the_agent_step_of_a_workflow_the_reply_started(
+    procs: tuple[tuple[FastAPI, AsyncClient], AsyncClient], held: Held
+) -> None:
+    (app, a), b = procs
+    rt = cast(Runtime, app.state.runtime)
+    assert rt.graph_store is not None
+    seeded: list[Json] = json.loads((SEED / "chat_agents.json").read_text())
+    step_agent = next(x for x in seeded if x["id"] == "ag_fraud")
+    d = WorkflowDefinition.model_validate(
+        {
+            "name": "dispute_email",
+            "version": 0,
+            "entry": "look",
+            "nodes": [
+                {"id": "look", "kind": "agent_turn", "config": {"agent": step_agent}},
+                {"id": "done", "kind": "end", "config": {"status": "handled"}},
+            ],
+            "edges": [{"source": "look", "target": "done"}],
+        }
+    )
+    with tenant_scope(LOCAL_TENANT):
+        version = await rt.graph_store.publish(d.name, d.model_dump(mode="json"), d.digest(), now_iso())
+        await move_pointer(rt, d.name, version, by="test")
+    at = next(i for i, x in enumerate(rt.catalog.agents) if x.id == "ag_dispute")
+    agent = rt.catalog.agents[at]
+    rt.catalog.agents[at] = agent.model_copy(update={"tools": [*agent.tools, "workflow:dispute_email"]})
+    # The reply's own calls come first; the one held is the agent step's, told the case's email, which asks for a
+    # lookup.
+    held.held_at = "From: "
+    made = await a.post("/chat/threads", json={"agentId": "ag_dispute", "kbIds": []})
+    assert made.status_code == 201, made.text
+    tid = made.json()["data"]["id"]
+    sending = asyncio.create_task(
+        a.post(
+            f"/chat/threads/{tid}/messages",
+            json={"content": "Start workflow dispute_email: What is on account CHQ-2219?"},
+            headers={"Accept": "text/event-stream"},
+        )
+    )
+    await asyncio.wait_for(held.asked.wait(), 30)
+    with tenant_scope(LOCAL_TENANT):
+        cases = [t for t in await rt.graph_store.thread_rows("dispute_email") if t.parent_thread_id == tid]
+    assert len(cases) == 1, "the call held is the agent step's, inside a case the reply started"
+    stop = await b.post(f"/v1/threads/{tid}/runs/{await running_run(b, tid)}/cancel")
+    assert stop.status_code == 200, stop.text
+    held.release.set()
+    res = await asyncio.wait_for(sending, 60)
+    assert res.status_code == 200, res.text
+    # A lookup the step ran would be followed by its next model call, so one call in all says neither was made.
+    # The reply's own next call is not counted: a Stop that lands while a tool runs does not keep it from starting.
+    assert held.matched == 1, f"the stopped reply's step asked the model {held.matched} times"

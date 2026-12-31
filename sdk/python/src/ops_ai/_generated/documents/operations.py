@@ -388,6 +388,51 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["kind", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
+    "written_cancel_export": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/written/{item_id}/exports/{export_id}",
+        "pathParams": ["item_id", "export_id"],
+        "query": [],
+        "stream": False,
+    },
+    "written_get_export": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/written/{item_id}/exports/{export_id}",
+        "pathParams": ["item_id", "export_id"],
+        "query": [],
+        "stream": False,
+    },
+    "written_list_exports": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/written/{item_id}/exports",
+        "pathParams": ["item_id"],
+        "query": ["version"],
+        "stream": False,
+    },
+    "written_list_layouts": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/written/layouts",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "written_start_export": {
+        "body": "json",
+        "headers": ["idempotency-key"],
+        "method": "POST",
+        "path": "/v1/written/{item_id}/exports",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
 }
 
 
@@ -581,11 +626,13 @@ class Operations:
         "Remove Row"
         return self._t.call(SERVICE, OPERATIONS["documents_remove_row"], {"extraction_id": extraction_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def documents_compute_layout(self, body: LayoutIn) -> Layout:
+    def documents_compute_layout(self, body: LayoutIn) -> OpsDocumentsModelsLayout:
         "Compute Layout"
         return self._t.call(SERVICE, OPERATIONS["documents_compute_layout"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def documents_get_layout(self, file_id: str, *, page: int | None = None, ocr: bool | None = None) -> Layout:
+    def documents_get_layout(
+        self, file_id: str, *, page: int | None = None, ocr: bool | None = None
+    ) -> OpsDocumentsModelsLayout:
         "Get Layout"
         return self._t.call(
             SERVICE, OPERATIONS["documents_get_layout"], {"file_id": file_id}, {"page": page, "ocr": ocr}, {}, None
@@ -705,6 +752,39 @@ class Operations:
             },
             {},
             None,
+        )  # type: ignore[no-any-return]
+
+    def written_list_layouts(self) -> Layouts:
+        "List Layouts"
+        return self._t.call(SERVICE, OPERATIONS["written_list_layouts"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def written_list_exports(self, item_id: str, *, version: int | None = None) -> ExportChoices:
+        "List Exports"
+        return self._t.call(
+            SERVICE, OPERATIONS["written_list_exports"], {"item_id": item_id}, {"version": version}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def written_start_export(self, item_id: str, body: ExportIn, *, idempotency_key: str | None = None) -> Export:
+        "Start Export"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["written_start_export"],
+            {"item_id": item_id},
+            {},
+            {"idempotency-key": idempotency_key},
+            body,
+        )  # type: ignore[no-any-return]
+
+    def written_get_export(self, item_id: str, export_id: str) -> Export:
+        "Get Export"
+        return self._t.call(
+            SERVICE, OPERATIONS["written_get_export"], {"item_id": item_id, "export_id": export_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def written_cancel_export(self, item_id: str, export_id: str) -> Export:
+        "Cancel Export"
+        return self._t.call(
+            SERVICE, OPERATIONS["written_cancel_export"], {"item_id": item_id, "export_id": export_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
 
@@ -908,11 +988,13 @@ class AsyncOperations:
             SERVICE, OPERATIONS["documents_remove_row"], {"extraction_id": extraction_id}, {}, {}, body
         )  # type: ignore[no-any-return]
 
-    async def documents_compute_layout(self, body: LayoutIn) -> Layout:
+    async def documents_compute_layout(self, body: LayoutIn) -> OpsDocumentsModelsLayout:
         "Compute Layout"
         return await self._t.call(SERVICE, OPERATIONS["documents_compute_layout"], {}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def documents_get_layout(self, file_id: str, *, page: int | None = None, ocr: bool | None = None) -> Layout:
+    async def documents_get_layout(
+        self, file_id: str, *, page: int | None = None, ocr: bool | None = None
+    ) -> OpsDocumentsModelsLayout:
         "Get Layout"
         return await self._t.call(
             SERVICE, OPERATIONS["documents_get_layout"], {"file_id": file_id}, {"page": page, "ocr": ocr}, {}, None
@@ -1032,4 +1114,37 @@ class AsyncOperations:
             },
             {},
             None,
+        )  # type: ignore[no-any-return]
+
+    async def written_list_layouts(self) -> Layouts:
+        "List Layouts"
+        return await self._t.call(SERVICE, OPERATIONS["written_list_layouts"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def written_list_exports(self, item_id: str, *, version: int | None = None) -> ExportChoices:
+        "List Exports"
+        return await self._t.call(
+            SERVICE, OPERATIONS["written_list_exports"], {"item_id": item_id}, {"version": version}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def written_start_export(self, item_id: str, body: ExportIn, *, idempotency_key: str | None = None) -> Export:
+        "Start Export"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["written_start_export"],
+            {"item_id": item_id},
+            {},
+            {"idempotency-key": idempotency_key},
+            body,
+        )  # type: ignore[no-any-return]
+
+    async def written_get_export(self, item_id: str, export_id: str) -> Export:
+        "Get Export"
+        return await self._t.call(
+            SERVICE, OPERATIONS["written_get_export"], {"item_id": item_id, "export_id": export_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def written_cancel_export(self, item_id: str, export_id: str) -> Export:
+        "Cancel Export"
+        return await self._t.call(
+            SERVICE, OPERATIONS["written_cancel_export"], {"item_id": item_id, "export_id": export_id}, {}, {}, None
         )  # type: ignore[no-any-return]

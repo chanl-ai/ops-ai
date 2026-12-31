@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
  * in a popover so touch can read it too. While it fits and has nothing to run it is plain text. `textClass` is shared by
  * both forms: a different weight or padding would fit where the other does not, and the two would swap without end.
  */
-export function FullTitle({ text, onSelect, className, textClass = 'text-lg font-semibold' }: { text: string; onSelect?: () => void; className?: string; textClass?: string }) {
+export function FullTitle({ text, onSelect, className, textClass = 'text-base font-semibold' }: { text: string; onSelect?: () => void; className?: string; textClass?: string }) {
   const box = React.useRef<HTMLSpanElement>(null);
   const [cut, setCut] = React.useState(false);
   React.useLayoutEffect(() => {

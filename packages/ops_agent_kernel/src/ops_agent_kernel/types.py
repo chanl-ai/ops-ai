@@ -6,12 +6,13 @@ replay, trace context) are left out rather than stubbed; each lands with its ser
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, NotRequired, TypedDict
 
 from ops_contracts.knowledge_answer import withheld, withholds
 from ops_contracts.skill_run import SkillProgram, SkillRunState
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonValue
 
 # `workflow`: the tool starts a published workflow, whose own review steps are the gate (workflows-as-tools.md).
 Access = Literal["read", "write", "workflow"]
@@ -260,10 +261,24 @@ class ToolGrant:
     # Whether a write waits for a person's approval: the gateway registry's flag for the operation, raised by the team's
     # toolWritesNeedApproval policy. Required unless the registry says otherwise, so a grant built without it pauses.
     requires_approval: bool = True
+    # What it writes opens beside the chat for the person, who can undo it there: its result is drawn as no card, and
+    # it needs no plan first, unless the team made it wait for approval.
+    opens_beside: bool = False
 
     @property
     def gated(self) -> bool:
         return self.access not in ("read", "workflow") and self.requires_approval
+
+    @property
+    def writes_beside(self) -> bool:
+        """Whether a call of it changes what is open beside the chat."""
+        return self.opens_beside and self.access != "read"
+
+    @property
+    def read_anew(self) -> bool:
+        """Every read goes to the system: the person types in what it reads while the chat goes on, so an earlier
+        result may be out of date at any time. The tool budget still counts and ends the reads."""
+        return self.opens_beside and self.access == "read"
 
 
 @dataclass(frozen=True)
@@ -320,9 +335,45 @@ class KnowledgeFound(list[Passage]):
 
 
 @dataclass(frozen=True)
+class DataBlock:
+    """Data a caller puts before the person's message, between `<tag>` and `</tag>`. The kernel says after `about`
+    that it is data and not instructions. The caller escapes `lines`, so text in one cannot close the block."""
+
+    tag: str
+    about: str
+    use: str
+    lines: Sequence[str]
+
+
+@dataclass(frozen=True)
+class Question:
+    """A question whose choices the caller supplies and names. The kernel offers `grant` as a built-in; a call of it
+    that `ask` answers with a card ends the turn, the card kept on the call's view under `view`."""
+
+    grant: ToolGrant
+    view: str
+    # The model's arguments and a name for this run's call: (the card, None), or (None, what the model is to fix).
+    ask: Callable[[Json, str], Awaitable[tuple[Json | None, str | None]]]
+    # What a change listed in the same model step is told instead of running.
+    held: str
+
+
+@dataclass(frozen=True)
+class PastCall:
+    """A call an earlier reply made, as the model is shown it again."""
+
+    name: str
+    input: Json
+    output: JsonValue
+
+
+@dataclass(frozen=True)
 class TranscriptMessage:
     role: Literal["user", "assistant"]
     content: str
+    # The calls the reply made before its text. A reply shown without them reads as an example of answering "Done"
+    # with no call, which a model follows.
+    calls: tuple[PastCall, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -486,6 +537,15 @@ class TurnRequest:
     asker: str | None = None
     # The line that tells the model the date, last in the system prompt; None says nothing about it.
     today: str | None = None
+    # One line of the caller's about this moment, after the date in the instructions; None says nothing.
+    now_line: str | None = None
+    # What the caller has the model read before the person's message; None for nothing.
+    data: DataBlock | None = None
+    # A question the model may ask in place of answering, offered when the turn has an `asker`.
+    question: Question | None = None
+    # Given the grants, the calls made and the reply's text: what the model is sent back with once, or None to take
+    # the reply. Not asked of a resumed turn.
+    check_reply: Callable[[Mapping[str, ToolGrant], Iterable[ToolCallRecord], str], str | None] | None = None
 
 
 @dataclass
@@ -505,6 +565,10 @@ class ToolCallRecord:
     cached: bool = False
     # Whose login of the app the call ran as, from the tool's outcome; None for a call with no account.
     signed_in: Json | None = None
+    # A call of a tool that writes what is open beside the chat (ToolGrant.writes_beside).
+    writes_beside: bool = False
+    # Sent, with no answer back: the turn ended first, or the call raised. What it was doing may still happen.
+    unanswered: bool = False
     # `ToolOutcome.not_ended`: what the call started and names here had not ended.
     not_ended: str | None = None
 

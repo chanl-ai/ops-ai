@@ -96,6 +96,10 @@ packages/ops_access/src/ops_access/policies.py policy-default riskCorpusKbId={} 
 packages/ops_access/src/ops_access/policies.py policy-default extractRetries={} 1 open  # keep platform: an open default (one more ask of a cut-off read), a reading setting that refuses no one
 packages/ops_access/src/ops_access/policies.py policy-default extractAfterRetry={} 1 open  # keep platform: an open default (hand the read to a person), a reading setting that refuses no one
 packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequired={} 1 open  # keep platform: an open default; Confirm waits for required fields only on a read no model reply answered, a state of the read and not a person
+services/documents-service/src/ops_documents/exports.py refusal role_required 2 E73  # keep pilot: a download is a person's, and files-service's can() refusal is passed on
+services/documents-service/src/ops_documents/exports.py role-name service-sub 1 E74  # keep pilot: the job's token must name the person who asked
+services/files-service/src/ops_files/app.py role-name service-sub 1 E75  # keep pilot: only documents-service draws a person's own pictures
+services/files-service/src/ops_files/written_export_routes.py role-name service-sub 1 E66  # keep pilot: the routes are documents-service's alone
 # 409 codes, each classified once (`* conflict <code> 0 state`): the record is in the wrong state, so the refusal is not
 # an access decision. A 409 that decides by who made a record gets a path line and a register row instead. A new code
 # fails until it is classified here; a code no 409 carries any more is stale. An access-deciding 409 carries its own code.
@@ -122,6 +126,7 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict break_glass_none 0 state
 * conflict budget_paused 0 state
 * conflict builtin_role 0 state
+* conflict changed_document 0 state
 * conflict channel_managed_elsewhere 0 state
 * conflict channel_retired 0 state
 * conflict chat_needs_message 0 state
@@ -240,3 +245,8 @@ packages/ops_access/src/ops_access/policies.py policy-default confirmNeedsRequir
 * conflict workflow_paused 0 state
 services/agents-service/src/ops_agents/api/routers/forms.py refusal form_members_only 1 E47  # keep agents: a members-only form is its team's own
 services/agents-service/src/ops_agents/api/routers/agent_spec.py refusal grant_refused 1 E61  # keep agents: a spec grants only what its author may pick, through the view cells can() decides
+* conflict changed_since 0 state
+* conflict made 0 state
+* conflict stale_piece 0 state
+* conflict held 0 state
+* conflict template_changed 0 state

@@ -437,6 +437,7 @@ async def open_runtime(
                 ops=OpsReads(rt),
                 tools=directory,
                 held_agents=AgentRegistry(db),
+                written=gateway_client.written_turns if gateway_client else None,
             )
             rt.graphs = build_graphs(deps, saver)
             rt.saver = saver

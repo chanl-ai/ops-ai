@@ -6,9 +6,10 @@ import { AlertCircle, AlertTriangle, Bell, BookOpenCheck, Check, CheckCheck, Fla
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { type MenuPanel, useMenuPanel } from '@/hooks/use-menu-panel';
 import { relativeTime } from '@/lib/format';
 import type { NotificationChannel, NotificationFeed, NotificationKind, OpsNotification } from '@/lib/types/notifications';
 import { cn } from '@/lib/utils';
@@ -32,6 +33,7 @@ const CHANNEL: Record<NotificationChannel, { label: string; icon: LucideIcon }> 
  * all read), grouped Today / Earlier, with per-item mark read and the other channels each item went to.
  */
 export function NotificationsBell({
+  panel,
   feed,
   loading,
   error,
@@ -41,6 +43,8 @@ export function NotificationsBell({
   onMarkAllRead,
   settingsHref,
 }: {
+  /** Opened from a menu item, with no bell of its own. */
+  panel?: MenuPanel;
   feed?: NotificationFeed;
   loading: boolean;
   error?: string;
@@ -51,12 +55,15 @@ export function NotificationsBell({
   /** Where the bell's settings links go; none, the links are left out (the page is behind an install flag). */
   settingsHref?: string;
 }) {
-  const [open, setOpen] = React.useState(false);
+  const { open, setOpen, onCloseAutoFocus } = useMenuPanel(panel);
   const unread = feed?.unread ?? 0;
   const empty = feed && !feed.today.length && !feed.earlier.length;
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
+      {panel ? (
+        <PopoverAnchor virtualRef={panel.anchor as React.RefObject<HTMLButtonElement>} />
+      ) : (
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="relative size-8" aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} data-testid="header-notifications">
           <Bell className="size-4" />
@@ -67,7 +74,8 @@ export function NotificationsBell({
           )}
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[400px] max-w-[calc(100vw-2rem)] overflow-hidden p-0" align="end" collisionPadding={12}>
+      )}
+      <PopoverContent onCloseAutoFocus={onCloseAutoFocus} className="w-[400px] max-w-[calc(100vw-2rem)] overflow-hidden p-0" align="end" collisionPadding={12}>
         <div className="flex items-center justify-between gap-2 border-b bg-muted/50 px-4 py-3">
           <div className="min-w-0">
             <h3 className="text-sm font-semibold">Notifications</h3>

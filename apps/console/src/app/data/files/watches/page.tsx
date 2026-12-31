@@ -340,7 +340,7 @@ export default function WatchedFoldersPage() {
       <AlertDialog open={!!stopping} onOpenChange={(o) => !o && !del.isPending && setStopping(null)}>
         <AlertDialogContent data-testid="watch-stop-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle className="break-words">Stop watching {stopping?.name}?</AlertDialogTitle>
+            <AlertDialogTitle className="text-base break-words">Stop watching {stopping?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
               Files stops checking this folder, so files that change in {stopping ? <AppName plugin={stopping.plugin} /> : 'the app'} are no longer brought in. The {stopping ? plural(stopping.filesInFiles, 'file') : 'files'} already in Files stay there, with their versions and their retention. To start again, watch the folder again; it is read whole.
             </AlertDialogDescription>

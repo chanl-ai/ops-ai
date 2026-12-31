@@ -14,6 +14,7 @@ import type { ChatConnector } from '@/lib/types/chat';
 import { cn } from '@/lib/utils';
 import { APP_STATES, appStateFor, labelFor } from '@/lib/app-state';
 import { appPageHref } from '@/lib/app-links';
+import { heldByPage } from '@/lib/leave';
 import { useCan } from '@/hooks/me-queries';
 
 /** Where a connector's one action is taken: the person's own sign-in on My connections. */
@@ -49,7 +50,7 @@ function ConnectorsMenu({
   // The app whose accounts are open under it, after Change.
   const [changing, setChanging] = React.useState<string | null>(null);
   const router = useRouter();
-  const go = (href: string) => (setOpen(false), router.push(href));
+  const go = (href: string) => (setOpen(false), heldByPage(href) || router.push(href));
   // Whoever manages the team's apps is offered the team's step; anyone else asks them (lib/app-state.ts).
   const manages = useCan('connections', 'manage') === true;
   // Grouped by who acts next, as tools-service answers it (appGroup); the words come from lib/app-state.ts.
@@ -85,7 +86,7 @@ function ConnectorsMenu({
           closed the list mid-click and dropped the click on whatever lay under it, so clicks stop at the list. */}
       <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0" data-testid="connectors-picker-list" onClick={(e) => e.stopPropagation()}>
         <Command>
-          <CommandInput placeholder="e.g. Salesforce" />
+          <CommandInput placeholder="e.g. Salesforce" data-testid="chat-connectors-search" />
           <CommandList className="max-h-80">
             {pending ? (
               <p className="px-3 py-4 text-sm text-muted-foreground">Loading connectors…</p>

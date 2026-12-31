@@ -30,6 +30,7 @@ import { createKnowledgeMock } from './knowledge';
 import { digestOf } from './knowledge/ingest';
 import { createKnowledgeChangesMock } from './knowledge-changes';
 import { createNotificationsMock } from './notifications';
+import { createWrittenMock } from './written';
 import { createSearchMock } from './search';
 import { createGovernanceMock } from './governance';
 import { createSignInPolicyMock } from './sign-in-policy';
@@ -1351,6 +1352,7 @@ export function createMockApi(): OpsApi {
     knowledgeChanges: createKnowledgeChangesMock({ me, workflowName: wfName, workflowOwner: wfOwner }),
     search: createSearchMock({ workflows: teamWorkflows, agents: teamAgents, skills: skills.search, cases: cases.api, knowledge: knowledge.api, chat }),
     notifications: createNotificationsMock({ me, reviews: () => reviews }),
+    written: createWrittenMock(),
     cases: cases.api,
     chat,
     evals: evals.api,

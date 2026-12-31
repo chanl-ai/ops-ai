@@ -35,6 +35,9 @@ AREAS = (
     # parts, sign in) is the admins' by default.
     "connections",
     "files",
+    # Documents, decks and sheets a person writes, by typing or by chat. Each is private to its maker: view, edit and
+    # delete are one's own for every role (`OWN_ONLY`), and `create` is the other cell.
+    "written",
     # The team's watched folders, which copy an app's folders into Files for every member (files-service
     # /v1/watches). Only `manage` is checked: adding, changing, checking and deleting a watch, Admin's and Builder's by
     # default. Reading a watch follows files.view, so no role is given watches.view.
@@ -106,10 +109,18 @@ Grant = tuple[str, str, Scope]
 ONE_ACTION_AREAS: Mapping[str, str] = {"risk": "manage"}
 
 
+# The cells no role holds wider than `own`, whatever it grants: `can()` caps them.
+OWN_ONLY = frozenset({("written", "view"), ("written", "edit"), ("written", "delete")})
+# Areas that carry some of the actions only.
+AREA_ACTIONS: Mapping[str, frozenset[str]] = {"written": frozenset({"view", "create", "edit", "delete"})}
+
+
 def in_catalogue(area: str, action: str) -> bool:
     """Whether (area, action) is a cell of the catalogue: a known area and action, and the only action of a one-action
     area."""
-    return area in AREAS and action in ACTIONS and ONE_ACTION_AREAS.get(area, action) == action
+    if area not in AREAS or action not in AREA_ACTIONS.get(area, ACTIONS):
+        return False
+    return ONE_ACTION_AREAS.get(area, action) == action
 
 
 def _all(area: str, *actions: str) -> list[Grant]:
@@ -136,6 +147,7 @@ _READS: list[Grant] = [
         "install",
         "team",
         "risk",
+        "written",
     )
 ]
 _DEFINITIONS = ("agents", "workflows", "skills", "guardrails", "widgets", "tools")
@@ -146,6 +158,11 @@ _DECIDES: list[Grant] = [(area, "decide", "all") for area in (*_DEFINITIONS, "ch
 # guardrail deletes it and the starter of a run cancels it, whatever their role now.
 _MEMBER: list[Grant] = [
     *_all("files", "create", "delete"),
+    # Anyone in the team writes documents, and reads, changes and deletes their own.
+    ("written", "view", "own"),
+    ("written", "create", "all"),
+    ("written", "edit", "own"),
+    ("written", "delete", "own"),
     # Anyone in the team reads a file into fields and keeps the team's document types and samples.
     *_all("documents", "edit", "run"),
     ("chat", "run", "all"),
@@ -168,7 +185,7 @@ _MEMBER: list[Grant] = [
 # remember about a person stays that person's to edit.
 _NOT_BUILDERS = (
     "access", "settings", "workspace", "install", "webhooks", "usage", "connections", "secrets_egress", "approvals",
-    "team", "risk",
+    "team", "risk", "written",
 )  # fmt: skip
 # A team's builders add, change and remove that team's own secrets (the Security team keeps the egress list and
 # workspace-wide secrets, `manage`); the `securityTeamAddsSecrets` policy moves the team's writes back to Security.
@@ -212,7 +229,7 @@ ADMIN = BuiltinRole(
     # Admins read the team's chat threads only where the workspace turns chatThreadsOwnerOnly off (can() caps the
     # read at their own while it is on); what agents remember about a person is that person's to edit.
     tuple(
-        (area, action, "own" if (area, action) == ("memory", "edit") else "all")
+        (area, action, "own" if (area, action) == ("memory", "edit") or (area, action) in OWN_ONLY else "all")
         for area in AREAS
         if area not in OWNER_AREAS
         for action in ACTIONS

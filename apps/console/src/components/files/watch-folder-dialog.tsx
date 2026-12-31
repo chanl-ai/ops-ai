@@ -276,7 +276,7 @@ export function WatchFolderDialog({ open, onOpenChange, watch }: { open: boolean
       <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Discard these changes?</AlertDialogTitle>
+            <AlertDialogTitle className="text-base">Discard these changes?</AlertDialogTitle>
             <AlertDialogDescription>Nothing is saved until you finish the last step. Closing now discards what you chose.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

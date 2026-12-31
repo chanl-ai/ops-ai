@@ -7426,9 +7426,14 @@
                 "done": "#/components/schemas/DoneEvent",
                 "error": "#/components/schemas/ErrorEvent",
                 "handoff": "#/components/schemas/HandoffEvent",
+                "item_failed": "#/components/schemas/ItemFailedEvent",
+                "item_open": "#/components/schemas/ItemOpenEvent",
+                "item_saved": "#/components/schemas/ItemSavedEvent",
+                "item_working": "#/components/schemas/ItemWorkingEvent",
                 "mode": "#/components/schemas/ModeStep",
                 "part": "#/components/schemas/PartEvent",
                 "plan": "#/components/schemas/PlanEvent",
+                "question": "#/components/schemas/QuestionEvent",
                 "replace": "#/components/schemas/ReplaceEvent",
                 "start": "#/components/schemas/StartEvent",
                 "status": "#/components/schemas/StatusEvent",
@@ -7478,6 +7483,21 @@
               },
               {
                 "$ref": "#/components/schemas/HandoffEvent"
+              },
+              {
+                "$ref": "#/components/schemas/ItemOpenEvent"
+              },
+              {
+                "$ref": "#/components/schemas/ItemWorkingEvent"
+              },
+              {
+                "$ref": "#/components/schemas/ItemSavedEvent"
+              },
+              {
+                "$ref": "#/components/schemas/ItemFailedEvent"
+              },
+              {
+                "$ref": "#/components/schemas/QuestionEvent"
               },
               {
                 "$ref": "#/components/schemas/DoneEvent"
@@ -7620,6 +7640,46 @@
             "title": "Content",
             "type": "string"
           },
+          "documentChanged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Documentchanged"
+          },
+          "documentUnchanged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Documentunchanged"
+          },
+          "documentUnchangedReason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "outside_choice",
+                  "chosen_part_gone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Documentunchangedreason"
+          },
           "error": {
             "anyOf": [
               {
@@ -7741,6 +7801,17 @@
             ],
             "default": null,
             "title": "Parts"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "remembered": {
             "anyOf": [
@@ -7891,6 +7962,18 @@
             ],
             "default": null
           },
+          "turnId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Turnid"
+          },
           "usage": {
             "anyOf": [
               {
@@ -7961,6 +8044,10 @@
           "parts",
           "feedback",
           "noAnswer",
+          "documentUnchanged",
+          "documentUnchangedReason",
+          "documentChanged",
+          "question",
           "model",
           "stopped",
           "error",
@@ -7978,6 +8065,7 @@
           "skillRun",
           "turn",
           "runId",
+          "turnId",
           "canRetry",
           "running",
           "stopping"
@@ -8180,6 +8268,20 @@
             "title": "Createdat",
             "type": "string"
           },
+          "documentIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documentids"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -8220,6 +8322,17 @@
           "pinned": {
             "title": "Pinned",
             "type": "boolean"
+          },
+          "private": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private"
           },
           "startAgentId": {
             "anyOf": [
@@ -8270,7 +8383,9 @@
           "startAgentId",
           "startAgentName",
           "test",
-          "messages"
+          "messages",
+          "documentIds",
+          "private"
         ],
         "title": "ChatThread",
         "type": "object"
@@ -10114,6 +10229,45 @@
         "title": "DeprecateInput",
         "type": "object"
       },
+      "DocumentQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionReply"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "choices",
+          "answer"
+        ],
+        "title": "DocumentQuestion",
+        "type": "object"
+      },
       "DocumentRead": {
         "additionalProperties": false,
         "description": "A document read a review asks a person to check: the file, the floor, and each record's fields. Editable\nwhen the step takes a correction (`inputs.edited`); `corrected` holds the values a decided review was approved\nwith, None when no correction was sent.",
@@ -10218,6 +10372,57 @@
           "corrected"
         ],
         "title": "DocumentRead",
+        "type": "object"
+      },
+      "DocumentSelection": {
+        "additionalProperties": false,
+        "description": "The part of the open document a message is about: the pieces it touches, with the words when only some of a\npiece's are chosen, or the piece to add something after. Text that is not an id names nothing.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "pieces": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Pieces",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "title": "DocumentSelection",
         "type": "object"
       },
       "DoneEvent": {
@@ -16017,8 +16222,12 @@
           "type": {
             "enum": [
               "text",
+              "textarea",
+              "number",
+              "date",
               "select",
-              "textarea"
+              "multi",
+              "boolean"
             ],
             "title": "Type",
             "type": "string"
@@ -18086,6 +18295,150 @@
           "changed"
         ],
         "title": "Installed",
+        "type": "object"
+      },
+      "ItemFailedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "pieces": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "type": {
+            "const": "item_failed",
+            "default": "item_failed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pieces",
+          "code",
+          "message"
+        ],
+        "title": "ItemFailedEvent",
+        "type": "object"
+      },
+      "ItemOpenEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "document",
+              "deck",
+              "sheet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "item_open",
+            "default": "item_open",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "title",
+          "revision"
+        ],
+        "title": "ItemOpenEvent",
+        "type": "object"
+      },
+      "ItemSavedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "type": {
+            "const": "item_saved",
+            "default": "item_saved",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "changed"
+        ],
+        "title": "ItemSavedEvent",
+        "type": "object"
+      },
+      "ItemWorkingEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "pieces": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "type": {
+            "const": "item_working",
+            "default": "item_working",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pieces"
+        ],
+        "title": "ItemWorkingEvent",
         "type": "object"
       },
       "JobArmed": {
@@ -23723,6 +24076,178 @@
           "evidence"
         ],
         "title": "PublishReview",
+        "type": "object"
+      },
+      "QuestionAnswer": {
+        "additionalProperties": false,
+        "description": "The reply to a \"which one?\" question: the choice pressed, or words typed instead.",
+        "properties": {
+          "choiceId": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choiceid"
+          },
+          "questionId": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Questionid",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "questionId"
+        ],
+        "title": "QuestionAnswer",
+        "type": "object"
+      },
+      "QuestionChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "documentId": {
+            "title": "Documentid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "pieceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pieceid"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "const": "gone",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unavailable"
+          }
+        },
+        "required": [
+          "id",
+          "documentId",
+          "pieceId",
+          "label",
+          "unavailable"
+        ],
+        "title": "QuestionChoice",
+        "type": "object"
+      },
+      "QuestionEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionReply"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "question",
+            "default": "question",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "choices"
+        ],
+        "title": "QuestionEvent",
+        "type": "object"
+      },
+      "QuestionReply": {
+        "additionalProperties": false,
+        "description": "What answered a question: the choice taken, or the words typed. One of the two is null.",
+        "properties": {
+          "choiceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Choiceid"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        },
+        "required": [
+          "choiceId",
+          "text"
+        ],
+        "title": "QuestionReply",
         "type": "object"
       },
       "QueuePlace": {
@@ -35375,6 +35900,18 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "writesDocument": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Writesdocument"
           }
         },
         "required": [
@@ -35387,7 +35924,8 @@
           "status",
           "durationMs",
           "gated",
-          "signedIn"
+          "signedIn",
+          "writesDocument"
         ],
         "title": "ToolCall",
         "type": "object"
@@ -36661,6 +37199,16 @@
         "additionalProperties": false,
         "description": "A conversation's next message: the person's text, and what the chat's composer adds to it.",
         "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attachments": {
             "anyOf": [
               {
@@ -36690,6 +37238,17 @@
             ],
             "title": "Edit"
           },
+          "openDocument": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opendocument"
+          },
           "overrides": {
             "anyOf": [
               {
@@ -36714,6 +37273,16 @@
               }
             ],
             "title": "Regenerate"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "skill": {
             "anyOf": [
@@ -76407,7 +76976,7 @@
     },
     "/v1/threads": {
       "get": {
-        "description": "The threads the caller may read on the shared list contract, of one graph when `graph` is given: newest update\nfirst (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the\nlist's SQL (`store.thread_list`), so the page and its total count only readable threads.\n`conversation=true` lists the caller's own conversations instead, hidden ones left out, as the chat list does:\nsearch over titles and questions; filters `state`, `agentId`, `kbIds`, `test`; `sortBy` title, createdAt,\nmessageCount or lastMessageAt, pinned first by default; facets; and `recent` for the sidebar's one read (the pinned,\nthen that many of the newest).",
+        "description": "The threads the caller may read on the shared list contract, of one graph when `graph` is given: newest update\nfirst (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the\nlist's SQL (`store.thread_list`), so the page and its total count only readable threads.\n`conversation=true` lists the caller's own conversations instead, hidden ones left out, as the chat list does:\nsearch over titles and questions; filters `state`, `agentId`, `kbIds`, `documentId` (the chats a document was\nopened beside, made in or changed in), `test`; `sortBy` title, createdAt, messageCount or lastMessageAt, pinned\nfirst by default; facets; and `recent` for the sidebar's one read (the pinned, then that many of the newest).",
         "operationId": "threads_list",
         "parameters": [
           {

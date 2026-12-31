@@ -19,9 +19,11 @@ from pydantic import JsonValue
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from ops_contracts.pieces import ExportFormat
 from ops_service_kit.http import Out
 from ops_service_kit.listing import ListParams
 from ops_store import Guarantee, isolation
+from ops_store.audit import record as record_audit
 from ops_store.database import open_database, reachable
 from ops_store.dialect import locked
 from ops_store.listing import LISTED, ListPage, list_page, listed_rows
@@ -89,6 +91,7 @@ class NewUpload(TypedDict):
     declared_digest: NotRequired[str | None]
     upload_expires_at: NotRequired[datetime | None]
     uploaded_by: str
+    maker_id: NotRequired[str | None]
     uploaded_at: datetime
     version_count: int
 
@@ -98,6 +101,14 @@ class UploadClaim(TypedDict):
 
     key_hash: str
     request_hash: str
+
+
+async def held_claim(c: AsyncConnection, key_hash: str) -> tuple[str, str] | None:
+    """(file id, request hash) an Idempotency-Key of the caller's tenant holds, or None."""
+    t = file_idempotency
+    q = sa.select(t.c.file_id, t.c.request_hash).where(t.c.tenant_id == isolation.tenant(), t.c.key_hash == key_hash)
+    row = (await c.execute(q)).first()
+    return (str(row[0]), str(row[1])) if row is not None else None
 
 
 class UploadCompleted(TypedDict):
@@ -258,6 +269,8 @@ files = sa.Table(
     sa.Column("declared_digest", sa.String(64)),
     sa.Column("upload_expires_at", sa.DateTime(timezone=True)),
     sa.Column("uploaded_by", sa.String(320), nullable=False),
+    # The person a written document or a private picture belongs to, by id; the address above is for showing.
+    sa.Column("maker_id", sa.String(320)),
     sa.Column("uploaded_at", sa.DateTime(timezone=True), nullable=False, info=LISTED),
     sa.Column("version_count", sa.Integer, nullable=False),
     # What was read from the file, recorded by the extract workflow; `read_as` and `read_path` repeat its
@@ -336,6 +349,18 @@ file_versions = sa.Table(
     info={**TENANT_SCOPED, **team_owned("team")},
 )
 
+# The storage_backend of a file whose content is rows of its own: no object is stored for it.
+ROWS = "rows"
+
+# The ref_type of a picture that a written item shows; ref_id is the item's file id.
+WRITTEN_REFERENCE = "written"
+# A written item's file: its own routes reach it and no general file route does.
+WRITTEN_PURPOSE = "written_document"
+# A picture uploaded from a written item: its uploader's alone.
+PICTURE_PURPOSE = "written_picture"
+# A file made from a written item, such as its Word file: reached only through the item's routes.
+EXPORT_PURPOSE = "written_export"
+
 # Delete refuses while any row here names the file (files 5.6.6).
 file_references = sa.Table(
     "file_references",
@@ -389,6 +414,177 @@ file_legal_holds = sa.Table(
 )
 
 
+def _written_table(name: str, *columns: Any) -> sa.Table:
+    """A table of written items: held to the caller's team, and every row carries its maker's sign-in id."""
+    return sa.Table(
+        name,
+        metadata,
+        sa.Column("tenant_id", sa.String(64), nullable=False),
+        sa.Column("team", sa.String(64), nullable=False),
+        sa.Column("maker_id", sa.String(320), nullable=False),
+        *columns,
+        info={**TENANT_SCOPED, **team_owned("team")},
+    )
+
+
+def _at(name: str, *, nullable: bool = False) -> sa.Column[Any]:
+    return sa.Column(name, sa.DateTime(timezone=True), nullable=nullable)
+
+
+# One row per written item, beside its `files` row of the same id. The JSON here and below is stored, never queried.
+written_items = _written_table(
+    "written_items",
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("kind", sa.String(16), nullable=False),
+    sa.Column("title", sa.Unicode(400), nullable=False),
+    # The newest save, and the number people see of the version it is in.
+    sa.Column("revision", sa.Integer, nullable=False),
+    sa.Column("version", sa.Integer, nullable=False),
+    sa.Column("bytes", sa.Integer, nullable=False),
+    sa.Column("parts", sa.Integer, nullable=False),
+    sa.Column("preview", sa.JSON),
+    sa.Column("format", sa.Integer, nullable=False),
+    sa.Column("type_id", sa.String(64)),
+    sa.Column("type_version", sa.Integer),
+    _at("created_at"),
+    _at("updated_at"),
+    _at("deleted_at", nullable=True),
+    _at("purge_after", nullable=True),
+    sa.Index("ix_written_items_list", "tenant_id", "team", "maker_id", "updated_at", "id"),
+    sa.Index("ix_written_items_title", "tenant_id", "maker_id", "title"),
+    sa.Index("ix_written_items_purge", "purge_after"),
+)
+
+# One row per part as it read from save `from_rev` until save `to_rev`, 0 while it still does. A slide's elements are
+# rows under it. `pos` orders the rows of one parent.
+written_units = _written_table(
+    "written_units",
+    sa.Column("item_id", sa.String(64), primary_key=True),
+    sa.Column("unit_id", sa.String(64), primary_key=True),
+    sa.Column("from_rev", sa.Integer, primary_key=True, autoincrement=False),
+    sa.Column("to_rev", sa.Integer, nullable=False),
+    sa.Column("written_by", sa.String(320), nullable=False),
+    sa.Column("parent_id", sa.String(64), nullable=False),
+    sa.Column("slot", sa.SmallInteger, nullable=False),
+    sa.Column("pos", sa.String(64), nullable=False),
+    sa.Column("kind", sa.String(16), nullable=False),
+    sa.Column("body", sa.JSON, nullable=False),
+    sa.Column("body_hash", sa.String(64), nullable=False),
+    sa.Index("ix_written_units_current", "item_id", "to_rev", "parent_id", "slot", "pos"),
+    sa.Index("ix_written_units_from", "item_id", "from_rev"),
+)
+
+# One row per version people see. `changes` says, for each part the version wrote, the row before it and after it.
+written_versions = _written_table(
+    "written_versions",
+    sa.Column("item_id", sa.String(64), primary_key=True),
+    sa.Column("number", sa.Integer, primary_key=True, autoincrement=False),
+    sa.Column("first_rev", sa.Integer, nullable=False),
+    sa.Column("last_rev", sa.Integer, nullable=False),
+    sa.Column("turn_id", sa.String(128)),
+    sa.Column("sitting_id", sa.String(128)),
+    sa.Column("run_id", sa.String(128)),
+    sa.Column("thread_id", sa.String(128)),
+    sa.Column("author", sa.String(320), nullable=False),
+    sa.Column("author_kind", sa.String(16), nullable=False),
+    sa.Column("also_by_person", sa.Boolean, nullable=False),
+    sa.Column("changes", sa.JSON, nullable=False),
+    # No later save joins a closed version: a download points at it.
+    _at("closed_at", nullable=True),
+    _at("created_at"),
+    _at("updated_at"),
+    sa.Column("line", sa.Unicode(400)),
+    sa.Index("ix_written_versions_turn", "tenant_id", "turn_id"),
+)
+
+# One row per save, for the collision test and for answering a save that was sent again.
+written_saves = _written_table(
+    "written_saves",
+    sa.Column("item_id", sa.String(64), primary_key=True),
+    sa.Column("rev", sa.Integer, primary_key=True, autoincrement=False),
+    sa.Column("number", sa.Integer, nullable=False),
+    sa.Column("author", sa.String(320), nullable=False),
+    sa.Column("turn_id", sa.String(128)),
+    sa.Column("sitting_id", sa.String(128)),
+    sa.Column("request_hash", sa.String(64)),
+    sa.Column("changed", sa.JSON, nullable=False),
+    sa.Column("touched", sa.JSON, nullable=False),
+    sa.Column("leftovers", sa.JSON),
+    _at("created_at"),
+    sa.Index("ix_written_saves_created", "created_at"),
+)
+
+# A team's brand, a row per save: the newest is what the team has, and an older one is never changed.
+written_brands = sa.Table(
+    "written_brands",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team", sa.String(64), primary_key=True),
+    sa.Column("version", sa.Integer, primary_key=True, autoincrement=False),
+    sa.Column("body", sa.JSON, nullable=False),
+    sa.Column("created_by", sa.String(320), nullable=False),
+    _at("created_at"),
+    info={**TENANT_SCOPED, **team_owned("team")},
+)
+
+# A team's templates. `preview` is what the list draws, so the list never reads a body; `seed_version` is the
+# starter's version the row was made from, emptied when a person changes it, so that a later seed leaves it alone.
+written_templates = sa.Table(
+    "written_templates",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("team", sa.String(64), primary_key=True),
+    sa.Column("id", sa.String(64), primary_key=True),
+    sa.Column("kind", sa.String(16), nullable=False),
+    sa.Column("name", sa.Unicode(200), nullable=False),
+    sa.Column("name_key", sa.Unicode(200), nullable=False, info=LISTED),
+    sa.Column("description", sa.Unicode(1000), nullable=False),
+    sa.Column("version", sa.Integer, nullable=False, autoincrement=False),
+    sa.Column("seed_version", sa.Integer),
+    sa.Column("preview", sa.JSON, nullable=False),
+    sa.Column("body", sa.JSON, nullable=False),
+    sa.Column("created_by", sa.String(320), nullable=False),
+    _at("created_at"),
+    _at("updated_at"),
+    sa.UniqueConstraint("tenant_id", "team", "name_key", name="uq_written_templates_name"),
+    info={**TENANT_SCOPED, **team_owned("team")},
+)
+
+# A chat's number for an item it made, counted per maker.
+written_threads = sa.Table(
+    "written_threads",
+    metadata,
+    sa.Column("tenant_id", sa.String(64), primary_key=True),
+    sa.Column("thread_id", sa.String(128), primary_key=True),
+    sa.Column("item_id", sa.String(64), primary_key=True),
+    sa.Column("team", sa.String(64), nullable=False),
+    sa.Column("maker_id", sa.String(320), nullable=False),
+    sa.Column("number", sa.Integer, nullable=False),
+    _at("created_at"),
+    sa.UniqueConstraint("tenant_id", "team", "thread_id", "maker_id", "number", name="uq_written_threads_number"),
+    info={**TENANT_SCOPED, **team_owned("team")},
+)
+
+# The files made from a written item (the bytes are `files` rows of their own).
+written_made = _written_table(
+    "written_made",
+    sa.Column("item_id", sa.String(64), primary_key=True),
+    sa.Column("export_id", sa.String(64), primary_key=True),
+    sa.Column("file_id", sa.String(64), nullable=False),
+    sa.Column("version", sa.Integer, nullable=False, autoincrement=False),
+    sa.Column("format", sa.String(8), nullable=False),
+    _at("created_at"),
+    sa.UniqueConstraint("tenant_id", "file_id", name="uq_written_made_file"),
+)
+
+
+class MadeRow(Out):
+    export_id: str
+    file_id: str
+    version: int
+    format: ExportFormat
+
+
 class HoldRow(Out):
     id: str
     placed_by: str
@@ -426,6 +622,7 @@ class FileOut(Out):
     declared_digest: str | None
     upload_expires_at: datetime | None
     uploaded_by: str
+    maker_id: str | None = None
     uploaded_at: datetime
     version_count: int
     data: JsonValue
@@ -525,6 +722,16 @@ def engine_for(url: str) -> AsyncEngine:
     return open_database(url)
 
 
+# Reached through the written item's own routes, never listed.
+_HIDDEN = (WRITTEN_PURPOSE, EXPORT_PURPOSE)
+
+
+def _not_anothers_picture(viewer: str | None) -> sa.ColumnElement[bool]:
+    """A private picture is listed to its uploader only."""
+    other = files.c.purpose != PICTURE_PURPOSE
+    return other if viewer is None else sa.or_(other, files.c.maker_id == viewer)
+
+
 class FilesStore(Store):
     role = ROLE
     # Completion claims the digest and marks the file available in one transaction (file_blobs above).
@@ -583,7 +790,7 @@ class FilesStore(Store):
         )
 
     async def options(
-        self, team: str, *, search: str, offset: int, limit: int, ids: list[str] | None
+        self, team: str, *, search: str, offset: int, limit: int, ids: list[str] | None, viewer: str | None
     ) -> list[OptionRow]:
         """A picker's page of one team's available files, newest first: searched by name in the query, or the given
         ids. Returns id, name, size, scan status and upload time."""
@@ -592,6 +799,8 @@ class FilesStore(Store):
             files.c.tenant_id == tenant,
             files.c.team == team,
             files.c.status == "available",
+            files.c.purpose.not_in(_HIDDEN),
+            _not_anothers_picture(viewer),
             team_visible(files),
         ]
         if ids is not None:
@@ -609,6 +818,7 @@ class FilesStore(Store):
         params: ListParams,
         *,
         purposes: Sequence[str],
+        viewer: str | None,
         uploaded_by: str | None = None,
         ref_type: str | None = None,
         ref_id: str | None = None,
@@ -627,6 +837,9 @@ class FilesStore(Store):
             files.c.tenant_id == tenant,
             files.c.team == team,
             files.c.status == "available",
+            # Listed nowhere, asked for by purpose or by a record included.
+            files.c.purpose.not_in(_HIDDEN),
+            _not_anothers_picture(viewer),
             team_visible(files),
         ]
         if uploaded_by is not None:
@@ -767,7 +980,7 @@ class FilesStore(Store):
             except IntegrityError:
                 if idempotency is None:
                     raise
-                held = await self._idempotent(c, idempotency["key_hash"])
+                held = await held_claim(c, idempotency["key_hash"])
                 if held is None:
                     raise
                 return held
@@ -776,16 +989,7 @@ class FilesStore(Store):
     async def idempotent_upload(self, key_hash: str) -> tuple[str, str] | None:
         """(file id, request hash) an Idempotency-Key already holds, or None."""
         async with self.tx() as c:
-            return await self._idempotent(c, key_hash)
-
-    @staticmethod
-    async def _idempotent(c: AsyncConnection, key_hash: str) -> tuple[str, str] | None:
-        t = file_idempotency
-        q = sa.select(t.c.file_id, t.c.request_hash).where(
-            t.c.tenant_id == isolation.tenant(), t.c.key_hash == key_hash
-        )
-        row = (await c.execute(q)).first()
-        return (str(row[0]), str(row[1])) if row is not None else None
+            return await held_claim(c, key_hash)
 
     async def repoint_idempotency(self, from_file: str, to_file: str) -> None:
         """A deduplicated upload's keys now name the file it was folded into, so a retry finds that file."""
@@ -1008,12 +1212,85 @@ class FilesStore(Store):
         async with isolation.system_tx(self.engine, RETENTION_DUE, role=SYSTEM_ROLE) as c:
             return [(str(r[0]), str(r[1]), str(r[2])) for r in await c.execute(q)]
 
-    async def remove(self, file_id: str, *, event: FileDeleted | None = None) -> None:
-        """Deletes the file's rows; the digest is free again for its team. Hold history stays. `event` (team and
+    async def edited_before(self, cutoff: datetime) -> list[tuple[str, str]]:
+        """(tenant, team) of every team with a written item made before `cutoff` and saved since it was made."""
+        q = sa.select(files.c.tenant_id, files.c.team).distinct()
+        q = q.where(
+            any_team(files, RETENTION_DUE),
+            files.c.storage_backend == ROWS,
+            files.c.version_count > 1,
+            files.c.uploaded_at < cutoff,
+        )
+        async with isolation.system_tx(self.engine, RETENTION_DUE, role=SYSTEM_ROLE) as c:
+            return [(str(r[0]), str(r[1])) for r in await c.execute(q)]
+
+    async def written_teams(self) -> list[tuple[str, str]]:
+        """(tenant, team) of every team with a written item."""
+        q = sa.select(files.c.tenant_id, files.c.team).distinct()
+        q = q.where(any_team(files, RETENTION_DUE), files.c.storage_backend == ROWS)
+        async with isolation.system_tx(self.engine, RETENTION_DUE, role=SYSTEM_ROLE) as c:
+            return [(str(r[0]), str(r[1])) for r in await c.execute(q)]
+
+    async def deleted_due(self, today: date) -> list[tuple[str, str]]:
+        """(id, maker) of this team's deleted items whose days to be brought back ended before `today`."""
+        i = written_items
+        q = sa.select(i.c.id, i.c.maker_id).where(
+            i.c.tenant_id == isolation.tenant(), i.c.purge_after < _midnight(today), team_visible(i)
+        )
+        async with self.tx() as c:
+            return [(str(r[0]), str(r[1])) for r in await c.execute(q)]
+
+    async def forget_saves(self, cutoff: datetime, *, at_most: int = 1000) -> int:
+        """Removes up to `at_most` records of saves made before `cutoff` in this team. An item keeps the record of
+        its newest save, and a held item keeps every one. The number removed."""
+        s, i, h = written_saves, written_items, file_legal_holds
+        tenant = isolation.tenant()
+        newest = sa.select(i.c.revision).where(i.c.tenant_id == tenant, i.c.id == s.c.item_id, team_visible(i))
+        on_hold = sa.exists().where(h.c.tenant_id == tenant, h.c.file_id == s.c.item_id, h.c.released_at.is_(None))
+        due = sa.select(s.c.item_id, s.c.rev).where(
+            s.c.tenant_id == tenant,
+            team_visible(s),
+            s.c.created_at < cutoff,
+            s.c.rev < newest.scalar_subquery(),
+            ~on_hold,
+        )
+        async with self.tx() as c:
+            found = (await c.execute(due.limit(at_most))).all()
+            items: dict[str, list[int]] = {}
+            for r in found:
+                items.setdefault(r.item_id, []).append(r.rev)
+            for item_id, revs in items.items():
+                gone = sa.delete(s).where(s.c.tenant_id == tenant, s.c.item_id == item_id, team_visible(s))
+                await c.execute(gone.where(s.c.rev.in_(revs)))
+        return len(found)
+
+    async def remove(
+        self, file_id: str, *, event: FileDeleted | None = None, due: date | None = None
+    ) -> list[str] | None:
+        """Deletes the file's rows and answers the storage keys they named, read under the row lock, so a version
+        committed since the caller last looked is not left behind.
+
+        The digest is free again for its team. Hold history stays. `event` (team and
         payload) is written to the outbox in the same transaction, so the deletion and its file.deleted event commit
-        together and a relay delivers it however long agents-service is down."""
+        together and a relay delivers it however long agents-service is down.
+
+        `due` removes a deleted item only while it is still past its days and under no hold, both read under the
+        lock a bring back takes; None, removing nothing, when it is not."""
         tenant = isolation.tenant()
         async with self.tx() as c:
+            # Held first, so a section write committing meanwhile cannot leave its rows behind this delete.
+            found = "rows of a file its caller found under its team before deleting it"
+            its_file = sa.and_(files.c.tenant_id == tenant, files.c.id == file_id, any_team(files, found))
+            held = sa.select(files.c.purpose, files.c.maker_id).where(its_file)
+            of = (await c.execute(locked(held, files))).first()
+            if due is not None and not await _still_due(c, file_id, of.maker_id if of else None, due):
+                return None
+            v = file_versions
+            named = sa.select(files.c.storage_key).where(its_file)
+            versions = sa.select(v.c.storage_key).where(
+                v.c.tenant_id == tenant, v.c.file_id == file_id, any_team(v, found)
+            )
+            keys = [str(r[0]) for q in (named, versions) for r in await c.execute(q)]
             if event is not None:
                 await add_event(
                     c,
@@ -1035,7 +1312,95 @@ class FilesStore(Store):
                     file_references.c.tenant_id == tenant, file_references.c.file_id == file_id
                 )
             )
+            # A written item lets go of the pictures it showed.
+            r = file_references
+            await c.execute(
+                sa.delete(r).where(r.c.tenant_id == tenant, r.c.ref_type == WRITTEN_REFERENCE, r.c.ref_id == file_id)
+            )
+            if of is not None and of.purpose in (WRITTEN_PURPOSE, EXPORT_PURPOSE):
+                await _remove_written(c, file_id, of.purpose, of.maker_id)
             await c.execute(sa.delete(files).where(files.c.tenant_id == tenant, files.c.id == file_id))
+        return list(dict.fromkeys(k for k in keys if k))
+
+    async def made(self, item_id: str, export_id: str | None = None, *, maker: str | None = None) -> list[MadeRow]:
+        """The files made from a written item, oldest first, or the one a download job made. The document routes name
+        the `maker`, and a delete and a hold take it from the item's own row."""
+        m = written_made
+        where = [m.c.tenant_id == isolation.tenant(), m.c.item_id == item_id, team_visible(m)]
+        if export_id is not None:
+            where.append(m.c.export_id == export_id)
+        if maker is not None:
+            where.append(m.c.maker_id == maker)
+        q = sa.select(*(m.c[name] for name in MadeRow.model_fields)).where(*where)
+        async with self.tx() as c:
+            return await rows(c, q.order_by(m.c.created_at, m.c.export_id), MadeRow)
+
+    async def made_page(self, item_id: str, params: ListParams, *, maker: str) -> ListPage:
+        """One page of the files made from a written item, oldest first; `params.ids` are job ids."""
+        m = written_made
+        where = [m.c.tenant_id == isolation.tenant(), m.c.item_id == item_id, m.c.maker_id == maker]
+        q = sa.select(*(m.c[name] for name in MadeRow.model_fields)).where(*where, team_visible(m))
+        async with self.tx() as c:
+            return await list_page(
+                c,
+                q,
+                params,
+                search=(m.c.export_id, m.c.format),
+                sortable={"createdAt": m.c.created_at},
+                default_sort=m.c.created_at.asc(),
+                key=(m.c.export_id,),
+            )
+
+    async def add_made(self, item_id: str, team: str, made: MadeRow, *, maker: str, at: datetime) -> bool:
+        """False, writing nothing, when the job already has a file."""
+        row = {
+            **made.model_dump(),
+            "item_id": item_id,
+            "team": team,
+            "maker_id": maker,
+            "tenant_id": isolation.tenant(),
+        }
+        async with self.tx() as c:
+            try:
+                async with self.attempt(c):
+                    await c.execute(sa.insert(written_made).values(created_at=at, **row))
+            except IntegrityError:
+                return False
+        return True
+
+    async def carry_hold(self, file_id: str, hold_id: str, *, held: HoldRow, source: str) -> None:
+        """The hold `held` on the document `source`, put on a download of it: who placed it and when stay its own,
+        and the account's log says that the service copied it."""
+        tenant, team = isolation.tenant(), _team_of(file_id)
+        async with self.tx() as c:
+            await c.execute(
+                sa.insert(file_legal_holds).values(
+                    id=hold_id,
+                    tenant_id=tenant,
+                    file_id=file_id,
+                    team=team,
+                    placed_by=held.placed_by,
+                    placed_at=held.placed_at,
+                    reason=held.reason,
+                )
+            )
+            await record_audit(
+                c,
+                service_outbox,
+                tenant_id=tenant,
+                team_id=team,
+                actor="system",
+                action="files.legal_hold.carried",
+                target_kind="file",
+                target_id=file_id,
+                summary="Copied a document's legal hold to a download made from it",
+                detail={
+                    "documentId": source,
+                    "holdId": held.id,
+                    "placedBy": held.placed_by,
+                    "placedAt": held.placed_at.isoformat(),
+                },
+            )
 
     async def place_hold(self, file_id: str, hold_id: str, *, by: str, at: datetime, reason: str) -> None:
         tenant = isolation.tenant()
@@ -1093,3 +1458,40 @@ class FilesStore(Store):
                 .where(file_references.c.tenant_id == tenant, file_references.c.file_id == file_id)
                 .values(blocked=blocked)
             )
+
+
+async def _remove_written(c: AsyncConnection, file_id: str, purpose: str, maker: str | None) -> None:
+    """Every written row of a deleted item, or the row that named a deleted made file."""
+    tenant = isolation.tenant()
+    if purpose == EXPORT_PURPOSE:
+        m = written_made
+        await c.execute(sa.delete(m).where(m.c.tenant_id == tenant, m.c.file_id == file_id))
+        return
+    for t in (written_units, written_versions, written_saves, written_threads, written_made):
+        await c.execute(sa.delete(t).where(t.c.tenant_id == tenant, t.c.item_id == file_id, t.c.maker_id == maker))
+    # An item its maker deleted leaves an empty row, so they are still told it was deleted.
+    i = written_items
+    mine = (i.c.tenant_id == tenant, i.c.id == file_id, i.c.maker_id == maker)
+    emptied = sa.update(i).where(*mine, i.c.deleted_at.is_not(None))
+    await c.execute(emptied.values(title="", preview=sa.null(), bytes=0, parts=0, purge_after=None))
+    await c.execute(sa.delete(i).where(*mine, i.c.deleted_at.is_(None)))
+
+
+def _midnight(day: date) -> datetime:
+    return datetime(day.year, day.month, day.day, tzinfo=UTC)
+
+
+async def _still_due(c: AsyncConnection, file_id: str, maker: str | None, today: date) -> bool:
+    i, h = written_items, file_legal_holds
+    tenant = isolation.tenant()
+    due = sa.select(i.c.id).where(
+        i.c.tenant_id == tenant,
+        i.c.id == file_id,
+        i.c.maker_id == maker,
+        i.c.purge_after < _midnight(today),
+        team_visible(i),
+    )
+    held = sa.select(h.c.id).where(
+        h.c.tenant_id == tenant, h.c.file_id == file_id, h.c.released_at.is_(None), team_visible(h)
+    )
+    return (await c.execute(due)).first() is not None and (await c.execute(held)).first() is None

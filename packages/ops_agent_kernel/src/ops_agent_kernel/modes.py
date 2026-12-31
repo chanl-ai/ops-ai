@@ -50,7 +50,10 @@ def is_workspace(grant: ToolGrant) -> bool:
 
 
 def needs_plan(loop: LoopSettings, grant: ToolGrant) -> bool:
-    """Whether a call of `grant` is refused until the turn has a plan: a change, in a kind that plans."""
+    """Whether a call of `grant` is refused until the turn has a plan: a change, in a kind that plans. One the person
+    sees as it is made and can undo there needs none."""
+    if grant.opens_beside and not grant.gated:
+        return False
     return loop.kind in PLANNING and grant.access != "read" and not is_helper(grant)
 
 

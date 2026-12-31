@@ -18,6 +18,8 @@ import { createDocumentsHttp, createExtractionsHttp, createLayoutsHttp } from '.
 import { createFilesServiceHttp } from './files-service-http';
 import { createModelsHttp } from './models-http';
 import { createStorageHttp } from './storage-http';
+import { createNoWritten, createWrittenHttp } from './written-http';
+import { MOCKED_ROUTE, WRITTEN_CALLS, type WrittenCall } from './written-contract';
 import { address } from './address';
 import { setIdentitySource } from './request-identity';
 import { clearChosenTeam } from './team-context';
@@ -76,6 +78,8 @@ function createApi(): OpsApi {
   }
   if (knowledgeUrl) api = { ...api, ...createKnowledgeOnlyHttp(knowledgeUrl) };
   if (filesUrl) api = { ...api, files: { ...api.files, ...createFilesServiceHttp(filesUrl), storage: createStorageHttp(filesUrl) } };
+  if (filesUrl) api = { ...api, written: createWrittenHttp(filesUrl, documentsUrl) };
+  else if (!baseUrl && onRealService) api = { ...api, written: createNoWritten() };
   if (modelsUrl) api = { ...api, ...createModelsHttp(modelsUrl) };
   if (documentsUrl) api = { ...api, files: { ...api.files, documentTypes: createDocumentsHttp(documentsUrl), extractions: createExtractionsHttp(documentsUrl), layouts: createLayoutsHttp(documentsUrl) } };
   // No service owns notifications yet: once any area is on a real service, the mock feed is not shown beside it.
@@ -104,6 +108,13 @@ function createApi(): OpsApi {
 }
 export const api: OpsApi = createApi();
 
+/** The sample console: development or a demo build, with no service behind any area. */
+export const sampleConsole = demoSignInOffered && !baseUrl && !onRealService && !filesUrl;
+/** A call with no route yet is made only on the sample console, so a screen on real services reads as it did. */
+export const writtenCallOn = (call: WrittenCall) => sampleConsole || WRITTEN_CALLS[call] !== MOCKED_ROUTE;
+/** Answered by sample data for want of a route, so the screen says so and a write says nothing was saved. */
+export const writtenCallMocked = (call: WrittenCall) => sampleConsole && WRITTEN_CALLS[call] === MOCKED_ROUTE;
+
 /**
  * The workspace sign-in policy the app shell reads (sign-in, sign-up, the MFA guard, re-authentication). No route on
  * platform-service serves one: it answers each email's methods itself (`authProvider.signInOptions`), offers no
@@ -128,6 +139,8 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/build/runs', served: Boolean(casesUrl) },
   // Cases are agents-service's /v1/cases.
   { prefix: '/work/cases', served: Boolean(registryUrl) },
+  // Written documents are files-service's /v1/files/written.
+  { prefix: '/work/library', served: Boolean(filesUrl) },
   { prefix: '/build/channels', served: Boolean(registryUrl) },
   // MCP links are tools-service's /v1/mcp-links.
   { prefix: '/build/channels/mcp', served: Boolean(toolsUrl) },
@@ -294,5 +307,5 @@ export const serviceUrls = {
  */
 export const releaseSwitches: Readonly<Record<string, boolean>> = {};
 
-/** A demo's accent colour from .env (OPS_BRAND_PRIMARY, OPS_BRAND_PRIMARY_DARK), read when the console starts. */
-export const brandColours = { light: process.env.OPS_BRAND_PRIMARY, dark: process.env.OPS_BRAND_PRIMARY_DARK };
+/** The colours this environment sets, read at each call: one build serves every environment (app/theme.css/route.ts). */
+export const colourSettings = () => ({ theme: process.env.OPS_THEME, primary: process.env.OPS_BRAND_PRIMARY, primaryDark: process.env.OPS_BRAND_PRIMARY_DARK });

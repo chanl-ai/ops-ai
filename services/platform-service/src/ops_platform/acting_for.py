@@ -32,8 +32,12 @@ ACTING_FOR_KIND = "acting_for"
 ACTING_FOR_TTL_S = 60
 # The services that may ask, each with the services its tokens may be for, the first the default: agents-service's
 # tool calls go to tools-service; tools-service's platform tools (mcp_tools.py) go to agents-service, to
-# platform-service (members) and to kb-service (knowledge).
-AUDIENCES: dict[str, tuple[str, ...]] = {"service:agents": ("tools",), "service:tools": ("agents", "platform", "kb")}
+# platform-service (members) and to kb-service (knowledge); its letter tools (file_tools.py) go to files-service.
+AUDIENCES: dict[str, tuple[str, ...]] = {
+    "service:agents": ("tools",),
+    "service:tools": ("agents", "platform", "kb", "files"),
+    "service:documents": ("files",),
+}
 MINTERS = frozenset(AUDIENCES)
 
 

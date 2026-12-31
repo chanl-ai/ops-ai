@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ops_files.store.files import ROLE, files, metadata
+from ops_files.store.files import ROLE, ROWS, files, metadata
 from ops_service_kit.http import Out
 from ops_store import isolation
 from ops_store.rows import one, rows
@@ -159,7 +159,11 @@ class SettingsStore(Store):
         with isolation.tenant_wide(STORAGE_TARGETS):
             tenant = isolation.tenant()
             where = (files.c.tenant_id == tenant, any_team(files, STORAGE_TARGETS))
-            q = sa.select(files.c.storage_backend, files.c.storage_container).where(*where).distinct()
+            # A written item is rows and lives in no target.
+            q = sa.select(files.c.storage_backend, files.c.storage_container).where(
+                *where, files.c.storage_backend != ROWS
+            )
+            q = q.distinct()
             async with self.tx() as c:
                 return {(str(r[0]), str(r[1])) for r in await c.execute(q)}
 

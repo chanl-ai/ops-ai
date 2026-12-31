@@ -2393,6 +2393,10 @@ export interface components {
             input: {
                 [key: string]: components["schemas"]["JsonValue"];
             };
+            /** Run */
+            run?: string | null;
+            /** Turn */
+            turn?: string | null;
         };
         /** ApprovalRequestIn */
         ApprovalRequestIn: {
@@ -2691,6 +2695,20 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "failed";
+        };
+        /**
+         * ChosenPart
+         * @description The part of a document a chat message is about: its parts, or the part new ones go after.
+         */
+        ChosenPart: {
+            /** After */
+            after?: string | null;
+            /** Documentid */
+            documentId: string;
+            /** Notdocuments */
+            notDocuments?: string[] | null;
+            /** Pieces */
+            pieces?: string[] | null;
         };
         /** CodeCallIn */
         CodeCallIn: {
@@ -3781,6 +3799,15 @@ export interface components {
         /** Envelope[WaitOut] */
         Envelope_WaitOut_: {
             data: components["schemas"]["WaitOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[WrittenTurnIds] */
+        Envelope_WrittenTurnIds_: {
+            data: components["schemas"]["WrittenTurnIds"];
             /**
              * Success
              * @constant
@@ -5506,10 +5533,19 @@ export interface components {
             act?: string | null;
             /** Environment */
             environment?: ("test" | "live") | null;
+            /** Message */
+            message?: string | null;
+            /** Nth */
+            nth?: number | null;
+            only?: components["schemas"]["ChosenPart"] | null;
+            /** Run */
+            run?: string | null;
             /** Step */
             step?: string | null;
             /** Thread */
             thread?: string | null;
+            /** Turn */
+            turn?: string | null;
         };
         /** RunContextOption */
         RunContextOption: {
@@ -6894,6 +6930,14 @@ export interface components {
         WaitOut: {
             /** Changed */
             changed: boolean;
+        };
+        /**
+         * WrittenTurnIds
+         * @description The replies, of those asked about, that saved a document of the person asked for.
+         */
+        WrittenTurnIds: {
+            /** Turnids */
+            turnIds: string[];
         };
         /**
          * SignedIn

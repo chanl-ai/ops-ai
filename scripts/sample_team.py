@@ -617,6 +617,9 @@ def ensure_agents(
             "memory": {"enabled": False},
             "guardrailPins": sorted(pins["guardrails"][n] for n in agent.get("guardrails", [])),
         }
+        # For an agent whose work needs more than the defaults: how many steps and tool calls one reply may take, and
+        # how hard its model thinks.
+        more = {k: agent[k] for k in ("loop", "modelSettings") if k in agent}
         listed = items(data(api.get("/v1/agents", params={"search": agent["name"], "pageSize": 50})))
         found = next((a for a in listed if a["name"] == agent["name"] and a.get("teamId") == builder.team), None)
         if found:
@@ -625,11 +628,19 @@ def ensure_agents(
                 "memory": {"enabled": bool((detail.get("memory") or {}).get("enabled"))},
                 "guardrailPins": sorted(str(g["guardrailId"]) for g in detail.get("guardrailPins") or []),
             }
-            held = sorted(str(x["skillId"]) for x in data(api.get(f"/v1/agents/{found['id']}/skills"))["pins"])
+            stored = data(api.get(f"/v1/agents/{found['id']}/spec"))["spec"] if more else {}
+            # A pin holds one version, so a skill published again since counts as not held and is attached anew.
+            pinned = data(api.get(f"/v1/agents/{found['id']}/skills"))["pins"]
+            held = sorted(str(x["skillId"]) for x in pinned if not x.get("upgradeAvailable"))
             # An agent the last run moved to the live alias (OPS_DEMO_LIVE_MODEL_ALIAS) is as the manifest wants it.
             if have["model"] in MODELS.accepted:
                 have["model"] = model
-            if detail.get("publishedVersion") and have == wanted and held == skill_ids:
+            if (
+                detail.get("publishedVersion")
+                and have == wanted
+                and held == skill_ids
+                and all(stored.get(k) == v for k, v in more.items())
+            ):
                 say("FOUND", f"agent {agent['name']}", f"{found['id']} v{detail['publishedVersion']}")
                 ids[agent["key"]] = str(found["id"])
                 continue
@@ -648,7 +659,7 @@ def ensure_agents(
             )
             held = []
             say("MADE", f"agent {agent['name']}", str(found["id"]))
-        body = {k: v for k, v in wanted.items() if k != "guardrailPins"}
+        body = {k: v for k, v in wanted.items() if k != "guardrailPins"} | more
         body["guardrails"] = [{"id": g} for g in wanted["guardrailPins"]]
         note = agent.get("note", "Instructions, tools, knowledge, skills and guardrails for the team.")
         data(save_agent(api, found["id"], {**body, "note": note}))
@@ -952,21 +963,29 @@ def ensure_workflows(
 
 def ensure_code_modules(builder: Session, security: Session, modules: list[dict[str, Any]]) -> None:
     """Each code tool module, its function's source read from code/ beside this script, made by the builder
-    and published through Security's review as any module is. A module of that name already in the team is FOUND and
-    left as it is."""
+    and published through Security's review as any module is. A module of that name already in the team is FOUND; when
+    its function's text or description differs from the file's, the file's is published, which needs no review."""
     api = builder("tools")
     for spec in modules:
         listed = items(data(api.get("/v1/tool-modules", params={"search": spec["name"], "pageSize": 50})))
         found = next((m for m in listed if m["name"] == spec["name"]), None)
-        if found is not None and found.get("status") == "published":
-            say("FOUND", f"code module {spec['displayName']}", str(found["id"]))
-            continue
         fn = spec["function"]
         source = (CODE / fn["code"]["file"]).read_text()
+        code = {k: v for k, v in fn["code"].items() if k != "file"} | {"source": source}
+        if found is not None and found.get("status") == "published":
+            at = f"/v1/tool-modules/{found['id']}"
+            held = next(o for o in data(api.get(at))["operations"] if o["name"] == fn["name"])
+            same = held["code"]["source"] == source and held["description"] == fn["description"]
+            if not same:
+                changed = {"description": fn["description"], "code": code}
+                data(api.patch(f"{at}/operations/{held['id']}", json=changed))
+                data(api.post(f"{at}/versions", json={"note": "The function in the sample files changed."}))
+            say("FOUND" if same else "FIXED", f"code module {spec['displayName']}", str(found["id"]))
+            continue
         body = {k: v for k, v in spec.items() if k not in ("key", "function")} | {
             "type": "code",
             "endpoint": "",
-            "function": fn | {"code": {k: v for k, v in fn["code"].items() if k != "file"} | {"source": source}},
+            "function": fn | {"code": code},
         }
         module = found or data(api.post("/v1/tool-modules", json=body))
         say("MADE" if found is None else "FOUND", f"code module {spec['displayName']}", str(module["id"]))
@@ -1036,9 +1055,19 @@ def _review_by_key(who: Session, key: str) -> dict[str, Any] | None:
     return data(r) if r.status_code == 200 else None
 
 
+def _holds(stored: Any, wanted: Any) -> bool:
+    """Whether what a service stored says what the file does; fields only the service adds are not compared."""
+    if isinstance(wanted, dict):
+        return isinstance(stored, dict) and all(_holds(stored.get(k), v) for k, v in wanted.items())
+    if isinstance(wanted, list):
+        return isinstance(stored, list) and len(stored) == len(wanted) and all(map(_holds, stored, wanted))
+    return stored == wanted
+
+
 def ensure_skills(builder: Session, approver: Session, skills: list[dict[str, Any]]) -> dict[str, str]:
-    """The team's skills, each published through review; found by name before it is made. Answers name to id, for
-    the agents that pin them."""
+    """The team's skills, each published through review; found by name before it is made. A skill with steps that
+    differs from the file's gets a new version, published the same way. Answers name to id, for the agents that pin
+    them."""
     api = builder("agents")
     have = {s["name"]: s for s in every_row(api, "/v1/skills")}
     ids: dict[str, str] = {}
@@ -1046,7 +1075,11 @@ def ensure_skills(builder: Session, approver: Session, skills: list[dict[str, An
         found = have.get(skill["name"]) or data(api.post("/v1/skills", json=skill))
         sid = ids[skill["name"]] = str(found["id"])
         detail = data(api.get(f"/v1/skills/{sid}"))
-        if detail.get("publishedVersion") is not None:
+        # Only a skill with steps: a person may have edited the text of another on the page, and it is theirs to keep.
+        if skill.get("steps") and not _holds(detail["content"], skill):
+            base = {"baseVersion": detail["version"], "baseDigest": detail["digest"]}
+            detail = data(api.put(f"/v1/skills/{sid}/draft", json=skill | base))
+        if detail.get("publishedVersion") is not None and detail["publishedVersion"] == detail["version"]:
             say("FOUND", f"skill {skill['name']}", f"{sid} published")
             continue
         if not detail.get("pendingReviewId"):

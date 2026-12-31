@@ -3291,9 +3291,9 @@ export interface paths {
          *     first (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the
          *     list's SQL (`store.thread_list`), so the page and its total count only readable threads.
          *     `conversation=true` lists the caller's own conversations instead, hidden ones left out, as the chat list does:
-         *     search over titles and questions; filters `state`, `agentId`, `kbIds`, `test`; `sortBy` title, createdAt,
-         *     messageCount or lastMessageAt, pinned first by default; facets; and `recent` for the sidebar's one read (the pinned,
-         *     then that many of the newest).
+         *     search over titles and questions; filters `state`, `agentId`, `kbIds`, `documentId` (the chats a document was
+         *     opened beside, made in or changed in), `test`; `sortBy` title, createdAt, messageCount or lastMessageAt, pinned
+         *     first by default; facets; and `recent` for the sidebar's one read (the pinned, then that many of the newest).
          */
         get: operations["threads_list"];
         put?: never;
@@ -7094,7 +7094,7 @@ export interface components {
          */
         ChatFrame: {
             /** Data */
-            data: components["schemas"]["StartEvent"] | components["schemas"]["StatusEvent"] | components["schemas"]["ToolStartEvent"] | components["schemas"]["ToolEndEvent"] | components["schemas"]["WidgetEvent"] | components["schemas"]["PartEvent"] | components["schemas"]["TextEvent"] | components["schemas"]["ReplaceEvent"] | components["schemas"]["CitationsEvent"] | components["schemas"]["ModeStep"] | components["schemas"]["PlanEvent"] | components["schemas"]["AgentAskedEvent"] | components["schemas"]["HandoffEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
+            data: components["schemas"]["StartEvent"] | components["schemas"]["StatusEvent"] | components["schemas"]["ToolStartEvent"] | components["schemas"]["ToolEndEvent"] | components["schemas"]["WidgetEvent"] | components["schemas"]["PartEvent"] | components["schemas"]["TextEvent"] | components["schemas"]["ReplaceEvent"] | components["schemas"]["CitationsEvent"] | components["schemas"]["ModeStep"] | components["schemas"]["PlanEvent"] | components["schemas"]["AgentAskedEvent"] | components["schemas"]["HandoffEvent"] | components["schemas"]["ItemOpenEvent"] | components["schemas"]["ItemWorkingEvent"] | components["schemas"]["ItemSavedEvent"] | components["schemas"]["ItemFailedEvent"] | components["schemas"]["QuestionEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["ErrorEvent"];
             /**
              * Event
              * @enum {string}
@@ -7144,6 +7144,21 @@ export interface components {
             /** Content */
             content: string;
             /**
+             * Documentchanged
+             * @default null
+             */
+            documentChanged: boolean | null;
+            /**
+             * Documentunchanged
+             * @default null
+             */
+            documentUnchanged: boolean | null;
+            /**
+             * Documentunchangedreason
+             * @default null
+             */
+            documentUnchangedReason: ("outside_choice" | "chosen_part_gone") | null;
+            /**
              * Error
              * @default null
              */
@@ -7184,6 +7199,8 @@ export interface components {
              * @default null
              */
             parts: components["schemas"]["WidgetPart"][] | null;
+            /** @default null */
+            question: components["schemas"]["DocumentQuestion"] | null;
             /**
              * Remembered
              * @default null
@@ -7237,6 +7254,11 @@ export interface components {
             } | null;
             /** @default null */
             turn: components["schemas"]["TurnBlocks"] | null;
+            /**
+             * Turnid
+             * @default null
+             */
+            turnId: string | null;
             /** @default null */
             usage: components["schemas"]["StepUsage"] | null;
             /**
@@ -7294,6 +7316,8 @@ export interface components {
             archived: boolean;
             /** Createdat */
             createdAt: string;
+            /** Documentids */
+            documentIds: string[] | null;
             /** Id */
             id: string;
             /** Kbids */
@@ -7310,6 +7334,8 @@ export interface components {
             owner: string;
             /** Pinned */
             pinned: boolean;
+            /** Private */
+            private: boolean | null;
             /** Startagentid */
             startAgentId: string | null;
             /** Startagentname */
@@ -7900,6 +7926,17 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** DocumentQuestion */
+        DocumentQuestion: {
+            /** @default null */
+            answer: components["schemas"]["QuestionReply"] | null;
+            /** Choices */
+            choices: components["schemas"]["QuestionChoice"][];
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+        };
         /**
          * DocumentRead
          * @description A document read a review asks a person to check: the file, the floor, and each record's fields. Editable
@@ -7928,6 +7965,21 @@ export interface components {
             schema: components["schemas"]["ReadField"][];
             /** Sources */
             sources?: string[];
+        };
+        /**
+         * DocumentSelection
+         * @description The part of the open document a message is about: the pieces it touches, with the words when only some of a
+         *     piece's are chosen, or the piece to add something after. Text that is not an id names nothing.
+         */
+        DocumentSelection: {
+            /** After */
+            after?: string | null;
+            /** Pieces */
+            pieces?: string[];
+            /** Revision */
+            revision?: number | null;
+            /** Words */
+            words?: string | null;
         };
         /** DoneEvent */
         DoneEvent: {
@@ -10314,7 +10366,7 @@ export interface components {
              * Type
              * @enum {string}
              */
-            type: "text" | "select" | "textarea";
+            type: "text" | "textarea" | "number" | "date" | "select" | "multi" | "boolean";
             /**
              * Value
              * @default null
@@ -11055,6 +11107,69 @@ export interface components {
             newerAvailable: boolean;
             /** Version */
             version: number | null;
+        };
+        /** ItemFailedEvent */
+        ItemFailedEvent: {
+            /** Code */
+            code: string;
+            /** Id */
+            id: string;
+            /** Message */
+            message: string;
+            /** Pieces */
+            pieces: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "item_failed";
+        };
+        /** ItemOpenEvent */
+        ItemOpenEvent: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "document" | "deck" | "sheet";
+            /** Number */
+            number: number;
+            /** Revision */
+            revision: number;
+            /** Title */
+            title: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "item_open";
+        };
+        /** ItemSavedEvent */
+        ItemSavedEvent: {
+            /** Changed */
+            changed: string[];
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "item_saved";
+        };
+        /** ItemWorkingEvent */
+        ItemWorkingEvent: {
+            /** Id */
+            id: string;
+            /** Pieces */
+            pieces: string[];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "item_working";
         };
         /**
          * JobArmed
@@ -12923,6 +13038,69 @@ export interface components {
             workflowId: string;
             /** Workflowname */
             workflowName: string;
+        };
+        /**
+         * QuestionAnswer
+         * @description The reply to a "which one?" question: the choice pressed, or words typed instead.
+         */
+        QuestionAnswer: {
+            /** Choiceid */
+            choiceId?: string | null;
+            /** Questionid */
+            questionId: string;
+            /** Text */
+            text?: string | null;
+        };
+        /** QuestionChoice */
+        QuestionChoice: {
+            /** Documentid */
+            documentId: string;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Pieceid
+             * @default null
+             */
+            pieceId: string | null;
+            /**
+             * Unavailable
+             * @default null
+             */
+            unavailable: "gone" | null;
+        };
+        /** QuestionEvent */
+        QuestionEvent: {
+            /** @default null */
+            answer: components["schemas"]["QuestionReply"] | null;
+            /** Choices */
+            choices: components["schemas"]["QuestionChoice"][];
+            /** Id */
+            id: string;
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "question";
+        };
+        /**
+         * QuestionReply
+         * @description What answered a question: the choice taken, or the words typed. One of the two is null.
+         */
+        QuestionReply: {
+            /**
+             * Choiceid
+             * @default null
+             */
+            choiceId: string | null;
+            /**
+             * Text
+             * @default null
+             */
+            text: string | null;
         };
         /** QueuePlace */
         QueuePlace: {
@@ -16795,6 +16973,11 @@ export interface components {
              * @enum {string}
              */
             status: "running" | "waiting" | "success" | "failed";
+            /**
+             * Writesdocument
+             * @default null
+             */
+            writesDocument: boolean | null;
         };
         /** ToolCallView */
         ToolCallView: {
@@ -17252,18 +17435,22 @@ export interface components {
          * @description A conversation's next message: the person's text, and what the chat's composer adds to it.
          */
         TurnMessage: {
+            answer?: components["schemas"]["QuestionAnswer"] | null;
             /** Attachments */
             attachments?: components["schemas"]["ChatAttachment"][] | null;
             /** Content */
             content: string;
             /** Edit */
             edit?: string | null;
+            /** Opendocument */
+            openDocument?: string | null;
             /** Overrides */
             overrides?: {
                 [key: string]: components["schemas"]["JsonValue"];
             } | null;
             /** Regenerate */
             regenerate?: string | null;
+            selection?: components["schemas"]["DocumentSelection"] | null;
             skill?: components["schemas"]["SkillPick"] | null;
             /** Timezone */
             timeZone?: string | null;

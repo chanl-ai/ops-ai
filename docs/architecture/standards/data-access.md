@@ -238,6 +238,7 @@ Check: no check yet. Needed: ruff rule set `ASYNC` in `pyproject.toml`.
 Rule: an update is `update().where(...)` with the expected state in the `WHERE`; code never reads a row, changes it in
 Python and writes the whole row back. Time written to the database comes from `db_now()`. A person's edit of a
 team-owned row carries the revision it saw and answers `409 stale_revision` when another writer got there first.
+An item made of parts has a second allowed answer: the write names the revision it read, changes to other parts both stay, and it answers `409 stale_piece`, with those parts as they are now, only when a part it names was written after that revision.
 Why: a read-modify-write loses the other writer's change silently; one clock across processes keeps order.
 
 Today (`logging-and-data-writes.md`, "What is built"): the shared write helper (`ops_store.change`, `create`,

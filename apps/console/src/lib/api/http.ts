@@ -46,6 +46,7 @@ import { createAssuranceHttp } from './assurance-http';
 import { createMcpLinksHttp } from './mcp-links-http';
 import { createReferencesHttp } from './references-http';
 import { createWikiHttp } from './wiki-http';
+import { createWrittenHttp } from './written-http';
 import { fetchWithIdentity } from './request-identity';
 import { addSort } from './sort-query';
 
@@ -348,6 +349,7 @@ export function createHttpApi(baseUrl: string): OpsApi {
     connections: createConnectionsHttp(get, send),
     integrations: createIntegrationsHttp(get),
     files: createFilesHttp(get, send, qs),
+    written: createWrittenHttp(baseUrl),
     engine: createEngineHttp(get, send),
     channels: createChannelsHttp(get, send),
     schedules: createSchedulesHttp(get, send),

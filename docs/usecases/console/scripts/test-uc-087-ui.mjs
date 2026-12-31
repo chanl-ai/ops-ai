@@ -54,6 +54,7 @@ await withUiStack(
       const answered = await regenerate.waitFor({ timeout: 60_000 }).then(() => true, () => false);
       const stored = tid?.startsWith('th_') ? await thread(tid) : null;
       check('a first message from the chat home starts a thread and is answered', answered && stored?.messages[0]?.content === prompt && stored.messages.length === 2, { prompt, tid, messages: stored?.messages.map((m) => `${m.role}: ${m.content.slice(0, 60)}`) });
+      check('the chats column closes once a chat is started', (await column.count()) === 0 && (await page.getByTestId('chat-list-open').isVisible()));
 
       // Regenerate: the answer is replaced, not added.
       const before = await assistants(tid);
@@ -126,7 +127,7 @@ await withUiStack(
       const searches = [];
       page.on('request', (r) => r.url().includes('/v1/threads?') && new URL(r.url()).searchParams.get('search') && searches.push(new URL(r.url()).searchParams.get('search')));
       await page.goto(`${consoleUrl}/chat`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      // Opened once, the column stays open in this browser.
+      await page.getByTestId('chat-list-open').click({ timeout: 60_000 });
       const ROWS = '[data-testid="chat-list-column"] a[href^="/chat/th_"]';
       const rows = page.locator(ROWS);
       await rows.first().waitFor({ timeout: 60_000 });
@@ -159,6 +160,7 @@ await withUiStack(
       // Error: the list cannot load; the column says so on a button that tries again, and it loads.
       await page.route('**/v1/threads?*', (route) => (route.request().method() === 'GET' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false, error: { code: 'internal', message: 'Something went wrong.', status: 500 } }) }) : route.continue()));
       await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.getByTestId('chat-list-open').click({ timeout: 60_000 });
       const failed = await column.getByText(/Couldn’t load chats/).waitFor({ timeout: 60_000 }).then(() => true, () => false);
       await page.unroute('**/v1/threads?*');
       if (failed) await column.getByRole('button', { name: 'Couldn’t load chats. Try again' }).click();

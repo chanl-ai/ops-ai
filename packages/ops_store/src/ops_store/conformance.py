@@ -375,7 +375,7 @@ def _value(col: sa.Column[Any]) -> Any:
     if isinstance(kind, sa.String):
         return secrets.token_hex(8)[: kind.length or 16]
     if isinstance(kind, sa.Integer):
-        return secrets.randbelow(2**31)
+        return secrets.randbelow(2**15 if isinstance(kind, sa.SmallInteger) else 2**31)
     if isinstance(kind, (sa.Float, sa.Numeric)):
         return 0
     if isinstance(kind, sa.Boolean):

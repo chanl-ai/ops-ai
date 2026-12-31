@@ -1,0 +1,79 @@
+{
+  "id": "tpl_investment-proposal",
+  "version": 1,
+  "kind": "deck",
+  "name": "Investment proposal",
+  "description": "Nine slides for a client meeting: what they told you, their mix today and the one you propose, what would move, what it costs and what happens next.",
+  "theme": {
+    "headingFont": "Georgia",
+    "textFont": "Calibri",
+    "colors": {"brand": "14304F", "accent": "C9972B", "text": "1F2A37"},
+    "chart": ["9DB0C4", "14304F", "C9972B", "5E8C7A"]
+  },
+  "needs": [
+    {"name": "client", "label": "Client", "type": "text", "required": true, "hint": "The person, household or trust the proposal is for"},
+    {"name": "adviser", "label": "Adviser", "type": "text", "required": true, "hint": "Who the client calls"},
+    {"name": "firm", "label": "Your firm", "type": "text", "required": true},
+    {"name": "proposalDate", "label": "Date of the proposal", "type": "date", "required": true},
+    {"name": "goal", "label": "Goal", "type": "text", "required": true, "hint": "For example: college for two children"},
+    {"name": "horizon", "label": "Time to the goal", "type": "text", "required": true, "hint": "For example: 8 years"},
+    {"name": "riskProfile", "label": "Risk profile", "type": "text", "required": true, "hint": "As last agreed with the client, for example: Balanced"},
+    {"name": "portfolioValue", "label": "Invested today", "type": "money", "required": true, "hint": "Everything the proposal covers, cash included"},
+    {"name": "fee", "label": "Fee for a year", "type": "text", "required": true, "hint": "The amount, for example: $15,405"},
+    {"name": "valuedOn", "label": "Holdings as of", "type": "date", "hint": "The day the holdings were valued"},
+    {"name": "startDate", "label": "Changes start", "type": "date", "hint": "The first day anything would be bought or sold"},
+    {"name": "reviewDate", "label": "First review", "type": "date", "hint": "When you check together if the plan still fits"}
+  ],
+  "options": [
+    {"id": "reasons", "label": "Why this mix", "hint": "Left out, the slide on what the mix cannot do goes too", "on": true, "parts": ["reasons"]},
+    {"id": "next", "label": "What happens next", "hint": "The steps with their dates", "on": true, "parts": ["next"]}
+  ],
+  "parts": [
+    {"key": "title", "piece": {"kind": "slide", "layout": "title", "elements": [
+      {"kind": "text", "slot": "label", "text": "Investment proposal"},
+      {"kind": "heading", "slot": "title", "level": 1, "text": "A plan for {client}"},
+      {"kind": "text", "slot": "subtitle", "text": "{goal}"},
+      {"kind": "text", "slot": "details", "text": "{adviser}, {firm}, {proposalDate}"}
+    ]}},
+    {"key": "heard", "piece": {"kind": "slide", "layout": "message", "elements": [
+      {"kind": "heading", "slot": "title", "level": 1, "text": "What you told us"},
+      {"kind": "list", "slot": "points", "ordered": false, "items": ["Your goal: {goal}", "The time you have: {horizon}", "The risk you agreed to: {riskProfile}", "[Name one thing the client does not want.]"], "toConfirm": ["[Name one thing the client does not want.]"]},
+      {"kind": "text", "slot": "side", "text": "**Did we get this right?**\nIf something is wrong or has changed, the rest of this proposal changes with it."}
+    ], "notes": "Read the points aloud and wait. The rest only makes sense once the client says yes to this slide."}},
+    {"key": "today", "piece": {"kind": "slide", "layout": "bigFigures", "elements": [
+      {"kind": "heading", "slot": "title", "level": 1, "text": "Where you stand today"},
+      {"kind": "figures", "slot": "figures", "items": [{"value": "{portfolioValue}", "label": "Invested today"}, {"value": "{riskProfile}", "label": "Risk profile"}, {"value": "{horizon}", "label": "Time to your goal"}]},
+      {"kind": "text", "slot": "message", "text": "[Say in one sentence what is out of line today.]", "toConfirm": ["[Say in one sentence what is out of line today.]"]}
+    ]}},
+    {"key": "mix", "piece": {"kind": "slide", "layout": "chartMessage", "elements": [
+      {"kind": "heading", "slot": "title", "level": 1, "text": "Your mix today, and the mix we propose"},
+      {"kind": "chart", "slot": "chart", "type": "bar", "unit": "Percent of the portfolio", "categories": [], "series": [{"name": "Today", "values": []}, {"name": "Proposed", "values": []}], "attrs": {"labels": true}},
+      {"kind": "text", "slot": "side", "text": "**The biggest change**\n[Say which part changes most, and why.]", "toConfirm": ["[Say which part changes most, and why.]"]},
+      {"kind": "text", "slot": "source", "text": "Holdings as of {valuedOn}"}
+    ]}},
+    {"key": "moves", "piece": {"kind": "slide", "layout": "table", "elements": [
+      {"kind": "heading", "slot": "title", "level": 1, "text": "What would move"},
+      {"kind": "table", "slot": "table", "columns": ["Part of the portfolio", "Today", "Proposed", "Change"], "rows": [["[part]", "[amount]", "[amount]", "[amount]"], ["[part]", "[amount]", "[amount]", "[amount]"], ["[part]", "[amount]", "[amount]", "[amount]"], ["Total", "[amount]", "[amount]", "[amount]"]], "attrs": {"totalRow": true}, "toConfirm": ["[part]", "[amount]"]},
+      {"kind": "text", "slot": "source", "text": "Before tax. Selling an investment can lead to tax, so ask your tax adviser first."}
+    ]}},
+    {"key": "reasons", "piece": {"kind": "slide", "layout": "twoColumns", "elements": [
+      {"kind": "heading", "slot": "title", "level": 1, "text": "Why this mix, and what it cannot do"},
+      {"kind": "text", "slot": "left", "text": "**Why it fits**\n[Say why the mix fits the goal and the time.]", "toConfirm": ["[Say why the mix fits the goal and the time.]"]},
+      {"kind": "text", "slot": "right", "text": "**What it cannot do**\nIt cannot promise a return. The value can go down as well as up, and you may get back less than you put in."}
+    ], "notes": "Give both halves the same time. Ask what a bad year would mean for the goal."}},
+    {"key": "cost", "piece": {"kind": "slide", "layout": "table", "elements": [
+      {"kind": "heading", "slot": "title", "level": 1, "text": "What it costs"},
+      {"kind": "facts", "slot": "table", "rows": [["Our fee for a year", "{fee}, on {portfolioValue}"], ["How it is worked out and charged", "[Say the rates and when the fee is taken.]"], ["What you pay besides", "The costs inside the funds, and any tax"]], "toConfirm": ["[Say the rates and when the fee is taken.]"]},
+      {"kind": "text", "slot": "source", "text": "The fee follows the value of the portfolio, so the amount changes when the value does."}
+    ]}},
+    {"key": "next", "piece": {"kind": "slide", "layout": "timeline", "elements": [
+      {"kind": "heading", "slot": "title", "level": 1, "text": "What happens next"},
+      {"kind": "table", "slot": "steps", "columns": ["When", "What", "Who"], "rows": [["This week", "Read the proposal and ask us anything", "You"], ["When you agree", "Sign it. Nothing moves before that", "You"], ["{startDate}", "The changes to the mix start", "{adviser}"], ["{reviewDate}", "We check together if the plan still fits", "You and {adviser}"]]}
+    ]}},
+    {"key": "closing", "piece": {"kind": "slide", "layout": "closing", "elements": [
+      {"kind": "heading", "slot": "title", "level": 1, "text": "What would you change?"},
+      {"kind": "text", "slot": "message", "text": "Tell us before you decide. Nothing is bought or sold until you have agreed in writing."},
+      {"kind": "text", "slot": "contact", "text": "{adviser}, {firm}\nMade for {client}. Values can go down as well as up."}
+    ]}}
+  ]
+}

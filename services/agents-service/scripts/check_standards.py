@@ -28,6 +28,9 @@ ROOT = Path(__file__).resolve().parents[3]
 SRC_ROOTS = sorted([*ROOT.glob("packages/*/src"), *ROOT.glob("services/*-service/src")])
 ORDER = [
     "ops_contracts",
+    # The rules of written documents, and the Office files drawn from them: above the contracts alone.
+    "ops_document_model",
+    "ops_office",
     # What a plugin is built with: imports no other ops package, so every service may import it.
     "ops_plugin_sdk",
     "ops_pii",

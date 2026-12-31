@@ -534,6 +534,9 @@ class Settings(ScopedSettings):
     # How long kb-service waits for agents-service's "used by" on a knowledge base list or page, asked once: the page
     # answers without it (usage unknown) rather than hold the console for the agents endpoint's tries and timeout.
     kb_used_by_timeout_s: float = Field(default=5.0, gt=0)
+    # How long tools-service waits for files-service on one letter call. A section's write reads the document first,
+    # with no retry, and is sent once more when its reply was lost, so three of these fit the tool's own 20 s limit.
+    tools_letter_timeout_s: float = Field(default=6.0, gt=0)
     # How long kb-service waits, once and with no retry, for platform-service to name the owners a knowledge page shows:
     # past it the page shows the stored owners rather than wait on the directory.
     kb_people_timeout_s: float = Field(default=2.0, gt=0)
@@ -552,6 +555,12 @@ class Settings(ScopedSettings):
     # How many days a cached rerank score is kept before the knowledge schedule deletes it.
     kb_scores_kept_days: int = Field(default=30, ge=1)
     kb_card: CardLimits = CardLimits()
+    # How many days a file downloaded from a written document is kept, in Files and in its list of downloads.
+    written_export_keep_days: int = Field(default=30, ge=1)
+    # The most drawing one such file may take; past it the download ends as too large.
+    written_export_draw_seconds: float = Field(default=60.0, gt=0)
+    # And the most memory, in megabytes. The drawing shares one machine with the service.
+    written_export_draw_memory_mb: int = Field(default=256, ge=64)
     embedding_width: int = 1536
     # The share of saved eval cases a version must pass before a publish check passes (0-1); the check blocks the
     # publish at the risk tiers whose steps are blocking (agents-service domain.evals).
@@ -791,6 +800,9 @@ class Settings(ScopedSettings):
             # agents-service takes that token only for a tool module of the team it is scoped to.
             # files:view, documents:view, documents:run: the read_file and read_document tools read a file of the
             # caller's team through documents-service.
+            # files:letters: the document tools make, edit and read a written item for the person asking. It opens
+            # only the written document routes, and those only with that person's acting-for token; tools-service
+            # holds no files:create, so it makes no other file.
             # agents:view: an app's "who uses it" asks agents-service which of the team's agents and workflows use its
             # tools, before a team admin turns it off. knowledge:view: search_knowledge searches the calling
             # team's knowledge bases through kb-service. skills:view and the create cells: the team MCP address
@@ -811,6 +823,7 @@ class Settings(ScopedSettings):
                 "events:emit",
                 "tools:publish",
                 "files:view",
+                "files:letters",
                 "documents:view",
                 "documents:run",
                 "skills:view",
@@ -858,6 +871,10 @@ class Settings(ScopedSettings):
             # reported to agents-service as a service event, which starts the risk_review workflow.
             "platform": ["workflows:view", "connections:delete", "tools:create", "agents:create", "events:emit"],
         }
+    )
+    # Scopes a service holds at one callee only, on top of service_scopes: callee name to caller to scopes.
+    service_scopes_at: dict[str, dict[str, list[str]]] = Field(
+        default_factory=lambda: {"files": {"documents": ["files:letters"]}}
     )
     # The embed app's own origins (apps/embed), such as https://ops.bank.example. A widget request from one of
     # them speaks for the bank page its session names; nothing in the request (Host, X-Forwarded-Host) can add one.
@@ -1047,6 +1064,13 @@ class Settings(ScopedSettings):
         if problem := reserved_problem(self.bootstrap_tenant_id, "bootstrap_tenant_id"):
             raise ValueError(problem)
         return self
+
+    def scopes_at(self, callee: str) -> dict[str, list[str]]:
+        """What each service may claim on `callee`'s routes."""
+        here = self.service_scopes_at.get(callee, {})
+        return {
+            name: [*self.service_scopes.get(name, []), *here.get(name, [])] for name in {*self.service_scopes, *here}
+        }
 
     @model_validator(mode="after")
     def _plugin_scopes(self) -> Settings:

@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 # folder rather than by a relative import.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bank_auth import router as auth_router  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
+from lending import app as lending_app  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
 from wealth import app as wealth_app  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
 from workplace import app as workplace_app  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
 
@@ -41,6 +42,8 @@ app.include_router(auth_router)  # pyright: ignore[reportUnknownArgumentType]
 app.mount("/wealth", wealth_app)  # pyright: ignore[reportUnknownArgumentType]
 # The advisor's calendar and mail, the same way: its own document at /workplace/openapi.json.
 app.mount("/workplace", workplace_app)  # pyright: ignore[reportUnknownArgumentType]
+# The loan records, the same way: their own document at /lending/openapi.json.
+app.mount("/lending", lending_app)  # pyright: ignore[reportUnknownArgumentType]
 
 
 # Declared as a security scheme so the OpenAPI document names it, as a real bank's would; the importer turns the

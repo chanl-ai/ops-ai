@@ -20,6 +20,34 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
+  "files_change_template": {
+    "body": "json",
+    "headers": [],
+    "method": "PATCH",
+    "path": "/v1/files/written/templates/{template_id}",
+    "pathParams": [
+      "template_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "files_compare_written_version": {
+    "body": null,
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "GET",
+    "path": "/v1/files/written/{document_id}/versions/{version}/changes",
+    "pathParams": [
+      "document_id",
+      "version"
+    ],
+    "query": [
+      "against",
+      "include"
+    ],
+    "stream": false
+  },
   "files_complete_upload": {
     "body": null,
     "headers": [],
@@ -28,6 +56,28 @@ export const filesOperations = {
     "pathParams": [
       "file_id"
     ],
+    "query": [],
+    "stream": false
+  },
+  "files_compose_template": {
+    "body": "json",
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "POST",
+    "path": "/v1/files/written/templates/{template_id}/compose",
+    "pathParams": [
+      "template_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "files_create_template": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/files/written/templates",
+    "pathParams": [],
     "query": [],
     "stream": false
   },
@@ -42,6 +92,18 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
+  "files_create_written": {
+    "body": "json",
+    "headers": [
+      "Idempotency-Key",
+      "x-acting-for"
+    ],
+    "method": "POST",
+    "path": "/v1/files/written",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "files_delete": {
     "body": null,
     "headers": [],
@@ -49,6 +111,30 @@ export const filesOperations = {
     "path": "/v1/files/{file_id}",
     "pathParams": [
       "file_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "files_delete_template": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/files/written/templates/{template_id}",
+    "pathParams": [
+      "template_id"
+    ],
+    "query": [
+      "version"
+    ],
+    "stream": false
+  },
+  "files_delete_written": {
+    "body": null,
+    "headers": [],
+    "method": "DELETE",
+    "path": "/v1/files/written/{document_id}",
+    "pathParams": [
+      "document_id"
     ],
     "query": [],
     "stream": false
@@ -77,6 +163,19 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
+  "files_edit_written": {
+    "body": "json",
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "POST",
+    "path": "/v1/files/written/{document_id}/edits",
+    "pathParams": [
+      "document_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "files_get": {
     "body": null,
     "headers": [],
@@ -85,6 +184,15 @@ export const filesOperations = {
     "pathParams": [
       "file_id"
     ],
+    "query": [],
+    "stream": false
+  },
+  "files_get_brand": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/files/written/brand",
+    "pathParams": [],
     "query": [],
     "stream": false
   },
@@ -113,6 +221,86 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
+  "files_get_template": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/files/written/templates/{template_id}",
+    "pathParams": [
+      "template_id"
+    ],
+    "query": [
+      "version"
+    ],
+    "stream": false
+  },
+  "files_get_template_source": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/files/written/templates/{template_id}/source",
+    "pathParams": [
+      "template_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "files_get_turn_changes": {
+    "body": null,
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "GET",
+    "path": "/v1/files/written/{document_id}/turns/{turn_id}/changes",
+    "pathParams": [
+      "document_id",
+      "turn_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "files_get_written": {
+    "body": null,
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "GET",
+    "path": "/v1/files/written/{document_id}",
+    "pathParams": [
+      "document_id"
+    ],
+    "query": [
+      "version",
+      "pieces",
+      "outline",
+      "revision"
+    ],
+    "stream": false
+  },
+  "files_get_written_changes": {
+    "body": null,
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "GET",
+    "path": "/v1/files/written/{document_id}/changes",
+    "pathParams": [
+      "document_id"
+    ],
+    "query": [
+      "since"
+    ],
+    "stream": false
+  },
+  "files_import_templates": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/files/written/templates/import",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
   "files_list": {
     "body": null,
     "headers": [],
@@ -131,6 +319,80 @@ export const filesOperations = {
       "uploadedAfter",
       "uploadedBefore",
       "view",
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
+    "stream": false
+  },
+  "files_list_templates": {
+    "body": null,
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "GET",
+    "path": "/v1/files/written/templates",
+    "pathParams": [],
+    "query": [
+      "kind",
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder",
+      "ids"
+    ],
+    "stream": false
+  },
+  "files_list_written": {
+    "body": null,
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "GET",
+    "path": "/v1/files/written",
+    "pathParams": [],
+    "query": [
+      "kind",
+      "owner",
+      "ids",
+      "threadId",
+      "deleted",
+      "page",
+      "pageSize",
+      "search",
+      "sortBy",
+      "sortOrder"
+    ],
+    "stream": false
+  },
+  "files_list_written_turns": {
+    "body": null,
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "GET",
+    "path": "/v1/files/written/turns",
+    "pathParams": [],
+    "query": [
+      "ids"
+    ],
+    "stream": false
+  },
+  "files_list_written_versions": {
+    "body": null,
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "GET",
+    "path": "/v1/files/written/{document_id}/versions",
+    "pathParams": [
+      "document_id"
+    ],
+    "query": [
       "page",
       "pageSize",
       "search",
@@ -167,6 +429,52 @@ export const filesOperations = {
     "query": [],
     "stream": false
   },
+  "files_read_written_context": {
+    "body": "json",
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "POST",
+    "path": "/v1/files/written/context",
+    "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "files_read_written_export": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/files/written/{document_id}/exports/{export_id}/content",
+    "pathParams": [
+      "document_id",
+      "export_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "files_redo_written_turn": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/files/written/{document_id}/turns/{turn_id}/redo",
+    "pathParams": [
+      "document_id",
+      "turn_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "files_replace_template": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/files/written/templates/{template_id}",
+    "pathParams": [
+      "template_id"
+    ],
+    "query": [],
+    "stream": false
+  },
   "files_request_read": {
     "body": "json",
     "headers": [
@@ -177,6 +485,41 @@ export const filesOperations = {
     "pathParams": [
       "file_id"
     ],
+    "query": [],
+    "stream": false
+  },
+  "files_restore_written": {
+    "body": "json",
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "POST",
+    "path": "/v1/files/written/{document_id}/restore",
+    "pathParams": [
+      "document_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "files_save_as_template": {
+    "body": "json",
+    "headers": [
+      "x-acting-for"
+    ],
+    "method": "POST",
+    "path": "/v1/files/written/{item_id}/save-as-template",
+    "pathParams": [
+      "item_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "files_save_brand": {
+    "body": "json",
+    "headers": [],
+    "method": "PUT",
+    "path": "/v1/files/written/brand",
+    "pathParams": [],
     "query": [],
     "stream": false
   },
@@ -197,6 +540,29 @@ export const filesOperations = {
     "method": "POST",
     "path": "/v1/files/legal-hold",
     "pathParams": [],
+    "query": [],
+    "stream": false
+  },
+  "files_undelete_written": {
+    "body": null,
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/files/written/{document_id}/undelete",
+    "pathParams": [
+      "document_id"
+    ],
+    "query": [],
+    "stream": false
+  },
+  "files_undo_written_turn": {
+    "body": "json",
+    "headers": [],
+    "method": "POST",
+    "path": "/v1/files/written/{document_id}/turns/{turn_id}/undo",
+    "pathParams": [
+      "document_id",
+      "turn_id"
+    ],
     "query": [],
     "stream": false
   },

@@ -37,6 +37,7 @@ the pages their permission cells open, and an area with no such page is left out
 | Work | Do today's work: ask, decide, handle cases | Overview | `/overview` | `cases.view`, `reviews.view` or `workflows.view` |
 | | | Cases | `/work/cases` | `cases.view` |
 | | | Human Tasks | `/work/tasks` | `reviews.view` |
+| | | Library | `/work/library` | `written.view` |
 | | | Chat (child: All chats) | `/chat` | `chat.run` |
 | | | My connections (user menu) | `/work/connections` | Always: the person's own sign-ins |
 | Agent Builder | Make and change agents and what they run | Agents | `/build/agents` | `agents.view` |

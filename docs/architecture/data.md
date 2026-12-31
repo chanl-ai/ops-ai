@@ -74,12 +74,13 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | agents-service | `ops_agents.store.widgets` | `WidgetRegistry` | CAS, TRANSACTION | `registry_widget_versions`, `registry_widgets` |
 | agents-service | `ops_agents.store.workflow_registry` | `WorkflowRegistry` | CAS | `registry_validations`, `registry_workflow_versions`, `registry_workflows` |
 | documents-service | `ops_documents.store.document_types` | none: no repository class | | `document_type_examples`, `document_type_samples`, `document_type_tests`, `document_type_versions`, `document_types` |
+| documents-service | `ops_documents.store.exports` | none: no repository class | | `documents_exports` |
 | documents-service | `ops_documents.store.extractions` | none: no repository class | | `documents_outbox`, `extraction_corrections`, `extractions` |
 | documents-service | `ops_documents.store.jobs` | none: no repository class | | `documents_heartbeats`, `documents_jobs` |
 | documents-service | `ops_documents.store.readings` | none: no repository class | | `documents_reading_files`, `documents_reading_pages`, `documents_readings` |
 | documents-service | `ops_documents.store.splits` | none: no repository class | | `file_splits`, `split_corrections`, `split_segments` |
 | documents-service | `ops_documents.store.template_copies` | none: no repository class | | `documents_template_copies` |
-| files-service | `ops_files.store.files` | `FilesStore` | TRANSACTION | `file_blobs`, `file_idempotency`, `file_legal_holds`, `file_references`, `file_versions`, `files`, `files_outbox` |
+| files-service | `ops_files.store.files` | `FilesStore` | TRANSACTION | `file_blobs`, `file_idempotency`, `file_legal_holds`, `file_references`, `file_versions`, `files`, `files_outbox`, `written_brands`, `written_items`, `written_made`, `written_saves`, `written_templates`, `written_threads`, `written_units`, `written_versions` |
 | files-service | `ops_files.store.read_requests` | none: no repository class | | `file_read_requests` |
 | files-service | `ops_files.store.settings` | none: no repository class | | `storage_credentials`, `storage_settings`, `storage_settings_audit` |
 | files-service | `ops_files.store.watches` | none: no repository class | | `file_watch_events`, `file_watches` |
@@ -192,6 +193,10 @@ catalogue's events are on the [tools service](../services/tools-service/overview
 | Gateway call log | Kept with the journal; read by module owners | Designed |
 | Sign-ins in progress (`oauth_states`) | Expired rows go when the tenant starts its next sign-in; a state lives ten minutes | In code |
 | Connection audit | Grows with people's changes to connections, not with calls; kept with the audit log | Designed |
+| Records of written documents' saves (`written_saves`) | 7 days, by `files_retention` | In code |
+| Files made from a written document (downloads) | `written_export_keep_days` (30), by `files_retention`; a file in use or held stays | In code |
+| Download job rows (`documents_exports`) | Rows older than the same 30 days go when a team's next download is started; no timed pass | In code |
+| Written documents and their versions | Kept. Deleting one is not built | Designed |
 | Approval tokens | At rest in checkpoints and the run input; 15-minute TTL bounds their use | In code |
 | Chat messages | Retention class of the chat workflow | Designed |
 

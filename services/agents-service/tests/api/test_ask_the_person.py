@@ -80,6 +80,10 @@ async def test_ask_the_person_is_answered_by_the_asker_alone_with_no_approve_cel
         assert card is not None and card["canDecide"] is True, card
         own = await chat.post(_act(thread, message, card), json={"type": "approve"}, headers=vera)
         assert own.status_code == 200 and own.json()["data"]["state"] == "approved", own.text
+        shown = (await chat.get(f"/v1/chat/threads/{thread}", headers=vera)).json()["data"]["messages"]
+        replies = [m for m in shown if m["role"] == "assistant"]
+        # A resumed run saves under the turn that was asked, so its reply names that turn and not its own run.
+        assert len(replies) == 2 and {m["turnId"] for m in replies} == {replies[0]["runId"]}, replies
         thread, card, message = await _ask(chat, vera)
         assert card is not None
         other = await chat.post(_act(thread, message, card), json={"type": "approve"}, headers=maya)

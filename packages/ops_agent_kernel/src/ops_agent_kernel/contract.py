@@ -50,6 +50,10 @@ class LoopTool:
     call: Callable[[CallContext, Json], Awaitable[Any]]
     offered: Callable[[CallContext], Awaitable[bool]]
     gated: bool = False
+    # A call of it may change something, so it does not run in a step that asks the caller's question.
+    waits_for_question: bool = False
+    # Set on that question's tool: what such a call is told instead.
+    holds: str | None = None
     barred: Callable[[], str | None] = field(default=lambda: None)
     # A call with these arguments a person approved before the run started: a gated one runs without stopping again.
     approved: Callable[[Json], bool] = field(default=lambda _: False)
@@ -141,4 +145,9 @@ class LoopDone:
     requests: int
 
 
-LoopEvent = StepStarted | TextChunk | ToolStarted | ToolEnded | LoopPaused | LoopDone
+@dataclass(frozen=True)
+class AskedAgain:
+    """The answer so far is dropped and the model is asked once more (`run`'s `again`)."""
+
+
+LoopEvent = StepStarted | TextChunk | ToolStarted | ToolEnded | AskedAgain | LoopPaused | LoopDone

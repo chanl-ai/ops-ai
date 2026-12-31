@@ -802,7 +802,9 @@ class GatewayCalls:
                 args,
                 own,
                 key=req.key,
-                caller=ToolCaller.of(caller, acting_for=req.acting_for, grant=req.grant, reader=req.reader),
+                caller=ToolCaller.of(
+                    caller, acting_for=req.acting_for, grant=req.grant, reader=req.reader, run_context=ctx
+                ),
                 environment=ctx.get("environment"),
                 **shown,
             )
@@ -851,7 +853,12 @@ class GatewayCalls:
             own,
             key=req.key,
             caller=ToolCaller.of(
-                caller, approvers=approvers, acting_for=req.acting_for, grant=req.grant, reader=req.reader
+                caller,
+                approvers=approvers,
+                acting_for=req.acting_for,
+                grant=req.grant,
+                reader=req.reader,
+                run_context=ctx,
             ),
             environment=ctx.get("environment"),
             **shown,

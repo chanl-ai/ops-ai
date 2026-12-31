@@ -18,6 +18,10 @@ const [harden, hardenOptions] = hardenPlugin as [Pluggable, Record<string, unkno
 export const SAFE_REHYPE = [...Object.values(otherRehype), [harden, { ...hardenOptions, allowedImagePrefixes: [], allowDataImages: false, blockedImageClass: 'inline-block rounded border border-dashed px-1.5 py-0.5 text-xs text-muted-foreground' }]] as PluggableList;
 export const DefaultLink = defaultComponents.a;
 
+/** Text of a reply or a file. Streamdown draws list markers inside the line, so a wrapped line would start under the
+ * bullet; here markers hang outside and every line of an item starts at the same edge. */
+export const MARKDOWN_TEXT = 'space-y-2 text-sm [&_h1]:mt-3 [&_h1]:text-base [&_h2]:mt-3 [&_h2]:text-base [&_h3]:mt-2 [&_h3]:text-sm [&_h4]:text-sm [&_li]:py-0.5 [&_ol]:list-outside [&_ol]:ps-5 [&_td]:px-2 [&_td]:py-1.5 [&_td]:text-xs [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-xs [&_ul]:list-outside [&_ul]:ps-5';
+
 export function BlockedImage({ alt }: React.ComponentProps<'img'>) {
   return (
     <span className="inline-flex items-center gap-1 rounded border border-dashed px-1.5 py-0.5 text-xs text-muted-foreground" data-testid="blocked-image">
@@ -31,7 +35,7 @@ const SAFE_COMPONENTS = { img: BlockedImage };
 /** Markdown drawn with the safe setting above: headings, lists and tables as written, no remote image, no script. */
 export function SafeMarkdown({ text, className }: { text: string; className?: string }) {
   return (
-    <MessageResponse className={cn('text-sm leading-relaxed', className)} components={SAFE_COMPONENTS} rehypePlugins={SAFE_REHYPE} isAnimating={false}>
+    <MessageResponse className={cn(MARKDOWN_TEXT, className)} components={SAFE_COMPONENTS} rehypePlugins={SAFE_REHYPE} isAnimating={false}>
       {text}
     </MessageResponse>
   );

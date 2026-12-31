@@ -1,15 +1,23 @@
 """What a follow-up turn is given from the reply before it, by failure mode: the skill it loaded is lost, so it loads
 again; the records it read are lost, so it searches again; a failed call or the kernel's own tools are passed on as
-reads; a large result is passed whole; a long input hides the answer, or is cut with room left for it."""
+reads; a large result is passed whole; a long input hides the answer, or is cut with room left for it; a card's
+question reads badly for a kind with no choices, or counts as a message and has a short chat summarised."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from ops_agents.api.chat_history import READ_CHARS, compacted, history_entry, read_line
+from ops_agents.api.chat_history import (
+    COMPACT_AFTER,
+    READ_CHARS,
+    compacted,
+    history_entry,
+    read_line,
+    with_questions,
+)
 from ops_agents.api.child_runs import run_outcome
 from ops_agents.graphs.agent_wrapper import _earlier  # pyright: ignore[reportPrivateUsage]
-from ops_contracts.chat import ChatMessage, LoadedSkill, ToolCall
+from ops_contracts.chat import ChatMessage, FormWidget, LoadedSkill, ToolCall
 from ops_engine.store import RunRow
 
 
@@ -84,3 +92,37 @@ async def test_a_long_thread_reads_older_turns_as_one_summary_made_once_per_ten_
     later, remade = await compacted(thread(31), made, summarize)
     assert remade is not None and remade["upto"] == 20 and len(asked) == 2 and len(later) == 12
     assert all("secret_key" not in a for a in asked), asked
+
+
+async def test_a_cards_question_reads_well_for_every_kind_and_is_no_message_of_its_own() -> None:
+    fields: list[dict[str, Any]] = [
+        {"key": "name", "label": "What is the legal name?", "type": "text"},
+        {"key": "items", "label": "Items", "type": "multi", "options": ["Fit-out", "Ovens", "Stock"]},
+        {"key": "insured", "label": "Insured", "type": "boolean"},
+        {"key": "total", "label": "Total", "type": "number"},
+        {"key": "due", "label": "Due", "type": "date"},
+        {"key": "why", "label": "Why", "type": "textarea"},
+    ]
+    values = {"name": "Oak Clinic", "items": "Ovens\nStock", "insured": "Yes", "total": "540000", "why": "They move."}
+    card = FormWidget.model_validate(
+        {"id": "wg_1", "title": "A question", "app": "kernel", "tool": "ask_person", "toolLabel": "Asked you"}
+        | {"asOf": "t", "description": "Tell me more", "fields": fields, "submitLabel": "Send answer"}
+        | {"state": "submitted", "values": values, "result": "Oak Clinic"}
+    )
+    asked = history_entry(ChatMessage(id="m2", role="assistant", content="", at="t", widgets=[card]))
+    said = (
+        "On a card I asked: Tell me more. What is the legal name? Items: Fit-out, Ovens or Stock. Insured: Yes or No. "
+        "Total. Due. Why. Answered: What is the legal name? Oak Clinic. Items: Ovens, Stock. Insured: Yes. "
+        "Total: 540000. Why: They move."
+    )
+
+    async def never(_: str) -> str:
+        raise AssertionError("a chat of this many messages is sent as it is")
+
+    # As many messages as are sent whole, half of them with a card.
+    user: dict[str, Any] = {"role": "user", "content": "Oak Clinic", "at": "t"}
+    history, made = await compacted([asked, user] * (COMPACT_AFTER // 2), None, never)
+    sent = with_questions(history)
+    reply = {"role": "assistant", "content": "", "at": "t"}
+    assert sent[:3] == [{"role": "assistant", "content": said, "at": "t"}, reply, user] and made is None
+    assert len(sent) == COMPACT_AFTER + COMPACT_AFTER // 2

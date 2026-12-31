@@ -258,7 +258,7 @@ function SharedForm({ form, paused, readOnly, publicFormPage, onRotated }: { for
       <AlertDialog open={asking} onOpenChange={setAsking}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Rotate the link?</AlertDialogTitle>
+            <AlertDialogTitle className="text-base">Rotate the link?</AlertDialogTitle>
             <AlertDialogDescription>The current link stops working at once. Anyone you sent it to needs the new one.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

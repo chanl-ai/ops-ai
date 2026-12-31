@@ -29,6 +29,58 @@ queries = 4
 ["GET /v1/files/{file_id}/read-requests/{key}"]
 queries = 5
 
+# Written items: the count and the page, in one transaction.
+["GET /v1/files/written"]
+queries = 4
+
+# The team's brand: its newest row.
+["GET /v1/files/written/brand"]
+queries = 1
+
+# The templates of a team: the page and its total, then one row by its id.
+["GET /v1/files/written/templates"]
+queries = 2
+
+["GET /v1/files/written/templates/{template_id}"]
+queries = 1
+
+["GET /v1/files/written/templates/{template_id}/source"]
+queries = 1
+
+# Whether it is deleted, the file's rows, then the item with its version and save, then its parts, in one transaction.
+["GET /v1/files/written/{document_id}"]
+queries = 7
+
+# The replies' versions, each with its item's title and chat number, in one read however many replies.
+["GET /v1/files/written/turns"]
+query = { ids = "{turn_id}" }
+queries = 1
+
+# Asked from the newest revision, which is what an open document asks: the item's row alone.
+["GET /v1/files/written/{document_id}/changes"]
+query = { since = "1" }
+queries = 1
+
+# Declared and not built: it reads nothing.
+["GET /v1/files/written/{document_id}/exports"]
+not_budgeted = "Declared and not built: it answers 503 and reads nothing."
+
+# Declared and not built: it reads nothing.
+["GET /v1/files/written/{document_id}/exports/{export_id}/content"]
+not_budgeted = "Declared and not built: it answers 503 and reads nothing."
+
+# The file's rows, the reply's versions, the rows it wrote and the order they stand in.
+["GET /v1/files/written/{document_id}/turns/{turn_id}/changes"]
+queries = 9
+
+# Whether it is deleted, the file's rows, the item's row, then one page of versions and their count.
+["GET /v1/files/written/{document_id}/versions"]
+queries = 8
+
+# Declared and not built: it reads nothing.
+["GET /v1/files/written/{document_id}/versions/{version}/changes"]
+not_budgeted = "Declared and not built: it answers 503 and reads nothing."
+
 # The saved settings document, kept by StorageSettings after its first read.
 ["GET /v1/settings/storage"]
 queries = 0

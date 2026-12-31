@@ -1,0 +1,99 @@
+[
+  {
+    "id": "title",
+    "name": "Title",
+    "dark": true,
+    "slots": [
+      {"id": "title", "x": 5.63, "y": 35.33, "w": 88.75, "h": 13.33, "size": 50, "kinds": ["heading"], "length": 70},
+      {"id": "label", "x": 5.63, "y": 29.33, "w": 88.75, "h": 5.33, "size": 20, "kinds": ["text"], "length": 40},
+      {"id": "subtitle", "x": 5.63, "y": 54.0, "w": 88.75, "h": 6.67, "size": 26, "kinds": ["text"], "length": 120},
+      {"id": "details", "x": 5.63, "y": 88.0, "w": 88.75, "h": 4.67, "size": 16, "kinds": ["text"], "length": 120},
+      {"id": "picture", "x": 0.0, "y": 0.0, "w": 100.0, "h": 100.0, "kinds": ["image"]}
+    ]
+  },
+  {
+    "id": "section",
+    "name": "Section",
+    "dark": true,
+    "slots": [
+      {"id": "title", "x": 5.63, "y": 35.33, "w": 88.75, "h": 13.33, "size": 44, "kinds": ["heading"], "length": 60},
+      {"id": "subtitle", "x": 5.63, "y": 54.0, "w": 88.75, "h": 13.33, "size": 24, "kinds": ["text"], "length": 120}
+    ]
+  },
+  {
+    "id": "message",
+    "name": "Points",
+    "slots": [
+      {"id": "title", "x": 5.63, "y": 7.33, "w": 88.75, "h": 12.67, "size": 30, "kinds": ["heading"], "length": 70},
+      {"id": "points", "x": 5.63, "y": 26.0, "w": 54.75, "h": 58.67, "size": 22, "kinds": ["list"], "items": 6, "length": 90, "wideWithout": "side"},
+      {"id": "side", "x": 64.5, "y": 26.0, "w": 29.87, "h": 32.0, "kinds": ["text"], "length": 240}
+    ]
+  },
+  {
+    "id": "twoColumns",
+    "name": "Two columns",
+    "slots": [
+      {"id": "title", "x": 5.63, "y": 7.33, "w": 88.75, "h": 12.67, "size": 30, "kinds": ["heading"], "length": 70},
+      {"id": "left", "x": 5.63, "y": 23.33, "w": 42.12, "h": 58.67, "kinds": ["text", "list", "table", "chart", "image", "figures", "facts"], "length": 240, "items": 6, "rows": 8, "columns": 3, "categories": 12, "series": 4},
+      {"id": "right", "x": 52.25, "y": 23.33, "w": 42.12, "h": 58.67, "kinds": ["text", "list", "table", "chart", "image", "figures", "facts"], "length": 240, "items": 6, "rows": 8, "columns": 3, "categories": 12, "series": 4},
+      {"id": "source", "x": 5.63, "y": 84.0, "w": 88.75, "h": 4.0, "size": 14, "kinds": ["text"]}
+    ]
+  },
+  {
+    "id": "bigFigures",
+    "name": "Big figures",
+    "slots": [
+      {"id": "title", "x": 5.63, "y": 7.33, "w": 88.75, "h": 12.67, "size": 30, "kinds": ["heading"], "length": 70},
+      {"id": "figures", "x": 5.63, "y": 26.67, "w": 88.75, "h": 30.67, "kinds": ["figures"], "items": 4},
+      {"id": "message", "x": 5.63, "y": 63.33, "w": 85.5, "h": 20.0, "size": 24, "kinds": ["text"], "length": 200}
+    ]
+  },
+  {
+    "id": "chartMessage",
+    "name": "Chart",
+    "slots": [
+      {"id": "title", "x": 5.63, "y": 7.33, "w": 88.75, "h": 12.67, "size": 30, "kinds": ["heading"], "length": 70},
+      {"id": "chart", "x": 5.63, "y": 23.33, "w": 59.25, "h": 58.67, "kinds": ["chart"], "categories": 12, "series": 4, "wideWithout": "side"},
+      {"id": "side", "x": 68.63, "y": 23.33, "w": 25.75, "h": 64.0, "kinds": ["text", "list", "figures"], "items": 3, "length": 240},
+      {"id": "source", "x": 5.63, "y": 84.0, "w": 88.75, "h": 4.0, "size": 14, "kinds": ["text"]}
+    ]
+  },
+  {
+    "id": "table",
+    "name": "Table",
+    "slots": [
+      {"id": "title", "x": 5.63, "y": 7.33, "w": 88.75, "h": 12.67, "size": 30, "kinds": ["heading"], "length": 70},
+      {"id": "table", "x": 5.63, "y": 23.33, "w": 88.75, "h": 59.33, "kinds": ["table", "facts"], "rows": 10, "columns": 6, "length": 60},
+      {"id": "source", "x": 5.63, "y": 84.0, "w": 88.75, "h": 4.0, "size": 14, "kinds": ["text"]}
+    ]
+  },
+  {
+    "id": "picture",
+    "name": "Picture",
+    "slots": [
+      {"id": "title", "x": 5.63, "y": 7.33, "w": 88.75, "h": 12.67, "size": 30, "kinds": ["heading"], "length": 70},
+      {"id": "picture", "x": 5.63, "y": 23.33, "w": 88.75, "h": 58.67, "kinds": ["image"]},
+      {"id": "caption", "x": 5.63, "y": 84.0, "w": 88.75, "h": 4.0, "size": 14, "kinds": ["text"], "length": 160}
+    ]
+  },
+  {
+    "id": "timeline",
+    "name": "Timeline",
+    "slots": [
+      {"id": "title", "x": 5.63, "y": 7.33, "w": 88.75, "h": 12.67, "size": 30, "kinds": ["heading"], "length": 70},
+      {"id": "steps", "x": 5.63, "y": 32.0, "w": 88.75, "h": 48.0, "size": 17, "kinds": ["table", "list"], "items": 8, "rows": 8, "columns": 3, "length": 60},
+      {"id": "source", "x": 5.63, "y": 84.0, "w": 88.75, "h": 4.0, "size": 14, "kinds": ["text"]}
+    ]
+  },
+  {
+    "id": "closing",
+    "name": "Closing",
+    "dark": true,
+    "slots": [
+      {"id": "title", "x": 5.63, "y": 25.33, "w": 88.75, "h": 13.33, "size": 40, "kinds": ["heading"], "length": 70},
+      {"id": "message", "x": 5.63, "y": 44.67, "w": 69.0, "h": 12.0, "size": 22, "kinds": ["text"], "length": 200},
+      {"id": "points", "x": 5.63, "y": 57.33, "w": 69.0, "h": 18.67, "size": 20, "kinds": ["list"], "items": 4, "length": 90},
+      {"id": "contact", "x": 5.63, "y": 77.33, "w": 69.0, "h": 12.0, "kinds": ["text"], "length": 160}
+    ]
+  }
+]

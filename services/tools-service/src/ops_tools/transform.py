@@ -18,10 +18,8 @@ from __future__ import annotations
 import asyncio
 import json
 import multiprocessing
-import os
 import re
 import resource
-import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator, Sized
@@ -32,6 +30,8 @@ from jinja2 import StrictUndefined, TemplateError, pass_eval_context
 from jinja2.exceptions import SecurityError, TemplateSyntaxError, UndefinedError
 from jinja2.filters import do_center, do_format, do_indent, do_replace
 from jinja2.sandbox import SandboxedEnvironment
+
+from ops_service_kit.child_memory import resident
 
 # A transform shapes an answer for an agent; output beyond this is a mistake, not a response.
 MAX_RENDERED = 64_000
@@ -178,20 +178,6 @@ def _child(conn: Connection, template: str, data: Any, settings: Any = None) -> 
         conn.close()
 
 
-def _resident(pid: int) -> int:
-    """The child's resident memory in bytes; 0 once it is gone."""
-    try:
-        if sys.platform.startswith("linux"):
-            with open(f"/proc/{pid}/statm") as f:
-                return int(f.read().split()[1]) * os.sysconf("SC_PAGE_SIZE")
-        out = subprocess.run(
-            ["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True, timeout=1, check=False
-        ).stdout
-        return int(out.strip() or 0) * 1024
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return 0
-
-
 _CTX = multiprocessing.get_context("forkserver")
 _CTX.set_forkserver_preload(["ops_tools.transform", "ops_tools.expressions"])
 
@@ -218,7 +204,7 @@ def watch(target: Callable[..., None], args: tuple[Any, ...], what: str) -> tupl
                 return "error", f"{what} stopped without an answer (out of memory)."
             if time.monotonic() > deadline:
                 return "error", f"{what} ran past {DEADLINE_S:g} s and was stopped."
-            if _resident(child.pid or 0) > MEMORY_LIMIT:
+            if resident(child.pid or 0) > MEMORY_LIMIT:
                 return "error", f"{what} ran out of memory and was stopped."
     finally:
         if child.is_alive():
