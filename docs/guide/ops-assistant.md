@@ -136,8 +136,9 @@ A person whose role cannot chat can still read their earlier conversations, but 
 
 ### No matching source
 
-If no knowledge chunk matched your question, the reply still keeps its lists and paragraphs, and a note appears under
-it: "No knowledge chunk matched this question." The reply is often a complete answer anyway, such as a question back
+If your knowledge did not support an answer, the reply still keeps its lists and paragraphs, and a note appears under
+it: "The knowledge searched did not support an answer." If the assistant searched and found documents that did not
+answer it, the note says "The documents found did not give an answer." The reply is often a complete answer anyway, such as a question back
 to you or a plan.
 
 The assistant states facts about your organisation (policies, processes, timelines, fees, products, teams, customers)
