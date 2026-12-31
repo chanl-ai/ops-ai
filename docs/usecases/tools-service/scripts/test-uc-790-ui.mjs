@@ -162,14 +162,17 @@ try {
           await open();
           await send('Read the team record rec-1042.');
           await james.getByText('The team record is read.').waitFor({ timeout: 90_000 });
+          // Closed until asked: the sentence is in the opened step.
+          const closed = await james.getByTestId('team-login-line').count();
+          await james.getByTestId('chat-tool-call').last().getByRole('button').first().click();
           const line = ((await james.getByTestId('team-login-line').first().innerText({ timeout: 30_000 })) ?? '').replace(/\s+/g, ' ');
           const cards = await james.getByTestId('connection-required').count();
           const body = (await james.locator('main').innerText()).replace(/\s+/g, ' ');
           const cut = await shoot(james, 'chat-team-login');
           check(
             '5 on the team-login desk the reply says which login acted and that Lena asked, with no sign-in card',
-            /^Runs in .+ as .+ \(team login\)\. You are recorded as the person who asked\.$/.test(line) && cards === 0 && !CHOICE.test(body) && cut.length === 0,
-            { line, cards, cut },
+            /^Runs in .+ as .+ \(team login\)\. You are recorded as the person who asked\.$/.test(line) && closed === 0 && cards === 0 && !CHOICE.test(body) && cut.length === 0,
+            { line, closed, cards, cut },
           );
         }, james);
 

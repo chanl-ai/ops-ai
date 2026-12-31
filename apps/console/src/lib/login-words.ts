@@ -19,8 +19,9 @@ interface SignedCall {
   signedIn?: { whose: 'team' | 'person'; login: string; app: string } | null;
 }
 
-// Servers that are the platform itself, never named to people (tool-call-card.tsx keeps the same list).
-const INTERNAL = new Set(['workflows', 'Workflows', 'ops', 'kernel']);
+/** Servers that are the platform itself rather than an app (workflows, the ops cards, the documents, the agent's own
+ * search and memory), never named to people. */
+export const INTERNAL_SERVERS = new Set(['workflows', 'Workflows', 'ops', 'kernel', 'platform']);
 
 /**
  * One line per app whose team login acted in a reply: who acted, and that the person is recorded as the one who asked.
@@ -30,7 +31,7 @@ export function teamLoginLines(calls: SignedCall[]): string[] {
   const seen = new Map<string, string>();
   for (const c of calls) {
     if (c.signedIn?.whose !== 'team') continue;
-    const app = c.server && !INTERNAL.has(c.server) ? c.server : c.signedIn.app;
+    const app = c.server && !INTERNAL_SERVERS.has(c.server) ? c.server : c.signedIn.app;
     const line = `Runs in ${app} as ${c.signedIn.login} (team login). You are recorded as the person who asked.`;
     if (!seen.has(app)) seen.set(app, line);
   }

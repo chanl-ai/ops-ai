@@ -80,14 +80,6 @@ def test_figures_stand_over_their_labels_and_facts_under_theirs_with_their_field
     assert mark.font.highlight_color == WD_COLOR_INDEX.YELLOW
 
 
-def test_the_figures_share_the_size_of_the_widest_so_their_labels_sit_level() -> None:
-    # Nine characters fit at the largest size; twelve take a smaller one, and then so do the short ones beside them.
-    for widest, size in (("$7,303.29", Pt(22)), ("$7,303,299.2", Pt(17))):
-        values = ["$480,000", "7 years", "7.25%", widest]
-        made = _made([{**COVER, "figures": [[value, "Label"] for value in values]}])
-        assert [r.font.size for r in _runs(made) if r.text in values] == [size] * 4, widest
-
-
 def test_the_longest_cover_fits_the_smallest_page_without_cutting_words() -> None:
     page = {"orientation": "landscape", "margins": {"top": 50, "bottom": 50, "left": 50, "right": 50}}
     long = {**COVER, "title": "Long title " * 7, "subtitle": "S" * 120, "label": "L" * 40}

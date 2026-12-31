@@ -22,6 +22,12 @@ export const isQuestion = (widget: FormWidget) => widget.tool === ASK_TOOL && wi
 /** More choices than this are a drop-down, not a row each. */
 const MOST_ROWS = 5;
 
+/** An agent often writes the same words as the question and as its label; the card then shows them once. */
+const saysTheSame = (a: string | undefined, b: string) => {
+  const plain = (s: string) => s.trim().replace(/[\s?.:!]+$/, '').toLowerCase();
+  return plain(a ?? '') === plain(b);
+};
+
 /** What a question offers to press: its choices as rows, or nothing when it is filled in another way. */
 const rowsOf = (f: FormWidgetField) => (f.type === 'boolean' ? ['Yes', 'No'] : f.type === 'select' && (f.options?.length ?? 0) <= MOST_ROWS ? f.options : undefined);
 
@@ -260,7 +266,7 @@ export function QuestionSteps({ widget, onAction, arriving }: { widget: FormWidg
           if (e.key === 'Enter' && e.repeat) e.preventDefault();
         }}
       >
-        <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{widget.description}</p>
+        {!saysTheSame(widget.description, shown(field.label)) && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{widget.description}</p>}
         <div className="flex items-start justify-between gap-3">
           <p id={id} className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">
             {shown(field.label)}

@@ -34,7 +34,7 @@ const BESIDE = 640;
 const TEXT = ['text'];
 
 /** An open deck, in the same shape as an open document (document-editor.tsx), for whatever frame stands around it. */
-export function useOpenedDeck(item: WrittenItem, layouts: Layout[]) {
+export function useOpenedDeck(item: WrittenItem, layouts: Layout[], { row }: { /** The slides to choose from stand in a row over the open one, whatever the width. */ row?: boolean } = {}) {
   // The slides fill the page once; every later version goes through the saver, which keeps what is not stored.
   const [opened] = React.useState(item);
   const { state, saver, save } = useDeck(opened, item, layouts);
@@ -92,6 +92,7 @@ export function useOpenedDeck(item: WrittenItem, layouts: Layout[]) {
 
   const sheet = (
     <DeckSlides
+      row={row}
       slides={slides}
       at={at}
       slide={slide}
@@ -258,8 +259,9 @@ function notesPart(text: string) {
 }
 
 /** The slides to choose from, beside the one that is open. */
-function DeckSlides({ slides, at, slide, layouts, item, facts, onOpen, onKeyDown, onAdd, children }: { slides: DeckSlide[]; at: number; slide?: DeckSlide; layouts: Layout[]; item: WrittenItem; facts: Facts; onOpen: (key: string) => void; onKeyDown: (e: React.KeyboardEvent) => void; onAdd?: () => void; children: React.ReactNode }) {
-  const [narrow, measure] = useNarrowerThan(BESIDE);
+function DeckSlides({ row, slides, at, slide, layouts, item, facts, onOpen, onKeyDown, onAdd, children }: { row?: boolean; slides: DeckSlide[]; at: number; slide?: DeckSlide; layouts: Layout[]; item: WrittenItem; facts: Facts; onOpen: (key: string) => void; onKeyDown: (e: React.KeyboardEvent) => void; onAdd?: () => void; children: React.ReactNode }) {
+  const [tight, measure] = useNarrowerThan(BESIDE);
+  const narrow = row || tight;
   const list = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     const box = list.current;

@@ -13,12 +13,14 @@ import { QueryError } from '@/components/shared/query-states';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useLayouts } from '@/hooks/deck-queries';
 import { isDeleted, isOffered, useUndelete, useWrittenItem } from '@/hooks/written-queries';
 import { together, type Unsaved } from '@/lib/leave';
-import type { WrittenItem } from '@/lib/types/written';
+import type { Layout, WrittenItem } from '@/lib/types/written';
 import type { DocumentAsk } from '@/lib/written/ask';
 import type { ItemInChat } from '@/lib/written/in-chat';
 
+import { useOpenedDeck } from './deck-editor';
 import { useOpenedDocument } from './document-editor';
 import { DownloadButton } from './download-button';
 import { ToFillButton } from './fill-sheet';
@@ -51,15 +53,33 @@ function Name({ item }: { item: ItemInChat }) {
   );
 }
 
-function Opened({ item, writing, slot, report, deleted, ...asks }: Asks & { item: WrittenItem; writing: boolean; slot: HTMLElement | null; report: Report; deleted: boolean }) {
-  const doc = useOpenedDocument(item, { ...asks, templateInBar: true });
+interface OpenedProps {
+  item: WrittenItem;
+  writing: boolean;
+  slot: HTMLElement | null;
+  report: Report;
+  deleted: boolean;
+}
+
+function OpenedDocument({ onAsk, ...props }: Asks & OpenedProps) {
+  return <Opened doc={useOpenedDocument(props.item, { onAsk, busy: props.busy, templateInBar: true })} {...props} />;
+}
+
+function OpenedDeck({ layouts, ...props }: Pick<Asks, 'busy'> & OpenedProps & { layouts: Layout[] }) {
+  return <Opened doc={useOpenedDeck(props.item, layouts, { row: true })} {...props} />;
+}
+
+/** What an open item gives the pane around it, whether it is a document or a deck. */
+type Doc = Pick<ReturnType<typeof useOpenedDocument>, 'unsaved' | 'uploading' | 'failed' | 'save' | 'toFill' | 'canSave' | 'status' | 'bar' | 'sheet'>;
+
+function Opened({ doc, item, writing, busy, slot, report, deleted }: Pick<Asks, 'busy'> & OpenedProps & { doc: Doc }) {
   const { unsaved, failed, canSave, save } = doc;
   const uploading = doc.uploading ? 'picture' : undefined;
   React.useEffect(() => {
     report(item.id, { unsaved, failed, canSave, save, uploading });
     return () => report(item.id, null);
   }, [report, item.id, unsaved, failed, canSave, save, uploading]);
-  const status = writing || asks.busy ? (
+  const status = writing || busy ? (
     <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" role="status" data-testid="document-pane-writing">
       <Loader2 className="size-3.5 animate-spin text-primary motion-reduce:animate-none" aria-hidden /> {writing ? 'Writing…' : 'Thinking…'}
     </span>
@@ -74,7 +94,7 @@ function Opened({ item, writing, slot, report, deleted, ...asks }: Asks & { item
             {doc.toFill && <ToFillButton small count={doc.toFill.count} onClick={(e) => doc.toFill!.open(e.currentTarget)} />}
             {status}
             {/* A file made in the middle of a reply would hold half of it. */}
-            <DownloadButton small item={item} before={save} onShow={doc.toFill?.open} disabled={writing || asks.busy} />
+            <DownloadButton small item={item} before={save} onShow={doc.toFill?.open} disabled={writing || busy} />
           </span>,
           slot,
         )}
@@ -91,6 +111,7 @@ function Panel({ item, slot, report, unsaved, ...asks }: Asks & { item: ItemInCh
   const query = useWrittenItem(item.id, item.revision);
   const read = query.data;
   const undelete = useUndelete();
+  const layouts = useLayouts();
   const deleted = isDeleted(query.error);
   if (showsDeleted(deleted, unsaved && !!read))
     return (
@@ -98,17 +119,21 @@ function Panel({ item, slot, report, unsaved, ...asks }: Asks & { item: ItemInCh
         <EmptyState
           icon={Trash2}
           title="Deleted"
-          description="This document was deleted."
+          description={read?.kind === 'deck' ? 'These slides were deleted.' : 'This document was deleted.'}
           action={isOffered('undelete') ? { label: 'Bring back', onClick: () => undelete.mutate(item.id, { onSuccess: () => void query.refetch(), onError: (e) => toast.error('Couldn’t bring it back', { description: e.message }) }) } : undefined}
           testId="document-deleted"
         />
       </div>
     );
-  if (read?.kind === 'document') return <Opened item={read} writing={item.writing} slot={slot} report={report} deleted={deleted} {...asks} />;
+  const opened = { writing: item.writing, slot, report, deleted };
+  if (read?.kind === 'document') return <OpenedDocument item={read} {...opened} {...asks} />;
+  if (read?.kind === 'deck' && layouts.data) return <OpenedDeck item={read} layouts={layouts.data} {...opened} busy={asks.busy} />;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto border-t bg-muted/40 p-3 lg:p-6">
-      {read ? (
-        <EmptyState icon={FileText} title="This can’t be opened here yet" description="Only documents open beside the chat today." />
+      {read?.kind === 'sheet' ? (
+        <EmptyState icon={FileText} title="This can’t be opened here yet" description="Only documents and slides open beside the chat today." />
+      ) : read && layouts.isError ? (
+        <QueryError what="these slides" onRetry={() => void layouts.refetch()} retrying={layouts.isFetching} error={layouts.error} />
       ) : query.isError ? (
         <QueryError what="this document" onRetry={() => void query.refetch()} retrying={query.isFetching} error={query.error} />
       ) : (

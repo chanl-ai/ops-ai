@@ -1,6 +1,6 @@
 {
   "id": "tpl_investment-proposal",
-  "version": 1,
+  "version": 2,
   "kind": "deck",
   "name": "Investment proposal",
   "description": "Nine slides for a client meeting: what they told you, their mix today and the one you propose, what would move, what it costs and what happens next.",
@@ -37,8 +37,8 @@
     ]}},
     {"key": "heard", "piece": {"kind": "slide", "layout": "message", "elements": [
       {"kind": "heading", "slot": "title", "level": 1, "text": "What you told us"},
-      {"kind": "list", "slot": "points", "ordered": false, "items": ["Your goal: {goal}", "The time you have: {horizon}", "The risk you agreed to: {riskProfile}", "[Name one thing the client does not want.]"], "toConfirm": ["[Name one thing the client does not want.]"]},
-      {"kind": "text", "slot": "side", "text": "**Did we get this right?**\nIf something is wrong or has changed, the rest of this proposal changes with it."}
+      {"kind": "list", "slot": "points", "ordered": false, "items": ["Your goal: {goal}", "The time you have: {horizon}", "The risk you agreed to: {riskProfile}"]},
+      {"kind": "text", "slot": "side", "text": "**The limits you set**\n[Say what the client does not want.]\nIf something here is wrong or has changed, the rest of this proposal changes with it.", "toConfirm": ["[Say what the client does not want.]"]}
     ], "notes": "Read the points aloud and wait. The rest only makes sense once the client says yes to this slide."}},
     {"key": "today", "piece": {"kind": "slide", "layout": "bigFigures", "elements": [
       {"kind": "heading", "slot": "title", "level": 1, "text": "Where you stand today"},

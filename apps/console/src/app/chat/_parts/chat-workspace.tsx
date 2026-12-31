@@ -362,13 +362,13 @@ function ThreadView({
   // for the rest of that reply. Nothing moves when the open one is among those it writes, or while the person types in one.
   const finishedId = useFinishedReply(threadId);
   const reply = live?.assistant ?? messages.find((m) => m.id === finishedId);
-  const fresh = reply && writtenIn(reply).find((w) => w.id && w.kind === 'document')?.id;
+  const fresh = reply && writtenIn(reply).find((w) => w.id && w.kind !== 'sheet')?.id;
   const freshKey = reply && fresh ? reply.id : undefined;
   React.useEffect(() => {
     if (!fresh || !freshKey || openedByItself.has(freshKey)) return;
     // Marked on a narrow window too, so widening it later does not open an old document.
     openedByItself.add(freshKey);
-    if (wide && !document.activeElement?.closest('[data-testid="document"]')) showDocument(fresh, false);
+    if (wide && !document.activeElement?.closest('[data-testid="document"], [data-deck]')) showDocument(fresh, false);
   }, [fresh, freshKey, wide, showDocument]);
 
   const notFound = query.isError && (query.error as { status?: number }).status === 404;

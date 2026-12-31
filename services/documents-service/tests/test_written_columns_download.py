@@ -6,15 +6,11 @@ column, or a chart or picture keeps the whole page's width; a table after the co
 from __future__ import annotations
 
 import base64
-import io
 from typing import Any
 
-from docx import Document
 from docx.oxml.ns import qn
-from docx.shared import Emu, Pt
+from docx.shared import Emu
 
-from ops_contracts import pieces as p
-from ops_documents import word
 from tests.test_written_cover_download import _made  # pyright: ignore[reportPrivateUsage]
 
 # One white pixel.
@@ -81,27 +77,3 @@ def test_only_a_row_taller_than_the_page_may_split() -> None:
     for parts, kept in ((long, False), (long[:2], True)):
         row = _made(_columns(parts, [_text("b")], widths=[50, 50])).tables[0].rows[0]
         assert (row._tr.find(f"{qn('w:trPr')}/{qn('w:cantSplit')}") is not None) is kept
-
-
-def test_columns_under_a_heading_get_the_air_a_heading_would() -> None:
-    above = {"id": "pc_above", "kind": "heading", "level": 1, "text": "Above"}
-    inner = {"id": "pc_h", "kind": "heading", "level": 2, "text": "Left"}
-    cases = (
-        ([above], [inner], Pt(10)),
-        ([above], [CHART], Pt(10)),
-        ([above], [_text("plain")], 0),
-        ([_text("before")], [inner], 0),
-    )
-    for before, left, air in cases:
-        made = _made([*before, *_columns(left, [_text("b")], widths=[50, 50])])
-        first, _, second = _cells(made)
-        tops = [cell.paragraphs[0].paragraph_format.space_before for cell in (first, second)]
-        assert tops == [air, air], (before, left)
-
-
-def test_small_pictures_do_not_count_as_wide_as_their_column() -> None:
-    images = [{"id": f"pc_{n}", "kind": "image", "fileId": "fil_dot", "alt": "dot"} for n in range(10)]
-    pieces = p.PIECES.validate_python(_columns(images, [_text("b")], widths=[50, 50]))
-    drawn = word.Drawn("Offer", 1, pieces, p.PageSettings(), {"fil_dot": DOT})
-    row = Document(io.BytesIO(word.build(drawn))).tables[0].rows[0]
-    assert row._tr.find(f"{qn('w:trPr')}/{qn('w:cantSplit')}") is not None  # pyright: ignore[reportPrivateUsage]

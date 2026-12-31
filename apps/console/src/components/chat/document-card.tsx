@@ -1,9 +1,10 @@
 'use client';
 
 import * as React from 'react';
-import { Check, Loader2, Trash2, Undo2 } from 'lucide-react';
+import { Check, FileText, Loader2, Presentation, Trash2, Undo2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
 import type { ReplyChange } from '@/lib/types/written';
 import type { WrittenInReply } from '@/lib/written/in-chat';
 
@@ -25,13 +26,54 @@ export interface DocumentLine {
 
 const NOUN = { document: 'Document', deck: 'Slides', sheet: 'Sheet' } as const;
 
-/** A document in the reply that wrote it, as one line: being written, then what was done, and the way to open it. */
-export function DocumentCard({ item, turnId }: { item: WrittenInReply; turnId?: string | null }) {
+type Chat = React.ContextType<typeof DocumentsInChat>;
+const isGone = (item: WrittenInReply, chat: Chat) => !!item.id && !!chat?.deleted(item.id);
+/** What a reply made stands under its answer as a card, once it is there to open. */
+const isCard = (item: WrittenInReply, chat: Chat) => item.made && !item.writing && !!item.id && !isGone(item, chat);
+const nameOf = (item: WrittenInReply, chat: Chat) => (item.id && chat?.nameNow(item.id)) || item.title || (item.id && chat?.titleOf(item.id)) || NOUN[item.kind];
+
+/** What a reply made, under its answer: pressed, it opens beside the chat. */
+export function DocumentCard({ item }: { item: WrittenInReply }) {
   const chat = React.useContext(DocumentsInChat);
   const card = React.useRef<HTMLDivElement>(null);
-  const deleted = !!item.id && !!chat?.deleted(item.id);
+  if (!chat || !isCard(item, chat)) return null;
+  const title = nameOf(item, chat);
+  const Icon = item.kind === 'deck' ? Presentation : FileText;
+  const isOpen = chat.openId === item.id;
+  const inside = (
+    <>
+      <ItemMedia variant="icon">
+        <Icon aria-hidden />
+      </ItemMedia>
+      <ItemContent className="min-w-0 gap-0">
+        <ItemTitle className="line-clamp-1 w-full wrap-anywhere" title={title}>{title}</ItemTitle>
+        <ItemDescription className="line-clamp-1 text-xs tabular-nums">{[NOUN[item.kind], isOpen ? 'Open beside the chat' : item.version ? `Version ${item.version}` : ''].filter(Boolean).join(' · ')}</ItemDescription>
+      </ItemContent>
+      {!isOpen && <ItemActions className="font-medium">Open</ItemActions>}
+    </>
+  );
+  return (
+    // The wrapper stays when the button goes, so closing the document has somewhere to put the focus back.
+    <div ref={card} tabIndex={-1} role="group" aria-label={title} className="mt-1 max-w-md outline-none" data-testid="document-card" data-state={isOpen ? 'open' : 'ready'}>
+      {isOpen ? (
+        <Item variant="outline" size="sm" className="flex-nowrap bg-card">{inside}</Item>
+      ) : (
+        <Item asChild variant="outline" size="sm" className="w-full flex-nowrap bg-card text-left hover:bg-accent/50">
+          <button type="button" onClick={() => chat.open(item.id!, card.current)} data-testid="document-card-open">{inside}</button>
+        </Item>
+      )}
+    </div>
+  );
+}
+
+/** A document in the reply that wrote it, as one line: being written, then what was changed, and the way to open it. */
+export function DocumentLineInReply({ item, turnId }: { item: WrittenInReply; turnId?: string | null }) {
+  const chat = React.useContext(DocumentsInChat);
+  const card = React.useRef<HTMLDivElement>(null);
+  const deleted = isGone(item, chat);
   const change = item.id && turnId && !item.writing ? chat?.change(turnId, item.id) : undefined;
-  const title = (item.id && chat?.nameNow(item.id)) || item.title || (item.id && chat?.titleOf(item.id)) || NOUN[item.kind];
+  if (isCard(item, chat)) return null;
+  const title = nameOf(item, chat);
   const Icon = deleted ? Trash2 : change?.undone ? Undo2 : Check;
   const icon = item.writing ? (
     <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden />
@@ -40,18 +82,18 @@ export function DocumentCard({ item, turnId }: { item: WrittenInReply; turnId?: 
   );
   const version = item.version ? `Version ${item.version}` : '';
   const open = item.id && chat && chat.openId !== item.id && !deleted && (
-    <Button variant="ghost" size="sm" className="-my-1.5" onClick={() => chat.open(item.id!, card.current)} data-testid="document-card-open">
+    <Button variant="ghost" size="sm" className="-my-1.5" onClick={() => chat.open(item.id!, card.current)} data-testid="document-line-open">
       Open
     </Button>
   );
   return (
-    <div ref={card} tabIndex={-1} role="group" aria-label={title} className="outline-none" data-testid="document-card" data-state={item.writing ? 'writing' : 'ready'}>
+    <div ref={card} tabIndex={-1} role="group" aria-label={title} className="outline-none" data-testid="document-line" data-state={item.writing ? 'writing' : 'ready'}>
       {change && !deleted && chat ? (
         // The Undo button leaves once used, so focus stays on the line.
         chat.detail(change, { icon, title, version, open, onUndone: () => card.current?.focus() })
       ) : (
         <div role="status">
-          <FinishedLine icon={icon} line={deleted ? `${title} was deleted` : item.writing ? `Writing ${title}…` : `${item.made ? 'Created' : 'Updated'} ${title}`} action={open} />
+          <FinishedLine icon={icon} line={deleted ? `${title} was deleted` : item.writing ? `Writing ${title}…` : `Updated ${title}`} action={open} />
         </div>
       )}
     </div>

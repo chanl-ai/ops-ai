@@ -29,22 +29,22 @@ blocks:
     - {kind: type, css: textarea >> nth=-1, value: "I need an investment proposal for the Okafor Family Trust"}
     - {kind: press, key: Enter, css: textarea >> nth=-1}
     - {kind: caption, kicker: Ask, text: "It finds the portfolio and asks for one yes.", keep: true, ms: 1500}
-    - {kind: wait, css: 'form[data-question=open]:has-text("Is this the one")', timeout: 180000}
+    - {kind: wait, css: 'form[data-question=open]:has([data-testid^="chat-form-confirm"])', timeout: 180000}
     - {kind: pause, ms: 1500}
     - {kind: click, role: button, name: "Yes", exact: true}
     - {kind: caption, kicker: Answer, text: "Four short questions, one at a time.", keep: true, ms: 1500}
-    - {kind: wait, css: 'form[data-question=open]:has-text("What is the money for")', timeout: 180000}
+    - {kind: wait, css: 'form[data-question=open]:has([data-testid^="chat-form-goal"])', timeout: 180000}
     - {kind: pause, ms: 1500}
-    - {kind: type, css: 'form[data-question=open]:has-text("What is the money for") :is(input, textarea)', value: "College for two children"}
+    - {kind: type, css: 'form[data-question=open]:has([data-testid^="chat-form-goal"]) :is(input, textarea)', value: "College for two children"}
     - {kind: click, role: button, name: Send answer, timeout: 10000}
-    - {kind: wait, css: 'form[data-question=open]:has-text("When do they need it")', timeout: 180000}
+    - {kind: wait, css: 'form[data-question=open]:has([data-testid^="chat-form-horizon"])', timeout: 180000}
     - {kind: pause, ms: 1500}
     - {kind: click, role: button, name: "/^In 8 years/"}
-    - {kind: wait, css: 'form[data-question=open]:has-text("anything they do not want")', timeout: 180000}
+    - {kind: wait, css: 'form[data-question=open]:has([data-testid^="chat-form-avoid"])', timeout: 180000}
     - {kind: pause, ms: 1500}
-    - {kind: type, css: 'form[data-question=open]:has-text("anything they do not want") :is(input, textarea)', value: "No single company's shares"}
+    - {kind: type, css: 'form[data-question=open]:has([data-testid^="chat-form-avoid"]) :is(input, textarea)', value: "No single company's shares"}
     - {kind: click, role: button, name: Send answer, timeout: 10000}
-    - {kind: wait, css: 'form[data-question=open]:has-text("When would the changes start")', timeout: 180000}
+    - {kind: wait, css: 'form[data-question=open]:has([data-testid^="chat-form-start"])', timeout: 180000}
     - {kind: pause, ms: 1500}
     - {kind: click, role: button, name: "/^February 1, 2027/"}
     - {kind: caption, kicker: Slides, text: "The amounts and the fee come from the portfolio system, not from the model.", keep: true, ms: 1500}
@@ -52,13 +52,11 @@ blocks:
     - {kind: wait, role: button, name: "/^Stop/", state: hidden, timeout: 240000}
     - {kind: pause, ms: 3000}
 
-  # The slides are opened in the Library, where they have the whole window.
+  # The slides stay beside the chat. The card's button is gone when they opened by themselves.
   look:
     - {kind: caption, kicker: Look, text: "The slides, ready for the meeting.", keep: true, ms: 1500}
-    - {kind: goto, url: /work/library, waitTestId: library-new}
-    - {kind: click, testid: library-kind-deck, optional: true, timeout: 5000}
-    - {kind: click, css: 'a[data-testid^="library-card-"] >> nth=0', hasText: "{{title}}"}
-    - {kind: waitTestId, testid: slide, timeout: 60000}
+    - {kind: click, testid: document-card-open, optional: true, timeout: 3000}
+    - {kind: wait, css: '[data-testid="document-pane"] [data-testid="slide"] >> nth=0', timeout: 60000}
     - {kind: pause, ms: 3000}
     - {kind: clearCaption}
     - {kind: click, testid: slide-tab-2, highlight: false}

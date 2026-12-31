@@ -2,7 +2,6 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { Sparkles } from 'lucide-react';
 
 import { BudgetCard } from '@/components/chat/budget-card';
 import type { OpenDocument } from '@/components/chat/citation-popover';
@@ -45,29 +44,6 @@ export function runningLine(t: LiveTurn | undefined) {
   const open = steps.findIndex((s) => s.status === 'doing') >= 0 ? steps.findIndex((s) => s.status === 'doing') : steps.findIndex((s) => s.status !== 'done' && s.status !== 'skipped');
   const at = open >= 0 ? open + 1 : steps.length;
   return `${doing} · step ${at} of ${steps.length}`;
-}
-
-const HOW: Record<string, string> = { picked: 'picked by you', carried: 'carried from the reply before', loaded: 'loaded for this question', started: 'started for this question', always: 'always on' };
-
-/** Which skills a reply used and how each came in; always-on skills are left to the reply's details. */
-export function UsedSkills({ skills }: { skills: NonNullable<ChatMessage['skills']> }) {
-  const shown = skills.filter((s) => s.how !== 'always' && s.matched !== 'Always on');
-  if (!shown.length) return null;
-  return (
-    <ul className="flex flex-col gap-1 text-xs text-muted-foreground" data-testid="used-skills">
-      {shown.map((s) => (
-        <li key={`${s.skillId}/${s.part ?? ''}`} className="flex min-w-0 items-center gap-1.5">
-          <Sparkles className="size-3 shrink-0" />
-          <span className="truncate">
-            Used skill <span className="font-medium text-foreground">{s.name}</span>
-            {s.part ? ` · ${s.part.replace(/-/g, ' ')}` : ''} v{s.version}
-            {s.how && HOW[s.how] ? `, ${HOW[s.how]}` : ''}
-            {s.inputs && Object.keys(s.inputs).length ? ` · ${Object.entries(s.inputs).map(([k, v]) => `${k}: ${v}`).join(' · ')}` : ''}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /**
@@ -142,10 +118,10 @@ export function ThreadMessages({
           }
           return (
             <React.Fragment key={m.id}>
-            {m.skills?.length ? <UsedSkills skills={m.skills} /> : null}
             <AssistantMessage
               message={m}
               asker={owner}
+              skills={m.skills}
               streaming={isLive && streaming && !!m.content}
               phaseLabel={isLive && streaming ? phaseLabel(live, kbNames) : undefined}
               readOnly={readOnly || isLive}

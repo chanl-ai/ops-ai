@@ -1,17 +1,19 @@
 // The order a reply reads in (chat presentation, "a run of calls, collapsed"): the plan's checklist first, the reply's
 // plain calls folded into one quiet line under it, then the calls that are themselves cards (a Connect card, a record
 // card), then the other cards, then the text. With no plan, one plain call keeps its row and two or more fold into the
-// line. A call that started a workflow run is a card too, since its run may go on after the reply. Loading a skill is
-// the assistant's own housekeeping: it stays in the call log and never shows in the reply.
+// line, and so does a single one when the line is there anyway (`quiet`). A call that started a workflow run is a card
+// too, since its run may go on after the reply. Loading a skill and moving through its steps are the assistant's own
+// housekeeping: they stay in the call log and never show in the reply.
 
 import { repeats, startedRun } from './chat-run.ts';
+import { INTERNAL_SERVERS } from './login-words.ts';
 
 /** The id of a reply's plan part (agents-service chat_history.PLAN_PART). */
 export const PLAN_PART = 'wp_plan';
 /** The id of the part a call's own result is drawn as (agents-service chat_threads). */
 export const partOf = (callId: string) => `wp_${callId}`;
 /** Calls the person never sees in the reply. */
-export const HOUSEKEEPING = new Set(['load_skill']);
+export const HOUSEKEEPING = new Set(['load_skill', 'switch_skill', 'step_done', 'exit']);
 
 export interface OrderedReply<C, P> {
   plan?: P;
@@ -27,6 +29,8 @@ export function orderReply<C extends { id: string; name: string; server?: string
   calls: C[],
   parts: P[],
   isOtherCard: (c: C) => boolean,
+  /** The reply has something else to say in the quiet line, such as the skill it used. */
+  quiet = false,
 ): OrderedReply<C, P> {
   const plan = parts.find((p) => p.id === PLAN_PART);
   const isCard = (c: C) => isOtherCard(c) || !!startedRun(c);
@@ -35,7 +39,7 @@ export function orderReply<C extends { id: string; name: string; server?: string
   const visible = calls.filter((c) => !HOUSEKEEPING.has(c.name) && !started.has(repeats(c) ?? ''));
   const cards = visible.filter(isCard);
   const plain = visible.filter((c) => !isCard(c));
-  const fold = !!plan || plain.length >= 2;
+  const fold = !!plan || quiet || plain.length >= 2;
   return {
     plan,
     folded: fold ? plain : [],
@@ -46,7 +50,7 @@ export function orderReply<C extends { id: string; name: string; server?: string
 
 /** The quiet line for folded calls: how many steps and which systems, as "3 steps · Salesforce". */
 export function foldedLine(calls: { server: string }[]): string {
-  const systems = [...new Set(calls.map((c) => c.server).filter(Boolean))];
+  const systems = [...new Set(calls.map((c) => c.server).filter((s) => s && !INTERNAL_SERVERS.has(s)))];
   const steps = `${calls.length} ${calls.length === 1 ? 'step' : 'steps'}`;
   return systems.length ? `${steps} · ${systems.join(', ')}` : steps;
 }

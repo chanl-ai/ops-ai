@@ -163,7 +163,7 @@
         {
           "do": "find_loan_applications with what they gave.\nOne found: `question` says who and what you found, by name, business, product and amount; field `confirm`, boolean, required, label \"Is this the one?\".\nSeveral: field `which`, select, a choice for each with business, applicant and amount. Their choice is the yes.\nNone, or a no: say so in one line; field `next`, select, choices \"Ask me the questions instead\" and \"Let me try another name\". For the questions, call exit with not_on_file, then start the Loan proposal interview.\nMake nothing before the yes.",
           "check": {
-            "text": "The person said yes to the one application they were shown, or picked one of several."
+            "text": "The person's message is a yes, or names one application."
           },
           "ifNot": {
             "action": "retry",

@@ -61,7 +61,7 @@ stays in the table as **Open**, and a card is filed for it; the script never rea
 
 | Layer | Script | State |
 |---|---|---|
-| api | `files-service/scripts/test-uc-1407-api.py` | not yet run |
+| api | `files-service/scripts/test-uc-1407-api.py` | passing |
 
 ## Non-vacuous check
 

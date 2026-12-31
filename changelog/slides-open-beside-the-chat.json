@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Slides open beside the chat",
+  "description": "When the assistant finishes a document or slides, a small card under its answer opens them beside the chat.",
+  "tag": "improved"
+}

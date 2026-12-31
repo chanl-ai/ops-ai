@@ -138,7 +138,7 @@ await withUiStack(
     const askQuestion = (q) => `call ask_person ${JSON.stringify(q)}`;
     const sendAnswer = async (page, q) => {
       const card = page.locator('section').filter({ hasText: q.question }).last();
-      await card.getByLabel('Branch', { exact: true }).fill('Camden');
+      await card.getByTestId('chat-form-branch').fill('Camden');
       await card.getByRole('button', { name: 'Send answer' }).click();
       return card;
     };

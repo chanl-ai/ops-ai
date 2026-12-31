@@ -53,7 +53,7 @@
       "name": "Investment proposal",
       "useWhen": "An adviser asks for an investment proposal, a deck or slides for a client.",
       "notWhen": "The adviser asks to change a proposal that was already made in this chat.",
-      "instructions": "HOW A STEP GOES\nEach step is one question. Ask it as soon as the step begins and end the reply there. Their next message is the answer: call step_done, and ask the next step's question in the same reply.\n- Ask with one ask_person call that has exactly one field, and end the reply there. Use the name, the type, the label and the choices the step gives. Send `required` true for `confirm` and `which`, and false for every other field: the card then offers a button for not being sure, so never add such a choice yourself.\n- When their first message already holds an answer in so many words, use it and do not ask.\n- ask_person's `question` stands above the label. Never repeat the label in it, and write no other text in the reply.\n\nTHE SLIDES\n- Call find_templates once and create_document with the Investment proposal template and the title \"Investment proposal: \" and the client's name. Make one deck in a chat and change only that one, by the id create_document gave you.\n- Named values go in `values`: client, adviser, firm, proposalDate, goal, horizon, riskProfile, portfolioValue, fee, valuedOn, startDate, reviewDate. They are printed as you write them: money with a dollar sign and commas, a date as month, day and year.\n- goal is a few words that start with a capital, such as \"College for two children\". The firm is Harbor & Pine Bank. The adviser is Helena Brooks. The date of the proposal is today. The first review is one year after the changes start.\n- portfolioValue, riskProfile and valuedOn come from get_portfolio. fee, the rates and when it is charged come from get_yearly_fee. Every amount and percent in the chart and the table comes from get_rebalance_plan, as it is. Never do a sum yourself.\n- Chart: the parts as categories, without the total, and the two series Today and Proposed in percent.\n- Table: a row for each part, then the total row, in whole dollars. A change up has a plus sign and a change down a minus sign.\n- The sentences you write are short and plain, at most 20 words each, about this client and these figures. What is out of line today names the part that is furthest from its share. Never say or suggest what the portfolio will earn, that a return is safe or likely, or that the goal will be reached.\n- What nobody said and no tool returned stays marked as missing. Never guess.",
+      "instructions": "HOW A STEP GOES\nEach step is one question. Ask it as soon as the step begins and end the reply there. Their next message is the answer: call step_done, and ask the next step's question in the same reply.\n- Ask with one ask_person call that has exactly one field, and end the reply there. Use the name, the type, the label and the choices the step gives. Send `required` true for `confirm` and `which`, and false for every other field: the card then offers a button for not being sure, so never add such a choice yourself.\n- When their first message already holds an answer in so many words, use it and do not ask.\n- ask_person's `question` stands above the label. Never repeat the label in it, and write no other text in the reply.\n\nTHE SLIDES\n- Call find_templates once and create_document with the Investment proposal template and the title \"Investment proposal: \" and the client's name. Make one deck in a chat and change only that one, by the id create_document gave you.\n- Named values go in `values`: client, adviser, firm, proposalDate, goal, horizon, riskProfile, portfolioValue, fee, valuedOn, startDate, reviewDate. They are printed as you write them: money with a dollar sign and commas, and every date as the month's name, the day and the year, never as numbers with dashes, also when the fact is a date or a tool returned it so.\n- goal is a few words that start with a capital, such as \"College for two children\". The date of the proposal is today. reviewDate is the start date plus the time in get_portfolio's reviewEvery.\n- adviser, firm, portfolioValue, riskProfile and valuedOn come from get_portfolio. fee, the rates and when it is charged come from get_yearly_fee. Every amount and percent in the chart and the table comes from get_rebalance_plan, as it is. Never do a sum yourself.\n- The one edit fills every named value, the limits the client set, the sentence on what is out of line, the chart, the biggest change, the table, why the mix fits, and the rates with when the fee is taken.\n- The limits are what the client does not want, in their own words; when they said there is nothing, \"None for now.\" Put it in with replaceText, so the rest of that text stays.\n- Chart: the parts as categories, without the total, and the two series Today and Proposed in percent.\n- Table: a row for each part, then the total row, in whole dollars. A change up has a plus sign and a change down a minus sign.\n- The sentences you write are short and plain, at most 20 words each, about this client and these figures. What is out of line today names the part that is furthest from its share. The biggest change, on the slide and in your last message, is the part whose amount moves most, up or down. Never say or suggest what the portfolio will earn, that a return is safe or likely, or that the goal will be reached.\n- What nobody said and no tool returned stays marked as missing. Never guess.",
       "inputs": [
         {
           "name": "request",
@@ -67,9 +67,9 @@
       ],
       "steps": [
         {
-          "do": "When no client is named, ask first: field `client`, text, \"Which client is it for?\"\nThen search_portfolios with the name.\nOne found: `question` says whose portfolio it is, its risk profile and its total; field `confirm`, boolean, label \"Is this the one?\".\nSeveral: field `which`, select, a choice for each with client and total. Their choice is the yes.\nNone, or a no: say so in one line and ask for another name.\nMake nothing before the yes.",
+          "do": "When no client is named, ask first: field `client`, text, \"Which client is it for?\"\nThen search_portfolios with the name.\nOne found: `question` says whose portfolio it is, its risk profile and its total, never an id; field `confirm`, boolean, label \"Is this the one?\".\nSeveral: field `which`, select, a choice for each with client and total. Their choice is the yes.\nNone, or a no: say so in one line and ask for another name.\nMake nothing before the yes.",
           "check": {
-            "text": "The person said yes to the one portfolio they were shown, or picked one of several."
+            "text": "The person's message is a yes, or names one portfolio."
           },
           "ifNot": {
             "action": "retry",
@@ -79,7 +79,7 @@
         {
           "do": "Field `goal`, text: \"What is the money for?\"",
           "check": {
-            "text": "The person said what the money is for, or that they don't know."
+            "text": "The person's message names a purpose for the money, or says they don't know."
           },
           "ifNot": {
             "action": "retry",
@@ -89,7 +89,7 @@
         {
           "do": "Field `horizon`, select: \"When do they need it?\" Choices: In 5 years; In 8 years; In 15 years. The value horizon is then \"5 years\", \"8 years\" or \"15 years\".",
           "check": {
-            "text": "The person said when the client needs the money, or that they don't know."
+            "text": "The person's message names a length of time or a date, or says they don't know."
           },
           "ifNot": {
             "action": "retry",
@@ -99,7 +99,7 @@
         {
           "do": "Field `avoid`, textarea: \"Is there anything they do not want?\"",
           "check": {
-            "text": "The person said what the client does not want, that there is nothing, or that they don't know."
+            "text": "The person's message names something to leave out, says there is nothing, or says they don't know."
           },
           "ifNot": {
             "action": "retry",
@@ -107,7 +107,7 @@
           }
         },
         {
-          "do": "Field `start`, select: \"When would the changes start?\" Three choices, each one date written out as month, day and year: the first day of a month, three months in a row, starting with the first one that is at least 14 days from today. Work the three dates out before you ask.\nWhen they chose, ask nothing more. get_portfolio, get_rebalance_plan and get_yearly_fee together, then find_templates and create_document, then one edit_document with everything you now hold: every named value, what the client does not want, the sentence on what is out of line, the chart, the biggest change, the table, why the mix fits, and the rates with when the fee is taken.",
+          "do": "Field `start`, select: \"When would the changes start?\" Three choices, each one date written out as month, day and year: the first day of a month, three months in a row, starting with the first one at least 14 days from today. Work the dates out before you ask.\nWhen they chose, ask nothing more: get_portfolio, get_rebalance_plan and get_yearly_fee together, then find_templates and create_document, then one edit_document with everything you hold.",
           "check": {
             "text": "The person chose a start date or said they don't know, and a deck was made that now holds the client, the goal, the risk profile, the portfolio's value, the yearly fee, a chart of the mix today and proposed, and a table of what would move."
           },

@@ -109,6 +109,7 @@ def test_a_wealth_portfolio_is_found_by_name_and_read_with_its_drift() -> None:
     # Cash 18 against a 5 target; equity 46 against 50; bonds 36 against 45.
     assert drift == {"cash": 13, "equity": -4, "bonds": -9}
     assert portfolio["riskProfileReviewed"] == "2025-10-14"
+    assert (portfolio["adviser"], portfolio["reviewEvery"]) == ("Helena Brooks", "12 months")
     assert bank.get("/wealth/portfolios/PF-2041").status_code == 401
     assert bank.get("/wealth/portfolios/PF-9999", headers=KEY).status_code == 404
     # Its own document, so it imports as its own module and the bank's operations stay as they are.
@@ -120,6 +121,8 @@ def test_a_wealth_portfolio_is_found_by_name_and_read_with_its_drift() -> None:
 def test_a_wealth_plan_adds_up_and_the_fee_follows_its_steps() -> None:
     """A proposal prints these figures as they come, so a sum that is off would stand in front of the client."""
     bank = client()
+    found = bank.get("/wealth/portfolios", params={"query": "Arun Rajendran"}, headers=KEY).json()
+    assert [p["id"] for p in found] == ["PF-1187"], "held as Rajendran, Arun"
     *rows, total = bank.get("/wealth/portfolios/PF-2041/plan", headers=KEY).json()
     assert [(r["part"], r["proposedPercent"], r["change"]) for r in rows] == [
         ("Cash", 5, -161_200),

@@ -63,6 +63,9 @@ class Portfolio(PortfolioSummary):
     currency: str
     asOf: str  # noqa: N815 - the API's field name
     riskProfileReviewed: str  # noqa: N815 - the API's field name
+    adviser: str
+    firm: str
+    reviewEvery: str  # noqa: N815 - the API's field name
     holdings: list[Holding]
     targetMix: dict[str, float]  # noqa: N815 - the API's field name
     currentMix: dict[str, float]  # noqa: N815 - the API's field name
@@ -126,6 +129,9 @@ def portfolio(
         currency="USD",
         asOf=as_of,
         riskProfileReviewed=reviewed,
+        adviser="Helena Brooks",
+        firm="Harbor & Pine Bank",
+        reviewEvery="12 months",
         holdings=rows,
         targetMix=dict(target),
         currentMix=current,
@@ -190,14 +196,17 @@ def search_portfolios(
     if len(q) < 3:
         return []
     fields = {"id", "client", "riskProfile", "totalValue"}
-    return [PortfolioSummary(**p.model_dump(include=fields)) for p in PORTFOLIOS.values() if q in p.client.lower()]
+    # Word by word: a person's portfolio is held under the family name first.
+    found = [p for p in PORTFOLIOS.values() if all(word in p.client.lower() for word in q.split())]
+    return [PortfolioSummary(**p.model_dump(include=fields)) for p in found]
 
 
 @app.get(
     "/portfolios/{portfolio_id}",
     operation_id="get_portfolio",
     summary=(
-        "A portfolio's holdings, target mix, drift from target in points, and when the risk profile was last reviewed"
+        "A portfolio's holdings, target mix, drift from target in points, when the risk profile was last reviewed, "
+        "its adviser and firm, and how often it is reviewed"
     ),
     dependencies=[Depends(api_key)],
     responses={200: {"description": "One record", "x-ops-shape": "record"}},

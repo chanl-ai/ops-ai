@@ -1,6 +1,6 @@
 {
-  "date": "2026-12-30",
+  "date": "2026-12-31",
   "title": "A calmer chat",
-  "description": "One bar with one title covers the chat and its document. Finished steps are one grey line, and only an open question is a card.",
+  "description": "One bar covers the chat and its document. What the assistant did is one line that opens, and only open questions are cards.",
   "tag": "improved"
 }
