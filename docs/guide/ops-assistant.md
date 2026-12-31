@@ -14,7 +14,7 @@ run, arrives.
 
 <!-- site: steps -->
 1. **Ask.** Open **Chat** and type your question the way you would say it out loud.
-2. **Check the answer and its sources.** The reply streams in, along with the passages and tool results it drew on.
+2. **Check the answer and its sources.** The reply streams in, along with the chunks and tool results it drew on.
 3. **Approve any change.** When the answer needs a change in an app, the assistant reads the change back to you and
    makes it only after you choose **Save**.
 4. **Connect other channels.** Point a mailbox, the HTTP API or a due date at the same agent, so work can start without
@@ -136,8 +136,8 @@ A person whose role cannot chat can still read their earlier conversations, but 
 
 ### No matching source
 
-If no knowledge passage matched your question, the reply still keeps its lists and paragraphs, and a note appears under
-it: "No knowledge passage matched this question." The reply is often a complete answer anyway, such as a question back
+If no knowledge chunk matched your question, the reply still keeps its lists and paragraphs, and a note appears under
+it: "No knowledge chunk matched this question." The reply is often a complete answer anyway, such as a question back
 to you or a plan.
 
 The assistant states facts about your organisation (policies, processes, timelines, fees, products, teams, customers)

@@ -85,6 +85,7 @@ again under the same id.
 | Field of a split | What it tells you |
 |---|---|
 | `status` | `queued`, `running`, `done` or `failed` |
+| `current` | False once the file has a newer version. The split can still be read, and no longer changed |
 | `revision` | 1 once the split is done, then 1 higher each time you save a layout |
 | `pageCount` | The pages in the file, once they are counted |
 | `error` | The `code` and `message` of a failed split, empty otherwise |
@@ -160,6 +161,50 @@ split = docs.documents_read_segment(split["id"], split["segments"][0]["id"])
 split = await docs.documents_read_segment({ path: { split_id: split.id, segment_id: split.segments[0].id } });
 ```
 
+## Find a split from its file
+
+If you have the file's id and not the split's, list the file's splits. The newest comes first. When the file gets a
+newer version, its earlier splits stay in the list with `current` set to false.
+
+```bash tab="CLI"
+opsai documents splits --file "$FILE"
+```
+
+```python tab="Python"
+for s in docs.documents_file_splits(file_id=file_id)["data"]:
+    print(s["id"], s["status"], s["current"])
+```
+
+```ts tab="TypeScript"
+const splits: any = await docs.documents_file_splits({ query: { fileId } });
+for (const s of splits.data) console.log(s.id, s.status, s.current);
+```
+
+## Compare the documents
+
+Documents in one packet often state the same thing, such as an employer or an income. This call lists the fields that
+two or more documents hold under the same key with values that do not agree, and gives each value with its document and
+page.
+
+```bash tab="CLI"
+opsai documents differences "$SPLIT"
+```
+
+```python tab="Python"
+for d in docs.documents_split_differences(split["id"])["differences"]:
+    print(d["label"], [(v["typeId"], v["page"], v["value"]) for v in d["values"]])
+```
+
+```ts tab="TypeScript"
+const found: any = await docs.documents_split_differences({ path: { split_id: split.id } });
+for (const d of found.differences) console.log(d.label, d.values.map((v: any) => [v.typeId, v.page, v.value]));
+```
+
+Amounts, rates and dates are compared by value, so `$6,400.00` and `6400` agree. Text is compared without case and
+extra spaces. Empty fields and the rows of a list are left out, and `documentsRead` says how many finished reads were
+compared. A value a person typed has no page. If your team sees personal data masked, a field with a masked value names
+its documents and pages and no value.
+
 ## React when a split ends
 
 When a split ends, whether it is done or failed, Ops AI reports one event, `split.finished`, with the split's id as its
@@ -201,7 +246,8 @@ file](../teams-and-access.md#who-opens-a-file) has the details.
 - If the model's answer leaves a page out or counts one twice, the split asks once more. If the second answer is also
   wrong, the split fails with `partition_invalid` and suggests trying again or reading the file whole.
 - Saving a layout needs a `done` split and every page of the file in exactly one document. A page missing or repeated,
-  or a type that is not your team's, is refused (422, `partition_invalid`). A split that is not `done`, or that changed
+  or a type that is not your team's, is refused (422, `partition_invalid`). A split of an earlier version of the file
+  is refused (409, `conflict`): split the file again. A split that is not `done`, or that changed
   after the `revision` you sent, is refused (409).
 - If the model is busy, out of budget, or answers in a form that cannot be read, the split fails and puts the reason in
   `error`. Ask again to start it again.

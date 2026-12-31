@@ -107,3 +107,9 @@ upgrade, the script does all of this for you. Restoring the backup drops anythin
 
 - On a table with more than about a million rows, an index that the upgrade adds holds writes while it builds. The
   upgrade names such indexes, so you can build them first with `CREATE INDEX CONCURRENTLY` and the upgrade then uses them.
+- The upgrade that adds `kb_unit_words`, the table of searched words, builds two indexes on `kb_units` that you cannot
+  build first. With more than about a million rows there, run it while no documents are being added.
+- The upgrade that adds search by meaning on SQL Server makes a vector for every chunk already in your knowledge bases.
+  It starts by itself within about 30 seconds of the services starting, and each chunk is sent to your embedding model,
+  so the first run costs model calls. Until a base is done, its search by meaning finds only the chunks that have a
+  vector, and search by keyword works as before. `unitsNotEmbedded` on kb-service's `/health` counts the chunks left.

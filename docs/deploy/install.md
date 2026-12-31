@@ -187,7 +187,7 @@ Knowledge search by meaning needs one embedding model for the whole install. Two
 | Setting | Default | What it does |
 |---|---|---|
 | `OPS_EMBEDDING_ALIAS` | `bank-embed` | The model alias of kind embedding that knowledge is embedded with |
-| `OPS_EMBEDDING_WIDTH` | `1536` | The vector width. Above 1,998 every service refuses to start, because no vector index holds more |
+| `OPS_EMBEDDING_WIDTH` | `1536` | The vector width. Above 1,998 every service refuses to start, because no vector index holds more. On SQL Server the limit is 1,536, the width of its column |
 | `OPS_PROVIDER_EMBEDDING_MODEL_ID` | `text-embedding-3-small` on OpenAI, none elsewhere | The model the embedding alias calls when start-up creates it |
 
 Three things must be true before search by meaning works.

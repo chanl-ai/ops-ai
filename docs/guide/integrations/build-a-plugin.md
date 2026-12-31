@@ -118,6 +118,102 @@ OK acme.ticketdesk 0.1.0: 1 tools, 0 knowledge sources, 0 templates
 
 Restart tools-service and kb-service after installing. The app then shows in **Data Gateway › Connected apps** for every team, and a team admin turns it on like any other app. [Install and turn on a plugin](../plugins-install.md) shows how an operator installs plugins on Compose and Kubernetes,.
 
+## Offer knowledge
+
+A knowledge base can read from your plugin once it has a tool that lists items and a tool that fetches one. Ops AI runs the schedule, retries, saved copies, versions and deletes, and it cleans, splits and searches the text. The plugin only talks to its system.
+
+Add these two tools under `tools`. `list_articles` answers each item's id, title and time of change. Its last page also gives a `watermark`, the time that the next sync starts from.
+
+```yaml
+  - name: list_articles
+    title: List help articles
+    description: Help articles changed since a time, a page at a time
+    access: read
+    knowledge: list_items
+    input:
+      since: { type: string, required: false, default: "1970-01-01T00:00:00Z", description: "Only articles changed after this time" }
+      cursor: { type: string, required: false, description: "The page after the one that gave it" }
+    request:
+      method: GET
+      path: /articles
+      paging: { rule: link, next: next }
+    transform: >-
+      {%- set items = [] -%}
+      {%- for a in data.articles -%}
+      {%- set _ = items.append({"id": a.id, "title": a.title, "updated_at": a.updated_at, "url": a.url}) -%}
+      {%- endfor -%}
+      {%- if data.done and items -%}{{ {"items": items, "watermark": items[-1].updated_at} | tojson }}
+      {%- else -%}{{ {"items": items} | tojson }}{%- endif -%}
+  - name: get_article
+    title: Get a help article
+    description: One help article with its text
+    access: read
+    knowledge: get_item
+    input:
+      id: { type: string, description: "The article id" }
+    request:
+      method: GET
+      path: "/articles/{id}"
+    transform: >-
+      {{ {"id": data.id, "title": data.title, "updated_at": data.updated_at, "url": data.url,
+          "mime": "text/html", "encoding": "text", "content": data.html} | tojson }}
+```
+
+Then name the two tools as a source. `complete_list_days: 1` lists everything once a day, which finds articles deleted from a system that does not report deletes.
+
+```yaml
+knowledge_sources:
+  - name: articles
+    title: Help articles
+    list: list_articles
+    get: get_article
+    complete_list_days: 1
+    schedule: { kind: daily, time: "02:00" }
+```
+
+`knowledge_contract` checks that a sync can page through the list, fetch an item, find a change and notice a delete. Save this as `tests/test_articles.py`:
+
+```python
+import httpx
+from ops_plugin_ticketdesk import plugin
+
+from ops_plugin_sdk.testing import Fake, knowledge_contract
+
+SETTINGS = {"api_url": "https://api.ticketdesk.test"}
+
+
+def test_help_articles_can_be_read_into_a_knowledge_base() -> None:
+    held = {
+        n: {"id": n, "title": f"Article {n}", "updated_at": f"2026-10-0{n}T09:00:00Z",
+            "url": f"https://help.test/{n}", "html": "<p>Restart it.</p>"}
+        for n in ("1", "2", "3")
+    }
+
+    def desk(request: httpx.Request) -> httpx.Response:
+        if request.url.path != "/articles":
+            return httpx.Response(200, json=held[request.url.path.rsplit("/", 1)[1]])
+        since, after = request.url.params.get("since", ""), int(request.url.params.get("after", 0))
+        rows = sorted((a for a in held.values() if a["updated_at"] > since), key=lambda a: a["updated_at"])
+        page, done = rows[after : after + 2], after + 2 >= len(rows)
+        more = {} if done else {"next": f"/articles?since={since}&after={after + 2}"}
+        return httpx.Response(200, json={"articles": page, "done": done, **more})
+
+    def change() -> str:
+        held["1"]["updated_at"] = "2026-10-09T09:00:00Z"
+        return "1"
+
+    def delete() -> str:
+        del held["2"]
+        return "2"
+
+    client = Fake(httpx.Client(transport=httpx.MockTransport(desk)), "k-1")
+    assert knowledge_contract(plugin, "articles", client, settings=SETTINGS, change=change, delete=delete) == []
+```
+
+`validate` now prints `3 tools, 1 knowledge sources`. After the plugin is installed and its app is turned on, a person adds it from a knowledge base with **Add data source › Connect an app**.
+
+Write Python instead of a request when the system needs several calls for one page, as Zendesk and Confluence do. The [manifest reference](../plugins.md#knowledge-sources) lists the optional tools: changes since a time, deleted items, pickers and a preview.
+
 ## Manifest fields
 
 | Part | What it says |

@@ -57,10 +57,10 @@ and opens no sign-in. Connecting is its own button, and the admin who turned the
 
 | Step | What happens |
 |---|---|
-| 1. On **Connected apps › Team setup**, press **Turn on** on the app's card. The app's page has the same button | An app that asks for something, such as a key or a place to sign in, opens the Turn on window. An app that asks for nothing, such as Website or a template pack like Core, turns on at once with no window, and its card reads Connected |
+| 1. On **Connected apps › Team setup**, press **Turn on** on the app's card. The app's page has the same button | An app that asks for something, such as a key or a place to sign in, opens the Turn on window. An app that asks for nothing, such as a template pack like Core, turns on at once with no window, and its card reads Connected |
 | 2. For an app that asks where you sign in, such as Salesforce, pick the place: login.salesforce.com, test.salesforce.com, or your company's address (My Domain) typed as its host | The choice is saved on the app's auth config |
 | 3. Pick who signs in: **Everyone uses the team's login** or **Each person signs in** | Ops AI asks this once, when the app is first turned on |
-| 4. Keep **Give the team's assistant this app's read tools** ticked, or untick it. An app that only loads knowledge, such as Website, does not ask | The assistant gets the app's read tools when the app is saved |
+| 4. Keep **Give the team's assistant this app's read tools** ticked, or untick it. An app that only loads knowledge, such as Confluence, does not ask | The assistant gets the app's read tools when the app is saved |
 | 5. Press **Turn on** | The team's setting is saved and no sign-in window opens. A message reads, for example, **Saved. Salesforce is on for** and your team's name, with how many read tools were added and where members connect their own accounts |
 | 6. Optional: press **Sign in with my login**, or **Sign in the team login** when everyone uses the team's login | The app's own sign-in page opens. Allow access there, and the window names the account that signed in |
 

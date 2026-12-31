@@ -16,6 +16,15 @@ Not released yet. Upgrade from 1.0.0 or later.
 
 - Both SDKs use only the credential and address you pass, so a script acts as the key or person you chose and never as one the environment or a saved login happened to hold.
 - `OpsAI.from_login()` in Python and `OpsAI.fromLogin()` in TypeScript read the sign-in `opsai login` saved, by profile name or the current one.
+- `opsai kb set` sets every search setting of a base: `--mode`, `--meaning-weight`, `--keyword-floor`, `--meaning-floor` and `--passages`, beside rerank, the query model and rewrite.
+- `opsai kb set` also sets how many chunks of one document come back (`--chunks-per-document`), when a chunk counts as an answer (`--answer-keyword-floor`, `--answer-meaning-floor`) and the lowest rerank score (`--rank-floor`).
+- `opsai kb set-source` changes a source's settings from the command line, and `opsai kb add-source` takes the same options: collection, owner, sensitivity, tags, OCR, the cleaning switches, the split steps, and `--settings @file.json` for rules and metadata mapping.
+- `opsai kb preview-split` shows what other cleaning and split settings would make of one document before you save them. In the SDKs it is `ops.raw.kb.sources_preview_split`.
+- `opsai kb push --url` stores the address of the page an item came from, and an answer that cites the item links to it. `ops.knowledge.push` takes `url` in both SDKs.
+- `opsai kb search` narrows one question: `--collection`, `--filter key=value` (repeat it, with `--match any` for either), `--keyword-floor`, `--meaning-floor` and `--limit`. With none of them it sends the question alone, as before.
+- `opsai kb search` says which steps of a search did not run and why, one line each, and ends with the tokens each step cost. From code, `cost` on a search or a query names the rewrite, the rerank and the answer beside `embeddingTokens`.
+- Both SDKs filter knowledge lists: bases by template and health, sources by type and status, and a source's syncs and documents by status.
+- `jobs` in both SDKs and `opsai jobs` list background jobs, try a failed one again and stop one.
 - Programs sharing one saved sign-in no longer sign each other out. `opsai logout` ends it on the server and removes its tokens.
 - `opsai` takes `--profile`, `--team`, `--base-url`, `--json` and `--quiet` before or after the verb in every area; the one after the verb wins.
 
@@ -26,6 +35,10 @@ Not released yet. Upgrade from 1.0.0 or later.
 - SDK callers: the `profile` argument is removed from `OpsAI(...)` and `new OpsAI({...})`. Use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`.
 - TypeScript callers: a client that holds a person's token and an API key sends the token and not the key, as the Python client does.
 - SDK callers: a channel's counts are typed `traffic24h`, `errors24h` and `activity7d`, the names the API sends. So are `traffic24h` and `errors24h` on the places an agent or a workflow is live (`GET /v1/agents/{agent_id}/live`, `GET /v1/workflows/{workflow_id}/live`).
+- TypeScript callers: `files.upload` asks for its upload under a new repeat-safe key, the one the Python SDK gives. An upload retried across the upgrade is sent under the new key and may store the same bytes a second time, so finish retries before you upgrade or delete the extra file.
+- Command line: `opsai kb set --rewrite` takes `off` or `rewrite`. `none` is no longer accepted: the service never kept it, so pass `off`.
+- Command line: `opsai kb set` with no setting named exits 1 and saves nothing. It used to send an empty change and exit 0.
+- Command line: `opsai kb changes` lists the open changes when no `--view` is given. It used to list the resolved ones, so a script that reads decided changes passes `--view resolved`. `--view` takes `open`, `mine`, `resolved` or `all` and refuses any other value.
 - Command line scripts: `opsai agents list`, `opsai workflows types` and `opsai people me` print short lines for people. Add `--json` where a script reads their output; the JSON is unchanged.
 - API callers: a knowledge base search that gives `settings`, `overrides`, `runtime` or `runAsId` a value is refused with a 400, `unsupported_field`. The four never had an effect; leave them out.
 - MCP links: a link made before 2.0.0 names no knowledge bases, so its searches find nothing. Make the link again and choose its knowledge bases.
@@ -36,6 +49,15 @@ Not released yet. Upgrade from 1.0.0 or later.
 **Upgrade steps**: [Upgrade to 2.0.0](upgrading.md#upgrade-to-200).
 
 **Deprecations**: none. The old forms are removed.
+
+**Fixed**
+
+- TypeScript: `files.upload` of the same bytes under another name, type or purpose is taken, as in Python. It was refused, because the key was made from the bytes alone. The team still keeps one copy, under its first name; a knowledge file and any other file are kept as two. `idempotencyKey` names your own key.
+- `opsai kb add-source --plugin ... --value` sends each value in the type the source declares, so a website's `follow_links=true` and `max_pages=200` arrive as a yes/no and a number. Every value used to be sent as a list of text. A value that does not fit its type is refused before the source is made.
+- `opsai kb add-file` with a folder never sends a file from outside it. A link in the folder that points outside was followed and its target uploaded; it is now left out and named on the error stream with `outside_folder`.
+- `opsai kb add-file` given two folders with the same name keeps the files of both, each named with the parent folder that tells them apart. A file of the second folder used to replace the same-named file of the first.
+- `opsai kb items` shows each item's file type, such as `application/pdf`, in its last column. It used to show a dash.
+- `opsai kb changes` shows where each change came from, its document's title and a summary. The origin and title columns used to be dashes.
 
 ### Version 1.3.0
 

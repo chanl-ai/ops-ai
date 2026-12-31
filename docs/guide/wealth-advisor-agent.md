@@ -31,7 +31,7 @@ add the client lookups as tools and publish it so the team can chat with it. Eac
    the tools read. The agent answers from these documents and names the document each answer came from.
 
 3. **Try the draft.** Ask the draft a policy question in the test chat beside the editor, such as when to rebalance a
-   Balanced portfolio and where excess cash goes first. Hover a source under the reply to see the passage it came from. Change the instructions and
+   Balanced portfolio and where excess cash goes first. Hover a source under the reply to see the chunk it came from. Change the instructions and
    ask again until the answer reads the way an adviser needs it.
 
 4. **Add the client lookups.** On the **Tools** section, press **Add tools**, search for each tool by name and tick it:
