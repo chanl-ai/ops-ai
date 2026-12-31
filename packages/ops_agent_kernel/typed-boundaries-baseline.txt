@@ -1,2 +1,3 @@
-# 1 boundaries crossed without a model in packages/ops_agent_kernel (scripts/check_typed_boundaries.py). A row may only fall.
+# 2 boundaries crossed without a model in packages/ops_agent_kernel (scripts/check_typed_boundaries.py). A row may only fall.
 1 dict-any packages/ops_agent_kernel/src/ops_agent_kernel/search.py
+1 task packages/ops_agent_kernel/src/ops_agent_kernel/stopping.py

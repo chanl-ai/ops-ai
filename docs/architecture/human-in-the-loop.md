@@ -73,7 +73,13 @@ step (`approvalId`) that is no longer the latest answers 409 `approval_changed`.
 decide path records the approver through the approvals route and resumes only once enough approvers exist; until then
 the review reports `in_review` with the approvers so far.
 
-A chat that waits on its helper agent's review shows that review. The decision is made on the helper's thread and
+A chat that waits on its helper agent's review shows that review: the card and the task name the helper's change, its
+app, which agent asks for whom, and each input by its label (`api/helper_change.py`). The inputs are shown to a reader
+who holds `agents.view` in the helper's team, by the usual masking; any other reader is told they are not shown. The
+frame kept for a live chat holds no input. An approval needs sight of what it sends: the decision and approvals
+routes ask for the same `agents.view` (`helper_change.require_sight`), `canDecide` follows it, and the card and the
+task say who can approve. A rejection sends nothing and needs only the right to decide. The helper's own review,
+opened by its id, follows the same rule. The decision is made on the helper's thread and
 copied once to the asking thread, whole: the outcome, the reason, who decided and what was asked. When the process
 stops while the helper or the asking turn goes on, the sweeper takes up that run and the asking turn goes on. An asking
 turn that a person stopped ends instead. When the process stops between the two, no run is left to take up: the chat

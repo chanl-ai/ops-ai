@@ -18,7 +18,7 @@ and one or two sentences, with a Coming next tab for the roadmap. A dot marks an
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Sign in fresh and open What's new | The dot shows; the first entry is the newest; no card id or file path anywhere in the popover |
+| 1 | Sign in fresh and open What's new | The dot shows; the first entry is the newest one not marked for developers; no card id or file path anywhere in the popover |
 | 2 | Open Coming next | Every roadmap item's title is listed |
 | 3 | Close and reload | No dot |
 | 4 | In a tab whose storage refuses the seen list, open What's new, close, reload | The popover opens; the dot is back after the reload |

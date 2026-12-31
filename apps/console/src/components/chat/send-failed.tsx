@@ -2,8 +2,8 @@
 
 import { AlertTriangle } from 'lucide-react';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 
 /**
  * A message the service refused or could not take, with its reason, Retry and Dismiss. One alert for every chat: the
@@ -18,13 +18,13 @@ export function SendFailedAlert({ message, onRetry, onDismiss }: { message: stri
         <p>{message}</p>
         <div className="flex gap-2">
           {onRetry && (
-            <Button size="sm" variant="outline" className="border-destructive/40 text-foreground" onClick={onRetry}>
+            <ChatButton variant="outline" className="border-destructive/40 text-foreground" onClick={onRetry}>
               Retry
-            </Button>
+            </ChatButton>
           )}
-          <Button size="sm" variant="ghost" className="text-foreground" onClick={onDismiss}>
+          <ChatButton variant="outline" className="text-foreground" onClick={onDismiss}>
             Dismiss
-          </Button>
+          </ChatButton>
         </div>
       </AlertDescription>
     </Alert>

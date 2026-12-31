@@ -595,8 +595,12 @@ async def update_thread(rt: Rt, me: Me, thread_id: str, body: ChatThreadPatch) -
             raise Unprocessable("This conversation's agent is no longer live.")
         patch["kbNames"] = [*await _check_kbs(rt, agent, body.kb_ids)]
         patch["kbIds"] = [*body.kb_ids]
-    if body.agent_id is not None and body.agent_id != meta.get("agentId"):
-        patch |= await _handover(rt, me, meta, body.agent_id)
+    if body.agent_id is not None:
+        if body.agent_id != meta.get("agentId"):
+            patch |= await _handover(rt, me, meta, body.agent_id)
+        # For the next message (_prepare_message), not the graph's state now: a reply that waits for an approval goes
+        # on with the agent that asked for it.
+        patch["agentNamed"] = True
     if patch:
         await update_meta(rt, thread_id, **patch)
         if "title" in patch:
@@ -982,6 +986,11 @@ async def _prepare_message(
         if (s := body.selection) and item_id(body.open_document)
         else None,
         "chat_documents": [*documents_of(meta, transcript)],
+        # Set below when the conversation or the message names bases. Sent either way: the thread keeps the last value
+        # it was given, which may be the choice made for another agent.
+        "kb_ids": None,
+        # The agent the person named answers, not the one an earlier message was handed to.
+        **({"active_agent": None} if meta.get("agentNamed") else {}),
         # Kept with the run, so the question reads as answered only once a reply to the answer exists.
         **({"answered": answered} if answered else {}),
         **({"not_documents": [*left]} if left else {}),
@@ -1232,6 +1241,9 @@ async def _reply(
             data={"messageIds": replaced, "byRun": run_id},
         )
     patch: Json = {"lastMessageAt": now_iso()}
+    # A retry runs the failed reply's input again, so an agent named since still waits for a message.
+    if meta.get("agentNamed") and prepared.kind == "input":
+        patch["agentNamed"] = None
     if beside := graph_input.get("open_document"):
         patch |= about_documents(meta, str(beside))
     if meta.get("title") == NEW_TITLE:
@@ -1339,6 +1351,7 @@ async def _reply(
                 execute(rt, thread_row, graph, graph_input=graph_input, run_id=run_id, kind=prepared.kind)
             ) as run:
                 async for e in run:
+                    await chat_frames.draw_helper_step(rt, builder, e)
                     for out in builder.apply_run_event(e):
                         # A card's values are as its task shows them to this reader: real only to whoever may decide it.
                         w = getattr(out, "widget", None)

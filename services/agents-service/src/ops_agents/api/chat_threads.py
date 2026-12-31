@@ -98,6 +98,7 @@ from .chat_answer import CHOICE_GONE
 from .chat_history import AWAITING_APPROVAL, PLAN_PART, WRITES_DOCUMENT
 from .deps import Runtime
 from .event_log import designed_type
+from .helper_change import change_in, may_open_helper, on_card
 from .memory import fill_remembered
 from .review_text import call_label, humanize, input_rows, tool_titles
 from .run_person import person_of_thread
@@ -223,7 +224,7 @@ class AssistantBuilder:
     opens: Callable[[str | None], bool] | None = None
     # Whether the reader may open a cited knowledge document (may_open_document); None with no reader.
     reads_knowledge: bool | None = None
-    # By paused step, the pause brought up to the helper's step the card names (hitl_facade.drawn_step).
+    # By paused step, the pause on a helper brought up to the helper's step and change (hitl_facade.drawn_step).
     drawn: dict[str, Json] = field(default_factory=dict[str, Json])
 
     def _turn(self) -> TurnBlocks:
@@ -298,7 +299,8 @@ class AssistantBuilder:
         return text.replace(tool, title) if title and tool else text
 
     def _approval(self, interrupt: Json) -> ApprovalWidget:
-        p = json_object((self.drawn.get(str(interrupt.get("id"))) or interrupt).get("payload"))
+        drawn = self.drawn.get(str(interrupt.get("id"))) or interrupt
+        p = json_object(drawn.get("payload"))
         definition = self.catalog.tool(str(p.get("tool")))
         tpl = definition.approval if definition else None
         args = json_object(p.get("input"))
@@ -321,7 +323,7 @@ class AssistantBuilder:
             if decision
             else str(nested.get("interruptId") or step_id)
         )
-        return ApprovalWidget(
+        card = ApprovalWidget(
             id=approval_widget_id(str(interrupt.get("id"))),
             approval_id=name,
             title=fill(words.title, args)
@@ -361,6 +363,10 @@ class AssistantBuilder:
             if state == "awaiting_second" and step not in self.enough
             else str(p.get("reviewers") or (tpl.reviewers if tpl else "") or "a reviewer"),
         )
+        change = change_in(drawn)
+        if change is None:
+            return card
+        return on_card(card, change, opens=self.opens(change["team"]) if self.opens is not None else None)
 
     def _plan_waits(self, interrupt: Json, widget: ApprovalWidget) -> list[ChatStreamEvent]:
         """The plan's waiting step with who decides it (plan_waits words it for each reader), or how it was decided:
@@ -511,6 +517,13 @@ class AssistantBuilder:
                     )
                 )
                 return [mode]
+            case "answering":
+                # Sent before the first word, so a reply that also holds the answer of an agent it was handed to keeps
+                # the name of the one that began it; the hand-over line names the next.
+                m.agent_id = str(json_object(data).get("agentId"))
+                writer = self.catalog.agent_in_flight(m.agent_id)
+                m.agent_name = writer.name if writer else None
+                return []
             case "handoff":
                 # The next agent's answer follows the previous one's line in the same message.
                 d = json_object(data)
@@ -627,7 +640,10 @@ class AssistantBuilder:
                 elif not m.content.strip():
                     # The model went straight to the gated call; say what is waiting and for whom.
                     reviewers = str(json_object(json_object(data).get("payload")).get("reviewers") or "a reviewer")
-                    m.content = f"I drafted this for review: {widget.action}. It waits for {reviewers} to approve it."
+                    change = change_in(self.drawn.get(str(json_object(data).get("id"))) or {})
+                    who = change["by"] if change is not None else "I"
+                    drafted = f"{who} drafted this for review: {widget.action}."
+                    m.content = f"{drafted} It waits for {reviewers} to approve it."
                     out.append(TextEvent(delta=m.content))
                 self.ended = True
                 return out
@@ -741,9 +757,13 @@ async def left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
 
 
 async def _helper_steps(rt: Runtime, events: list[EventOut], decisions: dict[str, DecisionOut]) -> dict[str, Json]:
-    """Each card that waits, or waited, on a helper agent which stopped more than once, brought up to the step it names:
-    the one the helper waits on now, or the one decided last."""
-    from .hitl_facade import decided_step, drawn_step  # noqa: PLC0415 - hitl_facade draws replies through this module
+    """Each card that waits, or waited, on a helper agent, brought up to the step it names and the change that step
+    asks for: the one the helper waits on now, or the one decided last."""
+    from .hitl_facade import (  # noqa: PLC0415 - hitl_facade draws replies through this module
+        decided_step,
+        drawn_step,
+        step_name,
+    )
 
     drawn: dict[str, Json] = {}
     for e in events:
@@ -757,8 +777,9 @@ async def _helper_steps(rt: Runtime, events: list[EventOut], decisions: dict[str
         decision = decisions.get(step)
         if decision is None:
             drawn[step] = await drawn_step(rt, interrupt)
-        elif named := decision.review.get("helperApprovalId"):
-            drawn[step] = await decided_step(rt, interrupt, str(named))
+        else:
+            named = str(decision.review.get("helperApprovalId") or step_name(interrupt))
+            drawn[step] = await decided_step(rt, interrupt, named)
     return drawn
 
 
@@ -850,6 +871,7 @@ async def _thread_messages(
         )
         for e in per_run.get(run.id, []):
             builder.apply(e.type, e.data, e.at)
+        wrote[run.id] = reply.agent_id or ""
         if builder.ended and run.status == "running":
             # Its ending was logged after the runs were read: the row as it is now, so the reply's seconds are those
             # the next read shows.
@@ -1060,16 +1082,6 @@ def answered_line(fields: list[FormWidgetField], answer: Json) -> str:
     if not said:
         return "I don't know yet"
     return said[0][1] if len(fields) == 1 else ", ".join(f"{label}: {value}" for label, value in said)
-
-
-def may_open_helper(me: Principal, team: str | None) -> bool:
-    """A helper's own steps: agents.view in the helper's team, on top of reading the thread that asked it. The trace
-    route and the helper block's link both ask this, so the console never links to a refusal."""
-    try:
-        can(caller_of(me), "agents", "view", team=team, what="this agent's steps")
-    except Forbidden:
-        return False
-    return True
 
 
 def may_open_document(me: Principal) -> bool:

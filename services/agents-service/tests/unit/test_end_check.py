@@ -4,7 +4,8 @@ that all failed, or uncited knowledge gets one correction call naming the defect
 One test per way it breaks: a code reaches the person (F4); the correction loops (F5); an id or a capitalised word is
 taken for a code (F6), or an ordinary word for a tool's name, and the answer is written again; a stray "ok" stays; an
 offer to read again after failed reads stays, or a question only the person can answer is reworded or cut; knowledge
-used without a citation stays, or a tool answer is forced to cite."""
+used without a citation stays, also in a turn that wrote, or a tool answer or a short confirmation is forced to
+cite."""
 
 from __future__ import annotations
 
@@ -19,7 +20,17 @@ from ops_agent_kernel.events import KernelEvent, TextReplaced, TurnFinished
 from ops_agent_kernel.kernel import _replace, run_turn  # pyright: ignore[reportPrivateUsage]
 from ops_agent_kernel.ports import KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ToolCall
-from ops_agent_kernel.types import AgentSettings, Passage, PromptFragment, ToolGrant, TurnRequest, TurnResult
+from ops_agent_kernel.types import (
+    AgentSettings,
+    DataBlock,
+    Passage,
+    PastCall,
+    PromptFragment,
+    ToolGrant,
+    TranscriptMessage,
+    TurnRequest,
+    TurnResult,
+)
 from ops_service_kit.http import Json
 from tests.conftest import asked, calls_in, model_on
 
@@ -55,6 +66,7 @@ class Writer:
         self.read_tool = "find_cases"
         self.calls = 0
         self.corrections: list[str] = []
+        self.offered: list[list[Json]] = []
 
     def _reply(self, messages: list[Json]) -> str | tuple[str, dict[str, Any]]:
         self.calls += 1
@@ -71,6 +83,7 @@ class Writer:
 
     def model(self) -> ModelEndpoint:
         def script(messages: list[Json], tools: list[Json]) -> Answer:
+            self.offered.append(tools)
             out = self._reply(messages)
             return out if isinstance(out, str) else Reply(tool_calls=[ToolCall(*out)])
 
@@ -83,8 +96,10 @@ async def run(
     tools: list[ToolGrant],
     passages: list[Passage] | None = None,
     tool_answers: Tools | None = None,
+    **given: Any,
 ) -> tuple[list[KernelEvent], TurnResult]:
-    req = TurnRequest("t1", "th1", SETTINGS, tools, user_turn="What needs me?", kb_ids=["kb_risk"] if passages else [])
+    given = {"user_turn": "What needs me?", "kb_ids": ["kb_risk"] if passages else [], **given}
+    req = TurnRequest("t1", "th1", SETTINGS, tools, **given)
     ports = KernelPorts(model=writer.model(), tools=tool_answers or Tools(), knowledge=Knowledge(passages or []))
     events = [e async for e in run_turn(req, ports)]
     last = events[-1]
@@ -219,6 +234,90 @@ async def test_a_tool_answer_in_a_knowledge_thread_is_not_forced_to_cite() -> No
     writer = Writer("Two cases match.", "unused", read=True)
     _, result = await run(writer, tools=[CASES], passages=[POLICY])
     assert writer.calls == 2 and result.text == "Two cases match."
+
+
+EDIT = ToolGrant(
+    "edit_document",
+    "files",
+    "Edit",
+    "write",
+    {"type": "object", "properties": {}},
+    requires_approval=False,
+    opens_beside=True,
+)
+TERMS = Passage(
+    "doc_2",
+    "Lending terms",
+    "2 Conditions",
+    "v1",
+    "Equipment is insured for its full replacement cost. Statements are due within 120 days. "
+    "Holds last 24 hours. A fee is $3,000.",
+    "kb_risk",
+)
+
+
+class Filing(Writer):
+    """Calls each of `names` in turn, then answers as a Writer does; `made` holds the calls that reached a system."""
+
+    def __init__(self, first: str, fixed: str, *names: str) -> None:
+        super().__init__(first, fixed)
+        self.names = names
+        self.made: list[str] = []
+
+    def _reply(self, messages: list[Json]) -> str | tuple[str, dict[str, Any]]:
+        out = super()._reply(messages)
+        return (self.names[len(self.made)], {}) if len(self.made) < len(self.names) else out
+
+    async def execute(
+        self, tool: str, arguments: dict[str, Any], *, key: str, approval_token: str | None
+    ) -> ToolOutcome:
+        self.made.append(tool)
+        return ToolOutcome(True, {"revision": 8})
+
+
+FACTS = "I added both conditions: insured at full replacement cost, and statements within 120 days."
+
+
+async def test_knowledge_used_in_a_turn_that_wrote_is_cited_and_the_write_is_made_once() -> None:
+    writer = Filing(FACTS, f"{FACTS[:-1]} [1].", "edit_document")
+    _, result = await run(writer, tools=[EDIT], passages=[TERMS], tool_answers=cast(Any, writer))
+    assert [c.n for c in result.citations] == [1], result.text
+    assert writer.made == ["edit_document"] and len(writer.corrections) == 1
+    # The correction is offered no tool, so it cannot make the write again.
+    assert writer.offered[0] and writer.offered[-1] == []
+
+
+@pytest.mark.parametrize("access", ["read", "workflow"])
+async def test_a_write_beside_a_read_is_not_forced_to_cite(access: Any) -> None:
+    # What the read returned may be where the facts come from.
+    other = ToolGrant("lookup", "bank", "Look up", access, {"type": "object", "properties": {}}, opens_beside=True)
+    writer = Filing(FACTS, "unused", "lookup", "edit_document")
+    _, result = await run(writer, tools=[EDIT, other], passages=[TERMS], tool_answers=cast(Any, writer))
+    assert writer.made == ["lookup", "edit_document"]
+    assert writer.corrections == [] and result.text == FACTS
+
+
+RATES = [
+    TranscriptMessage("user", "When is it due?"),
+    TranscriptMessage("assistant", "In 120 days.", (PastCall("lookup", {}, {"dueInDays": 120, "fee": 3000}),)),
+]
+
+
+@pytest.mark.parametrize(
+    ("first", "given"),
+    [
+        ("Added to the conditions.", {}),
+        ("The hold is placed for 24 hours.", {"user_turn": "Hold it for 24 hours."}),
+        ("I set the $3,000 to 120 days.", {"transcript": RATES}),
+        ("Full replacement cost moved up.", {"data": DataBlock("items", "", "", ["Full replacement cost"])}),
+    ],
+    ids=["no fact", "the person said it", "an earlier read returned it", "the open document says it"],
+)
+async def test_a_confirmation_that_tells_nothing_from_a_passage_gets_no_source(first: str, given: Json) -> None:
+    writer = Filing(first, f"{first} [1]", "edit_document")
+    _, result = await run(writer, tools=[EDIT], passages=[TERMS], tool_answers=cast(Any, writer), **given)
+    assert writer.made == ["edit_document"] and writer.corrections == []
+    assert (result.text, result.citations) == (first, [])
 
 
 def test_the_check_reads_codes_only_in_capitals() -> None:

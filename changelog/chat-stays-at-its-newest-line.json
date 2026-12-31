@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "A chat stays at its newest line",
+  "description": "A message you send and a new question come into view, also beside an open document. Scroll up to read and the chat stays there.",
+  "tag": "fix"
+}

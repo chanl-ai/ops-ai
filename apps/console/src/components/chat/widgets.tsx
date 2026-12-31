@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
 import { AppWindow, ArrowUpRight, CheckCircle2, Clock, ShieldCheck, XCircle } from 'lucide-react';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { isQuestion, QuestionSteps } from '@/components/chat/question-card';
 import { RiskBadge } from '@/components/status-badges';
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog';
@@ -48,11 +49,11 @@ function WidgetFrame({ widget, actions, children }: { widget: ChatWidget; action
         <h4 className="min-w-0 flex-1 truncate text-sm font-medium">{widget.title}</h4>
         {actions}
         {href && (
-          <Button asChild variant="ghost" size="sm" className="h-6 gap-1 px-2 text-xs">
+          <ChatButton asChild variant="outline">
             <Link href={href}>
               Open <ArrowUpRight className="size-3" />
             </Link>
-          </Button>
+          </ChatButton>
         )}
       </header>
       <div className="min-w-0">{children}</div>
@@ -225,12 +226,12 @@ function AskFirstView({ widget, onAction }: WidgetProps<ApprovalWidget>) {
         </span>
         {open && onAction && widget.canDecide !== false && (
           <span className="ml-auto flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => act('deny')} disabled={!!busy} data-testid="ask-first-deny">
+            <ChatButton variant="outline" onClick={() => act('deny')} disabled={!!busy} data-testid="ask-first-deny">
               Deny
-            </Button>
-            <LoadingButton size="sm" isLoading={busy === 'allow'} loadingText="Allowing…" onClick={() => act('allow')} disabled={!!busy} data-testid="ask-first-allow">
+            </ChatButton>
+            <ChatButton isLoading={busy === 'allow'} loadingText="Allowing…" onClick={() => act('allow')} disabled={!!busy} data-testid="ask-first-allow">
               Allow
-            </LoadingButton>
+            </ChatButton>
           </span>
         )}
       </div>
@@ -269,18 +270,18 @@ function ReviewerApprovalView({ widget, onAction }: WidgetProps<ApprovalWidget>)
           <s.icon className="size-3.5" /> <span data-testid="approval-waiting-on">{waiting}</span>
           {widget.decidedBy && widget.state !== 'pending' && <span className="font-normal text-muted-foreground">by {widget.decidedBy}</span>}
         </span>
-        <Link href={`/work/tasks?review=${widget.reviewId}`} className="font-mono text-xs text-muted-foreground underline-offset-4 hover:underline">
+        <Link href={`/work/tasks?review=${widget.reviewId}`} className="font-mono text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">
           {widget.reviewId}
         </Link>
         {/* The server says whether the reader may decide; otherwise the line above names whom it waits on. */}
         {open && onAction && widget.canDecide !== false && (
           <span className="ml-auto flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => setRejecting(true)} disabled={!!busy}>
+            <ChatButton variant="outline" onClick={() => setRejecting(true)} disabled={!!busy}>
               Reject
-            </Button>
-            <LoadingButton size="sm" isLoading={busy === 'approve'} loadingText="Approving…" onClick={() => (widget.consequence ? setConfirming(true) : act({ type: 'approve' }))} disabled={!!busy}>
+            </ChatButton>
+            <ChatButton isLoading={busy === 'approve'} loadingText="Approving…" onClick={() => (widget.consequence ? setConfirming(true) : act({ type: 'approve' }))} disabled={!!busy}>
               Approve
-            </LoadingButton>
+            </ChatButton>
           </span>
         )}
       </div>
@@ -389,9 +390,9 @@ function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
           onAction && (
             <div className="flex items-center justify-end gap-3">
               {missing && <span className="text-xs text-muted-foreground">Fill in the required fields to continue.</span>}
-              <LoadingButton type="submit" size="sm" isLoading={busy} loadingText="Submitting…" disabled={missing}>
+              <ChatButton type="submit" isLoading={busy} loadingText="Submitting…" disabled={missing}>
                 {widget.submitLabel}
-              </LoadingButton>
+              </ChatButton>
             </div>
           )
         )}

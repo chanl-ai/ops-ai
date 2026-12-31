@@ -4,7 +4,9 @@
 - a decision that names no step decides the one that waits;
 - a step that declares no inputs takes none;
 - a bulk decision skips the row whose step has changed and decides the others;
-- a helper that stops a second time is decided under the step it waits on now;
+- a helper that stops a second time is decided under the step it waits on now, and its card says that change;
+- a helper's change is named in words, and its values are shown only to who may open the helper's steps;
+- an approval of a helper's change needs sight of what it sends, on every route; a rejection does not;
 - a late decision, overtaken between its read and its write, is answered as already decided;
 - the approval route and the card's own route take the name too;
 - "Allow for this chat" is kept when the approval it came with is a repeat;
@@ -22,10 +24,12 @@ import pytest
 from httpx import AsyncClient
 
 from ops_agent_kernel import types
+from ops_agents.activities.tool_directory import CatalogTools
 from ops_agents.api import hitl_facade, sweeper
 from ops_agents.api.deps import Runtime
 from ops_agents.api.runs import config, pending, resolve
 from ops_agents.graphs import agent_wrapper
+from ops_agents.store.events import EventLog
 from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.tenancy import tenant_scope
 from tests import conftest
@@ -36,6 +40,7 @@ from tests.api.test_ask_first_chat import (
     _parts,  # pyright: ignore[reportPrivateUsage]
     chat,  # noqa: F401  # pyright: ignore[reportUnusedImport]
 )
+from tests.api.test_helper_decisions import _asks_first  # pyright: ignore[reportPrivateUsage]
 from tests.api.test_team_default_agent import (
     URL,
     Stack,
@@ -45,14 +50,29 @@ from tests.api.test_team_default_agent import (
     start,
 )
 from tests.api.test_write_approval_policy import person
+from tests.engine.test_lifecycle_rights import person as platform_person
 
 JAMES = person("usr_james", ["team_ops"], role="approver")
 HOLD = "Place a 24-hour hold on wire W-88213"
+# Sent by the helper alone: the question to it does not say it.
+WHY = "First wire to a payee added this morning."
+ACCOUNT = "123-45-6789"
+ASKED = "Wire Fraud Sentinel asks for this, for Branch Concierge."
 
 
-def _twice(monkeypatch: pytest.MonkeyPatch, tool: str, changed: str) -> None:
-    """The scripted model makes its write through `tool` a second time, with another `changed` input, once the first
-    has its result, so the same turn stops twice."""
+def _raw(*shown: Any) -> list[str]:
+    """The tools' own names that what a person reads still holds."""
+    return [name for name in ("agent__", "ag_fraud", "place_wire_hold") if name in str(shown)]
+
+
+def _said(card: dict[str, Any]) -> tuple[Any, ...]:
+    """Every word of a card but its internal tool name."""
+    return tuple(card[k] for k in ("title", "app", "toolLabel", "action", "summary", "fields", "consequence"))
+
+
+def _twice(monkeypatch: pytest.MonkeyPatch, tool: str, changed: str, **added: Any) -> None:
+    """The scripted model makes its write through `tool` a second time, with another `changed` input and the `added`
+    ones, once the first has its result, so the same turn stops twice."""
     once = conftest.scripted
     first: dict[str, Any] = {}
     again_sent: list[bool] = []
@@ -63,8 +83,8 @@ def _twice(monkeypatch: pytest.MonkeyPatch, tool: str, changed: str) -> None:
             if first and not again_sent and last.get("role") == "tool" and "reference" in str(last.get("content")):
                 again_sent.append(True)
                 # Other inputs, so it is a new write and not the one already approved.
-                again = {k: f"{v} (again)" if k == changed else v for k, v in first["args"].items()}
-                return conftest.Reply(tool_calls=[conftest.ToolCall(tool, again)])
+                again = {k: f"{v} (again) {ACCOUNT}" if k == changed else v for k, v in first["args"].items()}
+                return conftest.Reply(tool_calls=[conftest.ToolCall(tool, {**again, **added})])
         answer = once(messages, tools)
         for call in cast("list[conftest.ToolCall]", getattr(answer, "tool_calls", None) or []):
             if call.name == tool:
@@ -82,6 +102,27 @@ async def _named(client: AsyncClient, who: dict[str, str], thread: str) -> str:
     found = await client.get(f"/reviews/{thread}", headers=who)
     assert found.status_code == 200, found.text
     return str(found.json()["data"].get("approvalId"))
+
+
+async def _task(client: AsyncClient, who: dict[str, str], thread: str) -> dict[str, Any]:
+    found = await client.get(f"/reviews/{thread}", headers=who)
+    assert found.status_code == 200, found.text
+    return cast("dict[str, Any]", found.json()["data"])
+
+
+async def _kept_cards(rt: Runtime, thread: str) -> list[dict[str, Any]]:
+    """The approval cards in the frames the conversation keeps, which later readers are sent again."""
+    assert rt.graph_store is not None
+    with tenant_scope("local"):
+        kept = await EventLog(rt.graph_store.engine).for_threads([thread])
+    cards = [cast("dict[str, dict[str, Any]]", e.data)["widget"] for e in kept if e.type.endswith("widget")]
+    return [w for w in cards if w["kind"] == "approval"]
+
+
+async def _messages(client: AsyncClient, who: dict[str, str], thread: str) -> list[dict[str, Any]]:
+    read = await client.get(f"/chat/threads/{thread}", headers=who)
+    assert read.status_code == 200, read.text
+    return cast("list[dict[str, Any]]", read.json()["data"]["messages"])
 
 
 async def _decide(client: AsyncClient, who: dict[str, str], thread: str, name: str | None, **body: Any) -> Any:
@@ -203,7 +244,7 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
     stack: Stack,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _twice(monkeypatch, "place_wire_hold", "reason")
+    _twice(monkeypatch, "place_wire_hold", "reason", amount=48000.5, currency="EUR")
 
     class SecondStop(types.Interrupt):
         """The second stop asks in other words, as a stop on another tool would."""
@@ -217,7 +258,7 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
     c, rt = stack
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
     thread = str((await start(c, VIEWER))["id"])
-    await say(c, thread, ask("ag_fraud", HOLD), VIEWER)
+    sent_live = await say(c, thread, ask("ag_fraud", HOLD), VIEWER)
 
     async def waits(on: str) -> list[dict[str, Any]]:
         _, graph = await resolve(rt, on)
@@ -228,6 +269,17 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
     token = up.json()["data"]["token"]
     first = await _named(c, REVIEWER, thread)
     assert first == str((await waits(helper))[0]["id"])
+    # The card as it was sent live: the helper's change by name, its app, who asks for whom, no tool's own name.
+    sent_cards = cast("list[dict[str, Any]]", [e["widget"] for e in sent_live if e.get("widget")])
+    live = [w for w in sent_cards if w["kind"] == "approval"]
+    assert [(w["title"], w["app"]) for w in live] == [("Place wire hold", "Payments Hub")], live
+    assert ASKED in live[0]["summary"] and live[0]["fields"] and not _raw(*_said(live[0])), live
+    # The person who asked was shown the reason; the frame kept for whoever reads the chat next holds none.
+    assert WHY in str(live[0]["fields"]), live
+    kept = await _kept_cards(rt, thread)
+    assert [w["title"] for w in kept] == ["Place wire hold"] and WHY not in str(kept), kept
+    reply = [m for m in await _messages(c, VIEWER, thread) if m["role"] == "assistant"][-1]
+    assert "Place wire hold" in reply["content"] and not _raw(reply["content"]), reply["content"]
     # The card is read with no model set up.
     graphs, error = rt.graphs, rt.model_error
     rt.graphs, rt.model_error = {}, "No model is configured."
@@ -259,16 +311,83 @@ async def test_a_helper_that_stops_again_is_decided_under_the_step_it_waits_on_n
     assert await _named(c, REVIEWER, thread) == second
     cards = [w for w in await _parts(c, VIEWER, thread, "widgets") if w["kind"] == "approval"]
     assert [w["approvalId"] for w in cards if w["state"] == "pending"] == [second], cards
-    # The card says what the step it names would do.
-    sentence = "Approval to run agent__ag_fraud: Wire Fraud Sentinel: Approval to run freeze_account"
-    assert [(w["action"], w["summary"]) for w in cards if w["state"] == "pending"] == [(sentence, sentence)], cards
+    # A reader who does not decide it reads the account masked, and the card says a value is hidden.
+    hidden = next(w for w in cards if w["approvalId"] == second)
+    assert ACCOUNT not in str(hidden) and "hidden from you" in hidden["summary"], hidden
+    assert {"label": "Wire id", "value": "W-88213"} in hidden["fields"] and not _raw(*_said(hidden)), hidden
+    # Who decides reads what the step the task names would do: the values of the helper's second call.
+    task = await _task(c, REVIEWER, thread)
+    rows = {f["label"]: f["value"] for f in task["actionFields"]}
+    assert rows["Wire id"] == "W-88213" and f"{WHY} (again) {ACCOUNT}" in rows.values(), rows
+    assert rows["Amount"] == "48,000.50 EUR", rows
+    assert task["risk"] == hidden["risk"] == "critical", task
+    assert "Wire Fraud Sentinel" in task["title"] and "Branch Concierge" in task["title"], task["title"]
+    assert not _raw(task["title"], task["actionLabel"], task["consequence"], task["evidence"]), task
     old = await _decide(c, REVIEWER, thread, first, stepUpToken=token)
     assert old.status_code == 200 and str((await waits(helper))[0]["id"]) == second, old.text
     now = await _decide(c, REVIEWER, thread, second, stepUpToken=token)
     assert now.status_code == 200, now.text
     assert not await waits(helper) and not await waits(thread)
     decided = [w for w in await _parts(c, VIEWER, thread, "widgets") if w["approvalId"] == second]
-    assert [w["action"] for w in decided] == [sentence], decided
+    assert [(w["state"], w["fields"]) for w in decided] == [("approved", hidden["fields"])], decided
+    assert (await _task(c, REVIEWER, thread))["actionFields"] == task["actionFields"]
+
+
+async def test_a_helpers_values_are_shown_only_to_who_may_open_its_steps(stack: Stack) -> None:  # noqa: F811
+    c, rt = stack
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    # Neither the person who asks nor the one who reads the task may open the helper's steps.
+    asker = platform_person("vic", "team_ops", "viewer", unticked=(("agents", "view"),))
+    reader = platform_person("noor", "team_ops", "reviewer", unticked=(("agents", "view"),))
+    thread = str((await start(c, asker))["id"])
+    sent_live = await say(c, thread, ask("ag_fraud", HOLD), asker)
+    task = await _task(c, reader, thread)
+    assert task["actionFields"] == [], task
+    assert "not shown to you" in task["consequence"] and "Place wire hold" in task["title"], task
+    card = next(w for w in await _parts(c, asker, thread, "widgets") if w["kind"] == "approval")
+    assert card["fields"] == [] and "not shown to you" in card["summary"], card
+    for shown in (task, card, sent_live, await _messages(c, asker, thread)):
+        assert WHY not in str(shown), shown
+
+    # An approval needs sight of what it sends: by the chat's id and by the helper's own.
+    _, graph = await resolve(rt, thread)
+    waiting = pending(await graph.aget_state(config(thread)))
+    helper = str(cast(dict[str, Any], waiting[0]["payload"])["nested"]["threadId"])
+    own = await _task(c, reader, helper)
+    assert WHY not in str(own) and "W-88213" not in str(own) and not _raw(own), own
+    for on, shown in ((thread, task), (helper, own)):
+        assert shown["canDecide"] is False and "may view agents" in shown["finishedBy"], shown
+        for refused in (
+            await _decide(c, reader, on, None),
+            await c.post(f"/v1/threads/{on}/approvals", json={}, headers=reader),
+        ):
+            assert refused.status_code == 403, refused.text
+            assert "An approval needs sight of what it sends" in refused.text, refused.text
+    assert "may view agents" in card["summary"], card
+    assigned = await c.post("/reviews/assign", json={"ids": [thread, helper]}, headers=reader)
+    assert assigned.json()["data"]["updated"] == [], assigned.text
+    # A rejection sends nothing.
+    rejected = await _decide(c, reader, thread, None, decision="rejected", reason="Not now")
+    assert rejected.status_code == 200 and rejected.json()["data"]["status"] == "rejected", rejected.text
+    assert WHY not in rejected.text, rejected.text
+
+
+async def test_an_approval_needs_sight_of_what_it_sends(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(CatalogTools, "operations", _asks_first)
+    c, _ = stack
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    asker = platform_person("vic", "team_ops", "viewer", unticked=(("agents", "view"),))
+    thread = str((await start(c, asker))["id"])
+    await say(c, thread, ask("ag_fraud", HOLD), asker)
+    card = next(w for w in await _parts(c, asker, thread, "widgets") if w["kind"] == "approval")
+    assert "may view agents" in card["summary"] and WHY not in str(card), card
+    refused = await _decide(c, asker, thread, None)
+    assert refused.status_code == 403 and "needs sight" in refused.text, refused.text
+    rejected = await _decide(c, asker, thread, None, decision="rejected", reason="Not now")
+    assert rejected.status_code == 200 and rejected.json()["data"]["status"] == "rejected", rejected.text
 
 
 async def test_the_approval_and_card_routes_take_the_step_the_caller_holds(chat: AsyncClient) -> None:  # noqa: F811

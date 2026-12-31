@@ -182,6 +182,15 @@ CUSTOMERS["CUS-1004"] = Customer(
     ssnLast4="1815",
     accountIds=[],
 )
+CUSTOMERS["CUS-1005"] = Customer(
+    id="CUS-1005",
+    name="Juniper Lane Bakery LLC",
+    email="office@juniperlane.example",
+    segment="small business",
+    address="31 Juniper Lane, Portland ME 04101",
+    ssnLast4="2768",
+    accountIds=["BUS-3390"],
+)
 ACCOUNTS = {
     "CHQ-2219": Account(
         id="CHQ-2219", customerId="CUS-1001", type="chequing", currency="CAD", balance=2140.55, status="open"
@@ -198,6 +207,9 @@ ACCOUNTS = {
     ),
     "BUS-7781": Account(
         id="BUS-7781", customerId="CUS-1002", type="business chequing", currency="CAD", balance=48210.90, status="open"
+    ),
+    "BUS-3390": Account(
+        id="BUS-3390", customerId="CUS-1005", type="business chequing", currency="USD", balance=186400.00, status="open"
     ),
 }
 TRANSACTIONS = [

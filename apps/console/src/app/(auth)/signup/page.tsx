@@ -7,10 +7,12 @@ import { AuthFormWrapper, AuthHeading } from '@/components/auth/auth-form-wrappe
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSignInPolicy } from '@/hooks/auth-queries';
+import { useProductName } from '@/hooks/queries';
 
 /** Accounts come from invites unless the workspace turns on self sign-up, and then through the company IdP. */
 export default function SignupPage() {
   const policy = useSignInPolicy();
+  const product = useProductName();
   if (policy.isPending) return <Skeleton className="h-72 w-full rounded-xl" />;
   const open = !!policy.data?.selfSignup;
   return (
@@ -19,7 +21,7 @@ export default function SignupPage() {
         <AuthHeading
           icon={<UserPlus className="size-6" />}
           title={open ? 'Create your account' : 'Ask your admin for an invite'}
-          description={open ? 'Sign up with your work email through your company’s identity provider.' : 'Harbor & Pine Ops AI accounts are created by invite. Your workspace admin can send you one from Settings → Members.'}
+          description={open ? 'Sign up with your work email through your company’s identity provider.' : `${product} accounts are created by invite. Your workspace admin can send you one from Governance → Access.`}
         />
         <Button asChild className="w-full">
           <Link href={open ? '/sso' : '/login'}>{open ? 'Continue with SSO' : 'Back to sign in'}</Link>

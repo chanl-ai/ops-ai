@@ -8,7 +8,8 @@ them to what is indexed after splitting, so overlap never carries a heading into
 With `join_sections`, neighbouring sections that share a heading and fit in `size` together are one chunk. Its
 `section_path` is what their headings share, and every other heading leads its own words in the text: a figure is read
 with the plan it belongs to, and an answer with its question. Two sheets of a workbook, or two chapters, share none and
-stay apart, because a citation names one section.
+stay apart, because a citation names one section. So does a page read into a section of its own, because a citation
+names its page.
 """
 
 from __future__ import annotations
@@ -61,8 +62,15 @@ def _joined(run: list[Section], *, include_tables: bool) -> Chunk:
 
 
 def _related(run: list[Section], section: Section) -> bool:
-    """Whether `section` may join `run`: they start with the same heading, or the run opens with words under none."""
-    return not run or not run[0].heading_path or run[0].heading_path[:1] == section.heading_path[:1]
+    """Whether `section` may join `run`: they start with the same heading, or the run opens with words under none.
+    A page that starts a section with no heading of its own, as a described slide or a scanned page does, stays apart,
+    and so does what follows an unheaded page: nothing in the text would say which page the words are on."""
+    if not run:
+        return True
+    unheaded = not run[0].heading_path
+    if section.page != run[-1].page and (unheaded or section.heading_path == run[-1].heading_path):
+        return False
+    return unheaded or run[0].heading_path[:1] == section.heading_path[:1]
 
 
 def _over(run: list[Section], section: Section) -> int:

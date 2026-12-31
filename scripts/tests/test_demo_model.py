@@ -37,9 +37,6 @@ def load(monkeypatch: pytest.MonkeyPatch, models: dict[str, Any]) -> Any:
         saved: dict[str, str] = models.setdefault("provider_keys", {})
         if path == "/v1/provider-keys" and req.method == "GET":
             return reply({"data": [{"name": q["ids"]}] if q["ids"] in saved else []})
-        if path.startswith("/v1/provider-keys/") and path.endswith("/check"):
-            works = saved[path.split("/")[3]] in models.get("accepted", ())
-            return reply({"ok": works, "reason": None if works else "Incorrect API key provided", "models": 0})
         if path.startswith("/v1/provider-keys/") and req.method == "PUT":
             saved[path.rsplit("/", 1)[1]] = json.loads(req.content)["value"]
             return reply({})
@@ -150,27 +147,24 @@ def test_via_staging_points_openai_local_at_the_gateway_with_its_own_key_and_ask
     assert "mk_staging_key_value" not in shown.out + shown.err
 
 
-@pytest.mark.parametrize(
-    ("held", "kept"), [("sk-retired", "sk-the-developers-own-key"), ("sk-an-admins-own", "sk-an-admins-own")]
-)
-def test_a_saved_key_is_replaced_only_when_the_provider_refuses_it(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], held: str, kept: str
+@pytest.mark.parametrize("held", ["sk-retired", "sk-an-admins-own"])
+def test_a_start_calls_with_the_key_it_brings_and_leaves_the_one_a_person_saved(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], held: str
 ) -> None:
-    """Fails when a retired key stays saved (the switch reports the new model and every reply then ends on
-    provider_auth_failed), when a key that still works is overwritten, or when a key is printed."""
-    provider = {"id": "prov1", "name": "openai-local", "baseUrl": "http://fake", "keyRef": None}
-    models: dict[str, Any] = {
-        "providers": {"prov1": provider},
-        "alias": alias_on("prov1"),
-        "provider_keys": {"openai": held},
-        "accepted": ("sk-an-admins-own", "sk-the-developers-own-key"),
-    }
+    """Fails when the connection still calls with a retired key, a person's or an earlier start's (the switch reports
+    the new model and every reply then ends on provider_auth_failed), when the key saved as `openai` is overwritten, or
+    when a key is printed."""
+    provider = {"id": "prov1", "name": "openai-local", "baseUrl": "https://api.openai.com/v1", "keyRef": "openai"}
+    models: dict[str, Any] = {"providers": {"prov1": provider}, "alias": alias_on("prov1")}
     mod = load(monkeypatch, models)
+    own = mod.own_key_name(mod.OPENAI)
+    models["provider_keys"] = {"openai": held, own: "sk-of-an-earlier-start"}
     monkeypatch.setenv("MODEL", "gpt-5.4-mini")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-the-developers-own-key")
     monkeypatch.setattr(mod, "usable", lambda model: None)
     assert mod.main() == 0
-    assert models["provider_keys"] == {"openai": kept}
+    assert provider["keyRef"] == own
+    assert models["provider_keys"] == {"openai": held, own: "sk-the-developers-own-key"}
     shown = capsys.readouterr()
     assert "sk-" not in shown.out + shown.err
 

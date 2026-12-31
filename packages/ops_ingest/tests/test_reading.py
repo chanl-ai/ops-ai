@@ -13,6 +13,7 @@ from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
+from ops_ingest.models import IngestSettings
 from ops_ingest.parsers import parse
 from ops_ingest.parsers.ocr import OcrUnavailableError, OcrWord
 from ops_ingest.reading import (
@@ -28,6 +29,7 @@ from ops_ingest.reading import (
     to_parsed_document,
 )
 from ops_ingest.reading.models import FileFacts, Page
+from ops_ingest.split import split
 from tests.conftest import fixture_bytes, requires_tesseract
 
 AUTO = ReadingSettings(ocr="auto")
@@ -393,6 +395,8 @@ def test_a_page_a_model_described_is_cited_at_its_own_page_under_the_same_headin
     doc = to_parsed_document(reading.model_copy(update={"pages": pages}))
     by_model = [s for s in doc.sections if any("Three boxes" in getattr(b, "text", "") for b in s.blocks)]
     assert [(s.page, s.heading_path) for s in by_model] == [(2, ["Claims intake review"])], doc.sections
+    joined = split(doc, IngestSettings(strategies=["structure"], join_sections=True)).chunks
+    assert [(c.page, c.page_end) for c in joined if "Three boxes" in c.text] == [(2, 2)], joined
 
 
 def test_words_read_from_a_second_page_by_ocr_are_cited_at_that_page() -> None:
@@ -415,6 +419,11 @@ def test_words_read_from_a_second_page_by_ocr_are_cited_at_that_page() -> None:
     assert [(s.page, [b.text for b in s.blocks if b.kind == "paragraph"]) for s in doc.sections if s.blocks] == [
         (1, ["Reviewed by two people."]),
         (2, ["Smart meters Head-end system Billing store"]),
+    ]
+    joined = split(doc, IngestSettings(strategies=["structure"], join_sections=True)).chunks
+    assert [(c.page, c.text) for c in joined] == [
+        (1, "Reviewed by two people."),
+        (2, "Smart meters Head-end system Billing store"),
     ]
 
 

@@ -112,6 +112,9 @@ await withUiStack(
       const takenBack = await next.waitFor({ state: 'hidden', timeout: 10_000 }).then(() => true, () => false);
       check('Next comes with an answer and goes when the field is cleared', offered && takenBack, { offered, takenBack });
       await branch.fill('Main Street');
+      // Next is enabled when the reply ends, and the card drops a press in the first 300 ms after that.
+      await next.and(page.locator(':enabled')).waitFor({ timeout: 60_000 });
+      await page.waitForTimeout(350);
       await next.click();
       const submit = questionCard.getByRole('button', { name: 'Send answer' });
       const atSecond = await questionCard.getByText('2 of 2').waitFor({ timeout: 10_000 }).then(() => true, () => false);
@@ -201,6 +204,40 @@ await withUiStack(
       const saidSo = await page.getByText('This question was already answered.').first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
       const shut = await page.locator('[data-question="answered"]').filter({ hasText: 'Door' }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
       check('a card that can no longer be answered says so and closes', elsewhere.status === 200 && saidSo && shut, { elsewhere: elsewhere.status, saidSo, shut });
+
+      // Step 8: the newest line stays in view when the list gets less room, and a sent message is gone to from above.
+      const below = () =>
+        page.evaluate(() => {
+          const list = [...document.querySelectorAll('[role=log] *')].find((e) => /auto|scroll/.test(getComputedStyle(e).overflowY));
+          return Math.round(list.scrollHeight - list.scrollTop - list.clientHeight);
+        });
+      const settles = async (ok) => {
+        for (let n = 0; n < 40 && !ok(await below()); n += 1) await page.waitForTimeout(100);
+        return below();
+      };
+      const atEnd = (px) => px <= 2;
+      await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden', timeout: 60_000 });
+      await settles(atEnd);
+      // The list follows for a moment after a reply ends; at rest it has to hold the line itself.
+      await page.waitForTimeout(1500);
+      await box.fill('one\ntwo\nthree\nfour\nfive\nsix');
+      const grown = await settles(atEnd);
+      await box.fill('');
+      const before = await settles(atEnd);
+      const area = await page.locator('[role=log]').boundingBox();
+      await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+      // In notches, as a wheel turns: the browser may drop a single one that meets a redraw.
+      for (let n = 0; n < 6; n += 1) {
+        await page.mouse.wheel(0, -100);
+        await page.waitForTimeout(50);
+      }
+      const up = await settles((px) => px > 300);
+      await box.fill('one\ntwo\nthree');
+      const left = await below();
+      await send('What is the daily wire limit for a personal account?');
+      const after = await settles(atEnd);
+      check('the newest line stays in view when the message box grows', atEnd(grown) && atEnd(before), { grown, before });
+      check('a person reading above is left there, and a message sent from there is gone to', up > 300 && left > 300 && atEnd(after), { up, left, after });
 
       check('no page errors', errors.length === 0, errors);
     } finally {

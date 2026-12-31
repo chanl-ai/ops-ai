@@ -12,21 +12,13 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useChatAgents, useDefaultAgent } from '@/hooks/chat-queries';
-import { useCan } from '@/hooks/me-queries';
+import { useNavAllows } from '@/hooks/me-queries';
 import { useOverview } from '@/hooks/queries';
 import { newChatDraft } from '@/lib/chat-drafts';
+import { homeWords, startsFor } from '@/lib/chat-starts';
 import { hintsFrom } from '@/lib/overview';
 import type { ChatAttachment, SkillPick } from '@/lib/types/chat';
 import type { DocumentAsk } from '@/lib/written/ask';
-
-/** The four general ways to begin when nothing waits, each sent as the first message; the Ops Assistant answers them with cards. */
-const STARTS = [
-  { id: 'needs', label: 'What needs me today', detail: 'Your Human Tasks, oldest first', text: 'What needs me today?' },
-  { id: 'case', label: 'Find a case', detail: 'By customer, subject or status', text: 'Find my open cases' },
-  // Offered only to who may start one (workflows.run).
-  { id: 'start', label: 'Start a workflow', detail: 'From its start form', text: 'Which workflows can I start?', startsRuns: true },
-  { id: 'run', label: 'What happened to a run', detail: 'Its steps so far', text: 'What happened to my latest run?' },
-];
 
 /** The ways to begin with a document open beside the new chat. */
 const DOCUMENT_STARTS = [
@@ -45,7 +37,7 @@ function greeting(now = new Date()): string {
 
 /**
  * Chat's home, where a person lands after signing in: the greeting, the composer and up to three hints from their own
- * work, or the four general starts when nothing waits (the sidebar stays as the person left it). A team with no
+ * work, or the general starts they may use when nothing waits (the sidebar stays as the person left it). A team with no
  * default agent starts on its Ops Assistant, which the first message creates; the picker in the bar chooses another agent.
  */
 export function ChatHome({
@@ -86,8 +78,9 @@ export function ChatHome({
   const naming = agents.isPending || (!picked && defaultAgent.isPending);
   const overview = useOverview();
   const hints = hintsFrom(overview.data);
-  const canRun = useCan('workflows', 'run') === true;
-  const starts = STARTS.filter((s) => !('startsRuns' in s) || canRun);
+  const allows = useNavAllows();
+  const starts = startsFor(allows);
+  const words = homeWords(allows);
   // The picker's choice is for the agent shown; choosing another agent starts its own list with every connector on.
   const [connectorsOff, setConnectorsOff] = React.useState<string[]>([]);
   const [starter, setStarter] = React.useState<{ text: string } | null>(null);
@@ -143,7 +136,7 @@ export function ChatHome({
               <h1 className="text-2xl font-semibold tracking-tight">{about ? 'Work on this document' : me ? `${greeting()}, ${me.split(' ')[0]}` : greeting()}</h1>
               <div className="text-sm text-muted-foreground" data-testid="home-lede">
                 Ask {naming ? <Skeleton className="inline-block h-4 w-28 align-middle" /> : (agent?.name ?? 'Ops Assistant')}{' '}
-                {about ? `about ${about.title ? `“${about.title}”` : 'it'}, or say what to change.` : 'anything, start a workflow, or pick up a task.'}
+                {about ? `about ${about.title ? `“${about.title}”` : 'it'}, or say what to change.` : words.lede}
               </div>
             </div>
             {onOpenDocument && (
@@ -156,7 +149,7 @@ export function ChatHome({
               autoFocus
               draftKey={draftKey}
               starter={starter}
-              placeholder={about ? 'Ask for a change, or a question about it…' : 'Ask, find a case or customer, or start a workflow…'}
+              placeholder={about ? 'Ask for a change, or a question about it…' : words.placeholder}
               streaming={busy}
               onStop={() => undefined}
               onSend={(text, files, skill) => begin(text, files, skill)}
@@ -190,7 +183,7 @@ export function ChatHome({
                   </Suggestion>
                 ))}
               </div>
-            ) : (
+            ) : starts.length ? (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" data-testid="home-starts">
                 {starts.map((s) => (
                   <Suggestion key={s.id} suggestion={s.text} onClick={() => begin(s.text)} disabled={busy} className="h-auto justify-start rounded-lg px-3 py-2 text-left" data-testid={`home-start-${s.id}`}>
@@ -201,7 +194,7 @@ export function ChatHome({
                   </Suggestion>
                 ))}
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       )}

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Sign-up says where invites are sent",
+  "description": "Without an invite, the sign-up page now sends you to an admin who can invite you from Governance, Access.",
+  "tag": "fix"
+}

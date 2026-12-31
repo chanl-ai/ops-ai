@@ -786,7 +786,8 @@ export interface paths {
         };
         /**
          * Recent Runs
-         * @description The agent's newest threads in the selected team: chats with it and runs of its own `agent:<id>` graph.
+         * @description The agent's newest threads in the selected team: chats with it and runs of its own `agent:<id>` graph. The
+         *     `title` is empty for a chat the caller may not open.
          */
         get: operations["agents_recent_runs"];
         put?: never;

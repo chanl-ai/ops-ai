@@ -15,6 +15,8 @@ export interface ChangelogEntry {
   tag: 'new' | 'improved' | 'fix';
   /** The release switch the feature waits behind; the entry shows only while it is on. */
   switch?: string;
+  /** Set on a note for people who run, install or build on Ops AI: it stays out of the console's list. */
+  audience?: 'developer';
 }
 
 export interface RoadmapItem {
@@ -42,7 +44,7 @@ function compareVersions(a: string, b: string): number {
 /**
  * The entries by release, the upcoming one first and then newest first, and within a release new, improved, then fix,
  * each newest first (by date, then title); anything malformed is left out rather than breaking the popover, and
- * so is an entry whose release switch is off. `switches` are the console's (lib/api releaseSwitches); a switch not in
+ * so is an entry whose release switch is off or that is for developers. `switches` are the console's (lib/api releaseSwitches); a switch not in
  * them counts as off, so a misspelt one never announces an unreleased feature.
  */
 export function parseChangelog(source: string, switches: Readonly<Record<string, boolean>> = {}): ChangelogEntry[] {
@@ -56,6 +58,7 @@ export function parseChangelog(source: string, switches: Readonly<Record<string,
   return raw
     .filter((e): e is ChangelogEntry => !!e && typeof e.id === 'string' && typeof e.title === 'string' && typeof e.date === 'string' && TAGS.has(e.tag))
     .filter((e) => e.switch === undefined || switches[e.switch] === true)
+    .filter((e) => e.audience !== 'developer')
     .map(({ id, version, date, title, description, tag }) => ({ id, version: typeof version === 'string' ? version : '', date, title, description: description ?? '', tag }))
     .sort((a, b) => compareVersions(a.version, b.version) || RANK[a.tag] - RANK[b.tag] || b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
 }

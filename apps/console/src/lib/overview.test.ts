@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { hintsFrom, readOverview } from './overview.ts';
+import { hintsFrom, noneAssigned, readOverview } from './overview.ts';
 
 test('an overview from an older agents-service, with no counts or lists, reads as empty instead of crashing', () => {
   const older = { openReviews: 3, overdueReviews: 0, urgentReviews: [], cases: { open: 1, breaching: 0, awaitingApproval: 0 } };
@@ -25,4 +25,9 @@ test('hints take the first task, case and run, one of each, with the case read a
     ['case', 'Chargeback evidence', 'Case past its deadline'],
     ['run', 'Card dispute intake', 'Run waiting on a person'],
   ]);
+});
+
+test('with no task assigned, Overview still says how many are open in Human Tasks', () => {
+  assert.equal(noneAssigned({ openReviews: 2 }), 'Nothing is assigned to you. 2 open in Human Tasks.');
+  assert.equal(noneAssigned({ openReviews: 0 }), 'Nothing is assigned to you.');
 });

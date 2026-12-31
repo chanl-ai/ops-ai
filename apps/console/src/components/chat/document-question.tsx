@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { Check } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
+import { ChatButton } from '@/components/shared/chat-button';
 import { Card } from '@/components/ui/card';
 import { isMocked, isOffered } from '@/hooks/written-queries';
 import type { DocumentQuestion } from '@/lib/types/chat';
@@ -27,11 +27,11 @@ export function DocumentQuestionCard({ question, sending, onAnswer }: { question
       {offered ? (
         <div className="flex flex-col gap-1.5">
           {question.choices.map((c) => (
-            <Button
+            <ChatButton
               key={c.id}
               variant={taken?.id === c.id ? 'secondary' : 'outline'}
               // The words that tell two choices apart are at the end of a label, so it wraps and is never cut.
-              className="min-h-fit justify-start text-left whitespace-normal"
+              className="h-auto min-h-7 justify-start py-1 text-left whitespace-normal"
               disabled={!!answer || !!sent || !onAnswer || c.unavailable === 'gone'}
               onClick={() => {
                 setSent(c.id);
@@ -42,7 +42,7 @@ export function DocumentQuestionCard({ question, sending, onAnswer }: { question
               {taken?.id === c.id && <Check aria-hidden />}
               <span className="min-w-0 wrap-break-word">{c.label}</span>
               {c.unavailable === 'gone' && <span className="ml-auto text-muted-foreground">Deleted</span>}
-            </Button>
+            </ChatButton>
           ))}
         </div>
       ) : (

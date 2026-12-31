@@ -10,6 +10,7 @@ import { SendFailedAlert } from '@/components/chat/send-failed';
 import { SkillEnded, SkillTracker } from '@/components/chat/skill-status';
 import { AssistantMessage, UserMessage } from '@/components/chat/message-view';
 import { answerOnly } from '@/lib/asked';
+import { waitingOn } from '@/lib/waiting-on';
 import { resendable } from '@/lib/written/in-chat';
 import { ChatConversation } from '@/components/shared/chat-blocks';
 import { type LiveTurn, useAnswerBudget } from '@/hooks/chat-queries';
@@ -99,7 +100,7 @@ export function ThreadMessages({
   const canRaise = useCan('chat', 'manage') === true;
   return (
     <>
-    <ChatConversation>
+    <ChatConversation replying={streaming} waitingOn={waitingOn(messages)}>
         {messages.length === 0 && <p className="py-10 text-center text-sm text-muted-foreground">No messages yet. Ask something below.</p>}
         {messages.map((m, i) => {
           const isLive = !!live && m.id === live.assistant.id;

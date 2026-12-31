@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Picture slides and scanned pages are cited correctly",
+  "description": "A slide or page read from a picture keeps its own chunk, so answers name that page. Files read earlier change when next read.",
+  "tag": "fix"
+}

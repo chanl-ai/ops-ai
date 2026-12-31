@@ -198,7 +198,7 @@ await withUiStack(
           await page.waitForTimeout(2000);
         }
         await page.goto(`${consoleUrl}/data/knowledge/documents/${made.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await page.getByText('Download original').first().waitFor({ timeout: 120_000 }).catch(() => undefined);
+        await page.getByTestId('document-badges').waitFor({ timeout: 120_000 }).catch(() => undefined);
         if (key === 'drawing') await page.getByTestId('viewer-page-1').waitFor({ timeout: 30_000 }).catch(() => undefined);
         const drawn = await page.getByTestId('viewer-page-1').count();
         if (key === 'drawing') {

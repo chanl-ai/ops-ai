@@ -33,6 +33,7 @@ from ops_access import (
     can,
     scope_in,
 )
+from ops_access.catalogue import OWN_ONLY
 from ops_agents.api.agent_registry import require_owner_or_admin
 from ops_agents.api.auth import caller_of, require_builder, require_chat_change
 from ops_agents.api.auth import principal as agents_principal
@@ -43,7 +44,11 @@ from ops_agents.api.routers.memories import require_memory_access
 from ops_documents.app import who as documents_who
 from ops_files.app import storage_admin
 from ops_files.app import who as files_who
+from ops_files.service import FileMissingError
+from ops_files.store.files import WRITTEN_PURPOSE
 from ops_files.watch_routes import watch_manager
+from ops_files.written import WrittenItems
+from ops_files.written_models import WrittenEditIn, WrittenIn
 from ops_identity import Principal
 from ops_kb.app import who as kb_who
 from ops_kb.service import KnowledgeService
@@ -308,6 +313,58 @@ def files_watches(p: Principal) -> Scope | None:
     return yes(passes(lambda: watch_manager(p)))
 
 
+class _PastTheCheck(Exception):
+    """A written route asked its store for more than the item's row: its check let the caller through."""
+
+
+class _WrittenStore:
+    """TenantFiles and WrittenStore as far as a written route's check reads them: one item, made by `maker`."""
+
+    def __init__(self, maker: str) -> None:
+        self.maker = maker
+
+    async def state(self, file_id: str, maker: str) -> None:
+        return None  # not deleted
+
+    async def owned(self, who: object, file_id: str, *, written: bool) -> object:
+        return SimpleNamespace(file=SimpleNamespace(purpose=WRITTEN_PURPOSE, maker_id=self.maker), hold=None)
+
+    def __getattr__(self, name: str) -> Any:
+        def past(*_: object, **__: object) -> None:
+            raise _PastTheCheck(name)
+
+        return past
+
+
+# files-service: what a person writes. Each cell runs its route's own function, up to the first read after the check.
+def files_written(action: str) -> Verdict:
+    def verdict(p: Principal) -> Scope | None:
+        w = run(files_who(p, cast(Any, SimpleNamespace(state=SimpleNamespace()))))
+
+        def allowed(owner: str) -> bool:
+            items = WrittenItems.__new__(WrittenItems)
+            store = cast(Any, _WrittenStore(p.sub if owner == ME else "usr_someone"))
+            items._files = items._rows = store  # pyright: ignore[reportPrivateUsage]
+            edit = WrittenEditIn(base_revision=1, ops=[{"op": "setTitle", "title": "A letter"}], sitting_id="sit_1")
+            route = {
+                "view": lambda: items.get(w, "file_1"),
+                "create": lambda: items.create(w, WrittenIn(kind="document", title="A letter"), idempotency_key="k"),
+                "edit": lambda: items.edit(w, "file_1", edit),
+                "delete": lambda: items.delete(w, "file_1"),
+            }[action]
+            try:
+                run(route())
+            except _PastTheCheck:
+                return True
+            except (Forbidden, FileMissingError):  # another person's item is answered as one that does not exist
+                return False
+            raise AssertionError(f"written.{action} ended without reading past its check")
+
+        return yes(allowed(ME)) if action == "create" else own_or_all(allowed)
+
+    return verdict
+
+
 # documents-service: a person extracts with documents.run and keeps types and corrects fields with documents.edit.
 def documents_check(action: str) -> Verdict:
     def verdict(p: Principal) -> Scope | None:
@@ -419,6 +476,7 @@ TODAY: dict[tuple[str, str], Verdict] = {
             "install",
             "team",
             "risk",
+            "written",
         )
     },
     # AI Risk has one action (ONE_ACTION_AREAS): every risk route, read or write, checks risk.manage.
@@ -472,6 +530,7 @@ TODAY: dict[tuple[str, str], Verdict] = {
     ("files", "delete"): open_to_members,
     ("files", "manage"): files_legal_hold,
     ("watches", "manage"): files_watches,
+    **{("written", action): files_written(action) for action in ("view", "create", "edit", "delete")},
     **{("documents", action): documents_check(action) for action in ("view", "edit", "run")},
     ("settings", "view"): files_storage,
     ("settings", "manage"): files_storage,
@@ -557,7 +616,8 @@ NOT_BY_CAN = (open_to_members, nobody, c122_decides, c122_cancel)
 @pytest.mark.parametrize("answer", ["refuse", "allow"])
 def test_each_check_decides_through_can(answer: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """With `can` refusing everyone an admin is refused by every check, and with it allowing everyone a viewer passes
-    every check: no check decides on a role or an owner itself, before or after asking `can`."""
+    every check: no check decides on a role or an owner itself, before or after asking `can`. An `OWN_ONLY` cell is the
+    exception for the owner: its route also compares the maker's id, so another person's record stays missing."""
 
     def decided(self: Access, p: Principal, area: str, action: str, **_: Any) -> Scope:
         if answer == "refuse":
@@ -565,10 +625,28 @@ def test_each_check_decides_through_can(answer: str, monkeypatch: pytest.MonkeyP
         return "all"
 
     monkeypatch.setattr(Access, "can", decided)
-    who, want = (person("admin", TEAM), None) if answer == "refuse" else (person("viewer", TEAM), "all")
+    who = person("admin" if answer == "refuse" else "viewer", TEAM)
+
+    def want(cell: tuple[str, str]) -> Scope | None:
+        return None if answer == "refuse" else "own" if cell in OWN_ONLY else "all"
+
     wrong = [
         f"{area}.{action}: {got}"
         for (area, action), check in TODAY.items()
-        if check not in NOT_BY_CAN and (got := check(who)) != want
+        if check not in NOT_BY_CAN and (got := check(who)) != want((area, action))
     ]
     assert wrong == []
+
+
+@pytest.mark.parametrize("action", ["view", "create", "edit", "delete"])
+def test_a_written_route_asks_for_its_own_cell(action: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With `can` allowing this one cell only, its route still lets the maker through. Every role holds the same scope
+    on view, edit and delete, so the grid comparison cannot tell a route that asks for another of the three."""
+
+    def decided(self: Access, p: Principal, area: str, asked: str, **_: Any) -> Scope:
+        if (area, asked) != ("written", action):
+            raise Forbidden("refused", code="role_required")
+        return "all"
+
+    monkeypatch.setattr(Access, "can", decided)
+    assert TODAY[("written", action)](person("viewer", TEAM)) == ("all" if action == "create" else "own")

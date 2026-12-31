@@ -555,6 +555,10 @@ function fieldHits(text) {
     .filter((o) => !/\bdata-testid=/.test(o.attrs) || (o.tag !== 'SelectTrigger' && !NOT_TYPED.test(o.attrs) && !alwaysReadOnly(o.attrs) && !/\bplaceholder=/.test(o.attrs)))
     .map((o) => ({ index: o.index }));
 }
+/** Rule 32: the sample company's name drawn on a screen. An example in a field ("e.g. ...") may use it. */
+function sampleNameHits(text) {
+  return [...text.matchAll(/(?<!\be\.g\. ["“]?)Harbor & Pine/g)].map((m) => ({ index: m.index }));
+}
 /** Rule 28: one save wording, from SaveState. */
 function saveWordHits(text) {
   return [...text.matchAll(/Saving soon|Draft v[^`'"\n]*saved/g)].map((m) => ({ index: m.index }));
@@ -613,6 +617,8 @@ if (process.argv.includes('--self-test')) {
     ['field: a select needs only the name', fieldHits('<SelectTrigger data-testid="loan-years"><SelectValue /></SelectTrigger>'), 0],
     ['header: raw actions on a record page', headerHits('src/app/build/agents/[id]/page.tsx', '<PageLayout title="a" actions={<Button>Go</Button>}>'), 1],
     ['header: RecordActions', headerHits('src/app/build/agents/[id]/page.tsx', '<PageLayout title="a" actions={<RecordActions />}>'), 0],
+    ['sample name: in a heading', sampleNameHits('<AuthHeading description="Sign in to Harbor & Pine Ops AI" />'), 1],
+    ['sample name: as an example in a field', sampleNameHits('<Input placeholder="e.g. Harbor & Pine SSO" />'), 0],
     ['save: Saving soon', saveWordHits('<span>Saving soon…</span>'), 1],
     ['list: filter lower-casing each row', listFilterHit('const shown = rows.filter((r) => r.name.toLowerCase().includes(q));') < 0 ? [] : [1], 1],
     ['list: filter on the search box', listFilterHit('const shown = data.filter((r) => r.title.includes(search));') < 0 ? [] : [1], 1],
@@ -693,6 +699,12 @@ const testsListed = readJson(join(root, 'scripts/tests-baseline.json'), []);
 for (const f of files)
   if (unexplainedTest(f.rel, f.text, testsListed))
     report(f, 0, 'rule 31: a new unit test file (prove a console change with a use case or a walk; if a walk cannot see it, say why in a line "// Unit test because: ...")');
+
+// Rule 32 over the screens.
+for (const f of files) {
+  if (!/^src\/(app|components)\//.test(f.rel) || /\.test\./.test(f.rel)) continue;
+  for (const h of sampleNameHits(f.text)) report(f, h.index, "rule 32: the sample company's name on a screen (read the install's name through useBrand or useProductName)");
+}
 
 // Rules 24-28 and 30 over the files.
 const rulesPath = join(root, 'scripts/rules-baseline.json');

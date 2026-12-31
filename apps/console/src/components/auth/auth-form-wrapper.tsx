@@ -1,10 +1,16 @@
+'use client';
+
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Card, CardContent } from '@/components/ui/card';
+import { useBrand } from '@/hooks/queries';
+import { initials } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
 /**
- * The card every sign-in screen sits in: the form on the left, the Harbor & Pine panel on the right on wide screens.
+ * The card every sign-in screen sits in: the form on the left, the install's panel on the right on wide screens.
  */
 export function AuthFormWrapper({ children, className, showPanel = true }: { children: React.ReactNode; className?: string; showPanel?: boolean }) {
+  const brand = useBrand();
   return (
     <div className={cn('flex flex-col gap-6', className)}>
       <Card className="overflow-hidden p-0">
@@ -14,8 +20,8 @@ export function AuthFormWrapper({ children, className, showPanel = true }: { chi
             <div className="relative hidden bg-gradient-to-br from-primary/90 to-primary/70 md:block dark:from-primary/80 dark:to-primary/50">
               <div className="relative flex h-full flex-col justify-between p-8 text-primary-foreground">
                 <div className="flex items-center gap-2">
-                  <HarborPineMark className="bg-white/20 text-white" />
-                  <span className="text-lg font-semibold">Harbor & Pine Bank</span>
+                  <BrandMark className="bg-white/20 text-white" />
+                  {brand.name && <span className="text-lg font-semibold">{brand.name}</span>}
                 </div>
                 <div className="flex flex-col gap-2">
                   <h2 className="text-2xl font-semibold">Ops AI</h2>
@@ -27,13 +33,20 @@ export function AuthFormWrapper({ children, className, showPanel = true }: { chi
           )}
         </CardContent>
       </Card>
-      <p className="text-center text-xs text-balance text-muted-foreground">For Harbor & Pine staff. Need access? Ask your workspace admin.</p>
+      <p className="text-center text-xs text-balance text-muted-foreground">{brand.name && `For ${brand.name} staff. `}Need access? Ask your workspace admin.</p>
     </div>
   );
 }
 
-export function HarborPineMark({ className }: { className?: string }) {
-  return <span className={cn('flex size-8 items-center justify-center rounded-lg bg-primary text-sm font-semibold text-primary-foreground', className)}>N</span>;
+/** The install's logo, or the initials of its name, or of Ops AI when it has none. */
+export function BrandMark({ className }: { className?: string }) {
+  const brand = useBrand();
+  return (
+    <Avatar className="size-8 rounded-lg">
+      {brand.logo && <AvatarImage src={brand.logo} alt="" className="object-cover" />}
+      <AvatarFallback className={cn('rounded-lg bg-primary text-sm font-semibold text-primary-foreground', className)}>{initials(brand.name ?? 'Ops AI')}</AvatarFallback>
+    </Avatar>
+  );
 }
 
 /** Heading block shared by the forms. */

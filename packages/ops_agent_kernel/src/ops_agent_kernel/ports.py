@@ -48,6 +48,9 @@ class ToolOutcome:
     # With `needs_review`: the pause belongs to another turn this call ran (a helper agent's, on its own thread), so the
     # asking turn's interrupt names it ({threadId, interruptId}) and its decision is that turn's.
     nested: Json | None = None
+    # A person declined a change the call's own work asked for (a helper agent's), so the plan step it was made for
+    # ends as not approved.
+    declined: bool = False
     # The work the call started goes on, or has stopped part-way, after it answered: the words that name it (a workflow
     # and its run). The call worked, but has no result yet.
     not_ended: str | None = None

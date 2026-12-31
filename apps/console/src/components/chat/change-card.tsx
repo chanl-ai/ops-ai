@@ -2,9 +2,8 @@
 
 import * as React from 'react';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { PassageDiff } from '@/components/knowledge/changes/diff';
-import { LoadingButton } from '@/components/shared/loading-button';
-import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isOffered, useRedo, useTurnChanges, useUndo } from '@/hooks/written-queries';
 import type { PartChange, Piece, ReplyChange } from '@/lib/types/written';
@@ -38,9 +37,9 @@ function Changes({ documentId, turnId }: { documentId: string; turnId: string })
     return (
       <p className="flex items-center gap-2 text-sm text-destructive-text">
         Couldn’t load the changes
-        <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
+        <ChatButton variant="outline" onClick={() => void query.refetch()}>
           Retry
-        </Button>
+        </ChatButton>
       </p>
     );
   return (
@@ -67,9 +66,9 @@ function useTurnWay(change: ReplyChange, onUndone: () => void) {
   const run = () => way.act.mutate({ documentId: change.documentId, turnId: change.turnId }, { onSuccess: onUndone });
   return {
     button: offered && (
-      <LoadingButton variant="ghost" size="sm" className="-my-1.5" isLoading={way.act.isPending} loadingText={way.busy} disabled={!allowed.ok} onClick={(e) => { if (e.detail < 2) run(); /* the second click of a double one */ }} data-testid={`change-${way.call}`}>
+      <ChatButton variant="outline" isLoading={way.act.isPending} loadingText={way.busy} disabled={!allowed.ok} onClick={(e) => { if (e.detail < 2) run(); /* the second click of a double one */ }} data-testid={`change-${way.call}`}>
         {way.label}
-      </LoadingButton>
+      </ChatButton>
     ),
     notes: (
       <>
@@ -77,9 +76,9 @@ function useTurnWay(change: ReplyChange, onUndone: () => void) {
         {way.act.isError && allowed.ok && (
           <p className="flex flex-wrap items-center gap-2 text-sm text-destructive-text" role="alert">
             {way.failed} {way.act.error.message}
-            <Button variant="outline" size="sm" onClick={run}>
+            <ChatButton variant="outline" onClick={run}>
               Retry
-            </Button>
+            </ChatButton>
           </p>
         )}
       </>
@@ -115,7 +114,7 @@ export function ChangeDetail({ change, line }: { change: ReplyChange; line: Docu
         // Only a chat with several documents has to say which one.
         line={`${change.undone ? 'Undone: ' : ''}${change.number > 0 ? `${line.title}: ` : ''}${change.line}`}
         action={
-          <span className="flex shrink-0 items-center">
+          <span className="flex shrink-0 items-center gap-1">
             {line.open}
             {way.button}
           </span>

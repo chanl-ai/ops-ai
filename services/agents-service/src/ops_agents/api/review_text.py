@@ -16,6 +16,7 @@ from ops_identity import ServiceCallError, ServiceUnreachable
 from ops_pii import field_kind, names_an_id
 from ops_service_kit.errors import ApiError
 from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.narrow import json_object
 
 from .deps import Runtime
 
@@ -44,9 +45,9 @@ def humanize(key: str) -> str:
 LONG_NUMBER = 8
 
 
-def currency_of(call: Mapping[str, object]) -> str | None:
-    """The call's input named currency (an ISO code such as EUR), when it is text."""
-    for key, value in cast(Json, call.get("input") or {}).items():
+def currency_of(given: JsonValue) -> str | None:
+    """The currency (an ISO code such as EUR) in what a call is `given`: its input of that name, when it is text."""
+    for key, value in json_object(given).items():
         if input_name(key).endswith("currency") and isinstance(value, str) and value.strip():
             return value.strip().upper()
     return None

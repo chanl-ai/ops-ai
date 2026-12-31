@@ -10,6 +10,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { ArrowDownRight, ArrowUpRight, BookOpen, CalendarClock, Check, CircleDashed, CircleX, Clock, Copy, ExternalLink, FileText, Loader2, Mail, MapPin, Phone, Search, Star } from 'lucide-react';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, LabelList, Line, LineChart, XAxis, YAxis } from 'recharts';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { Artifact, ArtifactAction, ArtifactActions, ArtifactContent, ArtifactDescription, ArtifactHeader, ArtifactTitle } from '@/components/ai-elements/artifact';
 import { ChainOfThought, ChainOfThoughtContent, ChainOfThoughtHeader, ChainOfThoughtSearchResult, ChainOfThoughtSearchResults, ChainOfThoughtStep } from '@/components/ai-elements/chain-of-thought';
 import { Plan, PlanContent, PlanDescription, PlanFooter, PlanHeader, PlanTitle, PlanTrigger } from '@/components/ai-elements/plan';
@@ -91,9 +92,9 @@ function ActionButtons({ actions, onReply, primaryLast = true }: { actions?: Kin
   return (
     <div className="flex flex-wrap justify-end gap-2">
       {actions.map((a, i) => (
-        <Button key={a.label} size="sm" variant={primaryLast && i === actions.length - 1 ? 'default' : 'outline'} disabled={!onReply} onClick={() => onReply?.(a.reply)} title={onReply ? `Sends: ${shown(a.reply)}` : undefined}>
+        <ChatButton key={a.label} variant={primaryLast && i === actions.length - 1 ? 'default' : 'outline'} disabled={!onReply} onClick={() => onReply?.(a.reply)} title={onReply ? `Sends: ${shown(a.reply)}` : undefined}>
           {a.label}
-        </Button>
+        </ChatButton>
       ))}
     </div>
   );
@@ -571,9 +572,9 @@ function ComparisonKind({ node, onReply }: { node: Extract<KindNode, { type: 'co
                 {node.options.map((o) => (
                   <TableCell key={o.name}>
                     {o.action && (
-                      <Button size="sm" variant={o.recommended ? 'default' : 'outline'} className="h-auto w-full py-1 text-xs whitespace-normal" disabled={!onReply} onClick={() => onReply?.(o.action!.reply)}>
+                      <ChatButton variant={o.recommended ? 'default' : 'outline'} className="h-auto w-full py-1 whitespace-normal" disabled={!onReply} onClick={() => onReply?.(o.action!.reply)}>
                         {o.action.label}
-                      </Button>
+                      </ChatButton>
                     )}
                   </TableCell>
                 ))}
@@ -719,9 +720,9 @@ function QuoteKind({ node, onOpenFile }: { node: Extract<KindNode, { type: 'quot
       </CardContent>
       {node.fileId && onOpenFile && (
         <CardFooter className="justify-end">
-          <Button size="sm" variant="ghost" onClick={() => onOpenFile(node.fileId!, node.page)}>
+          <ChatButton variant="ghost" onClick={() => onOpenFile(node.fileId!, node.page)}>
             Open source <ExternalLink />
-          </Button>
+          </ChatButton>
         </CardFooter>
       )}
     </Card>
@@ -787,14 +788,14 @@ function ConfirmKind({ node, actions }: { node: Extract<KindNode, { type: 'confi
           </p>
         )}
         {node.cancel && (
-          <Button size="sm" variant="outline" disabled={!can || busy} onClick={() => answer(false)}>
+          <ChatButton variant="outline" disabled={!can || busy} onClick={() => answer(false)}>
             {node.cancel.label}
-          </Button>
+          </ChatButton>
         )}
-        <Button size="sm" disabled={!can || busy} onClick={() => answer(true)}>
+        <ChatButton disabled={!can || busy} onClick={() => answer(true)}>
           {busy ? <Loader2 className="animate-spin" /> : null}
           {node.confirm.label}
-        </Button>
+        </ChatButton>
       </CardFooter>
       )}
     </Card>
@@ -817,9 +818,8 @@ function SlotsKind({ node, onReply }: { node: Extract<KindNode, { type: 'slots' 
               {d.slots.map((s) => {
                 const key = `${d.day} ${s.label}`;
                 return (
-                  <Button
+                  <ChatButton
                     key={s.label}
-                    size="sm"
                     variant={picked === key ? 'default' : 'outline'}
                     className="tabular-nums"
                     disabled={!s.available || !onReply || !!picked}
@@ -830,7 +830,7 @@ function SlotsKind({ node, onReply }: { node: Extract<KindNode, { type: 'slots' 
                     }}
                   >
                     {s.label}
-                  </Button>
+                  </ChatButton>
                 );
               })}
             </div>
@@ -955,9 +955,9 @@ export function KindError({ text, onRetry }: { text: string; onRetry?: () => voi
         <span className="font-medium text-destructive-text">{text}</span>
         <span className="text-xs text-muted-foreground">The service did not answer in time.</span>
         {onRetry && (
-          <Button size="sm" variant="outline" onClick={onRetry}>
+          <ChatButton variant="outline" onClick={onRetry}>
             Try again
-          </Button>
+          </ChatButton>
         )}
       </CardContent>
     </Card>

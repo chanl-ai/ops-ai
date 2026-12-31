@@ -715,7 +715,8 @@ class SendInput(WireModel):
     open_document: str | None = None
     # The part of that document the message is about; nothing without `open_document`.
     selection: DocumentSelection | None = None
-    # The answer to a question the reply before asked. Declared and not built: a send carrying it answers 503.
+    # The answer to a question the reply before asked: the choice pressed or the words typed. It is taken once, and only
+    # from the person who was asked.
     answer: QuestionAnswer | None = None
 
 

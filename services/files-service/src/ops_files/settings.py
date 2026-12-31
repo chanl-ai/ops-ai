@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import boto3
 from azure.identity import ClientSecretCredential
 from azure.storage.blob import BlobServiceClient
+from botocore.config import Config
 from obstore.store import AzureStore, S3Store
 from pydantic import Field, JsonValue, model_validator
 
@@ -229,6 +230,9 @@ def build_store(files_dir: Any, signing_key: bytes) -> StoreFactory:
                 aws_secret_access_key=values["secretAccessKey"],
                 region_name=target.region or None,
                 endpoint_url=target.endpoint or None,
+                # Named here because boto3's default for links depends on the region; ops_storage.s3 needs the one that
+                # covers size, type and the create-only header.
+                config=Config(signature_version="s3v4"),
             )
             store_config: S3StoreConfig = {
                 "access_key_id": values["accessKeyId"],

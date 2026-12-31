@@ -204,6 +204,8 @@ class TurnState:
     asking: set[str] = field(default_factory=set[str])
     # Set by a call that passed the conversation to another agent (ToolOutcome.passes_on).
     passed_on: bool = False
+    # Set by a call whose own work had a change declined (ToolOutcome.declined).
+    change_declined: bool = False
     # The tools a reply that goes on after a pause had called before it, whose results stand in what it kept.
     called_before: set[str] = field(default_factory=set[str])
     # Whether a change it sent before the pause failed.

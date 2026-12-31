@@ -4,17 +4,13 @@
 import * as React from 'react';
 import { EditorContent } from '@tiptap/react';
 
-import { QueryError } from '@/components/shared/query-states';
 import type { MenuBridge } from '@/components/shared/rich-text-editor/extensions';
-import { Skeleton } from '@/components/ui/skeleton';
-import { useLayouts } from '@/hooks/deck-queries';
 import type { Template, WrittenItem } from '@/lib/types/written';
-import { slidesOf } from '@/lib/written/deck';
 import { showFacts } from '@/lib/written/fact-view';
 import { factsOf } from '@/lib/written/facts';
 import { themeVars } from '@/lib/written/theme';
 
-import { SlideDrawing } from './slide-drawing';
+import { SlideList } from './slide-list';
 import { useCover } from './use-cover';
 import { useDocumentEditor } from './use-document-editor';
 import { usePageSheets } from './use-page-sheets';
@@ -44,22 +40,7 @@ function asDocument(template: Template, options: string[]): WrittenItem {
 
 /** Its words are fixed when it is first drawn, so the caller keys it on the template and its ticks. */
 export function TemplatePreview(props: { template: Template; options: string[] }) {
-  return props.template.kind === 'deck' ? <Slides {...props} /> : <Pages {...props} />;
-}
-
-function Slides({ template, options }: { template: Template; options: string[] }) {
-  const item = asDocument(template, options);
-  const layouts = useLayouts();
-  if (!layouts.data) return layouts.isError ? <QueryError what="the slides" onRetry={() => void layouts.refetch()} retrying={layouts.isFetching} error={layouts.error} /> : <Skeleton className="aspect-video w-full" />;
-  return (
-    <ol className="flex flex-col gap-3" inert>
-      {slidesOf(item, layouts.data).map((slide, i) => (
-        <li key={slide.key} className="overflow-hidden rounded-lg border">
-          <SlideDrawing slide={slide} layouts={layouts.data} title={item.title} number={i + 1} theme={item.theme} facts={factsOf(item)} />
-        </li>
-      ))}
-    </ol>
-  );
+  return props.template.kind === 'deck' ? <SlideList item={asDocument(props.template, props.options)} what="the slides" inert /> : <Pages {...props} />;
 }
 
 function Pages({ template, options }: { template: Template; options: string[] }) {

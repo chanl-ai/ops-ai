@@ -26,6 +26,8 @@ MAX_ITEMS = 8
 TEXT_CHARS = 24_000
 # A slow read leaves a document out rather than holding the reply: the agent can still read it itself.
 WAIT_S = 5.0
+# The block the model reads them in.
+TAG = "items"
 HEAD = ("id", "kind", "title", "revision", "version")
 
 
@@ -94,7 +96,7 @@ def data_block(items: Sequence[Json]) -> DataBlock | None:
     if not items:
         return None
     return DataBlock(
-        "items",
+        TAG,
         "The documents of this conversation as they are now, newer than anything said about them earlier.",
         "One with its pieces here needs no reading before you change it: edit from its revision. "
         "A piece id belongs to the one document it is listed under. The person sees the same numbers on the tabs.",

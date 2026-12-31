@@ -64,11 +64,10 @@ const DECIDED: Record<string, { word: string; tone: CardStatus['tone'] }> = {
 };
 
 export function taskCard(r: Review): OpsCardSpec {
-  const decision = taskDecision(r);
   const done = DECIDED[r.status];
   const status: CardStatus = done
     ? { text: r.decidedBy ? `${done.word} by ${r.decidedBy}` : done.word, tone: done.tone }
-    : decision === 'buttons'
+    : r.canDecide
       ? { text: 'Waiting for you', tone: 'warning' }
       : { text: `Waiting for ${r.policy?.reviewers ?? 'a reviewer'}`, tone: 'neutral' };
   const all = callRows(r);

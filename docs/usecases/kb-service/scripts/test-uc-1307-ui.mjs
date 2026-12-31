@@ -3,6 +3,7 @@
 // floor, adds an agent's answer and saves the raised floor; Ravi, a viewer, tries options and is offered no save.
 import { AGENTS_PORT, KB_PORT, PLATFORM_PORT, check, chromium, consoleSignIn, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { saveAgent } from '../../lib/agent_save.mjs';
+import { openResult } from '../../lib/test_panel.mjs';
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
@@ -62,7 +63,7 @@ await withUiStack(
         const asked = armed(p.waitForResponse((r) => r.request().method() === 'POST' && /\/query$/.test(r.url()), { timeout: 60_000 }));
         await p.getByTestId('pg-ask').click();
         const res = await asked;
-        await p.getByTestId('pg-summary').waitFor({ timeout: 60_000 }).catch(() => {});
+        await openResult(p).catch(() => {});
         return {
           body: res ? JSON.parse(res.request().postData() ?? '{}') : {},
           titles: await p.getByTestId('pg-piece-link').allInnerTexts(),
@@ -79,10 +80,10 @@ await withUiStack(
       const closed = (await page.locator('#pg-keyword-floor').count()) === 0;
       const hint = await page.getByTestId('pg-more-hint').innerText();
       const first = await run(page, QUESTION);
-      check('1a Test opens with the question, Run and the options closed', closed && /Floors, narrowing, and an agent’s answer/.test(hint), { closed, hint });
+      check('1a Test opens with the question, Run and the options closed', closed && /Search mode, floors, narrowing, and an agent’s answer/.test(hint), { closed, hint });
       check('1b the run sends the question alone and lists the fees page first', Object.keys(first.body).join() === 'question' && /Fees/.test(first.titles[0] ?? ''), { body: first.body, titles: first.titles });
       check('1c search only: no tab for an agent and no request to the agents service', (await page.getByTestId('pg-tab-agent').count()) === 0 && agentCalls.length === 0, agentCalls);
-      check('1d the summary line says what ran, with no floors and no narrowing', /^\d+ passages? · [\d.]+ seconds · ran with /.test(first.summary) && !/floors|narrowed/.test(first.summary), first.summary);
+      check('1d the summary line says what ran, with no floors and no narrowing', /^\d+ chunks? · [\d.]+ seconds · ran with /.test(first.summary) && !/floors|narrowed/.test(first.summary), first.summary);
       await shootBothWidths(page, 'knowledge', 'uc-1307-run', async () => page.waitForTimeout(400));
       await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -102,7 +103,7 @@ await withUiStack(
       await page.locator('#pg-keyword-floor').fill('1');
       const marked = await drawn(page.getByTestId('pg-changed-threshold'), 5000);
       const high = await run(page, LOOSER);
-      check('3a with the keyword floor at its highest there are fewer passages or none', high.body.threshold === 1 && loose.titles.length > 0 && high.titles.length < loose.titles.length, { before: loose.titles, after: high.titles, body: high.body });
+      check('3a with the keyword floor at its highest there are fewer passages or none', high.body.trial?.threshold === 1 && loose.titles.length > 0 && high.titles.length < loose.titles.length, { before: loose.titles, after: high.titles, body: high.body });
       check('3b the floor is marked changed and the summary names both floors', marked && /floors 100% keywords and \d+% meaning/.test(high.summary), { marked, summary: high.summary });
       // A number is typed through a lower one: 0 on the way to 0.7 stays in the box, and the floor is 0.7 when typing ends.
       const floor = page.locator('#pg-keyword-floor');
@@ -112,12 +113,12 @@ await withUiStack(
       await floor.pressSequentially('.7');
       const typed = Number(await floor.inputValue());
       check('3c a floor can be typed: 0 stays while typing and 0.7 is kept', onTheWay === '0' && typed === 0.7, { onTheWay, typed });
-      // A floor left below the saved one says so, and goes back to the saved one when focus leaves the field.
+      // A person who may edit the base tries a floor below the saved one for one run; the base keeps its own.
       await floor.fill('0');
-      const says = await drawn(page.getByText(/A test can only raise this floor\. This run uses the saved \d+%\./), 5000);
-      await page.locator('#pg-question').focus();
-      const settled = Number(await floor.inputValue());
-      check('3d a floor below the saved one says the run uses the saved one, and settles to it on leaving the field', says && settled === before.threshold, { says, settled, saved: before.threshold });
+      const low = await run(page, LOOSER);
+      const kept = (await send(kb, 'GET', `/v1/knowledge-bases/${fees.id}`)).retrieval;
+      check('3d a builder’s run carries a floor below the saved one and the base keeps its floor', before.threshold > 0 && low.body.trial?.threshold === 0 && /floors 0% keywords/.test(low.summary) && kept.threshold === before.threshold, { body: low.body, summary: low.summary, saved: before.threshold, kept: kept.threshold });
+      await page.getByTestId('pg-reset').click();
 
       // 4 An agent chosen: its answer is in the second tab, the passages of the search stay in the first.
       await page.getByTestId('pg-agent').click();
@@ -187,6 +188,13 @@ await withUiStack(
       const theirs = await run(ravi, LOOSER);
       const offered = { save: await ravi.getByTestId('pg-save').count(), agent: await ravi.getByTestId('pg-agent').count(), reset: await ravi.getByTestId('pg-reset').count() };
       check('11 a viewer runs with a raised floor and has no way to save', theirs.body.threshold === 1 && /floors 100% keywords/.test(theirs.summary) && offered.save === 0 && offered.agent === 0 && offered.reset === 1, { body: theirs.body, summary: theirs.summary, offered });
+      // A viewer may only raise a floor: one left below the saved one says so, and goes back to it when focus leaves the field.
+      const theirFloor = ravi.locator('#pg-keyword-floor');
+      await theirFloor.fill('0');
+      const says = await drawn(ravi.getByText(/A test can only raise this floor\. This run uses the saved \d+%\./), 5000);
+      await ravi.locator('#pg-question').focus();
+      const settled = Number(await theirFloor.inputValue());
+      check('11a a viewer’s floor below the saved one says the run uses the saved one, and settles to it on leaving the field', says && settled === after.threshold, { says, settled, saved: after.threshold });
       const stays = (await send(kb, 'GET', `/v1/knowledge-bases/${fees.id}`)).retrieval;
       check('11b the base’s settings are as the builder left them', stays.threshold === after.threshold && stays.meaningThreshold === after.meaningThreshold, stays);
 

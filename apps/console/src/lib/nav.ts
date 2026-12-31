@@ -308,7 +308,7 @@ export function sectionFor(pathname: string): { label: string; pages: SectionPag
 export function sidebarBadges({ waiting, jobs }: { waiting?: number; jobs?: { failed: number; stuck: number } }): Record<string, { count: number; label: string } | undefined> {
   const failed = jobs ? jobs.failed + jobs.stuck : 0;
   return {
-    '/work/tasks': waiting ? { count: waiting, label: `${waiting} waiting for you` } : undefined,
+    '/work/tasks': waiting ? { count: waiting, label: `${waiting} assigned to you` } : undefined,
     '/work/jobs': failed ? { count: failed, label: plural(failed, 'failed or stuck job') } : undefined,
   };
 }

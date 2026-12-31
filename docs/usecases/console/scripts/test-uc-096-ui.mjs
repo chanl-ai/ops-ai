@@ -9,6 +9,7 @@ import { join } from 'node:path';
 
 import { AGENTS_PORT, KB_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, videoToGif, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { saveAgent } from '../../lib/agent_save.mjs';
+import { openResult } from '../../lib/test_panel.mjs';
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
@@ -185,8 +186,13 @@ await withUiStack(
         await label.waitFor({ timeout: 60_000 });
         const tile = (await label.locator('xpath=..').innerText()).replace(/\s+/g, ' ').trim();
         const passages = /^Chunks [1-9][\d,]*$/.test(tile);
-        await page.getByRole('link', { name: new RegExp(`${NAME} documents`) }).first().click({ timeout: 30_000 });
+        // The Overview lists only sources that sync, so the source of uploaded files is reached from a document's row menu.
+        await page.getByRole('tab', { name: 'Documents' }).click({ timeout: 30_000 });
+        const uploaded = page.getByRole('row', { name: /Branch Operations Manual/ });
+        await uploaded.getByRole('button', { name: 'Open menu' }).click({ timeout: 60_000 });
+        await page.getByRole('menuitem', { name: 'Settings' }).click({ timeout: 30_000 });
         await page.waitForURL('**/data/sources/**', { timeout: 60_000 });
+        await page.getByRole('tab', { name: 'Overview' }).click({ timeout: 60_000 });
         const degraded = await page.getByRole('link', { name: new RegExp(`${NAME}.*${BASE_HEALTH}`) }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
         check('3b the Overview and the source page tell the same story about the scan', passages && degraded, { tile, degraded, expected: BASE_HEALTH, url: page.url() });
       });
@@ -259,11 +265,12 @@ await withUiStack(
         const asked = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/query$/.test(r.url()), { timeout: 60_000 }));
         await page.keyboard.press('Enter');
         const res = await asked;
-        const passages = page.getByRole('dialog').getByText(/Branch Operations Manual\s*· v\d+ · p\. \d+, \S/);
+        await openResult(page).catch(() => undefined);
+        const passages = page.getByTestId('pg-piece-link').filter({ hasText: /Branch Operations Manual\s*· pp?\. [\d-]+, \S/ });
         const cited = await passages.first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
         const passage = cited ? (await passages.first().innerText()).replace(/\s+/g, ' ') : '';
-        // A result names the document, its version and page, then the section.
-        const section = passage.split(/p\. \d+, /)[1]?.trim();
+        // A result names the document, its page, then the section.
+        const section = passage.split(/pp?\. [\d-]+, /)[1]?.trim();
         check('5 the playground finds the cited passage by page and section', res?.status() === 200 && cited && !!section && unbuilt === 0, { status: res?.status(), passage: passage.slice(0, 200), unbuilt });
         await page.waitForTimeout(800);
         clipMs = Date.now() - clipStart;

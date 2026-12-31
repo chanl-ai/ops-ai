@@ -4,7 +4,7 @@ import * as React from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, Briefcase, CheckCircle2, Circle, Loader2, LockKeyhole, MoreHorizontal, Play, Route, User, UserCheck, XCircle } from 'lucide-react';
 
-import { LoadingButton } from '@/components/shared/loading-button';
+import { ChatButton } from '@/components/shared/chat-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -62,12 +62,12 @@ export function OpsCard({ spec, buttons = [], outcome, children, className }: { 
         </CardContent>
       )}
       <CardFooter className="flex-wrap items-center gap-x-3 gap-y-2">
-        <Button asChild variant="link" size="sm" className="h-auto px-0 text-muted-foreground">
+        <ChatButton asChild variant="outline">
           <Link href={spec.record.href} data-testid="ops-card-open">
             {spec.record.open}
             <ArrowUpRight className="size-3.5" />
           </Link>
-        </Button>
+        </ChatButton>
         {outcome ? (
           <p className="basis-full text-sm text-muted-foreground sm:order-first sm:basis-auto sm:flex-1" role="status" data-testid="ops-card-outcome">
             {outcome}
@@ -96,9 +96,8 @@ function Buttons({ buttons }: { buttons: CardButton[] }) {
   return (
     <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
       {shown.map((b) => (
-        <LoadingButton
+        <ChatButton
           key={b.id}
-          size="sm"
           variant={b.primary ? 'default' : b.destructive ? 'destructive' : 'outline'}
           isLoading={pending === b.id}
           disabled={!!pending && pending !== b.id}
@@ -108,7 +107,7 @@ function Buttons({ buttons }: { buttons: CardButton[] }) {
         >
           {b.locked && <LockKeyhole className="size-3.5" />}
           {b.label}
-        </LoadingButton>
+        </ChatButton>
       ))}
       {more.length > 0 && (
         <DropdownMenu>

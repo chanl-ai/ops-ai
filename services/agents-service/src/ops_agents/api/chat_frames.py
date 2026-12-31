@@ -31,9 +31,11 @@ from ops_contracts.chat import (
     WidgetEvent,
 )
 from ops_contracts.errors import run_error
+from ops_contracts.skill_run import hands_to_agent
 from ops_contracts.thread_events import ChatEvent
 from ops_service_kit.http import Json
 from ops_service_kit.ids import now_iso
+from ops_service_kit.narrow import json_object
 
 from ..store.events import EventLog, EventOut
 from ..store.graphs import StoredThread
@@ -51,6 +53,8 @@ from .chat_threads import (
     stamped_for,
 )
 from .deps import Runtime
+from .event_log import designed_type
+from .helper_change import without_values
 from .memory import person_of
 from .ops_tools import fill_cards
 from .review_text import tool_titles
@@ -107,10 +111,23 @@ async def read_messages(rt: Runtime, me: Principal, row: StoredThread) -> list[M
     return await as_read(rt, me, row, messages)
 
 
+async def draw_helper_step(rt: Runtime, builder: AssistantBuilder, event: Json) -> None:
+    """Before `event` is applied: a pause on a helper agent brought up to the helper's change, so the card and the line
+    above it say that change. The frame is logged for every reader, so it holds none of the change's values."""
+    interrupt = json_object(event.get("data")) if designed_type(event) == "waiting_review" else {}
+    if hitl_facade.nested_thread(interrupt) is not None:
+        builder.drawn[str(interrupt.get("id"))] = without_values(await hitl_facade.drawn_step(rt, interrupt))
+
+
 async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamEvent) -> ChatStreamEvent:
     """`frame` as `me` may see it."""
     if isinstance(frame, WidgetEvent) and isinstance(frame.widget, ApprovalWidget):
         card = frame.widget
+        if hands_to_agent(card.tool):
+            # Logged without the values of the helper's change: this reader's card is the thread read's.
+            read = [w for m in await read_messages(rt, me, row) for w in m.widgets or [] if w.id == card.id]
+            if read:
+                return frame.model_copy(update={"widget": read[-1]})
         if card.state in ("pending", "awaiting_second"):
             card = card.model_copy(update={"can_decide": await hitl_facade.can_decide(rt, me, row.id)})
         return frame.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)})
@@ -227,6 +244,7 @@ async def resume_frames(rt: Runtime, thread_id: str, run_id: str, events: AsyncI
         await keep(frames)
         frames = []
     async for e in events:
+        await draw_helper_step(rt, builder, e)
         for out in builder.apply_run_event(e):
             w = getattr(out, "widget", None)
             if isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second"):

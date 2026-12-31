@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FAKE_OPENAI_PORT, KB_PORT, MODELS_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack, stackUrl } from '@ops-ai/usecase-runner/harness';
+import { openResult } from '../../lib/test_panel.mjs';
 
 process.env.OPS_DOCUMENTS_CONVERTER_URL ??= stackUrl('converter');
 const worker = process.env.OPS_DOCUMENTS_CONVERTER_URL;
@@ -250,7 +251,7 @@ await withUiStack(
           await page.getByTestId('kb-test').click();
           await page.getByLabel('Question').fill('What was decided about the event queue?');
           await page.getByTestId('pg-ask').click();
-          await page.getByTestId('pg-turn').first().waitFor({ timeout: 60_000 });
+          await openResult(page);
         };
         await openWithQuestion();
         await cite.click({ timeout: 60_000 });

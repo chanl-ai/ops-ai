@@ -47,7 +47,7 @@ from ops_contracts.chat import EffectiveSettings
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, SkillProgram, SkillRunState
 from ops_service_kit.http import Json, JsonList, JsonValue
 
-from .chat_items import chat_items, data_block, left_as_it_was, open_revision, part_gone, saved_in
+from .chat_items import TAG, chat_items, data_block, left_as_it_was, open_revision, part_gone, saved_in
 from .common import (
     GraphDeps,
     PendingApproval,
@@ -210,7 +210,7 @@ def _found_on(asked: Sequence[str], source: Sequence[Json], own: str, had: JsonL
     return [[ran_on for _, bases in said for ran_on in bases] for _ in asked]
 
 
-async def _still_readable(
+async def still_readable(
     deps: GraphDeps, state: AgentState, a: AgentDefinition, history: bytes, *, offered: set[str], bases: list[str]
 ) -> bytes:
     """A pause's history without the results and the found passages its agent may not read now, by the rules of a new
@@ -329,7 +329,7 @@ class AgentState(TypedDict):
     # Kept on the run, so the resume after an approval serves the same definition, whatever is live by then.
     test_agent: NotRequired[Json | None]
     message: str
-    kb_ids: NotRequired[list[str]]
+    kb_ids: NotRequired[list[str] | None]
     messages: Annotated[list[dict[str, str]], operator.add]
     pending: NotRequired[Json | None]
     decision: NotRequired[Json | None]
@@ -481,6 +481,7 @@ def build(
         await held(state)
         state = await within_reach(state)
         a = agent_of(state)
+        _signed(state, a, "agent")
         history = state.get("history")
         source = cast(list[Json], history if history is not None else state["messages"])
         # An agent handed to on an earlier message answers from its own history, not the conversation's.
@@ -649,14 +650,7 @@ def build(
             ),
             in_turn_time(state.get("time_zone"), at),
         ):
-            # Read as the person, by the agent's own tool, so it is told of nothing it could not read itself.
-            items = await chat_items(
-                ports.tools,
-                req.tools,
-                state.get("chat_documents"),
-                state.get("open_document"),
-                state.get("chosen_part"),
-            )
+            items = await _documents(ports.tools, req.tools, state)
             unchanged = None
             if state.get("chosen_part"):
                 if not seen:
@@ -723,6 +717,8 @@ def build(
                 "access": p["access"],
                 "action_id": p["action_id"],
                 "needed": p["needed"],
+                # The agent whose call waits: after a hand-over, not the one the conversation is kept under.
+                "agent_name": agent_of(state, in_flight=True).name,
                 # A helper's pause this turn waits on: the decision is the helper's ({threadId, interruptId}).
                 **({"nested": nested} if (nested := p.get("nested")) else {}),
                 **({"requested_by": asker} if (asker := state.get("requested_by")) else {}),
@@ -736,6 +732,7 @@ def build(
     async def resume(state: AgentState) -> Json:
         await held(state)
         a = agent_of(state, in_flight=True)
+        _signed(state, a, "resume")
         key = cast("str | None", (state.get("pending") or {}).get("key"))
         ports, offers = await ports_with_workflows(deps, list(a.tools), agent_id=a.id, version=a.version, resuming=key)
         d = state.get("decision") or {}
@@ -748,7 +745,7 @@ def build(
         paused = interrupt_from_state(state.get("pending") or {})
         offered = {t.name for t in tools}
         paused = replace(
-            paused, history=await _still_readable(deps, state, a, paused.history, offered=offered, bases=bases)
+            paused, history=await still_readable(deps, state, a, paused.history, offered=offered, bases=bases)
         )
         resume_ids = turn_ids("resume")
         at = turn_time()
@@ -799,6 +796,10 @@ def build(
             ),
             in_turn_time(state.get("time_zone"), at),
         ):
+            # Told as they are now, and only those that may be read now: a review can wait for days.
+            block = data_block(await _documents(ports.tools, req.tools, state))
+            paused = replace(paused, history=pauses.with_data(paused.history, TAG, block))
+            req = replace(req, resume=replace(cast(Resume, req.resume), interrupt=paused))
             unchanged = None
             if state.get("chosen_part"):
                 unchanged = partial(
@@ -839,6 +840,13 @@ def build(
     g.add_edge("approval", "resume")
     g.add_conditional_edges("resume", after_turn, ["approval", END])
     return g.compile(checkpointer=checkpointer, name=f"agent:{agent_id}" if agent_id else "agent_wrapper")
+
+
+async def _documents(tools: ToolExecutor, grants: Sequence[ToolGrant], state: AgentState) -> list[Json]:
+    """The chat's documents as they are now, read as the person by the agent's own tool, so it is told of nothing it
+    could not read itself."""
+    beside, chosen = state.get("open_document"), state.get("chosen_part")
+    return await chat_items(tools, grants, state.get("chat_documents"), beside, chosen)
 
 
 def _gone(tools: ToolExecutor, grants: Sequence[ToolGrant], state: AgentState) -> Callable[[], Awaitable[bool]] | None:
@@ -939,6 +947,13 @@ def _kb_grants(agent: AgentDefinition, runtime_alias: str, effective: EffectiveS
     return list(limits_for(agent, runtime_alias).allowed_knowledge_base_ids) if chosen else list(agent.default_kb_ids)
 
 
+def _signed(state: AgentState, a: AgentDefinition, node: str) -> None:
+    """Tells the reply which agent writes it, once a conversation may have been handed over: the run's input names the
+    conversation's agent, and a run that goes on after a review names none."""
+    if state.get("active_agent"):
+        emit("answering", node, {"agentId": a.id})
+
+
 def _resumed_states(state: AgentState, aid: str, text: str) -> Json:
     """A conversation that was handed over keeps each agent's own history: the paused agent's reply there, cut at the
     pause, ends with what it answered once resumed, so its next message reads the whole answer."""
@@ -963,6 +978,6 @@ def _granted(state: AgentState, grants: list[str]) -> list[str]:
     """The knowledge bases this turn searches: the thread's choice cut to the agent's grants as they are now, since
     kb-service searches whatever ids it is sent. A thread whose every choice was taken away searches none, never all
     of the agent's; a run that names none searches all the agent holds."""
-    if "kb_ids" not in state:
+    if (chosen := state.get("kb_ids")) is None:
         return list(grants)
-    return [k for k in state["kb_ids"] if k in grants]
+    return [k for k in chosen if k in grants]

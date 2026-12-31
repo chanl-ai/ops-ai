@@ -3,15 +3,12 @@
 import * as React from 'react';
 import { Check } from 'lucide-react';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { AnswerField } from '@/components/shared/answer-field';
-import { LoadingButton } from '@/components/shared/loading-button';
 import { Section } from '@/components/shared/surface';
-import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Item, ItemContent } from '@/components/ui/item';
 import { shown } from '@/lib/masked-values';
 import type { FormWidget, FormWidgetField, WidgetAction } from '@/lib/types/chat';
-import { cn } from '@/lib/utils';
 
 /** The built-in tool an agent asks the person a question with; its card is answered once, by the asker. */
 export const ASK_TOOL = 'ask_person';
@@ -31,15 +28,13 @@ const saysTheSame = (a: string | undefined, b: string) => {
 /** What a question offers to press: its choices as rows, or nothing when it is filled in another way. */
 const rowsOf = (f: FormWidgetField) => (f.type === 'boolean' ? ['Yes', 'No'] : f.type === 'select' && (f.options?.length ?? 0) <= MOST_ROWS ? f.options : undefined);
 
-/** A choice, a row across the card with no frame of its own. Long words wrap. */
+/** A choice, as a button across the card. Long words wrap. */
 function Choice({ picked, children, ...props }: { picked: boolean } & React.ComponentProps<'button'>) {
   return (
-    <Item asChild size="sm" className={cn('-mx-2 w-[calc(100%+1rem)] flex-nowrap px-2 py-2 text-left hover:bg-accent disabled:pointer-events-none disabled:opacity-50', picked && 'bg-muted')}>
-      <button type="button" data-choice="" aria-pressed={picked} {...props}>
-        <ItemContent className="min-w-0 [overflow-wrap:anywhere]">{children}</ItemContent>
-        {picked && <Check className="size-4 shrink-0" aria-hidden />}
-      </button>
-    </Item>
+    <ChatButton type="button" variant={picked ? 'secondary' : 'outline'} data-choice="" aria-pressed={picked} className="h-auto min-h-7 w-full justify-start py-1 text-left whitespace-normal" {...props}>
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</span>
+      {picked && <Check aria-hidden />}
+    </ChatButton>
   );
 }
 
@@ -229,7 +224,7 @@ export function QuestionSteps({ widget, onAction, arriving }: { widget: FormWidg
         ))}
       </div>
     ) : rows ? (
-      <div className={'flex flex-col'}>
+      <div className="flex flex-col gap-1.5">
         {rows.map((o, n) => (
           <Choice key={`${field.key}:${o}`} data-testid={`${testId}-option-${n}`} picked={value === o} disabled={off} onClick={press(() => choose(o))}>
             {shown(o)}
@@ -288,25 +283,25 @@ export function QuestionSteps({ widget, onAction, arriving }: { widget: FormWidg
         {(at > 0 || skippable || !onePress) && (
           <div ref={footer} className="flex flex-wrap items-center gap-2">
             {at > 0 && (
-              <Button type="button" variant="ghost" size="sm" className="-ml-2.5" disabled={off} onClick={press(() => turn(at - 1))}>
+              <ChatButton type="button" variant="outline" disabled={off} onClick={press(() => turn(at - 1))}>
                 Back
-              </Button>
+              </ChatButton>
             )}
             {/* Quiet and first; Send, the card's one coloured button, stands at the end. */}
             {skippable && (
-              <Button type="button" variant="ghost" size="sm" className={cn('text-muted-foreground', !at && '-ml-2.5')} disabled={off} onClick={press(skip)} data-testid="chat-form-skip">
+              <ChatButton type="button" variant="outline" disabled={off} onClick={press(skip)} data-testid="chat-form-skip">
                 Not sure
-              </Button>
+              </ChatButton>
             )}
             {onePress ? null : last ? (
-              <LoadingButton type="button" size="sm" className="ml-auto" data-send="" isLoading={busy} loadingText="Sending…" disabled={off || skippable || fields.some((f) => f.required && !values[f.key]?.trim())} onClick={press(() => void send())}>
+              <ChatButton type="button" className="ml-auto" data-send="" isLoading={busy} loadingText="Sending…" disabled={off || skippable || fields.some((f) => f.required && !values[f.key]?.trim())} onClick={press(() => void send())}>
                 {widget.submitLabel}
-              </LoadingButton>
+              </ChatButton>
             ) : (
               answered && (
-                <Button type="button" size="sm" className="ml-auto" disabled={off} onClick={press(forward)}>
+                <ChatButton type="button" className="ml-auto" disabled={off} onClick={press(forward)}>
                   Next
-                </Button>
+                </ChatButton>
               )
             )}
           </div>

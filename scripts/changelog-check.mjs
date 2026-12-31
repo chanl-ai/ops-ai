@@ -79,6 +79,7 @@ export function entryProblems(entry) {
   if (!endsAsSentence(description) || n < 1 || n > 2) out.push('description is not one or two sentences');
   if (words(title) > MAX_TITLE_WORDS) out.push(`title is over ${MAX_TITLE_WORDS} words`);
   if (words(description) > MAX_DESCRIPTION_WORDS) out.push(`description is over ${MAX_DESCRIPTION_WORDS} words`);
+  if (entry?.audience !== undefined && entry.audience !== 'developer') out.push('audience is not developer (leave it out of a note for everyone)');
   if (entry?.cards !== undefined) out.push('cards is not a field: a commit names its entry in a Changelog: trailer');
   if (entry?.switch !== undefined && !SWITCHES.has(entry.switch)) out.push(`switch is not one the console reads: ${[...SWITCHES].join(', ')}`);
   return [...out, ...wordingProblems([['title', title], ['description', description]])];
@@ -265,6 +266,7 @@ function selfTest() {
   const expect = (name, ok) => results.push([name, ok]);
   const clean = { date: '2026-10-22', title: 'Pages wait for your team', description: 'A record in another team says so and offers a switch.', tag: 'fix' };
   expect('a clean entry passes', entryProblems(clean).length === 0);
+  expect('an entry for developers passes', entryProblems({ ...clean, audience: 'developer' }).length === 0);
   expect('refused: an entry that still lists cards', entryProblems({ ...clean, cards: ['x-1'] }).length > 0);
   const red = {
     'a file path': { description: 'The page in apps/console/src/app/page.tsx loads faster.' },
@@ -280,6 +282,7 @@ function selfTest() {
     'three sentences': { description: 'One. Two. Three.' },
     'no full stop': { description: 'Pages wait for your team' },
     'a switch the console does not know': { switch: 'NEXT_PUBLIC_OPS_UNKNOWN' },
+    'an audience other than developer': { audience: 'developers' },
   };
   for (const [what, change] of Object.entries(red)) expect(`refused: ${what}`, entryProblems({ ...clean, ...change }).length > 0);
   const green = ['Imports 10,000,000 rows.', 'People who used to sign in with a password keep their access.', 'If it fails, contact us.', 'Search shows what it found.', 'A form can be used to start a case.'];

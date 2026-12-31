@@ -33,6 +33,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from ops_agent_kernel.contract import RESULT_WITHHELD
+from ops_agent_kernel.kernel import KNOWLEDGE_WITHDRAWN
 from ops_agent_kernel.ports import ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, last_user_text, system_text
 from ops_agents.activities.catalog import Fragment, SpecLoop, ToolDefinition
@@ -79,6 +80,8 @@ CARDS: Json = {
     "kbId": "kb_people",
 }
 SEARCH = ToolCall("search_knowledge", {"query": "wire"})
+# Names its base, so the same search again in one reply is answered from the first, with a note.
+IN_PEOPLE = ToolCall("search_knowledge", {"query": "wire", "collections": ["kb_people"]})
 PRIYA = ToolCall("lookup_customer", {"query": "CUS-4471"})
 ASKS_FOR_PROOF = ToolCall(
     "request_document", {"customerId": "CUS-4471", "document": "proof of address", "reason": "Moved"}
@@ -429,6 +432,33 @@ async def test_a_policy_question_after_a_record_lookup_still_needs_a_source(desk
         assert (said["content"], said["noAnswer"]) == (MESSAGE, True), (answer, said)
 
 
+async def test_an_answer_that_names_an_earlier_record_by_an_id_of_letters_and_digits_is_kept(desk: Desk) -> None:
+    desk.kb.answers = {"kb_people": WITHHOLDS}
+    desk.change(BRANCH, default_kb_ids=["kb_people"], limits=None)
+    record = {"note": "NOTE-5d99cf", "hold": "24-hour", "review": "24hours", "call": "1h30min", "fee": "212"}
+    desk.rt.catalog.datasets["customers"] = [{"customerId": "CUS-4471", **record, "since": "2016", "terms": "v2"}]
+    desk.kb.passages = [{**CARDS, "kbId": "kb_people"}]
+    thread = await desk.chat(BRANCH, "kb_people")
+    await desk.say(thread, "Look up CUS-4471", [PRIYA], "It is on file, and a lost card takes five days [1].")
+
+    async def said(answer: str) -> object:
+        desk.model.corrected = answer
+        return (await desk.say(thread, "Is the note on the record?", answer))["content"]
+
+    for answer in ("The note is on the record: NOTE-5d99cf.", "Yes, it is note 5d99cf."):
+        assert await said(answer) == answer
+    # Each is on the record as well, and on many others: a length of time, a small number, a year and a version.
+    for value in ("24-hour", "24hours", "1h30min", "212", "2016", "v2"):
+        assert await said(f"Yes, the rule is {value}.") == MESSAGE, value
+    # A passage that holds the id is the source to cite.
+    desk.kb.passages = [{**CARDS, "kbId": "kb_people", "text": "A sample note is NOTE-5d99cf."}]
+    assert await said("The note is on the record: NOTE-5d99cf.") == MESSAGE
+    desk.kb.passages = [{**CARDS, "kbId": "kb_people"}]
+    # Once a call was asked with the id, naming it does not show that a result was read.
+    await desk.say(thread, "Look up NOTE-5d99cf", [ToolCall(PRIYA.name, {"query": "NOTE-5d99cf"})], "I looked.")
+    assert await said("The note is on the record: NOTE-5d99cf.") == MESSAGE
+
+
 async def test_an_earlier_record_whose_result_is_not_sent_again_is_no_source(desk: Desk) -> None:
     desk.kb.answers = {"kb_people": WITHHOLDS}
     desk.change(BRANCH, default_kb_ids=["kb_people"], limits=None)
@@ -590,6 +620,8 @@ async def test_a_search_is_not_sent_once_the_agent_lost_the_base_it_ran_on(
     assert str(WIRES["text"]) not in json.dumps(desk.model.requests), desk.model.requests
     # The same while a change waits: what the reply that waits found itself is judged by the bases it had.
     desk.change(FRAUD, tools=["search_knowledge", "request_document"])
+    # With the tool rules a call made twice in one reply leaves the tools open.
+    monkeypatch.setitem(desk.rt.catalog.__dict__, "tool_rules", True)
     # A search that failed found nothing, so what it said is kept.
     failed, runs = ToolCall(SEARCH.name, {"query": "fees", "collections": ["kb_people"]}), LocalToolExecutor.execute
     why: Json = {"error": "The search was refused.", "code": "gateway_refused", "refused": [{"kbId": "kb_fees"}]}
@@ -602,10 +634,11 @@ async def test_a_search_is_not_sent_once_the_agent_lost_the_base_it_ran_on(
     for left, sent in ((["kb_people", "kb_eng"], True), (["kb_eng"], False)):
         desk.change(FRAUD, default_kb_ids=["kb_people"])
         waits = await desk.chat(FRAUD)
-        await desk.say(waits, "Ask for proof of address", PLANS, [SEARCH, failed], [SEARCH, ASKS_FOR_PROOF])
+        await desk.say(waits, "Ask for proof of address", PLANS, [IN_PEOPLE, failed], [IN_PEOPLE, ASKS_FOR_PROOF])
         desk.change(FRAUD, default_kb_ids=left)
-        assert_both_searches(await approved(desk, waits), sent=sent)
-    # The same failed search asked for again closes the tools, so what can still wait for a person is a plan.
+        assert_both_searches(await approved(desk, waits), sent=sent, noted=True)
+    # Without them the same failed search asked for again closes the tools, so only a plan can still wait for a person.
+    monkeypatch.setitem(desk.rt.catalog.__dict__, "tool_rules", False)
     desk.change(FRAUD, default_kb_ids=["kb_people"], loop=SpecLoop(reviewPlan=True))
     waits = await desk.chat(FRAUD)
     await desk.say(waits, "What are the fees?", [failed], [failed], PLANS)
@@ -727,13 +760,13 @@ def told(request: Request, tool: str) -> str:
     )
 
 
-def assert_both_searches(request: Request, *, sent: bool) -> None:
-    """A search and the same one again, which is answered with a note, are both sent with what they found, or neither
-    is and nothing they found is anywhere in the request."""
+def assert_both_searches(request: Request, *, sent: bool, noted: bool = False) -> None:
+    """A search and the same one again, `noted` when it is answered from the first, are both sent with what they found,
+    or neither is and nothing they found is anywhere in the request."""
     results = told(request, SEARCH.name)
     assert json.dumps(request).count(str(WIRES["text"])) == (2 if sent else 0), request
     assert results.count(RESULT_WITHHELD) == (0 if sent else 2), results
-    assert ('"note"' in results) is sent, results
+    assert ('"note"' in results) is (sent and noted), results
 
 
 async def approved(desk: Desk, thread: str) -> Request:
@@ -803,6 +836,11 @@ async def test_a_declined_change_is_told_as_declined_and_not_made_then_and_in_th
         reviews = [await decide(desk.client, thread, d, reason="Not needed") for d in decisions]
         sent = [r for r in desk.model.requests if told(r, HELPER)]
         assert len(sent) == 2, desk.model.requests
+        if len(decisions) == 1:
+            # The lookup after the helper's answer does not make the step it was asked for done.
+            rest = [(t, "pending") for t in APART[1:]]
+            plan = (await plans_drawn(desk, thread))[-1]
+            assert plan == [(f"{APART[0]}: not approved", "failed"), *rest], plan
         await desk.say(thread, "Is it sent?", "No.")
         for request in (*sent, *desk.model.requests):
             said = told(request, HELPER)
@@ -1055,7 +1093,7 @@ async def looks_up_and_waits(desk: Desk, default: bool) -> tuple[str, str]:
 
 
 @pytest.mark.parametrize("default", [False, True], ids=["an agent that remembers", "the team's default agent"])
-async def test_a_reply_that_goes_on_after_a_review_works_from_current_knowledge(
+async def test_a_reply_that_goes_on_after_a_review_works_from_the_knowledge_it_has_now(
     desk: Desk, default: bool
 ) -> None:
     for taken in (False, True):
@@ -1080,6 +1118,37 @@ async def test_a_reply_that_goes_on_after_a_review_works_from_current_knowledge(
         assert (str(wires["text"]) in json.dumps(request)) is not taken, question(request, about_wires)
         assert question(request, about_wires).endswith(about_wires), question(request, about_wires)
         assert str(cards["text"]) in question(request, about_cards), question(request, about_cards)
+
+
+async def test_a_workflow_step_that_goes_on_after_a_review_works_from_current_knowledge(
+    desk: Desk,
+) -> None:
+    held = next(a for a in desk.rt.catalog.agents if a.id == FRAUD)
+    reads = {"default_kb_ids": ["kb_people"], "tools": ["search_knowledge", "request_document"]}
+    step = {
+        "id": "ask",
+        "kind": "agent_turn",
+        "config": {"agent": held.model_copy(update=reads).model_dump(mode="json")},
+    }
+    end = {"id": "done", "kind": "end", "config": {"status": "handled"}}
+    graph = {"entry": "ask", "nodes": [step, end], "edges": [{"source": "ask", "target": "done"}]}
+    made = await desk.client.post("/v1/graphs/proof_of_address/versions", json={"definition": graph})
+    assert made.status_code == 201, made.text
+    bases = desk.kb.seeded
+    for taken in (False, True):
+        desk.kb.seeded, desk.kb.passages = bases, [CARDS]
+        thread = await desk.client.post("/v1/threads", json={"graph": "proof_of_address", "metadata": {}})
+        waits = str(thread.json()["data"]["threadId"])
+        desk.model.then(PLANS, [SEARCH], [ASKS_FOR_PROOF])
+        email = {"sender": "priya@example.com", "subject": "I moved", "body": "What do you need from me?"}
+        ran = await desk.client.post(f"/v1/threads/{waits}/runs/stream", json={"input": {"email": email}})
+        assert ran.status_code == 200, ran.text
+        if taken:
+            desk.kb.seeded = [b for b in bases if b["id"] != "kb_people"]
+        request = await approved(desk, waits)
+        assert (str(WIRES["text"]) in told(request, SEARCH.name)) is not taken, told(request, SEARCH.name)
+        assert (str(CARDS["text"]) in json.dumps(request)) is not taken, request
+        assert str(email["body"]) in json.dumps(request), "the question the passages stood beside stays"
 
 
 async def test_an_agent_the_conversation_comes_back_to_is_not_sent_the_other_agents_results(desk: Desk) -> None:
@@ -1147,6 +1216,34 @@ async def test_an_agent_goes_on_after_a_review_from_its_own_work(desk: Desk) -> 
     assert "sent to CUS-4471" not in sent and str(WIRES["text"]) not in sent, desk.model.requests
     went_on = (await desk.client.get(f"/chat/threads/{thread}")).json()["data"]["messages"][-3]
     assert (went_on["content"], went_on["agentId"]) == ("It is sent.", BRANCH), went_on
+
+
+async def test_each_agent_of_a_chat_answers_from_the_knowledge_it_holds_itself(desk: Desk) -> None:
+    desk.change(FRAUD, default_kb_ids=["kb_people"], limits=None)
+    desk.change(BRANCH, default_kb_ids=[], limits=None)
+    desk.kb.passages = [{**WIRES, "kbId": "kb_people"}]
+    thread = await desk.chat(FRAUD, "kb_people")
+    await desk.say(thread, "What is the wire limit?", "It is $10,000 [1].")
+
+    async def kept() -> Any:
+        _, graph = await resolve(desk.rt, thread)
+        return (await graph.aget_state(config(thread))).values.get("kb_ids")
+
+    assert (await desk.client.patch(f"/chat/threads/{thread}", json={"agentId": BRANCH})).status_code == 200
+    asked = await desk.say(thread, "Ask for proof of address", [ASKS_FOR_PROOF])
+    assert (asked["content"] == KNOWLEDGE_WITHDRAWN, await kept()) == (False, None), asked["content"]
+    assert str(WIRES["text"]) not in json.dumps(desk.model.requests), "an agent with no base searches none"
+    desk.model.then("It is sent.")
+    await decide(desk.client, thread, "approved")
+    read = (await desk.client.get(f"/chat/threads/{thread}")).json()["data"]["messages"][-1]
+    assert (read["content"], read["agentId"]) == ("It is sent.", BRANCH), read
+    # Back with the first agent, the base the chat was started with is searched again.
+    assert (await desk.client.patch(f"/chat/threads/{thread}", json={"agentId": FRAUD})).status_code == 200
+    await desk.say(thread, "And for a business?", "It is the same [1].")
+    assert str(WIRES["text"]) in question(desk.model.requests[-1], "And for a business?"), desk.model.requests[-1]
+    # A base taken away from that same agent is still told.
+    desk.change(FRAUD, default_kb_ids=[])
+    assert (await desk.say(thread, "And abroad?", "It is the same."))["content"] == KNOWLEDGE_WITHDRAWN
 
 
 async def test_an_approved_change_is_made_when_an_instruction_cannot_be_filled_any_more(desk: Desk) -> None:

@@ -74,6 +74,12 @@ def _ids() -> tuple[str, str]:
     return f"thread:th_{tag}", f"turn:th_{tag}:task_1"
 
 
+def _model(kind: str) -> str:
+    """A model name of its own. The letter before the random part keeps eight digits in a row from standing alone: a
+    log hides those as an account number, and a charge with a hidden name is not replayed."""
+    return f"bank-{kind}-m{uuid4().hex[:8]}"
+
+
 async def _budget(client: httpx.AsyncClient, budget_id: str, tenant: str = "local", **caps: Any) -> dict[str, Any]:
     body = {"kind": "thread", "teamId": "team_ops", "createdBy": "tests", **caps}
     r = await client.put(f"/v1/models/budgets/{budget_id}", json=body, headers=service_token(tenant))
@@ -136,7 +142,7 @@ async def _upstream(
     transport = httpx.ASGITransport(app=app)
     hooks = {"response": [response_checker(app)]}
     async with httpx.AsyncClient(transport=transport, base_url="http://models", event_hooks=hooks) as client:
-        alias = f"bank-up-{uuid4().hex[:8]}"
+        alias = _model("up")
         await _alias(client, alias, ADMIN)
         on_app = Models(client, models.engine, app)
         _, secret = await on_app.key(budget="5")
@@ -543,7 +549,7 @@ async def test_a_stream_the_provider_breaks_after_its_usage_is_charged_that_usag
         return _streams(_SendsThen(counted, drops=True))
 
     async with _upstream(models, handle) as (app, _, _):
-        alias = f"bank-azure-{uuid4().hex[:8]}"
+        alias = _model("azure")
         # This kind's usage is read as the frame passes, not at the stream's end.
         at: dict[str, Any] = {"type": "azure-openai", "baseUrl": "http://bank.openai.azure.example", "apiVersion": "v1"}
         await _alias(app.client, alias, ADMIN, **at)
@@ -714,7 +720,7 @@ async def test_a_caller_who_leaves_while_the_provider_has_no_request_pays_nothin
         server = await asyncio.start_unix_server(silent, f"{folder}/s")
         over = httpx.AsyncHTTPTransport(uds=f"{folder}/s") if connecting else busy
         async with server, _upstream(models, over) as (app, _, _):
-            alias = f"bank-tls-{uuid4().hex[:8]}"
+            alias = _model("tls")
             await _alias(app.client, alias, ADMIN, baseUrl="https://up/v1")
             key_id, secret = await app.key(budget="50")
             budget_id, key = _ids()
@@ -844,7 +850,7 @@ async def test_a_call_cancelled_before_the_provider_answers_costs_nothing_and_ho
     async with _upstream(models, handle) as (app, alias, _):
         url, body = URL, _ask(alias, stream=asked == "a stream")
         if asked == "embeddings":
-            embeds = f"bank-embed-{uuid4().hex[:8]}"
+            embeds = _model("embed")
             await _alias(app.client, embeds, ADMIN, kind="embedding")
             url, body = "/v1/models/embeddings", {"model": embeds, "input": "The dispute is open."}
         key_id, secret = await app.key(budget="50")
@@ -1121,7 +1127,7 @@ async def test_a_closed_streams_sound_is_not_counted_as_text(models: Models) -> 
         return _streams(_SendsThen(WORDS))
 
     async with _upstream(models, handle) as (app, _, _):
-        alias = f"bank-sound-{uuid4().hex[:8]}"
+        alias = _model("sound")
         await _alias(app.client, alias, ADMIN, images=True)
         key_id, secret = await app.key(budget="1000")
         parts = [
@@ -1163,7 +1169,7 @@ async def test_a_closed_stream_is_counted_without_a_connection_whatever_its_mode
     async with _upstream(models, handle) as (app, _, _):
         key_id, secret = await app.key(budget="5")
         # A model a Hugging Face tokenizer exists for, on its own connection.
-        alias = f"bank-llama-{uuid4().hex[:8]}"
+        alias = _model("llama")
         conn = {"name": f"up-{uuid4().hex[:8]}", "type": "openai-compatible", "baseUrl": "http://up/v1"}
         made = await app.client.post("/v1/models/providers", json={**conn, "keyRef": "UPSTREAM_KEY"}, headers=ADMIN)
         assert made.status_code == 201, made.text

@@ -3,8 +3,7 @@ embedding model could not be reached, personal data or the asker kept with it, a
 it, a solved one staying open, a reported answer landing on the wrong base, and a forged event writing a row.
 
 The two events agents-service sends, as these tests read them (team and tenant from the service token):
-`knowledge.answer.withheld` {kbIds, question}; `chat.answer.reported` {question, reason, cited: [{kbId, itemId}]}.
-The agents service may not yet claim `events:emit` here (`Settings.service_scopes`), so its events answer 401."""
+`knowledge.answer.withheld` {kbIds, question}; `chat.answer.reported` {question, reason, cited: [{kbId, itemId}]}."""
 
 from __future__ import annotations
 

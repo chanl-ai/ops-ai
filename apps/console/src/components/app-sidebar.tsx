@@ -88,7 +88,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname();
   const isPreview = usePreviewCheck();
   const brand = useBrand();
-  // Human Tasks counts those waiting for you, the same number as Assigned to me and Overview's first widget.
+  // Human Tasks counts those assigned to you, the same number as Assigned to me and Overview's first widget.
   const overview = useOverview().data;
   const waiting = readOverview(overview).counts.waitingForMe;
   const [groupOpen, setGroupOpen] = useGroupFolds();

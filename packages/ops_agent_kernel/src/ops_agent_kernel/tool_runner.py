@@ -227,9 +227,17 @@ def tool(state: TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: bo
             if grant.access != "read":
                 # A failed one too: no failure is trusted to say that nothing changed, and reading again is cheap.
                 state.changed(grant.server, cache)
-            elif cache is not None and outcome.ok and outcome.keep and tool_call_id not in state.stale:
+            elif (
+                cache is not None
+                and outcome.ok
+                and outcome.keep
+                and tool_call_id not in state.stale
+                # A search is made again: what it finds goes by the bases as they are when it is asked.
+                and grant.name != SEARCH_KNOWLEDGE
+            ):
                 cache.put(grant.server, grant.name, asked, outcome.output, outcome.for_model)
             state.passed_on = state.passed_on or outcome.passes_on
+            state.change_declined = state.change_declined or outcome.declined
             rec.output = outcome.output
             rec.view = outcome.view
             rec.signed_in = outcome.signed_in.wire() if outcome.signed_in else None

@@ -1,6 +1,7 @@
 """uc-675 a website source keeps a knowledge base current, and answers cite it, api layer:
-docs/usecases/kb-service/a-website-source-keeps-a-knowledge.md. The website plugin (opsai.web, from the ops-ai-plugins
-checkout beside this one, or OPS_PLUGINS_REPO) crawls a fake help centre served on https as help.northbank.test;
+docs/usecases/kb-service/a-website-source-keeps-a-knowledge.md. The built-in website plugin
+(builtin-plugins/ops_plugin_web, the copy every stack ships) crawls a fake help centre served on https as
+help.northbank.test;
 models-service runs its scripted aliases and a fake OpenAI with rules for the questions and FAQ steps, so no provider
 is called. Every service runs on the use case's own ports and database."""
 
@@ -21,7 +22,6 @@ from usecase_harness import (
     in_team,
     dev_user,
     KB_PORT,
-    ROOT,
     TOOLS_PORT,
     agents,
     check,
@@ -43,9 +43,8 @@ OWNER = "maya@harborpine.example"
 # kb-service's dev caller acts in team_ops; the plugin is turned on for that team.
 OPS = in_team("team_ops")
 SECURITY = dev_user("Nadia Petrov", team="team_security")
-PLUGINS_REPO = Path(os.environ.get("OPS_PLUGINS_REPO", str(ROOT.parent / "ops-ai-plugins")))
-WEB_PLUGIN = PLUGINS_REPO / "plugins" / "web" / "src" / "ops_plugin_web"
-PLUGINS = {"OPS_PLUGIN_PATHS": json.dumps([str(WEB_PLUGIN)])}
+# No other copy of the website plugin, which would win over the built-in one.
+PLUGINS = {"OPS_PLUGIN_PATHS": "[]"}
 # The questions step and the FAQ drafts step, answered from the section the prompt names: each draft quotes the first
 # sentence of its section, so its citation can be checked against the page.
 RULES = {
@@ -80,8 +79,6 @@ def agent(api: Any, name: str, collections: list[str]) -> str:
 
 
 def main() -> None:
-    if not WEB_PLUGIN.is_dir():
-        raise SystemExit(f"FAIL the website plugin is not at {WEB_PLUGIN}; set OPS_PLUGINS_REPO")
     with (
         tempfile.TemporaryDirectory(prefix="uc-675-") as tmp,
         help_site() as site,
@@ -205,7 +202,18 @@ def main() -> None:
             six["citations"],
         )
 
-        # Story 3: a page deleted at the site leaves search; one still listed but gone leaves after its second miss.
+        # Story 3: a site that fails loses no page; a page deleted at the site leaves search; one still listed but
+        # gone leaves after its second miss.
+        site.failing.add("/sitemap-pages.xml")
+        failed = sync_now(k, src['id'])
+        site.failing.clear()
+        check(
+            "5b a sync whose sitemap answers 500 removes no page and says why",
+            (failed["status"], failed["counts"]["deleted"]) == ("partial", 0)
+            and any("The sitemap answered 500" in line for line in failed["log"])
+            and sum(i["status"] == "indexed" for i in items(k, src["id"]).values()) == 3,
+            {"status": failed["status"], "counts": failed["counts"], "log": failed["log"]},
+        )
         site.remove("/cards/lost-card")
         dropped = sync_now(k, src['id'])
         lost = ask(k, base["id"], "freeze a lost card in the app")

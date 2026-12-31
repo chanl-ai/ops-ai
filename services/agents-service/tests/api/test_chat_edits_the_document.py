@@ -644,6 +644,35 @@ HELD: dict[str, Json] = {
 }
 
 
+@pytest.mark.parametrize("closed", [[NOTE], [NOTE, DOC]], ids=["one of two", "both"])
+async def test_a_reply_that_goes_on_after_a_review_works_from_current_documents(
+    writing: Writing, closed: list[str]
+) -> None:
+    chat, files, model, _ = writing
+    files.texts[NOTE] = "Fees are 0.4%."
+    assert await _send(chat, "Have a look.", openDocument=NOTE) == "done"
+    files.gated = True
+    model.answers += [Reply(tool_calls=[ToolCall("plan", conftest.SCRIPTED_PLAN)]), Reply(tool_calls=[_edit()])]
+    assert await _send(chat, ASK, openDocument=DOC) == "done"
+    before, asked = json.dumps(model.turns[-1]), len(model.turns)
+    assert "Cash is 12%" in before and "Fees are 0.4%" in before, before
+    # While the edit waits the person types in one, and some may not be read any more.
+    files.texts[DOC] = "Cash is 13%, as typed."
+    for document in closed:
+        del files.texts[document]
+    url, earlier = f"/reviews/{chat.thread}/decision", len(files.seen)
+    res = await chat.client.post(url, json={"decision": "approved"}, headers=acting.REVIEWER)
+    assert res.status_code == 200, res.text
+    assert (len(files.edits), len(model.turns)) == (1, asked + 1), "the reply did not go on once with its edit"
+    readers = {who for what, who in files.seen[earlier:] if what.startswith("read ")}
+    assert readers == {who for what, who in files.seen[:earlier] if what.startswith("read ")}, "read as the asker"
+    after = json.dumps(model.turns[-1])
+    assert "Cash is 12%" not in after and "Fees are 0.4%" not in after, after
+    readable = DOC not in closed
+    assert ("Cash is 13%" in after, "<items>" in after) == (readable, readable), after
+    assert ASK in after, "the person's own words stay"
+
+
 @pytest.mark.parametrize("part", list(HELD))
 async def test_an_edit_approved_later_is_still_held_to_the_part_the_message_chose(writing: Writing, part: str) -> None:
     chat, files, model, _ = writing

@@ -25,7 +25,7 @@ import { useApproveAiSteps, useCreateSource, useSourceKinds } from '@/hooks/know
 import { type AiSwitches, aiDefaults, createInput, firstSyncCalls, PIECES_HIGH, PIECES_LOW, sitePreset } from '@/lib/add-source';
 import { connectSummary } from '@/lib/connect-app';
 import { appPageHref } from '@/lib/app-links';
-import { count, plural } from '@/lib/format';
+import { count, listed, plural } from '@/lib/format';
 import type { BaseSourceDefaults, Schedule, Source, SourceKindOption } from '@/lib/types/knowledge';
 
 const STEPS = ['Choose an app', 'Set it up'] as const;
@@ -36,7 +36,6 @@ const SPLITS = ['structure', 'fixed'] as const;
 
 const kindKey = (k: SourceKindOption) => (k.type === 'tool' ? `${k.plugin}/${k.source}` : k.type);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const listed = (words: string[]) => (words.length < 3 ? words.join(' and ') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
 /** What the first sync asks of the model for the steps turned on: a range per passage, and one call per page for cards. */
 function costLine(calls: ReturnType<typeof firstSyncCalls>, model: string, ai: AiSwitches): string {
@@ -346,7 +345,7 @@ export function AddSourceWizard({
                   <span className="min-w-0">
                     <span className="block font-medium">Questions, FAQs and cards</span>
                     <span className="block text-xs text-muted-foreground">
-                      {aiOn.length ? `${listed(aiOn)} ${aiOn.length === 1 ? 'is' : 'are'} on, and ${aiOn.length === 1 ? 'waits' : 'wait'} for the knowledge owner’s approval.` : 'All three are off. Nothing calls a model at a sync.'}
+                      {aiOn.length ? `${listed(aiOn, 'and')} ${aiOn.length === 1 ? 'is' : 'are'} on, and ${aiOn.length === 1 ? 'waits' : 'wait'} for the knowledge owner’s approval.` : 'All three are off. Nothing calls a model at a sync.'}
                     </span>
                   </span>
                 </CollapsibleTrigger>

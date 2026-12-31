@@ -3,7 +3,7 @@
 A read's result is kept for a short time, keyed by the tool and its input; the caller keeps one cache per conversation
 and person, so a person never reads another's results. A follow-up that makes the same read answers from the cache, and
 the model is told the result is from earlier in the conversation. A write sent to an app, however it ended,
-forgets everything read from that app, so a read after a save reads again.
+forgets everything read from that app, so a read after a save reads again. A knowledge search is never kept.
 """
 
 from __future__ import annotations

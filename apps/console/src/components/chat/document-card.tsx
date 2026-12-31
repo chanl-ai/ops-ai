@@ -3,7 +3,7 @@
 import * as React from 'react';
 import { Check, FileText, Loader2, Presentation, Trash2, Undo2 } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
+import { ChatButton, chatButtonLook } from '@/components/shared/chat-button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/components/ui/item';
 import type { ReplyChange } from '@/lib/types/written';
 import type { WrittenInReply } from '@/lib/written/in-chat';
@@ -49,7 +49,7 @@ export function DocumentCard({ item }: { item: WrittenInReply }) {
         <ItemTitle className="line-clamp-1 w-full wrap-anywhere" title={title}>{title}</ItemTitle>
         <ItemDescription className="line-clamp-1 text-xs tabular-nums">{[NOUN[item.kind], isOpen ? 'Open beside the chat' : item.version ? `Version ${item.version}` : ''].filter(Boolean).join(' · ')}</ItemDescription>
       </ItemContent>
-      {!isOpen && <ItemActions className="font-medium">Open</ItemActions>}
+      {!isOpen && <ItemActions className={chatButtonLook}>Open</ItemActions>}
     </>
   );
   return (
@@ -82,9 +82,9 @@ export function DocumentLineInReply({ item, turnId }: { item: WrittenInReply; tu
   );
   const version = item.version ? `Version ${item.version}` : '';
   const open = item.id && chat && chat.openId !== item.id && !deleted && (
-    <Button variant="ghost" size="sm" className="-my-1.5" onClick={() => chat.open(item.id!, card.current)} data-testid="document-line-open">
+    <ChatButton variant="outline" onClick={() => chat.open(item.id!, card.current)} data-testid="document-line-open">
       Open
-    </Button>
+    </ChatButton>
   );
   return (
     <div ref={card} tabIndex={-1} role="group" aria-label={title} className="outline-none" data-testid="document-line" data-state={item.writing ? 'writing' : 'ready'}>

@@ -314,6 +314,7 @@ def test_kb_preview_split_prints_both_counts_the_chunks_and_what_cleaning_remove
         "same": False,
         "removed": {"count": 4, "added": 1, "blocks": [{"page": 1, "text": "Back to top", "rule": "boilerplate"}]},
         "notApplied": ["faq"],
+        "notes": ["AI cleaning found nothing to leave out."],
     }
     _use(monkeypatch, _client(seen, lambda _r: _ok(reply)))
 
@@ -321,12 +322,18 @@ def test_kb_preview_split_prints_both_counts_the_chunks_and_what_cleaning_remove
 
     assert (code, [(r.method, r.url.path) for r in seen]) == (0, [("POST", f"{KB}/sources/src_1/preview-split")])
     assert _bodies(seen, "POST") == [
-        {"itemId": "itm_1", "cleaning": {"furniture": True}, "ingest": {"strategies": ["fixed"]}}
+        {
+            "itemId": "itm_1",
+            "aiCleaning": False,
+            "cleaning": {"furniture": True},
+            "ingest": {"strategies": ["fixed"]},
+        }
     ]
     said = capsys.readouterr().out
     assert "now 7 chunks of 40 tokens on average, with these settings 3 of 90" in said, said
     assert "#1 [p2 9 tokens, new] A lease runs for a year." in said and "4, 1 only with these settings" in said, said
     assert "and 2 more" in said and "[boilerplate line] Back to top" in said and "faq" in said, said
+    assert "AI cleaning found nothing to leave out." in said, said
 
 
 def test_kb_add_source_carries_the_same_settings(monkeypatch: pytest.MonkeyPatch) -> None:

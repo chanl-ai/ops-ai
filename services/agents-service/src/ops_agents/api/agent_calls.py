@@ -391,4 +391,5 @@ class AgentCalls:
         if values.get("stop") in FAILED:
             return ToolOutcome(ok=False, output=base | NO_ANSWER | {"written": values.get("reply")})
         # Not a success when something was declined: the step it was asked for is not done by its answer.
-        return ToolOutcome(ok=not declined, output=base | {"status": "answered", "answer": values.get("reply")})
+        answered = base | {"status": "answered", "answer": values.get("reply")}
+        return ToolOutcome(ok=not declined, output=answered, declined=declined)

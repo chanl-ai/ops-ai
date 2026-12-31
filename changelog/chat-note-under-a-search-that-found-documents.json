@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "The chat says when documents found gave no answer",
+  "description": "When an assistant's search found documents that did not answer the question, the note under the reply now says so.",
+  "tag": "fix"
+}

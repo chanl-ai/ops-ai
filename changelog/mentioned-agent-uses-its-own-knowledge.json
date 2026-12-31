@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Mentioning another agent in a chat",
+  "description": "The agent you mention answers your next message, from the knowledge it holds itself. Hand the chat back and the first agent's knowledge returns.",
+  "tag": "fix"
+}

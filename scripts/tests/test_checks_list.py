@@ -5,6 +5,7 @@ both-database store run, the release proof) that is missing or has the wrong tri
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -202,8 +203,9 @@ def test_the_both_database_run_and_the_release_proof_are_required_with_their_tri
     action = yaml.safe_load((ROOT / ".github/actions/store-mssql/action.yml").read_text())
     steps = "\n".join(str(step.get("run", "")) for step in action["runs"]["steps"])
     assert "OPS_MSSQL_SERVER" in steps and "mssql/server:2025-latest@sha256:" in steps and "SKIPPED" in steps
-    for package in ("ops_store", "ops_service_kit", "ops_identity"):
-        assert package in steps
+    assert "jq -r '.packages[]' scripts/mssql-store-tests.json" in steps
+    packages = json.loads((ROOT / "scripts/mssql-store-tests.json").read_text())["packages"]
+    assert {"ops_store", "ops_identity"} <= set(packages)
     assert "SQL Server passed" in steps
     # A pull request into main is a release.
     proof_if = jobs["release-proof"]["if"]

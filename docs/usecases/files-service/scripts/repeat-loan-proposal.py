@@ -3,7 +3,7 @@
 """Fills a new Loan proposal by chat N times with the same two messages and scores each result. Not a use case and not
 run by CI: it spends real model calls when the agent is on a real model. Run by hand against a local stack that is up:
 
-    uv run python docs/usecases/files-service/scripts/repeat-loan-proposal.py --at http://localhost:3016 --agent <id>
+    uv run python docs/usecases/files-service/scripts/repeat-loan-proposal.py --at <address> --agent <id>
     ... --runs 3 --as admin
     ... --score <document id> --as admin        # reads one saved document, sends nothing
 

@@ -695,13 +695,14 @@ def _tick_plan(state: TurnState) -> ToolOutput | None:
 
 
 def _change_lost(state: TurnState, waits: str | None = None) -> str | None:
-    """How a change that was not made ends the plan's step: declined, when the step waited for that decision, or sent
-    and answered with an error or not at all, now, before the pause the reply goes on from, or in the reply that left
-    the plan open. The plan then stands still: nothing else the reply does finishes a step. While the step `waits` for
-    an account, the call that asked for it is not lost: it is what the step waits to make."""
+    """How a change that was not made ends the plan's step: declined, when the step waited for that decision or a
+    helper's change was, or sent and answered with an error or not at all, now, before the pause the reply goes on
+    from, or in the reply that left the plan open. The plan then stands still: nothing else the reply does finishes a
+    step. While the step `waits` for an account, the call that asked for it is not lost: it is what the step waits to
+    make."""
     resume = state.req.resume
     before = resume.interrupt.plan if resume is not None and resume.decision == "rejected" else None
-    if before is not None and planner.waits_for_approval(before):
+    if state.change_declined or (before is not None and planner.waits_for_approval(before)):
         return planner.NOT_APPROVED
     asking = state.asking if waits == planner.ACCOUNT else set[str]()
     left_out = state.not_run | {i for i in asking if state.records[i].server == state.asks_app}
@@ -1403,6 +1404,29 @@ def _from_earlier_call(state: TurnState) -> bool:
         return False
 
 
+def _tells_from_passage(state: TurnState) -> bool:
+    """Whether the reply says something of a passage that nothing else in this request holds: not the person's messages,
+    a result an earlier reply read, or a document that is open. An error here counts as no, so the reply stays as
+    written."""
+    try:
+        said = state.req.transcript
+        data = state.req.data
+        return answer_check.tells_from(
+            state.text,
+            passages=[p.text for p in state.passages],
+            elsewhere=[
+                state.req.user_turn or "",
+                *(m.content for m in said if m.role == "user"),
+                *(json.dumps(c.output, ensure_ascii=False, default=str) for m in said for c in _sent_with_result(m)),
+                *(data.lines if data is not None else ()),
+            ],
+        )
+    except Exception as e:
+        # The error's own words may hold text from the chat, so only its kind is logged.
+        log.warning("passage_match_failed", error=type(e).__name__)
+        return False
+
+
 def _base_withholds(state: TurnState, block: int, asked: bool) -> str | None:
     """The no-answer message that replaces the answer, or None. An answer has a source when it cites a passage, when
     a call to a system brought a result this turn, when it is told from an earlier call sent again
@@ -1460,11 +1484,16 @@ async def _end_check(
     lookups_failed = (
         not interviewed and bool(systems) and all(r.access == "read" and r.status == "error" for r in systems)
     )
-    # From knowledge only: the block with no call, or calls that each brought passages (search_knowledge).
+    # A call of any access but `write` may have read what the reply says.
+    others = [r for r in systems if r.access != "write"]
+    only_wrote = len(others) < len(systems) and all(r.tool_call_id in state.passage_calls for r in others)
+    # From knowledge only: the block with no call, calls that each brought passages (search_knowledge), or either of
+    # them beside writes, when the reply tells something from a passage: a bare confirmation has no source to name.
     from_knowledge = not _from_earlier_call(state) and (
         (block > 0 and not systems)
         or (bool(systems) and all(r.tool_call_id in state.passage_calls for r in systems))
         or (earlier and withheld)
+        or (only_wrote and (block > 0 or bool(others)) and _tells_from_passage(state))
     )
     found = answer_check.defects(
         state.text,

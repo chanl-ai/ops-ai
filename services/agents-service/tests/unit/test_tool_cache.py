@@ -1,5 +1,6 @@
 """A chat reusing what it already read, by failure mode: a follow-up that reads the same record again, a stale read
-after a save, in the same reply or a later one and however the save ended, another person or chat given someone's read,
+after a save, in the same reply or a later one and however the save ended, a knowledge search answered from what an
+earlier one found, another person or chat given someone's read,
 a read kept past its expiry, the model told the raw result in place of the masked one it saw first, a reused read the
 call log shows as a fresh one, a reply that ends on its first repeat or goes round in a circle, and a lookup that keeps
 failing sent again and again."""
@@ -36,6 +37,7 @@ SAVE = replace(
     ToolGrant("save_records", "salesforce", "Save records", "write", {"type": "object", "properties": {}}),
     requires_approval=False,
 )
+SEARCH = ToolGrant("search_knowledge", "kb", "Search knowledge", "read", {"type": "object", "properties": {}})
 
 
 # A save whose answer was lost, as the gateway records it: it may have been made.
@@ -84,9 +86,13 @@ def calling(*calls: tuple[str, dict[str, Any]], told: list[Any] | None = None) -
     return model_on(script)
 
 
-async def turn(model: ModelEndpoint, tools: Tools, chat: OneChat, ask: str = "What is Acme's phone?") -> TurnResult:
+async def turn(
+    model: ModelEndpoint, tools: Tools, chat: OneChat, ask: str = "What is Acme's phone?", *bases: str
+) -> TurnResult:
     # Single-step: these turns are about what a read keeps, so a save runs without a plan step before it.
-    req = TurnRequest("t", "r", SETTINGS, [READ, SAVE], user_turn=ask, loop=LoopSettings("single"))
+    req = TurnRequest(
+        "t", "r", SETTINGS, [READ, SAVE, SEARCH], user_turn=ask, kb_ids=[*bases], loop=LoopSettings("single")
+    )
     ports = KernelPorts(model=model, tools=WordedTools(tools), knowledge=Empty(), tool_caches=chat)
     events = [e async for e in run_turn(req, ports)]
     assert isinstance(events[-1], TurnFinished)
@@ -105,6 +111,15 @@ async def test_a_follow_up_that_makes_the_same_read_does_not_reach_the_app_and_s
     assert tools.calls == ["get_account"], tools.calls
     assert told and told[0]["note"] == EARLIER, told
     assert [r.cached for r in result.tool_calls] == [True], result.tool_calls
+
+
+async def test_a_follow_up_that_makes_the_same_knowledge_search_searches_again() -> None:
+    tools, chat = Tools(), OneChat()
+    search = ("search_knowledge", {"query": "wire limits"})
+    await turn(calling(search), tools, chat, "What is the wire limit?", "kb_policies")
+    result = await turn(calling(search), tools, chat, "And since when?", "kb_policies")
+    assert tools.calls == ["search_knowledge"] * 2, tools.calls
+    assert [r.cached for r in result.tool_calls] == [False], result.tool_calls
 
 
 async def test_a_save_to_the_app_makes_the_next_read_read_again() -> None:

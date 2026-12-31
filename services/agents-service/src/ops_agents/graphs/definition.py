@@ -21,6 +21,7 @@ import hashlib
 import operator
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast, get_type_hints
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -41,6 +42,7 @@ from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json, new_id
 from ops_service_kit.logging import get_logger
 
+from .agent_wrapper import AgentState, still_readable
 from .common import (
     FILE_TOOLS,
     GraphDeps,
@@ -798,15 +800,22 @@ def compile_definition(
         async def resume(state: WorkflowState) -> Json:
             dec = state.get("agent_decision") or {}
             approved = dec.get("decision") == "approved"
+            tools, bases = await agent_grants(deps, pinned), pinned.default_kb_ids
+            paused = interrupt_from_state(state.get("pending") or {})
+            # The step as a chat's first message: the pinned agent's own bases, and nothing said before it.
+            alone = cast(AgentState, {"kb_ids": bases, "message": "", "history": []})
+            kept = await still_readable(
+                deps, alone, pinned, paused.history, offered={t.name for t in tools}, bases=bases
+            )
             req = turn_request(
                 settings=deps.catalog.settings_for(pinned, deps.model_alias),
-                tools=await agent_grants(deps, pinned),
+                tools=tools,
                 ask="",
                 ids=TurnIds(turn_id=new_id("turn"), run_id=new_id("run")),
-                bases=Bases(pinned.default_kb_ids, pinned.all_team_knowledge),
+                bases=Bases(bases, pinned.all_team_knowledge),
                 differ=Differences(
                     resume=Resume(
-                        interrupt=interrupt_from_state(state.get("pending") or {}),
+                        interrupt=replace(paused, history=kept),
                         decision="approved" if approved else "rejected",
                         reason=cast("str | None", dec.get("reason")),
                         approval_token=(approval_token(dec) or "approval:policy") if approved else None,

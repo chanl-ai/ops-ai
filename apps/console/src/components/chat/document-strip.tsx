@@ -1,6 +1,6 @@
 import { FileText } from 'lucide-react';
 
-import { Button } from '@/components/ui/button';
+import { ChatButton } from '@/components/shared/chat-button';
 import { useWrittenItem } from '@/hooks/written-queries';
 import type { ItemInChat } from '@/lib/written/in-chat';
 
@@ -9,11 +9,11 @@ export function DocumentStrip({ item, onOpen }: { item: ItemInChat; onOpen: () =
   const read = useWrittenItem(item.id, item.revision).data;
   const left = read?.toFill?.count;
   return (
-    <Button variant="outline" size="sm" className="mb-2 w-full justify-start font-normal" onClick={onOpen} data-testid="chat-document-open">
+    <ChatButton variant="outline" className="mb-2 w-full justify-start font-normal" onClick={onOpen} data-testid="chat-document-open">
       <FileText aria-hidden />
       <span className="truncate font-medium">{read?.title ?? item.title ?? 'Document'}</span>
       {!!left && <span className="shrink-0 text-xs text-warning-text tabular-nums">{left} left</span>}
       <span className="ml-auto shrink-0 text-primary">Open</span>
-    </Button>
+    </ChatButton>
   );
 }

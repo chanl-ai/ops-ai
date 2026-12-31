@@ -1,7 +1,7 @@
 import type * as React from 'react';
 import { Plus } from 'lucide-react';
 
-import { HarborPineMark } from '@/components/auth/auth-form-wrapper';
+import { BrandMark } from '@/components/auth/auth-form-wrapper';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { initials } from '@/lib/format';
@@ -11,7 +11,7 @@ import { initials } from '@/lib/format';
 function Brand({ app, logo }: { app: string; logo?: string | null }) {
   return (
     <div className="flex items-center gap-2" data-testid="sign-in-brand">
-      <HarborPineMark />
+      <BrandMark />
       <Plus className="size-3.5 text-muted-foreground" aria-hidden />
       <Avatar className="size-8 rounded-md">
         {logo && <AvatarImage src={logo} alt="" />}

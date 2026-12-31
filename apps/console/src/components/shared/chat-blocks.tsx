@@ -3,6 +3,7 @@
 import * as React from 'react';
 import type { ToolUIPart } from 'ai';
 import { Square } from 'lucide-react';
+import { useStickToBottomContext } from 'use-stick-to-bottom';
 
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation';
 import { Message, MessageAction, MessageActions, MessageContent, MessageResponse } from '@/components/ai-elements/message';
@@ -17,13 +18,52 @@ import { BlockedImage, DefaultLink, MARKDOWN_TEXT, SAFE_REHYPE as REHYPE } from 
 // The chat surface's AI Elements blocks, wrapped once so pages and chat components never import components/ai-elements
 // directly (docs/console/standards.md: compose registry blocks behind components/shared).
 
-/** The scrolling message list: sticks to the newest message while it streams, with a jump-to-latest button. */
-export function ChatConversation({ children, className }: { children: React.ReactNode; className?: string }) {
+/**
+ * The block follows the newest line only while its content grows and the view is at the end. This adds the rest: the end
+ * stays in view when the list itself changes size (a document opens beside it, the message box grows), and a sent
+ * message or something new to answer is gone to from anywhere. A person who scrolled up to read is otherwise left there.
+ */
+function FollowNewest({ replying, waitingOn }: { replying?: boolean; waitingOn?: string }) {
+  const { scrollRef, scrollToBottom, state } = useStickToBottomContext();
+  React.useEffect(() => {
+    const list = scrollRef.current;
+    if (!list) return;
+    // Set at once, through the block's own setter: the scroll this makes is then not taken for the person's.
+    const watch = new ResizeObserver(() => {
+      if (state.isAtBottom) state.scrollTop = state.calculatedTargetScrollTop;
+    });
+    watch.observe(list);
+    return () => watch.disconnect();
+  }, [scrollRef, state]);
+  const last = React.useRef({ replying, waitingOn });
+  React.useEffect(() => {
+    const before = last.current;
+    last.current = { replying, waitingOn };
+    if ((replying && !before.replying) || (waitingOn && waitingOn !== before.waitingOn)) void scrollToBottom();
+  }, [replying, waitingOn, scrollToBottom]);
+  return null;
+}
+
+/** The scrolling message list: goes to its newest line and stays there while a reply is written, with a button back to it. */
+export function ChatConversation({
+  children,
+  className,
+  replying,
+  waitingOn,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  /** A reply is being written; its start is the person's send. */
+  replying?: boolean;
+  /** The id of what waits for the person's answer. */
+  waitingOn?: string;
+}) {
   return (
     // An answer grows several lines a draw, which a smooth scroll trails: the newest lines would stay below the fold.
     <Conversation className="min-h-0 flex-1" resize="instant">
       <ConversationContent className={cn('mx-auto w-full max-w-3xl gap-4 px-4 py-4', className)}>{children}</ConversationContent>
       <ConversationScrollButton aria-label="Jump to the newest reply" />
+      <FollowNewest replying={replying} waitingOn={waitingOn} />
     </Conversation>
   );
 }

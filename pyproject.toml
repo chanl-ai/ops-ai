@@ -103,7 +103,8 @@ force-exclude = true
 # T20 no print, G no f-string or % log messages, LOG standard-library logging mistakes (check_standards rule 6b
 # checks the rest of the logging rules). S608 no SQL built from strings, ASYNC no blocking call in a coroutine
 # (api-and-models.md, observability.md); the lines that predate them carry a `noqa`, which RUF100 drops once fixed.
-select = ["E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "PL", "N", "T20", "G", "LOG", "S608", "ASYNC"]
+# PIE794 no class field defined twice: Python keeps the last one, so a merge of two branches can drop a setting.
+select = ["E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF", "PL", "N", "T20", "G", "LOG", "S608", "ASYNC", "PIE794"]
 ignore = ["PLR0913", "PLR2004", "PLR0912", "PLR0915", "PLR0911", "N818"]
 
 [tool.ruff.lint.per-file-ignores]

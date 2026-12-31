@@ -26,7 +26,7 @@ interface StoredInvite {
 const invites = new Map<string, StoredInvite>();
 const tokenFor = (email: string, teamId: string) => `inv_${[...`${email}:${teamId}`].reduce((h, c) => (h * 33 + c.charCodeAt(0)) >>> 0, 5381).toString(36)}`;
 
-/** Called by Settings → Members for every invite it sends (and for seeded invited members). Returns the link token. */
+/** Called by Governance → Access for every invite it sends (and for seeded invited members). Returns the link token. */
 export function registerInvite(i: Omit<StoredInvite, 'token' | 'acceptedAt' | 'acceptedName'>): string {
   const token = tokenFor(i.email, i.teamId);
   if (!invites.get(token)?.acceptedAt) invites.set(token, { ...i, token });

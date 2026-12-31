@@ -44,6 +44,7 @@ from ..auth import (
 )
 from ..deps import Runtime, runtime
 from ..envelope import ok
+from ..helper_change import require_sight
 from ..review_sla import sla_hours
 from ..run_kind import kind_of
 from ..runs import config, graph_store, pending, resolve
@@ -117,6 +118,7 @@ async def record_approval(
     # Every route that records an approval passes through the one decider check: the asker alone for a card the person
     # answers (ask_first), else a reviewer of the card's role who is not its asker unless they hold Approvals decide.
     await hitl_facade.check_thread_decider(rt, approver, row, payload, [call])
+    require_sight(approver, row)
     if policy.step_up or workspace_step_up(approver):
         require_step_up(rt, approver.email, step_up_token)
     digest = input_hash(call["input"])

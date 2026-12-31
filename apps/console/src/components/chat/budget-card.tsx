@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Gauge } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -59,14 +60,14 @@ export function BudgetCard({ pause, canContinue, canRaise, onAnswer }: { pause: 
         {(canContinue || canRaise) && (
           <div className="flex flex-wrap gap-2">
             {canContinue && (
-              <LoadingButton size="sm" isLoading={pending === 'continue'} loadingText="Continuing…" onClick={() => send({ action: 'continue' })} data-testid="budget-continue">
+              <ChatButton isLoading={pending === 'continue'} loadingText="Continuing…" onClick={() => send({ action: 'continue' })} data-testid="budget-continue">
                 Continue
-              </LoadingButton>
+              </ChatButton>
             )}
             {canRaise && (
-              <Button size="sm" variant="outline" onClick={() => (setCap(''), setError(undefined), setRaising(true))} data-testid="budget-raise">
+              <ChatButton variant="outline" onClick={() => (setCap(''), setError(undefined), setRaising(true))} data-testid="budget-raise">
                 Raise budget
-              </Button>
+              </ChatButton>
             )}
           </div>
         )}

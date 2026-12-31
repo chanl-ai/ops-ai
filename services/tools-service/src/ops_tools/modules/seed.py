@@ -420,6 +420,8 @@ KNOWLEDGE_TOOLS: list[ToolDeclaration] = [
         "Name knowledge bases to search only those.",
         "access": "read",
         "requires_approval": False,
+        # The reply names what was searched and found; a card would only count the passages.
+        "output_shape": "none",
         "input_schema": {
             "type": "object",
             "required": ["query"],

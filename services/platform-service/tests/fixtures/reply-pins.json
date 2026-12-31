@@ -1310,6 +1310,58 @@
             },
             {
               "action": "view",
+              "area": "written",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "own",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "create",
+              "area": "written",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "all",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "edit",
+              "area": "written",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "own",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "delete",
+              "area": "written",
+              "roles": [
+                {
+                  "id": "admin",
+                  "name": "Admin",
+                  "via": "person"
+                }
+              ],
+              "scope": "own",
+              "securityTeamOnly": false
+            },
+            {
+              "action": "view",
               "area": "watches",
               "roles": [
                 {
@@ -4107,6 +4159,58 @@
             }
           ],
           "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "view",
+          "area": "written",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "own",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "create",
+          "area": "written",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "all",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "edit",
+          "area": "written",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "own",
+          "securityTeamOnly": false
+        },
+        {
+          "action": "delete",
+          "area": "written",
+          "roles": [
+            {
+              "id": "admin",
+              "name": "Admin",
+              "via": "person"
+            }
+          ],
+          "scope": "own",
           "securityTeamOnly": false
         },
         {
@@ -7088,6 +7192,58 @@
           },
           {
             "action": "view",
+            "area": "written",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "own",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "create",
+            "area": "written",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "all",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "edit",
+            "area": "written",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "own",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "delete",
+            "area": "written",
+            "roles": [
+              {
+                "id": "admin",
+                "name": "Admin",
+                "via": "person"
+              }
+            ],
+            "scope": "own",
+            "securityTeamOnly": false
+          },
+          {
+            "action": "view",
             "area": "watches",
             "roles": [
               {
@@ -9889,6 +10045,58 @@
       },
       {
         "action": "view",
+        "area": "written",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "own",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "create",
+        "area": "written",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "all",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "edit",
+        "area": "written",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "own",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "delete",
+        "area": "written",
+        "roles": [
+          {
+            "id": "admin",
+            "name": "Admin",
+            "via": "person"
+          }
+        ],
+        "scope": "own",
+        "securityTeamOnly": false
+      },
+      {
+        "action": "view",
         "area": "watches",
         "roles": [
           {
@@ -11647,7 +11855,8 @@
             "watches": "cxdemprv",
             "webhooks": "cxdemprv",
             "widgets": "cxdemprv",
-            "workflows": "cxdemprv"
+            "workflows": "cxdemprv",
+            "written": "cDEV"
           },
           "builder": {
             "access": "v",
@@ -11672,7 +11881,8 @@
             "tools": "cxdemprv",
             "watches": "cxdemprv",
             "widgets": "cxdemprv",
-            "workflows": "cxdemprv"
+            "workflows": "cxdemprv",
+            "written": "cDEV"
           },
           "chat_user": {
             "chat": "DErV",
@@ -11702,7 +11912,8 @@
             "skills": "xDv",
             "tools": "xv",
             "widgets": "xv",
-            "workflows": "xv"
+            "workflows": "xv",
+            "written": "cDEV"
           },
           "security_admin": {
             "activity": "v",
@@ -11729,7 +11940,8 @@
             "skills": "Dv",
             "tools": "v",
             "widgets": "v",
-            "workflows": "v"
+            "workflows": "v",
+            "written": "cDEV"
           }
         },
         "iat": "<epoch>",
@@ -11911,6 +12123,15 @@
           "view": "all"
         },
         "area": "files"
+      },
+      {
+        "actions": {
+          "create": "all",
+          "delete": "own",
+          "edit": "own",
+          "view": "own"
+        },
+        "area": "written"
       },
       {
         "actions": {
@@ -12157,7 +12378,7 @@
     "lockedReason": null,
     "name": "Builder",
     "notHeld": [],
-    "permissionCount": 159,
+    "permissionCount": 163,
     "permissions": [
       {
         "action": "view",
@@ -12953,6 +13174,26 @@
         "action": "view",
         "area": "workflows",
         "scope": "all"
+      },
+      {
+        "action": "create",
+        "area": "written",
+        "scope": "all"
+      },
+      {
+        "action": "delete",
+        "area": "written",
+        "scope": "own"
+      },
+      {
+        "action": "edit",
+        "area": "written",
+        "scope": "own"
+      },
+      {
+        "action": "view",
+        "area": "written",
+        "scope": "own"
       }
     ]
   },
@@ -13104,6 +13345,15 @@
           "view": null
         },
         "area": "files"
+      },
+      {
+        "actions": {
+          "create": null,
+          "delete": null,
+          "edit": null,
+          "view": null
+        },
+        "area": "written"
       },
       {
         "actions": {
@@ -13424,7 +13674,7 @@
         "description": "Everything in the team: every area and action. Actions held in the Security team still need a role there.",
         "id": "admin",
         "name": "Admin",
-        "permissionCount": 217
+        "permissionCount": 221
       },
       {
         "assignmentCount": 0,
@@ -13432,7 +13682,7 @@
         "description": "Everything in the team except people and access and the workspace's settings.",
         "id": "builder",
         "name": "Builder",
-        "permissionCount": 159
+        "permissionCount": 163
       },
       {
         "assignmentCount": 0,
@@ -13440,7 +13690,7 @@
         "description": "Reads the team's work and decides its reviews; in the Security team, decides module security reviews.",
         "id": "reviewer",
         "name": "Reviewer",
-        "permissionCount": 42
+        "permissionCount": 46
       },
       {
         "assignmentCount": 1,
@@ -13448,7 +13698,7 @@
         "description": "Reads the team's work and chats with its agents.",
         "id": "viewer",
         "name": "Viewer",
-        "permissionCount": 32
+        "permissionCount": 36
       },
       {
         "assignmentCount": 0,
@@ -13609,7 +13859,8 @@
             "watches": "cxdemprv",
             "webhooks": "cxdemprv",
             "widgets": "cxdemprv",
-            "workflows": "cxdemprv"
+            "workflows": "cxdemprv",
+            "written": "cDEV"
           },
           "builder": {
             "access": "v",
@@ -13634,7 +13885,8 @@
             "tools": "cxdemprv",
             "watches": "cxdemprv",
             "widgets": "cxdemprv",
-            "workflows": "cxdemprv"
+            "workflows": "cxdemprv",
+            "written": "cDEV"
           },
           "chat_user": {
             "chat": "DErV",
@@ -13664,7 +13916,8 @@
             "skills": "xDv",
             "tools": "xv",
             "widgets": "xv",
-            "workflows": "xv"
+            "workflows": "xv",
+            "written": "cDEV"
           },
           "security_admin": {
             "activity": "v",
@@ -13691,7 +13944,8 @@
             "skills": "Dv",
             "tools": "v",
             "widgets": "v",
-            "workflows": "v"
+            "workflows": "v",
+            "written": "cDEV"
           }
         },
         "iat": "<epoch>",

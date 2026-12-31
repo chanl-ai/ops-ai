@@ -15,6 +15,7 @@ Document types.
 | S2 | It reads the document's fields with the team's document type | api | 2-3 | 2 |
 | S3 | Another team's file is never found | api | 4 | 4 |
 | S4 | In the console chat an agent reads a file by name and pulls its fields, each read shown as a tool row | ui | 5 | 5 |
+| S5 | A search the agent makes itself says in the chat which knowledge base was searched and what was found | ui | 6 | 6 |
 
 ## Preconditions
 
@@ -35,6 +36,7 @@ No real model is called: the fake answers the tax levy fixture's fields.
 | 3 | List the call log for each tool, and Connections | A row per read; Built in shows Files and Document types |
 | 4 | Upload `retail-only-uc613.pdf` to team_retail; call `read_file` with that name as team_ops | "no file named" and nothing read |
 | 5 | In the console chat with `ag_advisor`, James asks "uc613 read notice-uc613.pdf and tell me the case number" (the restraining notice fixture) | The agent calls `read_file`, then `read_document` with the restraining notice type, both succeed and both are tool rows under the reply's folded "2 steps" line; the answer names SYN-2026-0006 |
+| 6 | In a chat with `ag_advisor` on the Retail products knowledge base, James asks "uc613 look up the interest rate on Savings Plus?", then the same for words no document holds | The agent calls `search_knowledge` each time; the first reply says "Searched Retail products" and, opened, lists a document it found, with no card that counts passages and no note that nothing matched; the second says nothing was found. Lena, who may not view knowledge, asks the first in a chat of her own and reads "Searched the knowledge", with no name of a base or document |
 
 ## Acceptance layers
 

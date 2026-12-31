@@ -48,6 +48,10 @@ export const shortId = (id: string) => `#${id.replace(/^[a-z]+[_-]/i, '').slice(
 /** `3 agents`, `1 agent`. */
 export const plural = (n: number, word: string, many = `${word}s`) => `${n.toLocaleString('en-CA')} ${n === 1 ? word : many}`;
 
+/** Words in a sentence: `A`, `A and B`, `A, B and C`. `comma` puts one before the last of three or more: `A, B, or C`. */
+export const listed = (words: string[], join: 'and' | 'or', { comma = false } = {}) =>
+  words.length < 3 ? words.join(` ${join} `) : `${words.slice(0, -1).join(', ')}${comma ? ',' : ''} ${join} ${words.at(-1)}`;
+
 export function dateTime(iso?: string) {
   if (!iso) return '—';
   return new Date(iso).toLocaleString('en-CA', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });

@@ -33,6 +33,8 @@
   {"when": "(?i)uc613 read (?P<name>[\\w.-]+\\.pdf)", "tool": "read_file", "arguments": {"file": "{name}"}},
   {"when": "(?i)uc613 read (?P<name>[\\w.-]+\\.pdf)", "after": "read_file", "tool": "read_document", "arguments": {"file": "{name}", "documentType": "restraining_notice"}},
   {"when": "(?i)uc613 read", "after": "read_document", "result": "SYN-2026-0006", "text": "uc613: the notice's case number is SYN-2026-0006."},
+  {"when": "(?i)uc613 look up (?P<what>[^?]+)", "tool": "search_knowledge", "arguments": {"query": "{what}"}},
+  {"when": "(?i)uc613 look up", "after": "search_knowledge", "text": "uc613: that is what the search gave."},
   {"when": "(?i)uc610 force dispute", "tool": "open_dispute", "force": true, "arguments": {"transaction_id": "TX-1"}},
   {"when": "(?i)uc610 force dispute", "after": "open_dispute", "text": "uc610: I could not open that dispute."},
   {"when": "(?i)uc610 balance of (?P<acc>[A-Z]+-\\d+)", "tool": "get_account", "arguments": {"account_id": "{acc}"}},

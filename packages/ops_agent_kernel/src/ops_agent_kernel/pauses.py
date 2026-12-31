@@ -12,9 +12,10 @@ from typing import cast
 
 from ops_service_kit.http import Json, JsonValue
 
-from .context import PAST_CALL
+from .context import PAST_CALL, data_block
 from .contract import DECLINED, PASSAGES_WITHHELD, RESULT_WITHHELD
 from .kernel import KERNEL_TOOLS, NOT_PLANNED, NOT_WANTED, UNFINISHED
+from .types import DataBlock
 
 # The passages found beside a question, as context.py writes them before the person's words and after the attached
 # files. A passage's own text is escaped, so it cannot end its block.
@@ -75,6 +76,21 @@ def without(history: bytes, calls: Collection[str], passages: Collection[int]) -
     from .strands_loop import state  # noqa: PLC0415 - module docstring
 
     return state.rewritten(history, dict.fromkeys(calls, RESULT_WITHHELD), dict.fromkeys(passages, _without_passages))
+
+
+def with_data(history: bytes, tag: str, block: DataBlock | None) -> bytes:
+    """The pause with the data block `tag` beside the paused reply's own question as `block` has it now, or without
+    it for None. A question that was sent no such block is left as it is."""
+    asked = questions(history)
+    if not asked:
+        return history
+    from .strands_loop import state  # noqa: PLC0415 - module docstring
+
+    now = data_block(block) + "\n\n" if block else ""
+    # What context.py writes before the block. The lines of each are escaped, so none can end its own.
+    ahead = r"(?:<attachments>\n.*?\n</attachments>\n\n)?(?:<knowledge>\n.*?\n</knowledge>\n\n)*"
+    told = re.compile(rf"\A({ahead})<{tag}>\n.*?\n</{tag}>\n\n", re.DOTALL)
+    return state.rewritten(history, {}, {max(asked): lambda q: told.sub(lambda m: m.group(1) + now, q)})
 
 
 def _without_passages(question: str) -> str:

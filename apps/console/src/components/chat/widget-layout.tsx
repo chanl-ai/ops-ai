@@ -3,8 +3,8 @@
 import * as React from 'react';
 import { Sparkles } from 'lucide-react';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { shown } from '@/lib/masked-values';
 import { cn } from '@/lib/utils';
@@ -84,9 +84,9 @@ function Node({ node, onReply }: { node: LayoutNode; onReply?: (text: string) =>
       );
     case 'button':
       return (
-        <Button size="sm" variant="outline" className="self-start" disabled={!onReply} onClick={() => onReply?.(replyText(node.reply, node.requires))} title={onReply ? `Sends: ${shown(replyText(node.reply, node.requires))}` : undefined}>
+        <ChatButton variant="outline" className="self-start" disabled={!onReply} onClick={() => onReply?.(replyText(node.reply, node.requires))} title={onReply ? `Sends: ${shown(replyText(node.reply, node.requires))}` : undefined}>
           {node.label}
-        </Button>
+        </ChatButton>
       );
     case 'divider':
       return <Separator />;

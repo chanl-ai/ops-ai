@@ -40,6 +40,14 @@ _DECIMAL = re.compile(r"\d+\.\d+")
 _YEAR = re.compile(r"(?:19|20)\d\d")
 # A value with fewer digits (a count, 24 hours) is on many records by chance and names none of them.
 _TELLING_DIGITS = 4
+# An id with few digits, 5d99cf: six or more letters and digits that alternate. 24hours and v2 change once only, and
+# 1h30min is a length of time.
+_MIXED_ID = re.compile(r"(?=[a-z]*\d+[a-z]+\d|\d*[a-z]+\d+[a-z])(?!(?:\d+(?:d|h|m|min|s))+$)[a-z0-9]{6,}")
+# A count with the start of its unit, so 120 days is also 120-day, and 5 Jahre is 5 Jahren.
+_COUNTED = re.compile(r"(?<![\w.-])(\d+(?:\.\d+)?)[\s-]?(%|[^\W\d_]{1,3})")
+# How long a run of whole words has to be to show where it was read, in characters without the spaces, so it holds
+# in any language: "the loan agreement" has 16 and is said anywhere, "full replacement cost" has 19.
+_RUN_CHARS = 18
 
 
 def _figures(text: str) -> tuple[set[str], set[str], set[str]]:
@@ -48,7 +56,7 @@ def _figures(text: str) -> tuple[set[str], set[str], set[str]]:
     Any other value goes as it is written, by its runs of digits, so the id 0042 is not 42. The digits that tell are
     counted on the value as compared, after the zeros are stripped: 212.4 has the `_TELLING_DIGITS`, and 212 and 24 do
     not, however they are written. A year alone never tells, by its written form: $2,026.00 is an amount and 2026 is a
-    year."""
+    year. A `_MIXED_ID` tells with fewer digits, and is a value by itself, so NOTE-5d99cf is also 5d99cf."""
     numbers: set[str] = set()
     values: set[str] = set()
     telling: set[str] = set()
@@ -61,6 +69,9 @@ def _figures(text: str) -> tuple[set[str], set[str], set[str]]:
             runs = set(re.findall(r"\d+", written))
             by_value = {v: v for v in runs | {written}}
             numbers |= runs
+            mixed = {part for part in re.findall(r"[a-z0-9]+", written) if _MIXED_ID.fullmatch(part)}
+            values |= mixed
+            telling |= mixed
         for v, value in by_value.items():
             values.add(value)
             if len(re.sub(r"\D", "", value)) >= _TELLING_DIGITS and not _YEAR.fullmatch(v):
@@ -91,6 +102,39 @@ def from_records(
         return False
     elsewhere = _figures("\n".join([*given, *passages]))[1]
     return no_other_source or bool(telling & returned - elsewhere)
+
+
+def _counted(text: str) -> set[tuple[str, str]]:
+    found = _COUNTED.findall(_THOUSANDS.sub("", _LIST_NUMBER.sub("", text)).casefold())
+    return {(n.rstrip("0").rstrip(".") if "." in n else n, unit) for n, unit in found}
+
+
+def _runs(text: str) -> set[str]:
+    """From each word of `text`, the shortest run of whole words with `_RUN_CHARS`."""
+    words = re.findall(r"\w+", text.casefold())
+    out: set[str] = set()
+    for start in range(len(words)):
+        size = 0
+        for end in range(start, len(words)):
+            size += len(words[end])
+            if size >= _RUN_CHARS:
+                out.add(" ".join(words[start : end + 1]))
+                break
+    return out
+
+
+def tells_from(text: str, *, passages: Sequence[str], elsewhere: Sequence[str]) -> bool:
+    """Whether `text` says something that one of `passages` says and `elsewhere`, what else the turn was given, does
+    not: an id or amount, a count with its unit, or a run of words (`_RUN_CHARS`)."""
+    other = "\n".join(elsewhere)
+    numbers, values, _ = _figures(other)
+    said_telling, said_counted, said_runs = _figures(text)[2], _counted(text), _runs(text) - _runs(other)
+    return any(
+        said_telling & _figures(p)[2] - values
+        or any(n not in numbers for n, _ in said_counted & _counted(p))
+        or said_runs & _runs(p)
+        for p in passages
+    )
 
 
 def error_code(text: str) -> str | None:
@@ -142,7 +186,7 @@ def defects(
 ) -> list[str]:
     """What is wrong with a finished answer, as phrases for the correction prompt; empty when it is clean.
 
-    `needs_citation`: the turn had knowledge passages and called no tool, so its facts come from the passages.
+    `needs_citation`: the turn had knowledge passages and read nothing else, so its facts come from the passages.
     `tools`: the names the turn offered, none of which a reply may show. `lookups_failed`: every call this turn was a
     read that failed, so an offer to try again hides that nothing was read; any other question is the person's to
     answer and stays as written. `looked_before`: the turn holds passages an earlier reply searched for, so words

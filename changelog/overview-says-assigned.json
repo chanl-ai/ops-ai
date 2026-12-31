@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Overview counts the tasks assigned to you",
+  "description": "The Human Tasks card and the menu's number say assigned to you. When none is, the card says how many are open in Human Tasks.",
+  "tag": "fix"
+}

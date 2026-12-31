@@ -69,6 +69,8 @@ class HelpSite:
         self.hits: list[str] = []
         # Pages the sitemap still lists that answer 404, as a page deleted in a CMS whose sitemap is cached.
         self.gone: set[str] = set()
+        # Addresses that answer 500, as a site does while its server fails.
+        self.failing: set[str] = set()
 
     def etag(self, path: str) -> str:
         return '"' + hashlib.sha256(self.pages[path].encode()).hexdigest()[:16] + '"'
@@ -123,6 +125,8 @@ def _handler(site: HelpSite) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:
             path = self.path.split("?", 1)[0]
             site.hits.append(path)
+            if path in site.failing:
+                return self._send(500, "the server failed")
             if path == "/robots.txt":
                 return self._send(200, f"User-agent: *\nDisallow: /admin/\n\nSitemap: {site.base}/sitemap-index.xml\n")
             if path == "/sitemap-index.xml":

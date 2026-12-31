@@ -9,6 +9,7 @@
 import { KB_PORT, PLATFORM_PORT, TOOLS_PORT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 import { allowFakes, startFakes } from '../../lib/stack_fakes.mjs';
+import { openResult } from '../../lib/test_panel.mjs';
 
 const kb = `http://127.0.0.1:${KB_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
@@ -147,6 +148,7 @@ try {
           await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=playground`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await page.locator('#pg-question').fill(question, { timeout: 120_000 });
           await page.getByTestId('pg-ask').click();
+          await openResult(page, 120_000);
           const chunks = page.getByTestId('pg-turn').last().getByTestId('pg-pieces');
           await chunks.waitFor({ timeout: 120_000 });
           return chunks;

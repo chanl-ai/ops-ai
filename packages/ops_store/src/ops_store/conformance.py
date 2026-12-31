@@ -13,7 +13,6 @@ the guarantee prevents: two owners writing, a timer firing twice, a change witho
 from __future__ import annotations
 
 import asyncio
-import os
 import secrets
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping, Sequence
@@ -27,6 +26,8 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
+
+from ops_service_kit.settings import throwaway_sql_server
 
 from .guarantees import Backend, unmet
 from .isolation import isolated_tx, scope, tenant_wide
@@ -83,7 +84,7 @@ def sql_server_database(
             _run_batches(master.set(database=name), batches)
         yield master.set(drivername="mssql+aioodbc", database=name).render_as_string(hide_password=False)
     finally:
-        if os.environ.get("OPS_MSSQL_THROWAWAY_SERVER") != "1":
+        if not throwaway_sql_server():
             with admin.connect() as c:
                 c.execute(text(f"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE"))
                 c.execute(text(f"DROP DATABASE [{name}]"))

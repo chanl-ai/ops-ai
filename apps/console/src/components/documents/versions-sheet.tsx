@@ -13,36 +13,18 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useLayouts } from '@/hooks/deck-queries';
 import { isMocked, isOffered, useRestore, useVersion, useVersions, useWrittenItem } from '@/hooks/written-queries';
 import { relativeTime } from '@/lib/format';
 import type { VersionRow, WrittenItem } from '@/lib/types/written';
-import { slidesOf } from '@/lib/written/deck';
-import { factsOf } from '@/lib/written/facts';
 import { goBack } from '@/lib/written/restore';
 
-import { SlideDrawing } from './slide-drawing';
+import { SlideList } from './slide-list';
 import { useDocumentEditor } from './use-document-editor';
 
 const PAGE_SIZE = 20;
 const who = (v: Pick<VersionRow, 'by' | 'alsoByYou'>) => (v.by === 'you' ? 'You' : v.alsoByYou ? 'Assistant and you' : 'Assistant');
 const nothing = () => {};
 const unsaved = () => toast.error('Your last change is not saved yet', { description: 'Save it or settle it first, then restore.' });
-
-/** An earlier version of a deck, slide after slide. */
-function OldSlides({ item }: { item: WrittenItem }) {
-  const layouts = useLayouts();
-  if (!layouts.data) return layouts.isError ? <QueryError what="this version" onRetry={() => void layouts.refetch()} retrying={layouts.isFetching} error={layouts.error} /> : <Skeleton className="h-64 w-full" />;
-  return (
-    <ol className="flex flex-col gap-3" data-testid="version-slides">
-      {slidesOf(item, layouts.data).map((slide, i) => (
-        <li key={slide.key} className="overflow-hidden rounded-lg border">
-          <SlideDrawing slide={slide} layouts={layouts.data} title={item.title} number={i + 1} theme={item.theme} facts={factsOf(item)} />
-        </li>
-      ))}
-    </ol>
-  );
-}
 
 /** An earlier version as it read then; nothing in it can be changed. */
 function OldText({ item }: { item: WrittenItem }) {
@@ -119,7 +101,7 @@ export function VersionsSheet({ item, open, onOpenChange, save }: { item: Writte
             <Button variant="ghost" size="sm" className="self-start" onClick={() => setReading(null)} data-testid="versions-back">
               <ArrowLeft className="size-4" aria-hidden /> All versions
             </Button>
-            {old.data ? item.kind === 'deck' ? <OldSlides key={old.data.version} item={old.data} /> : <OldText key={old.data.version} item={old.data} /> : old.isError ? <QueryError what="this version" onRetry={() => void old.refetch()} retrying={old.isFetching} error={old.error} /> : <Skeleton className="h-64 w-full" />}
+            {old.data ? item.kind === 'deck' ? <SlideList key={old.data.version} item={old.data} what="this version" testId="version-slides" /> : <OldText key={old.data.version} item={old.data} /> : old.isError ? <QueryError what="this version" onRetry={() => void old.refetch()} retrying={old.isFetching} error={old.error} /> : <Skeleton className="h-64 w-full" />}
           </div>
         ) : list.isPending ? (
           <div className="flex flex-col gap-3" role="status" aria-label="Loading versions">

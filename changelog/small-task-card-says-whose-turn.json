@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Chat task cards say when they wait for you",
+  "description": "A Human Task shown in chat reads Waiting for you whenever you can decide it, also when you decide it in Human Tasks.",
+  "tag": "fix"
+}

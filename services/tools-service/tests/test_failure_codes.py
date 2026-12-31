@@ -14,8 +14,9 @@ SOURCES = (ROOT / "services/tools-service/src/ops_tools", ROOT / "packages/ops_p
 WORDED = ROOT / "services/agents-service/failure-codes.json"
 # In capitals too, but no code: a system setting and a name a module exports.
 NOT_CODES = {"SC_PAGE_SIZE", "SIGNED_HEADERS"}
-# Only the answer to an MCP client that lists or reads prompts, which no agent's call does.
-NO_AGENTS_CALL = {"SKILLS_UNREADABLE"}
+# Only the answer to an MCP client that lists or reads prompts, or to a sync that fetches a source's file (POST
+# /v1/calls/stream). No agent's call does either.
+NO_AGENTS_CALL = {"SKILLS_UNREADABLE", "NOT_A_SOURCE_FETCH"}
 
 
 def codes_in(source: str) -> set[str]:

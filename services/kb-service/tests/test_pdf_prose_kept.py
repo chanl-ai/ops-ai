@@ -8,6 +8,7 @@ from __future__ import annotations
 import io
 
 import httpx
+import pytest
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate, Table, TableStyle
@@ -61,6 +62,7 @@ def guide_pdf() -> bytes:
     return out.getvalue()
 
 
+@pytest.mark.usefixtures("sections_apart")
 async def test_a_pdf_guides_prose_is_kept_under_its_numbered_sections(client: httpx.AsyncClient) -> None:
     src, _ = await base_with(client, ("house-view.pdf", guide_pdf()))
     await sync_run(client, src["id"])

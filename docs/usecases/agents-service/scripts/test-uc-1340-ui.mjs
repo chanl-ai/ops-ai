@@ -30,6 +30,8 @@ await withUiStack(
       await page.getByRole('button', { name: /^New( document)?$/ }).first().click({ timeout: 120_000 });
       // New opens on the templates where the team has them.
       await page.getByRole('dialog').waitFor({ timeout: 60_000 });
+      // While the templates load the dialog offers Blank; for a team with none the whole list then goes.
+      await page.getByRole('status', { name: 'Loading templates' }).waitFor({ state: 'hidden', timeout: 60_000 });
       const blank = page.getByTestId('template-blank');
       if (await blank.count()) await blank.click();
       await page.getByTestId('document-title').fill('Follow up note');

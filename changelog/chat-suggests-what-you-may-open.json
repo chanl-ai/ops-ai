@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Chat suggests only what you can open",
+  "description": "Chat's suggestions leave out tasks, cases, workflows and runs for people whose role does not open them.",
+  "tag": "fix"
+}

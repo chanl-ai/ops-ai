@@ -26,7 +26,7 @@ export const SEED_POLICY: SignInPolicy = {
   updatedBy: 'Priya Shah',
 };
 
-// Module-level so slices created without deps (Settings → Members inside governance) read the same live policy.
+// Module-level so slices created without deps (Governance → Access) read the same live policy.
 let live: SignInPolicy = structuredClone(SEED_POLICY);
 /** The workspace sign-in policy as it stands now. */
 export const currentSignInPolicy = (): SignInPolicy => live;

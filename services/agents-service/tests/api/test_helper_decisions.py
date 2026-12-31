@@ -27,6 +27,7 @@ from tests.api.test_team_default_agent import (
     start,
 )
 from tests.engine.test_lifecycle_rights import TENANT
+from tests.engine.test_lifecycle_rights import person as platform_person
 
 HOLD = "Place a 24-hour hold on wire W-88213"
 _CATALOG_OPERATIONS = CatalogTools.operations
@@ -117,6 +118,11 @@ async def test_a_helpers_approval_sent_again_is_answered_by_who_may_decide(
         assert again.status_code == 200 and again.json()["data"]["status"] == decision, again.text
     refused = await _send(stack, VIEWER, thread, decision=decision)
     assert refused.status_code == 403, refused.text
+    # An approval sent again needs sight of what it sent, as the first does; a rejection does not.
+    unseeing = platform_person("noor", "team_ops", "reviewer", unticked=(("agents", "view"),))
+    again = await _send(stack, unseeing, thread, decision=decision)
+    assert again.status_code == (403 if decision == "approved" else 200), again.text
+    assert ("needs sight" in again.text) is (decision == "approved"), again.text
 
 
 @pytest.mark.parametrize("decision", ["approved", "rejected"])

@@ -4,11 +4,11 @@ import * as React from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, Check, Loader2, Pencil } from 'lucide-react';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { AnswerField } from '@/components/shared/answer-field';
 import { FormField } from '@/components/shared/form-field';
 import { AppLogo } from '@/components/shared/app-logo';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { useCardAppPage } from '@/hooks/systems-queries';
 import { titleWithoutCount } from '@/lib/format';
@@ -177,9 +177,9 @@ function ActionButtons({ actions, onReply }: { actions?: KindAction[]; onReply?:
   return (
     <span className="ml-auto flex flex-wrap justify-end gap-2">
       {actions.map((a, i) => (
-        <Button key={a.label} size="sm" variant={i === actions.length - 1 ? 'default' : 'outline'} disabled={!onReply} onClick={() => onReply?.(a.reply)}>
+        <ChatButton key={a.label} variant={i === actions.length - 1 ? 'default' : 'outline'} disabled={!onReply} onClick={() => onReply?.(a.reply)}>
           {a.label}
-        </Button>
+        </ChatButton>
       ))}
     </span>
   );
@@ -326,15 +326,15 @@ export function FormKind({
           {node.note && <span className="min-w-0 text-xs text-muted-foreground">{node.note}</span>}
           <span className="ml-auto flex gap-2">
             {node.edit && (
-              <Button type="button" size="sm" variant="outline" disabled={!onReply || state !== 'open'} onClick={() => onReply?.(node.edit!.reply)} data-testid="form-edit">
+              <ChatButton type="button" variant="outline" disabled={!onReply || state !== 'open'} onClick={() => onReply?.(node.edit!.reply)} data-testid="form-edit">
                 <Pencil />
                 {node.edit.label}
-              </Button>
+              </ChatButton>
             )}
-            <Button type="submit" size="sm" disabled={!send || missing || state !== 'open'} data-testid="form-submit">
+            <ChatButton type="submit" disabled={!send || missing || state !== 'open'} data-testid="form-submit">
               {state === 'sending' ? <Loader2 className="animate-spin" /> : state === 'open' ? <Check /> : null}
               {state === 'sent' ? (node.submit.done ?? 'Sent') : node.submit.label}
-            </Button>
+            </ChatButton>
           </span>
         </footer>
       </form>

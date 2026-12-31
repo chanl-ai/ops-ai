@@ -583,7 +583,7 @@ def typed_fields(draft: object, calls: list[ProposedCall]) -> TypedFields:
     return {
         "customer": str(name or ""),
         "amount": amount,
-        "currency": currency_of(first) or _account_currency(args, accounts),
+        "currency": currency_of(args) or _account_currency(args, accounts),
         "proposal": proposal,
     }
 

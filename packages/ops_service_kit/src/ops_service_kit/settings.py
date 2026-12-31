@@ -783,11 +783,6 @@ class Settings(ScopedSettings):
     # The `area:action` scopes each calling service may hold in its tokens to this one (ops_access). A token listing a
     # scope its service is not given here is refused, so no service can mint itself more than this.
     # Every service-to-service call is on a public route, so each caller's needs are listed here.
-    # Scopes a service may hold at one callee only, on top of service_scopes: callee name to caller to scopes.
-    # agents-service reports withheld and rejected answers to kb-service and holds events:emit nowhere else.
-    service_scopes_at: dict[str, dict[str, list[str]]] = Field(
-        default_factory=lambda: {"kb": {"agents": ["events:emit"]}}
-    )
     service_scopes: dict[str, list[str]] = Field(
         default_factory=lambda: {
             "scanner": ["files:decide"],
@@ -932,8 +927,13 @@ class Settings(ScopedSettings):
         }
     )
     # Scopes a service holds at one callee only, on top of service_scopes: callee name to caller to scopes.
+    # agents-service reports withheld and rejected answers to kb-service; documents-service reads a written document
+    # from files-service to make a download of it.
     service_scopes_at: dict[str, dict[str, list[str]]] = Field(
-        default_factory=lambda: {"files": {"documents": ["files:letters"]}}
+        default_factory=lambda: {
+            "kb": {"agents": ["events:emit"]},
+            "files": {"documents": ["files:letters"]},
+        }
     )
     # The embed app's own origins (apps/embed), such as https://ops.bank.example. A widget request from one of
     # them speaks for the bank page its session names; nothing in the request (Host, X-Forwarded-Host) can add one.
@@ -1402,6 +1402,13 @@ def hang_watch_env(*, worker: bool) -> tuple[float, Path, str | None]:
         run = str(home.resolve() / f"run-{os.getpid()}-{uuid.uuid4().hex[:8]}")
         os.environ["OPS_TEST_HANG_RUN"] = run
     return seconds, Path(run), os.environ.get("OPS_TEST_DATABASE_URL")
+
+
+def throwaway_sql_server() -> bool:
+    """Whether the tests' SQL Server is removed with its job (OPS_MSSQL_THROWAWAY_SERVER=1), so a scratch database
+    may stay on it (ops_store.conformance.sql_server_database). Here because this module is the one place the
+    environment is read or written (check_standards rule 4)."""
+    return os.environ.get("OPS_MSSQL_THROWAWAY_SERVER") == "1"
 
 
 def shared_default_on(settings: Settings) -> bool:
