@@ -111,7 +111,7 @@ could not read it. A Chat user can always open the files they attached themselve
 
 ### Choose the knowledge a chat searches
 
-If your role holds **knowledge.view**, the chat's header shows an **Add knowledge** button (**Knowledge** once a
+If your role holds **knowledge.view**, the chat's more menu (**⋯**) has an **Add knowledge** item (**Knowledge** once a
 knowledge base is chosen). It opens the bases the agent was given, and the bases you tick are the ones the next answer
 searches.
 

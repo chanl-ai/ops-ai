@@ -120,6 +120,8 @@ secrets:
 | `OPS_PUBLIC_PORT` | The one port the proxy publishes | 8890 |
 | `OPS_IMAGE_PREFIX`, `OPS_IMAGE_TAG` | Where the images come from and which version | Local names, so set both to your registry and the release |
 | `OPS_FILES_SCANNING` | How uploads are scanned: `eicar` (a test engine) or `hook` for your own scanner. `off` is refused outside development | `eicar` |
+| `OPS_THEME` | The console's colours: `modern-minimal`, `warm-clay`, `black-and-white`, `ocean-breeze` or `graphite` | Ops AI's green |
+| `OPS_BRAND_PRIMARY`, `OPS_BRAND_PRIMARY_DARK` | One main colour of your own over the theme, for light and dark, for example `#008a00` | none |
 | `OPS_FLAGS` | The features turned on ([Feature flags](install.md#turn-on-a-feature-flag)) | none |
 | `OPS_MAIL_PROVIDER`, `OPS_MAIL_FROM`, `OPS_SMTP_*` | Mail for invites and password resets: `none`, `smtp`, `resend` or `graph` | `none` |
 | `OPS_PLUGINS_HOST_DIR` | The host folder that the tools and knowledge services mount read-only as their plugins folder | `plugins/` in the clone |
