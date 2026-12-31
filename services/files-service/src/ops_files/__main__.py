@@ -26,7 +26,7 @@ from ops_files.store.files import SYSTEM_ROLE, service_outbox
 from ops_files.tenant_files import TenantFiles
 from ops_files.watch_uses import AgentsWatchUses
 from ops_files.watches import WatchChecks, keep_checking
-from ops_identity import Auth, ServiceClient
+from ops_identity import Auth, ServiceClient, collector_client
 from ops_service_kit.serve import Listener, Parts, Service
 from ops_service_kit.serve import main as start
 from ops_service_kit.settings import Settings
@@ -175,6 +175,7 @@ SERVICE = Service(
     endpoints=lambda settings: (*settings.identity_endpoints, "agents", "tools"),
     keys=("secrets_key",),
     schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    collector=collector_client,
 )
 
 

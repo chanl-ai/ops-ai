@@ -139,6 +139,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/words-and-entities.md` | Glossary (graph, thread, run, interrupt, lease, fence, timer), how things are named in each layer, and the entity relationships |
 | `architecture/api.md` | API families and calls, which exist in code, request conventions, the event schema |
 | `architecture/runtime.md` | Inside agents-service: kernel, graphs, compiled definitions, the LangGraph adapter, process types, engine seam, libraries |
+| `architecture/agent-harness.md` | The agent harness: how a reply is made, the one home of each job, the decisions that bind it, what is planned and in which order |
 | `architecture/agent-guardrails.md` | Guardrails and skills an agent pins by version: the classification check before and after the answer, fail-closed exits, skill loading and caps, what is enforced and what is not |
 | `architecture/workflows-as-tools.md` | Workflows as agent tools: an agent starts a published workflow as a child thread and gets its result or a review handle |
 | `architecture/human-in-the-loop.md` | Interrupt kinds, review rules, approval tokens, step-up, two approvers, SLA timers, pauses per channel |
@@ -215,6 +216,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/decisions/fencing-and-timers.md` | Fencing the thread by lease generation; timers as a port with a fire endpoint; Temporal tests before a Temporal adapter |
 | `architecture/decisions/database-support.md` | ADR-0017, decided: PostgreSQL and SQL Server 2025 (Azure SQL first in intent), MySQL dropped, and the rule every change follows |
 | `architecture/decisions/template-copy-updates.md` | ADR-0018, proposed: a team's copy of a template takes updates field by field against a stored base, never rewriting a published version |
+| `architecture/decisions/messages-during-a-reply.md` | ADR-0019, accepted: words a person sends while a reply runs are read before its next step, or sent after it |
 | `console/chat.md` | Chat: the AI Elements blocks behind chat-blocks.tsx, untrusted replies, widget shapes and the registry, x-ops-shape, adding data not components |
 | `console/agents-and-workflows.md` | User guide: what an agent is made of, chatting, agents as workflow steps, workflows as tools, when to use which |
 | `deploy/fly.md` | Ops AI on Fly: one app per image in your Fly org, the shared Postgres, creating, deploying, connecting the model, logs, rolling back and the monthly cost |
@@ -331,7 +333,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/personal-data-masked.md` | uc-265: Personal data is masked in an agent's replies, stored messages and workflow step output |
 | `usecases/tools-service/check-before-sending.md` | uc-266: A workflow's write is checked against the team's sending policy before it goes out |
 | `usecases/agents-service/calculate-a-levy-amount-and-deadline.md` | uc-231: A Calculate step works out a court order's amount and deadline |
-| `usecases/agents-service/write-tool-approval-step-up.md` | uc-002: write tool pauses and approval resumes with step-up |
+| `usecases/agents-service/write-tool-approval-step-up.md` | uc-002: write tool pauses and an approval resumes it |
 | `usecases/agents-service/simple-workflow.md` | uc-003: simple workflow through the four thread calls |
 | `usecases/agents-service/complex-workflow.md` | uc-004: complex workflow with fan-out, grade loop, review pause and send |
 | `usecases/agents-service/pause-survives-restart.md` | uc-005: a pause survives a restart |

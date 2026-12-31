@@ -49,9 +49,7 @@ await withUiStack(
       for (const who of people) {
         const r = await detail(id);
         if ((r?.waiting ?? {}).node !== node) break;
-        // Placing a hold asks each approver to re-authenticate first (its approval policy's step-up).
-        const stepUp = (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/step-up`, { method: 'POST', headers: who, body: JSON.stringify({ password: PASSWORD }) })).json()).data?.token;
-        const res = await fetch(`${agents}/reviews/${id}/decision`, { method: 'POST', headers: who, body: JSON.stringify({ decision: 'approved', reason: 'uc-248', stepUpToken: stepUp }) });
+        const res = await fetch(`${agents}/reviews/${id}/decision`, { method: 'POST', headers: who, body: JSON.stringify({ decision: 'approved', reason: 'uc-248' }) });
         codes.push(res.status === 200 ? 200 : `${res.status} ${(await res.text()).slice(0, 300)}`);
         await sleep(1500);
       }
@@ -97,10 +95,6 @@ await withUiStack(
         const decided = page.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 60_000 });
         await form.getByTestId('option-approve').click();
         await page.getByTestId('decide').click();
-        const dialog = page.getByRole('dialog', { name: 'Confirm it is you' });
-        await dialog.waitFor({ timeout: 15_000 });
-        await page.locator('#reauth-secret').fill(PASSWORD);
-        await page.getByTestId('reauth-submit').click();
         const res = await decided.catch(async (e) => {
           throw new Error(`${e}; form: ${(await form.innerText()).slice(0, 400)}`);
         });

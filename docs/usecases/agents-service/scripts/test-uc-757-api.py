@@ -335,9 +335,6 @@ with bank_stack() as s:
         card = next(e["widget"] for e in sent if e["type"] == "widget" and e["widget"]["kind"] == "approval")
         url = f"/chat/threads/{thread}/messages/{sent[0]['messageId']}/widgets/{card['id']}/actions"
         approver = s.who["approver"]
-        if action["type"] == "approve":
-            step_up = s.accounts.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=approver)
-            action = {**action, "stepUpToken": data(step_up)["token"]}
         res = s.api.post(url, json=action, headers=approver)
         if res.status_code != 200:
             raise SystemExit(f"FAIL decision: {res.status_code} {res.text[:300]}")

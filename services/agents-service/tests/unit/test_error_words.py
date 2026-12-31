@@ -2,7 +2,8 @@
 
 One test per way it breaks: a code reaches the model (F4, every known code and an unknown one, through the kernel's
 real tool path); the call log loses the code; the Connect card's own line is replaced; an invalid input loses the
-field the model must fix; `retryable` disagrees with the error model's CODES."""
+field the model must fix; a change that never left is told as one to check; `retryable` disagrees with the error
+model's CODES."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ToolCall
 from ops_agent_kernel.types import AgentSettings, Passage, PromptFragment, ToolGrant, TurnRequest
-from ops_agents.api.error_words import WORDS, WordedTools
+from ops_agents.api.error_words import UNKNOWN, WORDS, WordedTools, worded
 from ops_contracts import errors
 from ops_service_kit.http import Json
 from tests.conftest import model_on, returned
@@ -29,6 +30,10 @@ def refusal(code: str, message: str | None = None, **details: Any) -> dict[str, 
     """The gateway's envelope for a refused call, as tools-service sends it and gateway_error() keeps it."""
     body = {"code": code, "message": message or f"{code}: the call was refused", "status": 409}
     return {"error": body | ({"details": details} if details else {})}
+
+
+# The same call fails the same way until a person does something, or, for a code nobody worded, may have run.
+NEVER_AGAIN = {"ACCOUNT_NOT_YOURS", "SANDBOX_REQUIRED", "PACKAGE_MISSING", "SOMETHING_NEW"}
 
 
 class Failing:
@@ -53,6 +58,8 @@ async def test_no_code_reaches_the_model(code: str) -> None:
     seen = json.dumps(outcome.for_model)
     assert error_code(seen) is None, seen
     assert outcome.for_model["what"] and outcome.for_model["next"]
+    if code in NEVER_AGAIN:
+        assert not outcome.for_model["retryable"] and "try again" not in outcome.for_model["next"].lower(), seen
 
 
 async def test_the_call_log_keeps_the_code() -> None:
@@ -73,6 +80,22 @@ async def test_an_invalid_input_keeps_the_field_to_fix() -> None:
     port = WordedTools(Failing(ToolOutcome(False, refusal("INVALID_INPUT", "account_id must be 18 characters"))))
     outcome = await port.execute("salesforce_query", {}, key="k", approval_token=None)
     assert outcome.for_model["detail"] == "account_id must be 18 characters"
+
+
+def test_a_failed_change_is_one_to_check_unless_the_gateway_says_it_failed_on_our_side() -> None:
+    sent_codes = (
+        "UPSTREAM_ERROR",
+        "UPSTREAM_UNREACHABLE",
+        "PLUGIN_FAILED",
+        "RESPONSE_TOO_LARGE",
+        "SERVICE_UNAVAILABLE",
+    )
+    for code in sent_codes:
+        error: Json = {"code": code, "message": f"{code}: it broke off"}
+        sent = worded("bank_save", {"error": error}, change=True)
+        never_left = worded("bank_save", {"error": {**error, "side": "ours"}}, change=True)
+        assert sent is not None and sent["next"] == "Check Bank before trying again", (code, sent)
+        assert never_left is not None and str(never_left["next"]).startswith("Try again"), (code, never_left)
 
 
 async def test_a_failure_already_in_plain_words_reaches_the_model_as_it_is() -> None:
@@ -115,6 +138,5 @@ async def test_retryable_is_the_error_models_answer(monkeypatch: pytest.MonkeyPa
         monkeypatch.setitem(errors.CODES, code, row._replace(retryable=not row.retryable))
     for code in [*WORDS, "SOMETHING_NEW"]:
         outcome = await said(code)
-        named = WORDS.get(code)
-        expected = errors.CODES[getattr(named, "code", None) or "tool_failed"].retryable
+        expected = errors.CODES[WORDS.get(code, UNKNOWN).code].retryable
         assert outcome.for_model["retryable"] is expected, code

@@ -51,15 +51,20 @@ async def test_a_tenant_reads_only_its_own_calls_and_the_install_scope_reads_non
     key_id = f"workflow:iso-{uuid4().hex[:8]}"
     mine, other = f"t_{uuid4().hex[:8]}", f"t_{uuid4().hex[:8]}"
     log = CallLog(models.engine)
-    for tenant in (mine, other):
+    for tenant, cached in ((mine, 7), (other, 9)):
         with isolation.scope(tenant, None):
-            await log.record(_row(key_id, tenant))
+            await log.record({**_row(key_id, tenant), "cached_input_tokens": cached, "cache_write_tokens": cached + 1})
     with isolation.scope(mine, None):
         page = await log.page(ListParams(), key_id=key_id)
         async with isolation.isolated_tx(models.engine, role=ROLE) as c:
-            q = sa.text("SELECT count(*) FROM model_call_log WHERE key_id = :k")
-            seen = (await c.execute(q, {"k": key_id})).scalar_one()
-    assert (len(page.data), [t.calls for t in page.by_key], seen) == (1, [1], 1), "a tenant read another tenant's call"
+            q = sa.text(
+                "SELECT count(*), sum(cached_input_tokens), sum(cache_write_tokens) FROM model_call_log "
+                "WHERE key_id = :k"
+            )
+            seen = tuple((await c.execute(q, {"k": key_id})).one())
+    assert (len(page.data), [t.calls for t in page.by_key]) == (1, [1]), "a tenant read another tenant's call"
+    listed = [(r.cached_input_tokens, r.cache_write_tokens) for r in page.data]
+    assert (listed, seen) == ([(7, 8)], (1, 7, 8)), "a tenant read another tenant's cache counts"
     with pytest.raises(InstallScopeError):
         async with log.install_tx("probe", tables=(model_calls_untenanted,)) as c:
             await c.execute(sa.select(sa.func.count()).select_from(model_call_log))
@@ -82,6 +87,9 @@ async def test_a_call_that_names_no_tenant_is_kept_apart_from_every_tenants_log(
         # The database's owner, past the policy: the log has no tenant-less row for the key.
         q = sa.select(sa.func.count()).select_from(model_call_log).where(model_call_log.c.key_id == key_id)
         logged = (await c.execute(q)).scalar_one()
+        # A call that names no tenant keeps the same counts as a tenant's does: none reported is zero.
+        counted = sa.text("SELECT cached_input_tokens, cache_write_tokens FROM model_calls_untenanted WHERE id = :id")
+        assert tuple((await c.execute(counted, {"id": row["id"]})).one()) == (0, 0)
     assert (kept, logged) == (1, 0)
     assert (await log.totals(key_id, datetime.now(UTC))).recent == 1, "the refusal still counts toward the rate"
 

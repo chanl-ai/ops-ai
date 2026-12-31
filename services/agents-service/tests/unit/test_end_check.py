@@ -1,14 +1,17 @@
-"""The end-clean check: a finished answer with an error code, a stray last word, a question after reads that all
-succeeded, or uncited knowledge gets one correction call naming the defect.
+"""The end-clean check: a finished answer with an error code, a stray last word, an offer to try again after lookups
+that all failed, or uncited knowledge gets one correction call naming the defect.
 
 One test per way it breaks: a code reaches the person (F4); the correction loops (F5); an id or a capitalised word is
-taken for a code (F6); a stray "ok" stays; a question after successful reads stays, or a fair question with no lookup
-is "corrected"; knowledge used without a citation stays, or a tool answer is forced to cite."""
+taken for a code (F6), or an ordinary word for a tool's name, and the answer is written again; a stray "ok" stays; an
+offer to read again after failed reads stays, or a question only the person can answer is reworded or cut; knowledge
+used without a citation stays, or a tool answer is forced to cite."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any, cast
+
+import pytest
 
 from ops_agent_kernel import answer_check
 from ops_agent_kernel.contract import ModelEndpoint
@@ -23,6 +26,7 @@ from tests.conftest import asked, calls_in, model_on
 CASES = ToolGrant(
     "find_cases", "ops", "Find cases", "read", {"type": "object", "properties": {"search": {"type": "string"}}}
 )
+LOOKUP = ToolGrant("lookup", "bank", "Look up an account", "read", {"type": "object", "properties": {}})
 POLICY = Passage("doc_1", "Credit policy", "4 Documents", "v1", "Two years of tax returns are required.", "kb_risk")
 SETTINGS = AgentSettings("ag_ops", 1, [PromptFragment("You are Ops Assistant.")], "test-model", 6, 8, end_check=True)
 
@@ -74,10 +78,14 @@ class Writer:
 
 
 async def run(
-    writer: Writer, *, tools: list[ToolGrant], passages: list[Passage] | None = None
+    writer: Writer,
+    *,
+    tools: list[ToolGrant],
+    passages: list[Passage] | None = None,
+    tool_answers: Tools | None = None,
 ) -> tuple[list[KernelEvent], TurnResult]:
     req = TurnRequest("t1", "th1", SETTINGS, tools, user_turn="What needs me?", kb_ids=["kb_risk"] if passages else [])
-    ports = KernelPorts(model=writer.model(), tools=Tools(), knowledge=Knowledge(passages or []))
+    ports = KernelPorts(model=writer.model(), tools=tool_answers or Tools(), knowledge=Knowledge(passages or []))
     events = [e async for e in run_turn(req, ports)]
     last = events[-1]
     assert isinstance(last, TurnFinished)
@@ -116,11 +124,12 @@ async def test_a_correction_that_repeats_the_defect_is_not_retried() -> None:
     assert result.text == "RATE_LIMITED, try later."
 
 
-async def test_ids_and_capitalised_words_are_not_error_codes() -> None:
-    # F6: a record id or a notice's own title is not a code, so no correction call is made.
-    writer = Writer("Customer CUS-1002 has a NOTICE OF LEVY, case SYN-2026-0006 [1].", "unused")
-    _, result = await run(writer, tools=[])
-    assert writer.calls == 1 and result.text.startswith("Customer CUS-1002")
+async def test_an_answer_in_plain_words_is_written_once() -> None:
+    # F6: a record id or a notice's own title is not a code.
+    said = "Customer CUS-1002 has a NOTICE OF LEVY, case SYN-2026-0006 [1]."
+    writer = Writer(said, "unused")
+    _, result = await run(writer, tools=[LOOKUP])
+    assert (writer.calls, result.text) == (1, said), writer.corrections
 
 
 async def test_a_record_id_or_tool_name_in_the_reply_is_corrected() -> None:
@@ -128,7 +137,16 @@ async def test_a_record_id_or_tool_name_in_the_reply_is_corrected() -> None:
     writer = Writer("The review is at 2:00 pm (case_0eef29f68716).", "The Okafor review is at 2:00 pm.", read=True)
     _, result = await run(writer, tools=[CASES])
     assert writer.calls == 3 and result.text == "The Okafor review is at 2:00 pm."
-    assert answer_check.internal_name("Nothing waits for you (find_cases).", frozenset({"find_cases"})) == "find_cases"
+    tools = frozenset({"find_cases", "lookup", "plan", "place_wire_hold", "present", "form1040"})
+    shown = {
+        "Nothing waits for you (find_cases).": "find_cases",
+        "I used place_wire_hold for it.": "place_wire_hold",
+        "The table comes from `present`.": "present",
+        "I called plan(title) first.": "plan",
+        "I used form1040 for the figures.": "form1040",
+        "Your plan: be present for the lookup (Friday). The plan (two steps) and its plan(s) follow.": None,
+    }
+    assert {text: answer_check.internal_name(text, tools) for text in shown} == shown
 
 
 async def test_a_stray_ok_at_the_end_is_corrected() -> None:
@@ -144,21 +162,15 @@ async def test_a_sentence_that_ends_in_done_is_not_stray() -> None:
     assert writer.calls == 1 and result.text.endswith("is done.")
 
 
-async def test_a_question_after_reads_that_succeeded_is_corrected() -> None:
-    writer = Writer("I found two cases. Want me to show the team's tasks too?", "Two cases need you.", read=True)
-    _, result = await run(writer, tools=[CASES])
-    assert writer.calls == 3 and result.text == "Two cases need you."
-    assert "every lookup succeeded" in writer.corrections[0]
+class Failing(Tools):
+    async def execute(
+        self, tool: str, arguments: dict[str, Any], *, key: str, approval_token: str | None
+    ) -> ToolOutcome:
+        return ToolOutcome(False, {"error": "The team has no file named open."})
 
 
 async def test_an_offer_to_read_more_after_failed_reads_is_corrected() -> None:
     # A live reply after three failed reads: "I can retry now using the platform's defaults ... proceed?"
-    class Failing(Tools):
-        async def execute(
-            self, tool: str, arguments: dict[str, Any], *, key: str, approval_token: str | None
-        ) -> ToolOutcome:
-            return ToolOutcome(False, {"error": "The team has no file named open."})
-
     writer = Writer(
         "The reads failed; I can retry with your own open cases. Proceed?", "Nothing could be read.", read=True
     )
@@ -171,11 +183,19 @@ async def test_an_offer_to_read_more_after_failed_reads_is_corrected() -> None:
     assert writer.calls == 3 and result.result.text == "Nothing could be read.", result.result.text
 
 
-async def test_a_question_with_no_lookup_is_left_alone() -> None:
-    # A vague ask may get one question back when nothing was looked up.
-    writer = Writer("Which team's cases do you mean?", "unused")
-    _, result = await run(writer, tools=[CASES])
-    assert writer.calls == 1 and result.text.endswith("?")
+@pytest.mark.parametrize(
+    ("said", "tools"),
+    [
+        ("Would you like me to place the hold for 24 or 72 hours?", None),
+        ("I could not find that wire. Which account would you like me to look in?", Failing()),
+        ("Acme has two open wires, both for Friday. I could not find a third one.", Tools()),
+    ],
+    ids=["a question, no lookup", "a question after a lookup that failed", "an answer that names what is missing"],
+)
+async def test_a_clean_answer_reaches_the_person_whole(said: str, tools: Tools | None) -> None:
+    writer = Writer(said, "unused", read=tools is not None)
+    _, result = await run(writer, tools=[CASES], tool_answers=tools)
+    assert writer.corrections == [] and result.text == said, (writer.corrections, result.text)
 
 
 async def test_knowledge_used_without_a_citation_is_corrected() -> None:

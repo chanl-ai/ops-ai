@@ -92,5 +92,5 @@ function PlainCallCard({ call, askedFirst }: { call: ToolCall; askedFirst?: 'you
     </>
   );
   const named = call.label ?? call.name;
-  return <ChatToolCall name={asked ? `Asking ${asked}` : app ? `${named} · ${app}` : named} state={stateOf(call)} input={call.input} output={call.output} error={call.status === 'failed' ? 'The tool call failed.' : undefined} detail={detail} />;
+  return <ChatToolCall name={asked ? `Asking ${asked}` : app ? `${named} · ${app}` : named} state={stateOf(call)} input={call.input} output={call.output} detail={detail} />;
 }

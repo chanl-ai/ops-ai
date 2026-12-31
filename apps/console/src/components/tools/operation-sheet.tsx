@@ -439,9 +439,9 @@ export function OperationSheet({
               <div className="flex items-start justify-between gap-4 rounded-md border p-3 sm:col-span-2">
                 <div>
                   <p className="flex items-center gap-2 text-sm font-medium">Approving asks for a step-up {marks.stepUp && <Staged text={marks.stepUp} />}</p>
-                  <p className="text-xs text-muted-foreground">{twoApprovers ? 'Always on when two people approve.' : 'The approver confirms their password before deciding. Changing it is a major version.'}</p>
+                  <p className="text-xs text-muted-foreground">The approver signs in again before deciding. Changing it is a major version.</p>
                 </div>
-                <Switch checked={d.stepUp || twoApprovers} disabled={twoApprovers} onCheckedChange={(v) => set({ stepUp: v })} aria-label="Approving asks for a step-up" />
+                <Switch checked={d.stepUp} onCheckedChange={(v) => set({ stepUp: v })} aria-label="Approving asks for a step-up" />
               </div>
             </div>
           )}

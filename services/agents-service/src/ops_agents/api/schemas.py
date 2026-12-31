@@ -1577,7 +1577,7 @@ class ThreadReview(Out):
     created_at: str
     reasoning: list[str]
     evidence: list[Evidence]
-    # The operation needs two approvers, so approving asks for a step-up.
+    # Approving asks for a step-up: the operation or the workspace is set to ask.
     step_up: bool
     origin: ReviewOrigin
     decided_by: str | None = None

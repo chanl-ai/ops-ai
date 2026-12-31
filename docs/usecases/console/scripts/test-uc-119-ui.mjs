@@ -15,7 +15,7 @@ const OTHER_PORT = 4622;
 const HOST = `http://127.0.0.1:${HOST_PORT}`;
 const OTHER = `http://127.0.0.1:${OTHER_PORT}`;
 const PASSWORD = 'northfield-demo';
-const HOLD = 'call place_wire_hold {"wireId": "W-1", "hours": 24, "reason": "Unusual payee"}';
+const HOLD = 'call place_wire_hold {"wireId": "W-1", "action": "hold", "hours": 24, "reason": "Unusual payee"}';
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
 const as = (token, team) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': team, 'Content-Type': 'application/json' });
 
@@ -172,8 +172,7 @@ await withUiStack(
       await step('3 after Human Tasks approves, the widget conversation carries on', async () => {
         const tid = await chat.evaluate((d) => sessionStorage.getItem(`ops-chat:${d}:thread`), dep);
         const O = as(await tokenFor('m.okafor@harborpine.example'), 'team_ops');
-        const up = await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/step-up`, { method: 'POST', headers: O, body: JSON.stringify({ password: PASSWORD }) })).json();
-        const decided = await fetch(`${agents}/reviews/${tid}/decision`, { method: 'POST', headers: O, body: JSON.stringify({ decision: 'approved', stepUpToken: up.data?.token }) });
+        const decided = await fetch(`${agents}/reviews/${tid}/decision`, { method: 'POST', headers: O, body: JSON.stringify({ decision: 'approved' }) });
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.OpsChat && document.querySelector('[data-ops-chat]'), null, { timeout: 60_000 });
         await page.evaluate(() => OpsChat.open());

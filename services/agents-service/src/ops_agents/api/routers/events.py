@@ -137,7 +137,7 @@ async def run_trace(
         trace.usage = reply_usage(run, (await rt.usage.totals_by_run(thread_id)).get(run_id))
     if kind is not None:
         trace.steps = [s for s in trace.steps if s.kind == kind]
-    return ok(trace.model_dump(mode="json", by_alias=True))
+    return ok(seen_by(me, trace).model_dump(mode="json", by_alias=True))
 
 
 @router.get("/v1/events", response_model=None, responses=SSE_RESPONSE)

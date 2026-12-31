@@ -93,7 +93,8 @@ class HandoverTools:
         if to in self.turn.had:
             return ToolOutcome(False, {"error": "That agent already had this message; answer the person yourself."})
         self.turn.asked = (to, str(arguments.get("message") or ""))
-        return ToolOutcome(True, {"status": "handed_over", "next": "Tell the person in one line who takes over."})
+        said: Json = {"status": "handed_over", "next": "Tell the person in one line who takes over."}
+        return ToolOutcome(True, said, passes_on=True)
 
 
 def opening(notes: list[str], message: str) -> str:

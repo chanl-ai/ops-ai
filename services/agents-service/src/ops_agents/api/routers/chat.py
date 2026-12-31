@@ -27,6 +27,7 @@ from ops_access import can
 from ops_access.check import DEFAULT as ACCESS
 from ops_agent_kernel import structured
 from ops_agent_kernel.ask import NAME as ASK_TOOL
+from ops_agent_kernel.context import Tail, build, start_of
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.overrides import CallerClass, limits_for, parse
 from ops_agents.activities.overrides import resolve as resolve_settings
@@ -93,7 +94,7 @@ from ...store.leases import LeaseHeldError
 from ...store.team_defaults import TeamDefaults
 from ...store.tenancy import current_tenant
 from .. import chat_answer, chat_frames, chat_turns, hitl_facade
-from ..agent_calls import agent_team
+from ..agent_calls import agent_team, reply_team
 from ..agent_registry import definition_of, live_agent, pinned_definition, refuse_new_turns, registry
 from ..auth import Principal, caller_of, principal, require_asker, require_chat_change, require_chat_use
 from ..chat_attachments import ChatAttachmentReader
@@ -105,8 +106,9 @@ from ..chat_history import (
     WRITES_DOCUMENT,
     compacted,
     history_entry,
+    history_for,
     with_questions,
-    within_total,
+    within_limit,
 )
 from ..chat_threads import (
     ANSWERED,
@@ -478,7 +480,7 @@ async def thread_agent(rt: Runtime, me: Principal, meta: Json) -> AgentDefinitio
     return await live_agent(rt, agent_id)
 
 
-@router.post("/threads")
+@router.post("/threads", status_code=201)
 async def create_thread(rt: Rt, me: Me, body: ChatThreadInput) -> JSONResponse:
     """Off the request transaction: it asks kb-service which bases the thread may search."""
     if body.test:
@@ -793,7 +795,9 @@ async def _compacted(rt: Runtime, thread_id: str, meta: Json, history: list[Json
         return history
 
     async def summarize(text: str) -> str:
-        return (await structured.ask(model, system=SUMMARY_PROMPT, prompt=text, purpose="summary")).text
+        built = build("summary", start_of(SUMMARY_PROMPT), [{"role": "user", "content": text}], Tail(()))
+        said = await structured.ask(model, system=built.system, messages=built.messages, purpose="summary")
+        return said.text
 
     try:
         shorter, made = await compacted(history, cast(Json | None, meta.get("historySummary")), summarize)
@@ -838,13 +842,13 @@ async def chat_turn(
 
 async def require_reply_use(rt: Runtime, me: Principal, meta: Json, team_id: str | None) -> None:
     """chat.run in the conversation's agent's team (`meta`, else the thread's `team_id`), checked wherever a reply
-    starts (a message, a regenerate, a retry) or is stopped, as starting the conversation checks it: reading it is
-    chat.view alone. A test conversation is the builder's own check of an agent and skips it, as at its start. A budget
-    continue and an approval keep their own rules (owner or chat.manage; the review policy)."""
+    starts (a message, a regenerate, a retry) or is stopped and where the agent's question is answered, as starting
+    the conversation checks it: reading it is chat.view alone. A test conversation is the builder's own check of an
+    agent and skips it, as at its start. A budget continue and an approval keep their own rules (owner or chat.manage;
+    the review policy)."""
     if meta.get("test"):
         return
-    agent_id = str(meta.get("agentId") or "")
-    require_chat_use(me, team_id=(await agent_team(rt, agent_id) if agent_id else None) or team_id or None)
+    require_chat_use(me, team_id=await reply_team(rt, meta, team_id))
 
 
 async def _turn_agent(rt: Runtime, me: Principal, row: StoredThread) -> AgentDefinition:
@@ -887,7 +891,7 @@ class _Prepared:
     question: str
     effective: EffectiveSettings
     # The messages before the question, which memory extraction reads.
-    transcript: Sequence[ChatMessage]
+    transcript: Sequence[MessageDraft]
     learns: bool
     user_message: ChatMessage | None = None
     # The messages the reply takes the place of, recorded as superseded once its run has started.
@@ -967,7 +971,7 @@ async def _prepare_message(
         # Whichever try at it this is; `user_message_id` below is a message this run adds to the chat.
         "asked_message": asked_message,
         "history": [
-            *with_questions(await _compacted(rt, thread_id, meta, within_total([history_entry(m) for m in transcript])))
+            *with_questions(within_limit(await _compacted(rt, thread_id, meta, history_for(agent.id, transcript))))
         ],
         "requested_by": me.email,
         "asker": me.email,
@@ -1479,12 +1483,13 @@ def _offered(asked: FormWidgetField, value: str) -> str:
 async def _answer(
     rt: Runtime, me: Principal, row: StoredThread, *, message_id: str, widget: FormWidget, action: object
 ) -> FormWidget:
-    """The agent's question, answered once by the person it asked, the thread's own person: anyone else is refused, and
-    a second answer leaves the first standing. The console then sends the answer line as that person's next message,
-    which the agent goes on from; nothing waits on a run."""
+    """The agent's question, answered once by the person it asked, the thread's own person, under the rule for sending
+    a message: anyone else is refused, and a second answer leaves the first standing. The console then sends the answer
+    line as that person's next message, which the agent goes on from; nothing waits on a run."""
     meta = _meta(row)
     if not may_read(meta, me):
         raise NotFound("Widget")
+    await require_reply_use(rt, me, meta, row.team_id)
     require_asker(me, str(meta.get("ownerEmail") or ""), what="the agent's question")
     if not isinstance(action, SubmitAction):
         raise ValidationFailed("A question is answered with its form, not approved or rejected.")

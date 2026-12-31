@@ -15,6 +15,7 @@ from ops_agents.activities.knowledge import KnowledgeBases, NoKnowledgeService
 from ops_agents.activities.tool_directory import AppStates, CatalogTools, ToolDirectory
 from ops_agents.graphs.common import GraphDeps
 from ops_agents.graphs.definition import CompiledCache
+from ops_identity import ServiceClient
 from ops_identity.jwks import JwksCache
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
@@ -84,6 +85,9 @@ class Runtime:
     # platform-service's public keys as the shared Auth caches them: a platform-issued step-up is verified with the
     # same key that verified the caller's session (api/auth.py). None until the lifespan sets it.
     platform_keys: JwksCache | None = None
+    # platform-service, asked only whether a person may do something now (waiting_words.may_use_agent); None without a
+    # platform URL or a service signing key, and the answer is then not known.
+    access: ServiceClient | None = None
     # The tenant's review deadline policy (reviewSlaHours); None counts the default 8 hours.
     review_sla: Any = None
     # Workspace policies read live from platform-service (platform_policies.py); None without a platform URL.

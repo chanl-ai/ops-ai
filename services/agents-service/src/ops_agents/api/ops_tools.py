@@ -36,15 +36,17 @@ from ops_store import isolation
 from ..activities.catalog import AgentDefinition
 from ..activities.gateway import carded
 from ..activities.tool_directory import DOCUMENT_TOOLS
+from ..domain.turn_person import TURN_PERSON
 from ..graphs.common import FILE_TOOLS, OPS_SERVER
 from ..store.cases import CaseEventRecord, CaseNotFound, CaseRecord, CaseStore
+from ..store.graphs import StoredThread
 from ..store.publish_log import PLATFORM
 from ..store.team_defaults import TeamDefaults
 from ..store.tenancy import ASSISTANT_CATCH_UP, current_tenant
 from . import hitl_facade
 from .agent_registry import SEED_FIELDS, go_live, live_agent, registry, seed_agent_version, spec_from_seed
 from .auth import Principal, caller_of, reader_teams
-from .child_runs import TURN_PERSON, ChildRuns, engine_workflows
+from .child_runs import ChildRuns, engine_workflows
 from .deps import Runtime
 from .run_starts import REGISTRY
 from .runs import graph_store
@@ -338,6 +340,14 @@ def _refused(message: str) -> ToolOutcome:
     return ToolOutcome(False, {"error": message})
 
 
+def _turn_thread_id() -> str:
+    """The running turn's thread; empty outside a graph run, where there is no turn."""
+    try:
+        return str((get_config().get("configurable") or {}).get("thread_id") or "")
+    except RuntimeError:
+        return ""
+
+
 class OpsReads:
     def __init__(self, rt: Runtime) -> None:
         self.rt = rt
@@ -345,21 +355,21 @@ class OpsReads:
     async def offers(self, agent_id: str) -> list[ToolGrant]:
         """The Ops tools when `agent_id` is its team's default agent (the Ops Assistant while the team has set none) and
         the turn has a person who is no visitor of an embedded page; none otherwise."""
-        try:
-            thread_id = str((get_config().get("configurable") or {}).get("thread_id") or "")
-        except RuntimeError:
-            return []  # not inside a graph run, so there is no turn to offer them to
-        return await self.offers_in(agent_id, thread_id)
+        return await self.offers_in(agent_id, _turn_thread_id())
+
+    async def holds(self, agent_id: str) -> set[str]:
+        if await self._thread_of_default(agent_id, _turn_thread_id()) is None:
+            return set()
+        # Whether an app is off, so that it can be asked for, is read for a person only.
+        return {name for name in TOOLS if name != REQUEST_APP}
 
     async def offers_in(self, agent_id: str, thread_id: str) -> list[ToolGrant]:
         """The Ops tools for `agent_id` on a turn of `thread_id`: those whose page the turn's person may open."""
         person = TURN_PERSON.get()
         if person is None:
             return []
-        thread = await graph_store(self.rt).thread_row(thread_id) if thread_id else None
-        if thread is None or await TeamDefaults(self.rt.db).agent(thread.team_id) != agent_id:
-            return []
-        if await ChildRuns(self.rt).on_a_page(thread_id):
+        thread = await self._thread_of_default(agent_id, thread_id)
+        if thread is None:
             return []
         off = await self._off_apps(thread.team_id)
         return [
@@ -367,6 +377,13 @@ class OpsReads:
             for name, (description, schema) in TOOLS.items()
             if (name != REQUEST_APP or off) and _opens(person, name)
         ]
+
+    async def _thread_of_default(self, agent_id: str, thread_id: str) -> StoredThread | None:
+        """The thread, when `agent_id` is its team's default agent and it is no chat on an embedded page."""
+        thread = await graph_store(self.rt).thread_row(thread_id) if thread_id else None
+        if thread is None or await TeamDefaults(self.rt.db).agent(thread.team_id) != agent_id:
+            return None
+        return None if await ChildRuns(self.rt).on_a_page(thread_id) else thread
 
     async def _off_apps(self, team: str) -> list[Json]:
         """The installed apps the team has off, as the apps line reads them for the turn's person; none when that list

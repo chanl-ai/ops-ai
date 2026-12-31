@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "A run with no answer reads as failed", "description": "When the model sends nothing, even when asked again, the turn event of a run through the API says failed, with the code reply_empty.", "tag": "fix"}

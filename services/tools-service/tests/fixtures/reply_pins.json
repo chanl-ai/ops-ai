@@ -1715,6 +1715,13 @@
       "inputSchema": {
        "additionalProperties": false,
        "properties": {
+        "action": {
+         "enum": [
+          "hold",
+          "release"
+         ],
+         "type": "string"
+        },
         "hours": {
          "type": "integer"
         },
@@ -1728,6 +1735,7 @@
        },
        "required": [
         "wireId",
+        "action",
         "hours",
         "reason"
        ],
@@ -1740,7 +1748,7 @@
       "requiresApproval": true,
       "reviewerRole": null,
       "source": "tool",
-      "stepUp": true,
+      "stepUp": false,
       "testAccount": false,
       "title": "Place wire hold"
      },

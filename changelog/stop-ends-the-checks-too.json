@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Stop also ends the checks on an answer",
+  "description": "Press Stop once an answer is written and the reply ends at once, with no further check or rewrite.",
+  "tag": "fix"
+}

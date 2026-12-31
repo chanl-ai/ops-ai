@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Claude models are called through Claude's own API",
+  "description": "Newer Claude models that refuse a forced tool or a temperature now answer instead of failing. Saved connections need no change.",
+  "tag": "fix"
+}

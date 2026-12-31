@@ -1376,14 +1376,6 @@ class TryPlanRequest(TypedDict, closed=True):
     url: str
 
 
-class ValidationError(TypedDict):
-    ctx: NotRequired[dict[str, Any]]
-    input: NotRequired[Any]
-    loc: list[str | int]
-    msg: str
-    type: str
-
-
 class VersionRef(TypedDict, closed=True):
     digest: str
     version: str
@@ -1848,10 +1840,6 @@ class GrantableOperation(TypedDict, closed=True):
     stepUp: NotRequired[bool]
     testAccount: NotRequired[bool]
     title: NotRequired[str | None]
-
-
-class HTTPValidationError(TypedDict):
-    detail: NotRequired[list[ValidationError]]
 
 
 class ImportOperationsIn(TypedDict, closed=True):

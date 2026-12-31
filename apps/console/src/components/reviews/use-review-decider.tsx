@@ -14,8 +14,8 @@ import type { ConditionInput } from '@/lib/types/model-validation';
 import type { Review, ReviewDecision, ReviewOption } from '@/lib/types/domain';
 
 /**
- * Deciding the open review, shared by the queue's quick view and the task's own page: the step-up a two-approver call
- * needs, a corrected read sent as the whole records list, an option's own call, and the toast each kind of review
+ * Deciding the open review, shared by the queue's quick view and the task's own page: the step-up a call may be
+ * set to ask for, a corrected read sent as the whole records list, an option's own call, and the toast each kind of review
  * says. `onDone` runs once the decision is recorded and the review is closed (not when it waits on a second approver).
  */
 /** An approval the publish gate stops (a failed eval): 422 `cannot_publish` with the problems, the refusal a publish request gives; the review stays open. */
@@ -51,7 +51,7 @@ export function useReviewDecider({
     onDone();
   };
 
-  // Approving a call that needs two approvers needs a step-up the API checks; the gate asks once per 5 minutes and retries with the token.
+  // Approving a call set to ask for a step-up needs one the API checks; the gate asks once per 5 minutes and retries with the token.
   const stepUp = useStepUpGate();
   const onDecide = (decision: ReviewDecision, reason: string, conditions?: ConditionInput[], actingAsId?: string, addTestCase?: boolean) => {
     if (!active) return;

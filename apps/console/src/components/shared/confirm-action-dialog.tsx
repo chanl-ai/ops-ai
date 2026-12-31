@@ -88,8 +88,8 @@ export function ConfirmActionDialog({
         </p>
         {details && details.length > 0 && (
           <dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-1.5 rounded-md border bg-muted/40 p-3 text-xs">
-            {details.map((d) => (
-              <React.Fragment key={d.label}>
+            {details.map((d, i) => (
+              <React.Fragment key={i}>
                 <dt className="text-muted-foreground">{d.label}</dt>
                 <dd className="min-w-0 break-words">{d.value}</dd>
               </React.Fragment>

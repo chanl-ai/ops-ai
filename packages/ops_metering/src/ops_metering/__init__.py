@@ -5,7 +5,7 @@ Money is `Decimal` rounded to millionths of the currency unit, so totals summed 
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
@@ -19,10 +19,19 @@ Limit = Literal["calls", "tokens", "cost"]
 
 @dataclass(frozen=True)
 class Price:
-    """Price per million tokens, in the deployment's currency."""
+    """Price per million tokens, in the deployment's currency. Input tokens a provider read from its cache, or wrote
+    to it, cost the input price when theirs is None."""
 
     input_per_million: Decimal = ZERO
     output_per_million: Decimal = ZERO
+    cached_input_per_million: Decimal | None = None
+    cache_write_per_million: Decimal | None = None
+
+    def ceiling(self) -> Price:
+        """The price a call is held at before its usage is known: every input token at the highest price an input
+        token can cost, which is the cache write price where a provider bills a write above the input."""
+        most = max(self.input_per_million, self.cache_write_per_million or ZERO)
+        return Price(most, self.output_per_million)
 
 
 class PriceTable:
@@ -51,11 +60,14 @@ class PriceTable:
 
 @dataclass(frozen=True)
 class Usage:
-    """One model call's usage. `calls` is the number of provider requests it made (a tool loop makes several)."""
+    """One model call's usage. `calls` is the number of provider requests it made (a tool loop makes several).
+    `input_tokens` is every input token; the cached reads and cache writes are the part of it priced apart."""
 
     input_tokens: int = 0
     output_tokens: int = 0
     calls: int = 1
+    cached_input_tokens: int = 0
+    cache_write_tokens: int = 0
 
     @property
     def tokens(self) -> int:
@@ -63,7 +75,19 @@ class Usage:
 
 
 def cost(usage: Usage, price: Price) -> Decimal:
-    raw = (usage.input_tokens * price.input_per_million + usage.output_tokens * price.output_per_million) / MILLION
+    """What the usage costs. Cached reads, then cache writes, are held within the input, so a count a provider
+    reported outside it never prices a part of the input twice or below zero."""
+    cached = min(max(usage.cached_input_tokens, 0), usage.input_tokens)
+    written = min(max(usage.cache_write_tokens, 0), usage.input_tokens - cached)
+    at_input = price.input_per_million
+    cached_at = at_input if price.cached_input_per_million is None else price.cached_input_per_million
+    written_at = at_input if price.cache_write_per_million is None else price.cache_write_per_million
+    raw = (
+        (usage.input_tokens - cached - written) * at_input
+        + cached * cached_at
+        + written * written_at
+        + usage.output_tokens * price.output_per_million
+    ) / MILLION
     return raw.quantize(MICRO, rounding=ROUND_HALF_UP)
 
 
@@ -73,25 +97,12 @@ class Totals:
     input_tokens: int = 0
     output_tokens: int = 0
     cost: Decimal = ZERO
+    # The part of input_tokens read from a provider's cache; None for a total kept without that count.
+    cached_input_tokens: int | None = None
 
     @property
     def tokens(self) -> int:
         return self.input_tokens + self.output_tokens
-
-    def add(self, usage: Usage, amount: Decimal) -> Totals:
-        return Totals(
-            self.calls + usage.calls,
-            self.input_tokens + usage.input_tokens,
-            self.output_tokens + usage.output_tokens,
-            self.cost + amount,
-        )
-
-
-def total(rows: Iterable[tuple[Usage, Decimal]]) -> Totals:
-    out = Totals()
-    for usage, amount in rows:
-        out = out.add(usage, amount)
-    return out
 
 
 @dataclass(frozen=True)

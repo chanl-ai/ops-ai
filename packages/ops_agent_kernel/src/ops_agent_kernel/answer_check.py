@@ -6,6 +6,7 @@ Each defect is a phrase the correction prompt names, so the one correction call 
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 
 from ops_contracts.knowledge_answer import cited_numbers
 
@@ -24,12 +25,72 @@ _STRAY = re.compile(r"(?:^|[.!?]\s+|\n\s*)(ok|okay|done)[.!]?\s*$", re.IGNORECAS
 _DANGLING = (":", ",", ";", "(", "-", "\u2014", "\u2013")
 # A platform record id (case_0eef29f68716, th_4148e7b2edcd, fil_ac70…): a short prefix, an underscore, hex.
 _RECORD_ID = re.compile(r"\b[a-z]{2,8}_[0-9a-f]{8,}\b")
-# A question back offering to do more reading ("... and show the cards, proceed?"): the reads were the model's to make.
+# An offer to try again ("... and show the cards, proceed?") that opens the last clause. Inside a clause the same words
+# ask for something only the person knows ("Which account would you like me to look in?").
 _OFFER = re.compile(
-    r"\b(proceed|shall I|should I|do you want me to|want me to|would you like me to|can I go ahead)\b[^.!?]*\?\s*$",
+    r"(?:^|[.!?,;:\n])\s*(proceed|shall I|should I|do you want me to|want me to|would you like me to|can I go ahead)\b"
+    r"[^.!?]*\?\s*$",
     re.IGNORECASE,
 )
-_QUESTION = re.compile(r"\?\s*\**\s*$")
+# A value as written: an id, an amount, a date. The number a list item starts with is not one.
+_VALUE = re.compile(r"\w+(?:[-.:/]\w+)*")
+_LIST_NUMBER = re.compile(r"^\s*\d+[.)]\s", re.MULTILINE)
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+_DECIMAL = re.compile(r"\d+\.\d+")
+_YEAR = re.compile(r"(?:19|20)\d\d")
+# A value with fewer digits (a count, 24 hours) is on many records by chance and names none of them.
+_TELLING_DIGITS = 4
+
+
+def _figures(text: str) -> tuple[set[str], set[str], set[str]]:
+    """What `text` says in figures: its numbers, its values, and those of the values that tell one record from
+    another, an id or an amount. A decimal is one number and goes by its value, so 212.4 is $212.40 and 212 is $212.00.
+    Any other value goes as it is written, by its runs of digits, so the id 0042 is not 42. The digits that tell are
+    counted on the value as compared, after the zeros are stripped: 212.4 has the `_TELLING_DIGITS`, and 212 and 24 do
+    not, however they are written. A year alone never tells, by its written form: $2,026.00 is an amount and 2026 is a
+    year."""
+    numbers: set[str] = set()
+    values: set[str] = set()
+    telling: set[str] = set()
+    for m in _VALUE.finditer(_THOUSANDS.sub("", _LIST_NUMBER.sub("", text)).casefold()):
+        written = m.group(0)
+        if _DECIMAL.fullmatch(written):
+            by_value = {written: written.rstrip("0").rstrip(".")}
+            numbers.add(by_value[written])
+        else:
+            runs = set(re.findall(r"\d+", written))
+            by_value = {v: v for v in runs | {written}}
+            numbers |= runs
+        for v, value in by_value.items():
+            values.add(value)
+            if len(re.sub(r"\D", "", value)) >= _TELLING_DIGITS and not _YEAR.fullmatch(v):
+                telling.add(value)
+    return numbers, values, telling
+
+
+def from_records(
+    text: str,
+    *,
+    calls: Sequence[tuple[str, str]],
+    given: Sequence[str],
+    passages: Sequence[str],
+    no_other_source: bool,
+) -> bool:
+    """Whether `text` is told from earlier `calls`, each what it was given and what it returned. Every number in it
+    stands in one, and there is either `no_other_source`, when it needs no value in it ("Yes, still active."), or it
+    gives an id or amount one of them returned. A value that is also in `given`, what any call was asked with, does not
+    show that a result was read, and one that is also in `passages` is the passage's to cite."""
+    numbers, _, telling = _figures(text)
+    known: set[str] = set()
+    returned: set[str] = set()
+    for asked, answered in calls:
+        in_result, values, _ = _figures(answered)
+        known |= _figures(asked)[0] | in_result
+        returned |= values
+    if not calls or not numbers <= known:
+        return False
+    elsewhere = _figures("\n".join([*given, *passages]))[1]
+    return no_other_source or bool(telling & returned - elsewhere)
 
 
 def error_code(text: str) -> str | None:
@@ -56,31 +117,36 @@ def stray_ending(text: str) -> str | None:
     return None
 
 
+def _names_tool(text: str, tool: str) -> bool:
+    """Whether `text` names `tool`. A name of lowercase letters alone (`plan`, `present`) may be an ordinary word, so it
+    counts only as code: in backticks or with its arguments' bracket straight after it, but for the plural of a word,
+    "plan(s)". Any other is no word, so it counts wherever it stands."""
+    name, word = re.escape(tool), re.fullmatch("[a-z]+", tool) is not None
+    return re.search(rf"`{name}`|\b{name}\((?!s\))" if word else rf"\b{name}\b", text) is not None
+
+
 def internal_name(text: str, tools: frozenset[str]) -> str | None:
     """The first record id or tool name the reply shows the person, or None. The card names the record."""
     if (found := _RECORD_ID.search(text)) is not None:
         return found.group(0)
-    return next((t for t in sorted(tools) if re.search(rf"\b{re.escape(t)}\b", text)), None)
-
-
-def ends_in_question(text: str) -> bool:
-    return bool(_QUESTION.search(text.rstrip()))
+    return next((t for t in sorted(tools) if _names_tool(text, t)), None)
 
 
 def defects(
     text: str,
     *,
     needs_citation: bool,
-    all_reads_succeeded: bool,
     tools: frozenset[str] = frozenset(),
-    read_only: bool = False,
+    lookups_failed: bool = False,
+    looked_before: bool = False,
 ) -> list[str]:
     """What is wrong with a finished answer, as phrases for the correction prompt; empty when it is clean.
 
     `needs_citation`: the turn had knowledge passages and called no tool, so its facts come from the passages.
-    `all_reads_succeeded`: the turn called tools, every one a read and every one ok, so a question back is one the
-    tools could have answered. `tools`: the names the turn offered, none of which a reply may show. `read_only`: no
-    call this turn was a write, so a question offering to read more asks for what the model may do itself."""
+    `tools`: the names the turn offered, none of which a reply may show. `lookups_failed`: every call this turn was a
+    read that failed, so an offer to try again hides that nothing was read; any other question is the person's to
+    answer and stays as written. `looked_before`: the turn holds passages an earlier reply searched for, so words
+    about that search have a source."""
     found: list[str] = []
     if (code := error_code(text)) is not None:
         found.append(f"repeats an error code ({code}): say what happened in plain words and the next step, no code")
@@ -88,14 +154,21 @@ def defects(
         found.append(f"shows an internal name ({name}): name the record by its title and never a tool")
     if (tail := stray_ending(text)) is not None:
         found.append(f"ends on a stray {tail!r}: end on a full sentence")
-    if all_reads_succeeded and ends_in_question(text):
-        found.append("ends by asking the person something although every lookup succeeded: answer with what you found")
-    elif read_only and _OFFER.search(text.rstrip()):
-        found.append("asks permission to read more: make the read, or say plainly what could not be read")
+    if lookups_failed and _OFFER.search(text.rstrip()):
+        found.append(
+            "offers to try again after its lookups failed: say plainly what could not be read; keep a question only "
+            "the person can answer"
+        )
     if needs_citation and not cited_numbers(text):
         found.append(
             "uses the knowledge passages without citing them: cite each fact taken from the passages with its [n]; "
             "what you can or cannot do, a question back and a next step need no citation, so keep them as they are"
+            + (
+                "; what you looked up earlier in this conversation is a fact too, so say it and cite the passage that "
+                "search returned by its n; leave out a fact that no passage gives"
+                if looked_before
+                else ""
+            )
         )
     return found
 

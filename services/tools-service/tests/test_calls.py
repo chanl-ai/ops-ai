@@ -482,7 +482,7 @@ async def test_a_write_running_past_its_expiry_reads_as_lost(gateway: Gateway, e
     }
     assert await CallLog(engine).claim(generation=None, **row) is None
     (found,) = await _executions(gateway, base="place_hold", key=key)
-    assert (found["outcome"], found["effect"]) == ("lost", True)
+    assert (found["outcome"], found["errorCode"], found["effect"]) == ("lost", "CALL_LOST", True)
 
 
 async def test_an_approved_write_with_no_thread_runs_once_by_its_key(gateway: Gateway) -> None:

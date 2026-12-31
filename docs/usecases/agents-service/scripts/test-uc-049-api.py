@@ -65,13 +65,6 @@ def published_module(gw: Any) -> str:
     return str(mid)
 
 
-def step_up(api: Any, who: dict[str, str]) -> str:
-    """A step-up for `who`: approving a write two people approve asks each of them to re-authenticate."""
-    return str(
-        data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers={**TEAM, **who}))["token"]
-    )
-
-
 def holds(bank: Any) -> list[dict[str, Any]]:
     return [r for r in bank.received if r["method"] == "POST" and r["path"] == f"/v1/accounts/{ACCOUNT}/holds"]
 
@@ -111,8 +104,8 @@ with (
         (e["widget"] for e in events if e.get("type") == "widget" and e["widget"]["kind"] == "approval"), None
     )
     check(
-        "the write stops on an approval card that asks for a step-up",
-        widget is not None and widget.get("stepUp") is True,
+        "the write stops on an approval card that asks neither approver to sign in again",
+        widget is not None and not widget.get("stepUp"),
         widget or [e.get("type") for e in events],
     )
     url = f"/chat/threads/{thread}/messages/{events[0]['messageId']}/widgets/{(widget or {}).get('id')}/actions"
@@ -125,17 +118,17 @@ with (
         [(r.get("id"), r.get("status")) for r in queue],
     )
 
-    first = api.post(url, json={"type": "approve", "stepUpToken": step_up(api, MAYA)}, headers={**TEAM, **MAYA})
+    first = api.post(url, json={"type": "approve"}, headers={**TEAM, **MAYA})
     check(
         "after one approval the call waits for a second person and nothing reaches the bank",
         first.status_code == 200 and data(first)["state"] == "awaiting_second" and not holds(bank),
         (first.status_code, first.text[:200], len(holds(bank))),
     )
-    again = api.post(url, json={"type": "approve", "stepUpToken": step_up(api, MAYA)}, headers={**TEAM, **MAYA})
+    again = api.post(url, json={"type": "approve"}, headers={**TEAM, **MAYA})
     check(
         "the same person approving again does not count", again.status_code >= 400 and not holds(bank), again.text[:200]
     )
-    second = api.post(url, json={"type": "approve", "stepUpToken": step_up(api, PRIYA)}, headers={**TEAM, **PRIYA})
+    second = api.post(url, json={"type": "approve"}, headers={**TEAM, **PRIYA})
     check(
         "a second, different person approves and the write runs once",
         second.status_code == 200 and data(second)["state"] == "approved" and len(holds(bank)) == 1,

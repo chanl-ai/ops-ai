@@ -18,15 +18,16 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal, cast
 
-from pydantic import ConfigDict, TypeAdapter
+from pydantic import ConfigDict, Field, TypeAdapter
 
 from ops_access import can
 from ops_agent_kernel import plan as planner
 from ops_agent_kernel.ask import NAME as ASK_TOOL
+from ops_agent_kernel.kernel import SEARCH_KNOWLEDGE
 from ops_agent_kernel.plan import NAME as PLAN_TOOL
 from ops_agent_kernel.search import NAME as SEARCH_TOOL
 from ops_agents.activities.catalog import Catalog
-from ops_agents.activities.tools import fill
+from ops_agents.activities.tools import card_rows, card_words, fill
 from ops_contracts.chat import (
     AgentAskedEvent,
     ApprovalState,
@@ -75,6 +76,7 @@ from ops_contracts.chat import (
     WidgetPart,
 )
 from ops_contracts.errors import run_error
+from ops_contracts.loops import RunTrace
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, SkillRunState, hands_to_agent
 from ops_metering import Totals
 from ops_service_kit.errors import Forbidden
@@ -87,17 +89,17 @@ from ..graphs.common import item_id
 from ..store.chat_list import ChatListQuery, unsummarised_rows
 from ..store.chat_search import index_thread, indexed_ids, matching_threads
 from ..store.events import EventLog, EventOut
-from ..store.graphs import RunRow, StoredThread
+from ..store.graphs import REPLY_KINDS, RunRow, StoredThread
 from ..store.reviews import DecisionOut, ReviewStore
 from ..store.tenancy import current_team
 from ..store.thread_list import ThreadReader
 from .auth import Principal, caller_of, graph_target, key_scope
 from .chat_answer import CHOICE_GONE
-from .chat_history import PLAN_PART, WRITES_DOCUMENT
+from .chat_history import AWAITING_APPROVAL, PLAN_PART, WRITES_DOCUMENT
 from .deps import Runtime
 from .event_log import designed_type
 from .memory import fill_remembered
-from .review_text import call_label, input_rows, tool_titles
+from .review_text import call_label, humanize, input_rows, tool_titles
 from .run_person import person_of_thread
 from .runs import graph_store
 from .tool_access import ToolsUnavailable, policy_of
@@ -107,9 +109,7 @@ CHAT_GRAPH = "agent_wrapper"
 NEW_TITLE = "New chat"
 
 
-# The runs that draw a reply in a conversation. A retry runs a failed reply's stored question again, so it draws a reply
-# with its settings and no second question.
-REPLY_KINDS = ("input", "retry", "resume", "recovery")
+# The runs of REPLY_KINDS that have a question.
 ASKED_KINDS = ("input", "retry")
 
 
@@ -156,6 +156,10 @@ class MessageDraft(ChatMessage):
 
     model_config = ConfigDict(frozen=False)
 
+    # The bases the turn could search beside its question, for the next turn's own check. Never part of a reply:
+    # `settings` names them only to a person who may read knowledge (seen_by).
+    searched_bases: list[str] = Field(default_factory=list[str], exclude=True)
+
 
 def _worth_more_thought(m: MessageDraft) -> bool:
     """A reply that made a plan or two or more calls to a system: an ask a deeper model may answer better."""
@@ -180,9 +184,11 @@ def _asked_app(m: MessageDraft) -> str | None:
 
 def _decided(step: Json, state: ApprovalState, decider: Json) -> Json:
     """A drawn plan step once its approval stands at `state`: with who decides it while it waits, else with how it was
-    decided."""
+    decided. A step that waited for a second change of its reply is told by the card of each."""
     if step.get(planner.ROW_WAITS) != planner.APPROVAL:
         return step
+    if state in ("approved", "rejected") and step.get(planner.ROW_NOTE) == planner.AGAIN:
+        return planner.waited_row(step, planner.SHOWN["todo"], planner.BY_CARD)
     if state == "approved":
         return planner.waited_row(step, planner.SHOWN["done"], planner.APPROVED)
     if state == "rejected":
@@ -266,7 +272,7 @@ class AssistantBuilder:
             # A registry operation has no template: the gate is the approval itself, decided by a reviewer.
             tpl = definition.approval if definition else None
             gated = ToolGate(gate=tpl.gate if tpl else "Approval", reviewers=tpl.reviewers if tpl else "a reviewer")
-            output = cast(JsonValue, {"status": "awaiting_approval"})
+            output = {**AWAITING_APPROVAL}
         return ToolCall(
             id=str(c["id"]),
             name=str(c.get("tool")),
@@ -296,7 +302,8 @@ class AssistantBuilder:
         definition = self.catalog.tool(str(p.get("tool")))
         tpl = definition.approval if definition else None
         args = json_object(p.get("input"))
-        values = {k: str(v) for k, v in args.items()}
+        label = call_label(self.catalog, {"tool": p.get("tool"), "input": args}, self.titles)
+        words = card_words(tpl, args)
         decision = self.decisions.get(str(interrupt.get("id")))
         step = str(json_object(p.get("call")).get("step"))
         # The recorded decision is checked against the card's states, as the card's own validation did.
@@ -317,24 +324,30 @@ class AssistantBuilder:
         return ApprovalWidget(
             id=approval_widget_id(str(interrupt.get("id"))),
             approval_id=name,
-            title=fill(tpl.title, values) if tpl else self.titles.get(str(p.get("tool"))) or str(p.get("tool")),
+            title=fill(words.title, args)
+            if words
+            else label
+            if tpl
+            else self.titles.get(str(p.get("tool"))) or str(p.get("tool")),
             app=str(p.get("server") or ""),
             tool=str(p.get("tool")),
-            tool_label=call_label(self.catalog, {"tool": p.get("tool"), "input": p.get("input")}, self.titles),
+            tool_label=label,
             as_of=now_iso(),
             review_id=str(p.get("review_id")),
-            action=self._worded(str(p.get("action") or ""), str(p.get("tool"))),
+            # From the same words as the rest of the card, not as stored when the call paused: they may have changed.
+            action=fill(words.action, args)
+            if words
+            else self._worded(str(p.get("needed") or p.get("action") or ""), str(p.get("tool"))),
             # The kernel words the wait with the operation's name; a titled tool reads by its title there too.
-            summary=fill(tpl.summary, values) if tpl else self._worded(str(p.get("needed") or ""), str(p.get("tool"))),
+            summary=fill(words.summary, args)
+            if words
+            else self._worded(str(p.get("needed") or ""), str(p.get("tool"))),
             # Without a template the reviewer sees every input the call will send, exactly as the model wrote it.
-            # A row whose inputs the model left out says nothing, so it is left off rather than shown empty.
-            fields=[
-                LabelValue(label=label, value=value) for label, v in tpl.fields if (value := fill(v, values)).strip()
-            ]
-            if tpl
+            fields=[LabelValue(label=name, value=value) for name, value in card_rows(words, args, humanize)]
+            if words
             else [LabelValue(**row) for row in input_rows(args)],
             risk=tpl.risk if tpl else "high",
-            consequence=tpl.consequence if tpl else None,
+            consequence=words.consequence if words else None,
             step_up=bool(p.get("step_up")) or None,
             ask_first=bool(p.get("ask_first")),
             state=state,
@@ -766,8 +779,9 @@ async def _thread_messages(
     per_run: dict[str, list[Any]] = {}
     superseded: set[str] = set()
     feedback: dict[str, JsonValue] = {}
-    # Each question card's answer, by card: the first answer stands (the route refuses a second).
-    answers: dict[str, Json] = {}
+    # Each question card's answer, by its reply and card, as a later reply's card may have the same id: the first answer
+    # stands (the route refuses a second).
+    answers: dict[tuple[str, str], Json] = {}
     finished_children: dict[str, list[Any]] = {}
     gone: set[tuple[str, str]] = set()
     for e in events:
@@ -780,11 +794,15 @@ async def _thread_messages(
         elif e.type == CHOICE_GONE:
             gone.add((str(json_object(e.data).get("questionId")), str(json_object(e.data).get("choiceId"))))
         elif e.type == ANSWERED:
-            answers.setdefault(str(json_object(e.data).get("widgetId")), json_object(e.data))
+            given_answer = json_object(e.data)
+            answers.setdefault((str(given_answer.get("messageId")), str(given_answer.get("widgetId"))), given_answer)
         elif e.run_id:
             per_run.setdefault(e.run_id, []).append(e)
     messages: list[MessageDraft] = []
     turn = ""
+    # Each run's agent, and the run before the one being read.
+    wrote: dict[str, str] = {}
+    before: str | None = None
     for run in runs:
         given = json_object(json_object(run.input).get("input"))
         # A resumed run stores no input: it goes on with the turn its graph kept.
@@ -806,10 +824,17 @@ async def _thread_messages(
         if run.kind in ASKED_KINDS and given.get("settings"):
             settings = EffectiveSettings.model_validate(given["settings"])
             reply.settings = seen_by(me, settings) if me is not None else settings
-        if given.get("agent_id"):
+            reply.searched_bases = settings.knowledge_base_ids
+        # A run that goes on after a review or a restart names no agent: it is written by the agent of the run it goes
+        # on with, the one a recovery names or else the run before it. From the runs, as one that showed nothing is in
+        # no message.
+        went_on_with = str(json_object(run.input).get("recovers") or before or "")
+        wrote[run.id] = str(given.get("agent_id") or wrote.get(went_on_with) or "")
+        before = run.id
+        if wrote[run.id]:
             # Who answered, so a reload after a handover still credits the agent that wrote each reply.
-            answered = rt.catalog.agent_in_flight(str(given["agent_id"]))
-            reply.agent_id, reply.agent_name = str(given["agent_id"]), answered.name if answered else None
+            answered = rt.catalog.agent_in_flight(wrote[run.id])
+            reply.agent_id, reply.agent_name = wrote[run.id], answered.name if answered else None
         builder = AssistantBuilder(
             rt.catalog,
             reply,
@@ -872,7 +897,7 @@ async def _thread_messages(
                         "result": answered_line(w.fields, a),
                     }
                 )
-                if isinstance(w, FormWidget) and (a := answers.get(w.id)) is not None
+                if isinstance(w, FormWidget) and (a := answers.get((m.id, w.id))) is not None
                 else w
                 for w in m.widgets
             ]
@@ -939,6 +964,7 @@ def reply_usage(run: RunRow, spent: Totals | None) -> StepUsage | None:
         calls=spent.calls,
         input_tokens=spent.input_tokens,
         output_tokens=spent.output_tokens,
+        cached_input_tokens=spent.cached_input_tokens,
         cost=f"{spent.cost:.2f}",
         seconds=seconds,
     )
@@ -1079,9 +1105,20 @@ def _emptied(value: JsonValue) -> JsonValue:
     return [] if isinstance(value, list) else {} if isinstance(value, dict) else None
 
 
+def _search_without_bases(tool: object, given: JsonValue) -> JsonValue:
+    """A knowledge search's input without the bases it ran on. Another tool's field of that name is its own."""
+    if tool != SEARCH_KNOWLEDGE or not isinstance(given, dict):
+        return given
+    return {k: v for k, v in given.items() if k != "collections"}
+
+
 def _no_bases(value: JsonValue) -> JsonValue:
     if isinstance(value, dict):
-        return {k: _emptied(v) if k in KB_KEYS else _no_bases(v) for k, v in value.items()}
+        tool = value.get("tool") or value.get("name")
+        return {
+            k: _emptied(v) if k in KB_KEYS else _no_bases(_search_without_bases(tool, v) if k == "input" else v)
+            for k, v in value.items()
+        }
     if isinstance(value, list):
         return [_no_bases(v) for v in value]
     return value
@@ -1093,10 +1130,12 @@ def _settings_without_bases(s: EffectiveSettings) -> EffectiveSettings:
 
 
 def seen_by[T](me: Principal, value: T) -> T:
-    """`value` as `me` is shown it: the bases a chat searches, by id or name, are named to a knowledge reader only
-    (`may_open_document`). The one owner of that rule: each read of a thread for a person (a chat's view and row, its
-    messages and their settings, the settings panel, the list's filter and facets, a graph thread's meta, its run
-    state and its run events) passes what it answers through here, and nothing else hides the bases."""
+    """`value` as `me` is shown it: the bases a chat searches, by id or name, and those a knowledge search ran on, are
+    named to a knowledge reader only (`may_open_document`). The one owner of that rule: each read of a thread for a
+    person (a chat's view and row, its messages with their settings and calls, a call as it streams, the settings
+    panel, the list's filter and facets, a graph thread's meta, its run state, its run events and a run's steps)
+    passes what it answers through here, and nothing else hides the bases. The next turn reads the stored calls, not
+    these: it is sent an earlier search only when the bases it ran on are known."""
     if may_open_document(me):
         return value
     shown: object
@@ -1105,8 +1144,15 @@ def seen_by[T](me: Principal, value: T) -> T:
             shown = value.model_copy(update={"meta": _no_bases(json_object(value.meta))})
         case EffectiveSettings():
             shown = _settings_without_bases(value)
-        case ChatMessage() if value.settings is not None:
-            shown = value.model_copy(update={"settings": _settings_without_bases(value.settings)})
+        case ToolCall():
+            shown = value.model_copy(update={"input": _search_without_bases(value.name, value.input)})
+        case ChatMessage():
+            settings = value.settings and _settings_without_bases(value.settings)
+            calls = value.tool_calls and [seen_by(me, c) for c in value.tool_calls]
+            shown = value.model_copy(update={"settings": settings, "tool_calls": calls})
+        case RunTrace():
+            steps = [s.model_copy(update={"input": _search_without_bases(s.tool, s.input)}) for s in value.steps]
+            shown = value.model_copy(update={"steps": steps})
         case ThreadSettings():
             overrides = value.overrides and value.overrides.model_copy(update={"knowledge_base_ids": None})
             limits = value.limits.model_copy(update={"knowledge_bases": []})

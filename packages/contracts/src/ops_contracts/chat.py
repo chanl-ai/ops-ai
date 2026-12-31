@@ -122,7 +122,7 @@ class ApprovalWidget(WidgetBase):
     fields: list[LabelValue]
     risk: Risk
     consequence: str | None = None
-    # The operation needs two approvers, so the console asks for a step-up before sending the approval.
+    # The operation or the workspace is set to ask, so the console gets a step-up before sending the approval.
     step_up: bool | None = None
     state: ApprovalState
     decided_by: str | None = None
@@ -411,7 +411,11 @@ class StepUsage(ServiceShape):
     calls: int
     input_tokens: int
     output_tokens: int
-    # Two decimal places of the workspace currency, as a string so no float rounds it.
+    # The part of input_tokens the provider read from its prompt cache. None where the count is not known (a
+    # conversation's total, a step whose provider reported none); 0 says the provider read nothing from its cache.
+    cached_input_tokens: int | None = None
+    # An amount in the workspace currency, as a string so no float rounds it: six decimal places where the call log's
+    # own sum is sent, two on a reply and its trace.
     cost: str | None = None
     seconds: float | None = None
     model: str | None = None

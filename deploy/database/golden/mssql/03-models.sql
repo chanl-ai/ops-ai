@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- models-service, stamped at 20261223_1500_connection_delete
+-- models-service, stamped at 20261228_1000_cached_tokens
 CREATE TABLE provider_connections (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -81,6 +81,8 @@ CREATE TABLE model_call_log (
 	thread_id VARCHAR(64) NULL, 
 	request_hash VARCHAR(64) NULL, 
 	attempt_of VARCHAR(64) NULL, 
+	cached_input_tokens INTEGER NOT NULL DEFAULT '0', 
+	cache_write_tokens INTEGER NOT NULL DEFAULT '0', 
 	tenant_id VARCHAR(64) NULL, 
 	created_at DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET(), 
 	images INTEGER NOT NULL DEFAULT '0', 
@@ -138,6 +140,8 @@ CREATE TABLE model_calls_untenanted (
 	thread_id VARCHAR(64) NULL, 
 	request_hash VARCHAR(64) NULL, 
 	attempt_of VARCHAR(64) NULL, 
+	cached_input_tokens INTEGER NOT NULL DEFAULT '0', 
+	cache_write_tokens INTEGER NOT NULL DEFAULT '0', 
 	created_at DATETIMEOFFSET NOT NULL DEFAULT SYSDATETIMEOFFSET(), 
 	images INTEGER NOT NULL DEFAULT '0', 
 	CONSTRAINT model_calls_untenanted_pkey PRIMARY KEY (id)
@@ -227,6 +231,8 @@ CREATE TABLE model_aliases (
 	created_at VARCHAR(32) NOT NULL, 
 	reasoning_effort VARCHAR(16) NULL, 
 	images BIT NOT NULL DEFAULT 0, 
+	cached_input_per_million NUMERIC(18, 6) NULL, 
+	cache_write_per_million NUMERIC(18, 6) NULL, 
 	CONSTRAINT model_aliases_pkey PRIMARY KEY (tenant_id, name, version), 
 	CONSTRAINT model_aliases_provider_id_fkey FOREIGN KEY(provider_id) REFERENCES provider_connections (id)
 );
@@ -296,5 +302,5 @@ CREATE TABLE alembic_version_models (
     CONSTRAINT alembic_version_models_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_models (version_num) VALUES ('20261223_1500_connection_delete');
+INSERT INTO alembic_version_models (version_num) VALUES ('20261228_1000_cached_tokens');
 GO

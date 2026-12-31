@@ -9,7 +9,7 @@ export function FailureReason({ call }: { call: { status: string; errorCode?: st
   const failure = callFailure(call);
   if (!failure) return null;
   return (
-    <span className="block max-w-full text-xs whitespace-normal text-destructive-text" title={call.errorCode} data-testid="call-failure-words">
+    <span className="block max-w-full text-xs whitespace-normal text-destructive-text" data-testid="call-failure-words">
       {failure.words}
     </span>
   );

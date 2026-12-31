@@ -7,7 +7,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from ops_identity import Auth
+from ops_identity import Auth, collector_client
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.serve import Listener, Parts, Service
 from ops_service_kit.serve import main as start
@@ -83,6 +83,7 @@ SERVICE = Service(
     # Provider keys are sealed with it: the public dev default would let anyone with the database read them.
     keys=("secrets_key",),
     schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    collector=collector_client,
     seed=_start,
 )
 

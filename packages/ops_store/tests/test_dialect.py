@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import sqlalchemy as sa
@@ -30,6 +30,7 @@ from ops_store.dialect import (
     json_fragment,
     json_text,
     lock_key,
+    lock_limit,
     locked,
     upsert,
     vector_distance_sql,
@@ -38,6 +39,7 @@ from ops_store.dialect import (
     vector_text,
 )
 from ops_store.search import contains
+from ops_store.testing import lock_limit_ms
 
 meta = sa.MetaData()
 work = sa.Table(
@@ -200,6 +202,68 @@ async def test_a_locked_key_holds_a_second_transaction(engine: AsyncEngine) -> N
             await lock_key(b, "thread:t1")
         await b.rollback()
         await a.commit()
+
+
+async def test_a_lock_limit_ends_a_wait_and_holds_for_its_block_only(engine: AsyncEngine) -> None:
+    row = locked(sa.select(work).where(work.c.id == "old"), work)
+    async with engine.connect() as a, engine.connect() as b:
+        await a.execute(row)
+        # The connection has a limit of its own, as a service's may.
+        server = dialect_of(b) == "mssql"
+        await b.execute(sa.text("SET LOCK_TIMEOUT 10000" if server else "SET lock_timeout = 10000"))
+        await b.commit()
+        with pytest.raises(DBAPIError, match=r"lock timeout|Lock request time out"):
+            async with lock_limit(b, 0.2):
+                await b.execute(row)
+        await b.rollback()
+        assert await lock_limit_ms(b) == 10_000, "a block that failed"
+        async with lock_limit(b, 0.2):
+            async with lock_limit(b, 0.1):
+                assert await lock_limit_ms(b) == 100
+            assert await lock_limit_ms(b) == 200, "the block around it"
+        assert await lock_limit_ms(b) == 10_000
+
+
+class _RefusesTheReset:
+    """A SQL Server connection with a limit of 10 s that a cut-off statement left busy: it takes another limit and
+    refuses to go back to its own."""
+
+    dialect = MS
+    invalidated = False
+
+    def __init__(self, *, cut_off: bool) -> None:
+        self.cut_off = cut_off
+
+    async def scalar(self, _: sa.TextClause) -> int:
+        return 10_000
+
+    async def execute(self, stmt: sa.TextClause) -> None:
+        if self.cut_off and str(stmt) == "SET LOCK_TIMEOUT 200":
+            raise asyncio.CancelledError("cut off")
+        if str(stmt) == "SET LOCK_TIMEOUT 10000":
+            raise DBAPIError(str(stmt), None, Exception("Connection is busy"))
+
+    async def invalidate(self) -> None:
+        self.invalidated = True
+
+
+@pytest.mark.parametrize(
+    ("block", "raised", "said"),
+    [
+        ("cut off as the limit is set", asyncio.CancelledError, "cut off"),
+        ("failed", ValueError, "first"),
+        ("ended well", DBAPIError, "busy"),
+    ],
+)
+async def test_a_connection_that_keeps_its_lock_limit_is_discarded_and_the_first_error_raised(
+    block: str, raised: type[BaseException], said: str
+) -> None:
+    conn = _RefusesTheReset(cut_off=raised is asyncio.CancelledError)
+    with pytest.raises(raised, match=said):
+        async with lock_limit(cast(AsyncConnection, conn), 0.2):
+            if block == "failed":
+                raise ValueError("first")
+    assert conn.invalidated, "it went back to the pool with a limit on it"
 
 
 async def test_an_upsert_inserts_once_and_then_updates(engine: AsyncEngine) -> None:

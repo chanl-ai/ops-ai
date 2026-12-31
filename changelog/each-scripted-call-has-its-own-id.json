@@ -1,0 +1,1 @@
+{"date": "2026-12-29", "title": "Each question has its card without a model key", "description": "On an install that runs without a model key, every question an agent asks in a chat has its own card.", "tag": "fix"}

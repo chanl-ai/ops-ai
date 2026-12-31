@@ -983,7 +983,13 @@ async def create_eval_run(
         return ok(await run_eval(agent_id, cases, turn, judge=judge_for(rt), prices=prices_of(rt)))
 
 
-@router.post("/{agent_id}/jobs", response_model=Envelope[JobArmed], response_model_exclude_none=True)
+@router.post(
+    "/{agent_id}/jobs",
+    status_code=201,
+    response_model=Envelope[JobArmed],
+    response_model_exclude_none=True,
+    responses={200: {"model": Envelope[JobArmed], "description": "A run already holds this key"}},
+)
 async def create_job(rt: Rt, me: Me, agent_id: str, body: JobInput) -> JSONResponse:
     """Arm one due tick on the existing timer clock. A repeated key is one run."""
     await changeable(rt, me, agent_id, "run")

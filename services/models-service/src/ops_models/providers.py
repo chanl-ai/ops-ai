@@ -13,30 +13,34 @@ deltas, in OpenAI's chunk shape.
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import hashlib
 import json
 import math
 import re
-from collections.abc import AsyncIterator, Iterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-from functools import cache
+from functools import cache, partial
 from types import ModuleType
-from typing import Any, Literal, Protocol, TypedDict, cast, get_args
+from typing import Any, Literal, NotRequired, Protocol, TypedDict, cast, get_args
 from urllib.parse import quote
 
 import httpx
 from pydantic import TypeAdapter
 
 from ops_service_kit.http import Json, JsonList, JsonValue
-from ops_service_kit.logging import quiet_request_logs
+from ops_service_kit.logging import get_logger, quiet_request_logs
 from ops_service_kit.names import slugify
 from ops_service_kit.narrow import Malformed, a_list, an_object, json_list, json_object
 from ops_service_kit.scripted_vectors import SCRIPTED_WIDTH, scripted_vector
 from ops_service_kit.settings import litellm_import_switches
 
+from .answer_items import READERS, AnswerText, read_answers_by_item
 from .connection_settings import AZURE_OPENAI_V1
-from .registry import ProviderEntry, Registry
-from .schemas import ChatChunk, ChatUsage, ChunkChoice, ChunkDelta
+from .registry import OPENAI_FORM, ProviderEntry, Registry
+from .schemas import ChatChunk, ChatUsage, ChunkChoice, ChunkDelta, PromptTokensDetails
+from .sending import SENDING, Sending
 from .sigv4 import signed_headers
 from .store.aliases import ServingAlias
 
@@ -44,6 +48,41 @@ from .store.aliases import ServingAlias
 # the provider's content filter. A caller reads a reply that holds no answer from these.
 Finish = Literal["stop", "tool_calls", "length", "content_filter"]
 FINISHES: frozenset[str] = frozenset(get_args(Finish))
+log = get_logger("ops_models.providers")
+
+
+@dataclass(frozen=True)
+class CacheCounts:
+    """The input tokens a provider says it read from its cache and wrote to it, each None when it reported none: a
+    reported zero is a count. Both are within the input, reads first, so neither prices a call past its input."""
+
+    read: int | None = None
+    written: int | None = None
+
+    @classmethod
+    def of(cls, usage: Json, input_tokens: int) -> CacheCounts:
+        """The counts in an answer's `usage` (`prompt_tokens_details`, in OpenAI's names). Anything but a whole
+        number there is no count: the block is the provider's extra, and never fails a call that was answered."""
+        details = usage.get("prompt_tokens_details")
+        if not isinstance(details, dict):
+            return cls()
+        read = _within(details.get("cached_tokens"), input_tokens)
+        return cls(read, _within(details.get("cache_write_tokens"), input_tokens - (read or 0)))
+
+    def details(self) -> Json | None:
+        """`prompt_tokens_details` for a reply: the counts the provider reported, or None when it reported none."""
+        said: Json = {}
+        if self.read is not None:
+            said["cached_tokens"] = self.read
+        if self.written is not None:
+            said["cache_write_tokens"] = self.written
+        return said or None
+
+
+def _within(count: JsonValue, most: int) -> int | None:
+    if isinstance(count, bool) or not isinstance(count, int):
+        return None
+    return min(max(count, 0), max(most, 0))
 
 
 @dataclass(frozen=True)
@@ -57,6 +96,7 @@ class Completion:
     ended: str | None = None
     # The model's words when it declined (OpenAI's `message.refusal`).
     refusal: str | None = None
+    cache: CacheCounts = CacheCounts()
 
     @property
     def finish_reason(self) -> Finish:
@@ -66,13 +106,40 @@ class Completion:
             return cast(Finish, self.ended)
         return "tool_calls" if self.tool_calls else "stop"
 
+    @property
+    def empty(self) -> bool:
+        """The model ended its answer by itself and said nothing: no text, no call, no refusal."""
+        said = (self.text or "").strip() or self.tool_calls or self.refusal
+        return not said and self.finish_reason == "stop"
+
 
 @dataclass
 class StreamUsage:
-    """Filled while a stream is read; final once it ends."""
+    """Filled while a stream is read; final once it ends. Both counts start at 0, so `reported` says whether the
+    provider gave them: a stream that ends early without them is charged by `used_tokens`."""
 
     input_tokens: int = 0
     output_tokens: int = 0
+    cache: CacheCounts = CacheCounts()
+    reported: bool = False
+    # What picks the answer out of the stream, on a route that leaves some of the model's text out.
+    reader: AnswerText | None = None
+    # The counts a provider gave with its first event (Claude's, for the input), for a stream closed before its totals.
+    # Apart from the fields above, so a stream the provider breaks is still charged nothing.
+    at_start: StreamUsage | None = None
+
+    @property
+    def unshown(self) -> str:
+        """The text the model wrote that the stream left out, for `used_tokens`."""
+        return self.reader.unshown if self.reader is not None else ""
+
+    def report(self, input_tokens: int, output_tokens: int, cache: CacheCounts) -> None:
+        self.input_tokens, self.output_tokens, self.cache, self.reported = input_tokens, output_tokens, cache, True
+
+    def read(self, usage: Json) -> None:
+        """Takes the totals of a chunk's `usage`."""
+        sent = _count(usage.get("prompt_tokens", 0))
+        self.report(sent, _count(usage.get("completion_tokens", 0)), CacheCounts.of(usage, sent))
 
 
 @dataclass(frozen=True)
@@ -187,8 +254,9 @@ class Provider(Protocol):
         """One vector per input, in order, `dimensions` wide when the caller names a width."""
         ...
 
-    def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncIterator[Json]:
-        """OpenAI `chat.completion.chunk` objects; `usage` holds the totals once the iterator is exhausted."""
+    def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncGenerator[Json]:
+        """OpenAI `chat.completion.chunk` objects; `usage` holds the totals once they have all come. Closing it
+        closes the provider's stream."""
         ...
 
 
@@ -204,10 +272,12 @@ def _words(messages: JsonList) -> int:
 
 
 def _count(value: JsonValue) -> int:
-    """A provider's token count or index as `int()` reads it (2, 2.0 and "2" alike). Anything else is `Malformed`: a
-    count that is billed is never read as 0."""
+    """A provider's token count or index as `int()` reads it (2, 2.0 and "2" alike), never below zero: a count
+    below it would bill a call under what its other tokens cost, and a route that sums the cache counts into the
+    input carries a negative one of them into the sum. Anything else is `Malformed`: a count that is billed is never
+    read as 0."""
     if isinstance(value, int | float | str):
-        return int(value)
+        return max(int(value), 0)
     raise Malformed(f"{value!r} is not a count")
 
 
@@ -282,6 +352,18 @@ def _schema_of(body: Json) -> JsonValue:
     return None
 
 
+def _scripted_call(messages: JsonList, name: str, arguments: JsonValue) -> Json:
+    """One call as the scripted model makes it. A provider gives each call its own id, and a chat finds a call's card by
+    it, so the id follows from the conversation so far: a later call has another one, and a request sent again, as
+    after a restart, the same one."""
+    seed = json.dumps([messages, name, arguments], sort_keys=True, default=str)
+    return {
+        "id": f"call_scripted_{hashlib.sha256(seed.encode()).hexdigest()[:16]}",
+        "type": "function",
+        "function": {"name": name, "arguments": json.dumps(arguments)},
+    }
+
+
 class ScriptedProvider:
     """Replies with a fixed sentence; token counts are word counts, so tests can predict cost. When the request offers
     tools and the last message is a user turn saying `call <tool>`, it calls that tool instead: with the JSON object
@@ -311,23 +393,13 @@ class ScriptedProvider:
             if arguments is None:
                 text = f"call {wanted.group(1)}: the arguments after its name must be one JSON object"
                 return Completion(text, prompt_tokens, len(text.split()))
-            call: Json = {
-                "id": "call_scripted_1",
-                "type": "function",
-                "function": {"name": wanted.group(1), "arguments": json.dumps(arguments)},
-            }
-            return Completion(None, prompt_tokens, 1, [call])
+            return Completion(None, prompt_tokens, 1, [_scripted_call(messages, wanted.group(1), arguments)])
         if (forced := _forced(body, functions)) is not None:
             # A use case's `answer {...}` line is the call's arguments, as it is the text of a schema answer.
             told = _ANSWER.search(content) if last.get("role") == "user" else None
             given = _call_arguments(content[told.end() :]) if told else None
             arguments = given if given else smallest(forced.get("parameters"))
-            call = {
-                "id": "call_scripted_1",
-                "type": "function",
-                "function": {"name": str(forced.get("name")), "arguments": json.dumps(arguments)},
-            }
-            return Completion(None, prompt_tokens, 1, [call])
+            return Completion(None, prompt_tokens, 1, [_scripted_call(messages, str(forced.get("name")), arguments)])
         if (schema := _schema_of(body)) is not None:
             text = json.dumps(smallest(schema))
             return Completion(text, prompt_tokens, len(text.split()))
@@ -345,9 +417,9 @@ class ScriptedProvider:
         width = dimensions or SCRIPTED_WIDTH
         return Embedded([scripted_vector(t, width) for t in inputs], sum(len(t.split()) for t in inputs))
 
-    async def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncIterator[Json]:
+    async def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncGenerator[Json]:
         done = self._answer(model_id, body)
-        usage.input_tokens, usage.output_tokens = done.input_tokens, done.output_tokens
+        usage.report(done.input_tokens, done.output_tokens, done.cache)
         for chunk in completion_chunks(done):
             yield chunk
 
@@ -364,12 +436,22 @@ def completion_chunks(done: Completion) -> Iterator[Json]:
             yield _chunk(ChunkDelta(content=word if i == 0 else " " + word))
     yield _chunk(ChunkDelta(), finish_reason=done.finish_reason)
     # OpenAI's last chunk under include_usage: no choices, the totals. Callers meter from it.
-    totals = ChatUsage(
-        prompt_tokens=done.input_tokens,
-        completion_tokens=done.output_tokens,
-        total_tokens=done.input_tokens + done.output_tokens,
-    )
+    totals = chat_usage(done)
     yield ChatChunk(object="chat.completion.chunk", choices=[], usage=totals).model_dump(exclude_unset=True)
+
+
+def chat_usage(done: Completion) -> ChatUsage:
+    """A completion's totals as a reply carries them, `prompt_tokens_details` only when the provider reported it."""
+    used, made, details = done.input_tokens, done.output_tokens, done.cache.details()
+    if details is None:
+        return ChatUsage(prompt_tokens=used, completion_tokens=made, total_tokens=used + made)
+    # Set only when reported, and each count the same way, so a reply drops what the provider left out.
+    return ChatUsage(
+        prompt_tokens=used,
+        completion_tokens=made,
+        total_tokens=used + made,
+        prompt_tokens_details=PromptTokensDetails.model_validate(details),
+    )
 
 
 def _chunk(delta: ChunkDelta, finish_reason: Finish | None = None) -> Json:
@@ -398,13 +480,15 @@ def _completion(answer: JsonValue) -> Completion:
         raise Malformed("message content is not text")
     calls = message.get("tool_calls")
     ended, refusal = an_object(choices[0], "choice").get("finish_reason"), message.get("refusal")
+    input_tokens = _count(usage.get("prompt_tokens", 0))
     return Completion(
         content,
-        _count(usage.get("prompt_tokens", 0)),
+        input_tokens,
         _count(usage.get("completion_tokens", 0)),
         [an_object(c, "tool call") for c in (a_list(calls, "tool_calls") if calls else [])],
         ended=ended if isinstance(ended, str) else None,
         refusal=refusal if isinstance(refusal, str) and refusal else None,
+        cache=CacheCounts.of(usage, input_tokens),
     )
 
 
@@ -490,7 +574,7 @@ class OpenAICompatibleProvider:
             raise ProviderError(why=f"provider answer malformed: {e!r}") from e
         return _embedded(answer, len(inputs))
 
-    async def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncIterator[Json]:
+    async def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncGenerator[Json]:
         # include_usage puts the totals on a last chunk with no choices; metering needs them.
         sent = {**body, "model": model_id, "stream": True, "stream_options": {"include_usage": True}}
         url, payload = self._url(model_id), json.dumps(sent).encode()
@@ -508,8 +592,7 @@ class OpenAICompatibleProvider:
                     try:
                         chunk = an_object(json.loads(data), "stream chunk")
                         if u := _usage(chunk):
-                            usage.input_tokens = _count(u.get("prompt_tokens", 0))
-                            usage.output_tokens = _count(u.get("completion_tokens", 0))
+                            usage.read(u)
                         kept = self._keep(chunk)
                     except ValueError as e:
                         raise malformed(e) from e
@@ -531,6 +614,14 @@ class Attempt:
 # The failed attempts of each call LiteLLM is working on, by the call's own row id: filled by `_AttemptLog`, read and
 # removed by the call that made them.
 _ATTEMPTS: dict[str, list[Attempt]] = {}
+# The stop reason the provider gave each call, by call id: a stream's once its `message_delta` event has passed
+# (`_stop_watched`, empty when the event names none), a whole reply's when it is one of `_NOT_WHOLE`. The router may
+# copy the handler a call is sent on, so the reason is not kept on the handler.
+_STOPPED: dict[str, str] = {}
+# The Messages API's stop reasons for an answer that is a 200 and is not whole: the model ran out of context, or the
+# answer broke its schema, where the content can be cut short and its tool calls are not to be run. LiteLLM reads
+# both as `stop`; a caller is told `length`.
+_NOT_WHOLE = frozenset({"model_context_window_exceeded", "schema_enforcement_failed"})
 
 # The one deployment each call's router holds; its name is LiteLLM's alone.
 _SERVING = "serving"
@@ -612,6 +703,60 @@ class _FailureEvent(TypedDict, total=False):
     exception: BaseException
 
 
+@dataclass(frozen=True)
+class ModelFacts:
+    """What the catalog knows of a model that LiteLLM fits a request by; None leaves a fact to LiteLLM's own list."""
+
+    forced_tool: bool | None
+    answer_schema: bool | None
+    output: int | None
+    temperature: bool | None = None
+
+
+# The catalog's facts by LiteLLM provider and model id, given to LiteLLM when it loads. LiteLLM's model list is one per
+# process, and it fits a request only for a model the list holds, so a model newer than the installed LiteLLM is sent
+# what it refuses until its facts are here. They are data in the catalog; LiteLLM fetches no list of its own.
+_MODEL_FACTS: dict[str, dict[str, ModelFacts]] = {}
+
+
+def hold_model_facts(provider: str, facts: Mapping[str, ModelFacts]) -> None:
+    """Keeps `provider`'s model facts for LiteLLM, and gives them to it now when it is already loaded."""
+    _MODEL_FACTS[provider] = dict(facts)
+    if litellm_module.cache_info().currsize:
+        _register_model_facts(litellm_module())
+
+
+class _ListedModel(TypedDict):
+    """The fields of a row of LiteLLM's model list that the catalog's facts fill."""
+
+    litellm_provider: str
+    supports_forced_tool_use: NotRequired[bool]
+    supports_native_structured_output: NotRequired[bool]
+    supports_response_schema: NotRequired[bool]
+    supports_sampling_params: NotRequired[bool]
+    mode: NotRequired[str]
+    max_tokens: NotRequired[int]
+    max_output_tokens: NotRequired[int]
+
+
+def _register_model_facts(litellm: Any) -> None:
+    for provider, by_id in _MODEL_FACTS.items():
+        for model_id, facts in by_id.items():
+            row: _ListedModel = {"litellm_provider": provider}
+            if facts.forced_tool is not None:
+                row["supports_forced_tool_use"] = facts.forced_tool
+            if facts.answer_schema is not None:
+                row["supports_native_structured_output"] = row["supports_response_schema"] = facts.answer_schema
+            if facts.temperature is not None:
+                # LiteLLM leaves a sampling setting out by this fact.
+                row["supports_sampling_params"] = facts.temperature
+            if model_id not in litellm.model_cost:
+                row["mode"] = "chat"
+                if facts.output:
+                    row["max_tokens"] = row["max_output_tokens"] = facts.output
+            litellm.register_model({model_id: row})
+
+
 @cache
 def litellm_module() -> ModuleType:
     """LiteLLM, imported when the app starts (its lifespan) or on the first call without one, so importing the app
@@ -644,7 +789,56 @@ def litellm_module() -> ModuleType:
     litellm.suppress_debug_info = True
     litellm.success_callback, litellm.failure_callback = [], []
     litellm.callbacks = [_AttemptLog()]
+    _register_model_facts(litellm)
+    read_answers_by_item()
     return litellm
+
+
+# The content part types that carry only text.
+TEXT_PARTS = frozenset({"text", "input_text", "output_text", "refusal"})
+
+
+def _text_only(messages: JsonValue) -> list[JsonValue]:
+    """The request's messages without the parts that carry something other than text."""
+    kept: list[JsonValue] = []
+    for m in messages if isinstance(messages, list) else []:
+        content = m.get("content") if isinstance(m, dict) else None
+        if isinstance(m, dict) and isinstance(content, list):
+            texts = [p for p in content if isinstance(p, dict) and p.get("type") in TEXT_PARTS]
+            kept.append({**m, "content": cast(JsonValue, texts)})
+        else:
+            kept.append(m)
+    return kept
+
+
+def used_tokens(
+    body: Json, written: str, chars_per_token: int, at_start: StreamUsage | None = None
+) -> tuple[int, int, CacheCounts]:
+    """What a stream that ended before the provider reported its usage is charged, as (input, output) tokens and the
+    cached part of the input. The input is the provider's own count when it gave one `at_start`, and the output is then
+    no less than its count there. Otherwise both are counted here: the request as it was sent, tools included, and the
+    reply as far as it was written, by LiteLLM's counter. It never raises and opens no connection: the counter is given
+    no model name, since for some names it downloads that model's tokenizer, so every model is counted with its default
+    one; an image is counted at LiteLLM's default size and not fetched; and where the counter fails (it takes no sound)
+    each `chars_per_token` characters of text and tools count as one token."""
+    # It runs on the event loop, and only for a stream closed before the provider reported: 10 ms for 200,000
+    # characters with 30 tools, 177 ms for 4 million with 200.
+    if at_start is not None and at_start.input_tokens:
+        output = max(used_tokens({}, written, chars_per_token)[1], at_start.output_tokens)
+        return at_start.input_tokens, output, at_start.cache
+    messages, tools = body.get("messages"), body.get("tools")
+    try:
+        count = litellm_module().token_counter
+        sent = count(
+            messages=messages if isinstance(messages, list) else [],
+            tools=tools if isinstance(tools, list) else None,
+            use_default_image_token_count=True,
+        )
+        return int(sent), int(count(text=written)) if written else 0, CacheCounts()
+    except Exception as e:
+        log.warning("models.stream_usage_estimated", error=type(e).__name__)
+        asked = len(json.dumps([_text_only(messages), tools], default=str))
+        return asked // chars_per_token + 1, -(-len(written) // chars_per_token), CacheCounts()
 
 
 def _retry_after_s(e: BaseException) -> float | None:
@@ -717,7 +911,14 @@ def _router_class() -> Any:
             left = max(self.retry_by - asyncio.get_running_loop().time(), 0.0)
             kwargs["timeout"] = httpx.Timeout(self.timeout, connect=min(self.connect_wait, left))
             parent: Any = super()
-            return await parent.make_call(original_function, *args, **kwargs)
+            sending = SENDING.get() or Sending()
+            # Counted as sent until its connection says otherwise: a call that tells of none may have been sent.
+            sending.reached = True
+            try:
+                return await parent.make_call(original_function, *args, **kwargs)
+            except Exception:
+                sending.reached = False
+                raise
 
     return _Router
 
@@ -754,6 +955,96 @@ def _sent_once(client_class: Any) -> Any:
     return _Once
 
 
+class _NoRoute(httpx.AsyncBaseTransport):
+    """A transport that reaches no host."""
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("not sent: the request goes on the app's client only", request=request)
+
+
+@cache
+def _on_app_client() -> Any:
+    """LiteLLM's HTTP wrapper for a provider it does not call with the OpenAI client, held to the app's own HTTP
+    client. LiteLLM's wrapper builds a client of its own when it is made, and after a connect error builds another and
+    sends the request again on it: past the router's rules (`_resendable`) and its count of attempts, and with the
+    connection's key on a client the app does not configure. It builds each on the transport it was made with, so it
+    is made with `_NoRoute` (`LiteLLMProvider._client`): no client of LiteLLM's own reaches a host, that resend fails
+    as the connect error it follows and the router decides the retry. LiteLLM also flattens the
+    attempt's timeouts to one number for these providers, so the connect wait is set again here, bounded by the
+    caller's time left as the router bounds it (`_Router.make_call`)."""
+    litellm_module()
+    from litellm.llms.custom_httpx.http_handler import (  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
+        AsyncHTTPHandler,
+    )
+
+    class _OnAppClient(AsyncHTTPHandler):
+        wait: float | None = None
+        connect_wait: float = float("inf")
+        retry_by: float = float("inf")
+        # The call this handler sends, marked in `_STOPPED` when its stream gives its stop reason.
+        call: str = ""
+
+        async def post(self, *args: Any, **kwargs: Any) -> Any:
+            asked = kwargs.get("timeout")
+            wait = asked.read if isinstance(asked, httpx.Timeout) else asked
+            left = max(self.retry_by - asyncio.get_running_loop().time(), 0.0)
+            kwargs["timeout"] = httpx.Timeout(wait or self.wait, connect=min(self.connect_wait, left))
+            parent: Any = super()
+            answer = await parent.post(*args, **kwargs)
+            if kwargs.get("stream"):
+                # LiteLLM reads a stream by `aiter_lines`: the lines as httpx decodes them, whatever the encoding.
+                answer.aiter_lines = partial(_stop_watched, answer.aiter_lines, self.call)
+            elif (reason := _stop_of(answer)) in _NOT_WHOLE:
+                _STOPPED[self.call] = reason
+            return answer
+
+    return _OnAppClient
+
+
+async def _stop_watched(lines: Callable[[], AsyncIterator[str]], call: str) -> AsyncIterator[str]:
+    """A provider's stream line by line, keeping `call`'s stop reason in `_STOPPED` once the Messages API's
+    `message_delta` event has passed: the event that carries it. LiteLLM ends every stream with a `stop` chunk of its
+    own, so one the provider closed with no stop reason is told from a whole one only here."""
+    async for line in lines():
+        if (reason := _stop_carried(line)) is not None:
+            _STOPPED[call] = reason
+        yield line
+
+
+def _stop_carried(line: str) -> str | None:
+    """The stop reason in a stream line that is the data of a `message_delta` event, empty when the event names
+    none; None for any other line. The type is read from the data, as LiteLLM reads it: an `event:` line is not
+    required of a stream."""
+    if not line.startswith("data:") or "message_delta" not in line:
+        return None
+    try:
+        data: object = json.loads(line[len("data:") :])
+    except ValueError:
+        return None
+    if _key(data, "type") != "message_delta":
+        return None
+    reason = _key(_key(data, "delta"), "stop_reason")
+    return reason if isinstance(reason, str) else ""
+
+
+def _stop_of(answer: httpx.Response) -> str | None:
+    """The stop reason of a whole Messages API reply, None when the answer is not one."""
+    try:
+        reason = _key(answer.json(), "stop_reason")
+    except (ValueError, httpx.HTTPError):
+        return None
+    return reason if isinstance(reason, str) else None
+
+
+def _key(value: object, key: str) -> object:
+    """`value[key]` when `value` is an object."""
+    return cast("dict[str, object]", value).get(key) if isinstance(value, dict) else None
+
+
+# The totals OpenAI's usage chunk carries.
+_USAGE_TOTALS = ("prompt_tokens", "completion_tokens", "total_tokens")
+
+
 @cache
 def _openai_arguments() -> frozenset[str]:
     """The arguments the OpenAI client's chat call takes by name."""
@@ -764,8 +1055,33 @@ def _openai_arguments() -> frozenset[str]:
     return frozenset(inspect.signature(AsyncCompletions.create).parameters) - {"self"}
 
 
+# The OpenAI client's arguments that set how a call is sent, not what the model is asked. LiteLLM reads the same names
+# and more (`api_base`, `api_key`, `mock_response`, `callbacks`) from a call's arguments, so a request field reaches
+# LiteLLM as an argument only by `_request_fields`.
+_SENDING = frozenset({"extra_headers", "extra_query", "extra_body", "timeout", "metadata"})
+# The request fields LiteLLM reads as reasoning asked for (`is_thinking_enabled`): any `reasoning_effort`, `none` too.
+_REASONING = frozenset({"thinking", "reasoning_effort"})
+
+
+def _request_fields() -> frozenset[str]:
+    """The fields of OpenAI's chat request, by the OpenAI client's own list of them."""
+    return _openai_arguments() - _SENDING - {"model", "stream", "stream_options"}
+
+
+class _Deployment(TypedDict):
+    """What the router of one call is told of the deployment it holds."""
+
+    model: str
+    api_base: str
+    max_retries: int
+    api_key: str
+
+
 class LiteLLMProvider(OpenAICompatibleProvider):
-    """An openai-compatible connection's whole chat and embedding calls sent through LiteLLM, which retries a rate
+    """A connection's whole chat and embedding calls sent through LiteLLM, as the provider `route` names: OpenAI's
+    form for a customer's own server, or the provider's own API when the connection calls that provider's address
+    (`Registry.litellm_for`). On a provider's own route LiteLLM fits the forced tool and the answer form to the model
+    (`_asked`); the model's other settings are already fitted by the catalog (`Catalog.fit`). LiteLLM retries a rate
     limit, a failure on the provider's side or a timeout up to `retries` times and never a request refused as sent or a
     refused key. A router per call holds the one deployment the alias serves; the key and base URL go with the call,
     on an OpenAI client built on the app's own HTTP client, so nothing is read from the environment or kept between
@@ -788,23 +1104,32 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         connect_wait: float,
         retry_by: float | None = None,
         retry_floor: float = 0.0,
+        route: str = OPENAI_FORM,
+        knob_fields: frozenset[str] = frozenset(),
+        output_limit: int | None = None,
     ) -> None:
         super().__init__(base_url, api_key, client)
+        self.route = route
+        # The request fields the catalog's knobs go out under (`thinking`, `top_k`), beside OpenAI's own.
+        self.knob_fields = knob_fields
         self.call, self.retries, self.timeout, self.deadline = call, retries, timeout, deadline
         self.connect_wait, self.retry_by, self.retry_floor = connect_wait, retry_by, retry_floor
         self.attempts: list[Attempt] = []
+        self.output_limit = output_limit
 
     def _router(self, model_id: str) -> Any:
-        deployment = {
-            "model_name": _SERVING,
-            "litellm_params": {
-                "model": f"openai/{model_id}",
-                "api_base": self.base_url,
-                # A Responses API call goes out on LiteLLM's own client and reads its key here, so one is always given.
-                "api_key": self.api_key or "none",
-                "max_retries": 0,
-            },
+        # The key goes with the deployment on every route, always given, so LiteLLM reads none from the environment:
+        # a Responses API call goes out on LiteLLM's own client, and a provider's own API takes its key from here.
+        params: _Deployment = {
+            "model": f"{self.route}/{model_id}",
+            "api_base": self.base_url,
+            "api_key": self.api_key or "none",
+            "max_retries": 0,
         }
+        if self.route != OPENAI_FORM:
+            # LiteLLM adds the API's own version to the address, so the connection's is taken off.
+            params["api_base"] = self.base_url.rstrip("/").removesuffix("/v1")
+        deployment = {"model_name": _SERVING, "litellm_params": params}
         router = _router_class()(
             model_list=[deployment], num_retries=self.retries, timeout=self.timeout, disable_cooldowns=True
         )
@@ -830,40 +1155,62 @@ class LiteLLMProvider(OpenAICompatibleProvider):
             timeout=httpx.Timeout(self.timeout, connect=self.connect_wait),
         )
 
+    def _client(self) -> Any:
+        """The client LiteLLM sends this call with, built on the app's own HTTP client."""
+        if self.route == OPENAI_FORM:
+            return self._openai()
+        made = _on_app_client()(transport=_NoRoute(), timeout=httpx.Timeout(self.timeout, connect=self.connect_wait))
+        made.client = self.client
+        made.wait, made.connect_wait = self.timeout, self.connect_wait
+        if self.retry_by is not None:
+            made.retry_by = self.retry_by
+        made.call = self.call
+        return made
+
     async def _through(self, send: str, model_id: str, **request: Any) -> Any:
         """The router's answer to one call, sent through its `send`: a response, or for a stream the stream once its
-        first chunk has arrived. Its failed attempts are in `attempts`, the last one left out when the call failed, as
-        the call's own row records it, except at the deadline, where the call's row is the timeout."""
+        first chunk has arrived. Its failed attempts are in `attempts` as they fail, so a call that is cancelled keeps
+        them; the last one is left out when the call failed, as the call's own row records it, except at the deadline,
+        where the call's row is the timeout."""
         failed: list[Attempt] = []
+        self.attempts = failed
         _ATTEMPTS[self.call] = failed
         router = self._router(model_id)
         try:
             # The router's deadline check covers its waits; this covers an attempt still running when time is up.
             async with asyncio.timeout_at(router.deadline):
                 r = await getattr(router, send)(
-                    model=_SERVING, client=self._openai(), metadata={"ops_call": self.call}, **request
+                    model=_SERVING, client=self._client(), metadata={"ops_call": self.call}, **request
                 )
         except Exception as e:
             # LiteLLM logs no failure for an attempt cancelled at the deadline, so every failure it logged was retried
             # and the call's own row is the timeout; otherwise the last failure is the call's own row.
             timed_out = isinstance(e, TimeoutError)
-            self.attempts = failed if timed_out else failed[:-1]
+            if not timed_out:
+                self.attempts = failed[:-1]
             code, retry_after = ("provider_timeout", None) if timed_out else _failure(e)
             last = failed[-1].retry_after if failed else None
             why = f"{code}: {type(e).__name__} {_refused_fields(e)}"
-            raise ProviderError(code, why=why, retry_after=retry_after or last) from e
+            refused = ProviderError(code, why=why, retry_after=retry_after or last)
+            if code == "provider_bad_request" and self.route != OPENAI_FORM:
+                # On a provider's own route LiteLLM fits the request to the model, so a refusal names the model it
+                # was fitted to: a forced tool the model does not take is one such refusal.
+                refused.message = f"Model {model_id}: {refused.message}"
+            raise refused from e
         finally:
             _ATTEMPTS.pop(self.call, None)
             # A router adds its own entries to LiteLLM's process-wide callback lists; discarded, they go. An open
             # stream keeps its own connection.
             router.discard()
-        self.attempts = failed
         return r
 
     @staticmethod
     def _sent(body: Json) -> tuple[Json, list[str]]:
         """The request's settings as the OpenAI client takes them, and their names for LiteLLM to pass through."""
-        knobs = {k: v for k, v in body.items() if k not in ("model", "stream", "stream_options")}
+        # The OpenAI client's own `extra_headers`, `extra_query` and `timeout` are not request fields and are not sent.
+        # `metadata` is LiteLLM's argument for the call's own record (`ops_call`); the request's is not sent.
+        left = ("model", "stream", "stream_options", *(_SENDING - {"extra_body"}))
+        knobs = {k: v for k, v in body.items() if k not in left}
         # The body is already fitted to the model (model_knobs), so every setting is passed through as sent:
         # LiteLLM's own list of what a model takes would refuse one such as `thinking` before sending, and the OpenAI
         # client takes only its own arguments, so the rest go in `extra_body`, as the request's JSON.
@@ -871,37 +1218,128 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         extra = {k: v for k, v in knobs.items() if k not in own}
         sent = {k: v for k, v in knobs.items() if k in own}
         if extra:
-            # `extra_body` is an object or absent: the request model refuses any other value as the caller's 400.
+            # A caller's request carries no `extra_body` (the request model refuses it); one here is the catalog's
+            # own, written for a provider that reads a setting under that field.
             own_extra = cast(Json, sent.get("extra_body") or {})
             sent["extra_body"] = {**own_extra, **extra}
         return sent, list(knobs)
 
-    async def complete(self, model_id: str, body: Json) -> Completion:
-        sent, named = self._sent(body)
-        r = await self._through("acompletion", model_id, allowed_openai_params=named, **sent)
-        try:
-            return _completion(cast(JsonValue, r.model_dump()))
-        except ValueError as e:
-            raise malformed(e) from e
+    def _asked(self, body: Json) -> Json:
+        """The request's settings as LiteLLM is given them. In OpenAI's form every setting is passed through as sent
+        (`_sent`). On a provider's own route LiteLLM is left to fit them: a pass-through list would put back what it
+        fits, and `drop_params`, for this call only, lets it offer a tool the model refuses to have forced and leave
+        out OpenAI settings the provider does not take, where it would otherwise refuse the call unsent. There only
+        OpenAI's request fields and the catalog's knob fields are given: LiteLLM
+        has no other argument for a request field, so any other name would be read as a setting of its own."""
+        if self.route == OPENAI_FORM:
+            sent, named = self._sent(body)
+            return {**sent, "allowed_openai_params": [*named]}
+        asked = self.request(body)
+        if self.output_limit and not (asked.get("max_tokens") or asked.get("max_completion_tokens")):
+            # Claude takes no request without a limit. The model's own, from the catalog, is sent, so neither
+            # LiteLLM's model list nor its fallback for a model the list lacks decides it.
+            asked["max_tokens"] = self.output_limit
+        return {**asked, "drop_params": True}
 
-    async def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncIterator[Json]:
-        sent, named = self._sent(body)
-        # include_usage puts the totals on a last chunk with no choices; metering needs them.
-        opened = await self._through(
-            "acompletion",
-            model_id,
-            stream=True,
-            stream_options={"include_usage": True},
-            allowed_openai_params=named,
-            **sent,
+    def takes_no_forced_tool(self, model_id: str) -> bool:
+        """Whether LiteLLM would send a tool forced on `model_id` as `auto`: its model list, with the catalog's facts
+        laid over it (`hold_model_facts`), marks the model as taking no forced tool. Asked of LiteLLM's own rule, so
+        a model the catalog has no fact for is answered as LiteLLM will treat it."""
+        if self.route != "anthropic":
+            return False
+        litellm_module()
+        from litellm.llms.anthropic.common_utils import (  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
+            AnthropicModelInfo,
         )
+
+        return bool(AnthropicModelInfo.forced_tool_use_unsupported(model_id))
+
+    def takes_no_answer_form(self, model_id: str) -> bool:
+        """Whether LiteLLM would send an answer form asked of `model_id` as a tool the model is only offered: its
+        model list, with the catalog's facts laid over it, says the model takes neither Claude's own answer schema
+        nor a forced tool. A model no list knows is sent the form as a forced tool."""
+        if not self.takes_no_forced_tool(model_id):
+            return False
+        from litellm.llms.anthropic.chat.transformation import (  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
+            AnthropicConfig,
+        )
+
+        return not AnthropicConfig().uses_native_structured_output(model_id)
+
+    def with_the_answer_form_forced(self, body: Json, model_id: str) -> Json:
+        """`body` without its reasoning settings when it asks for an answer form that LiteLLM sends `model_id` as a
+        tool: a model no list marks as taking Claude's own answer schema, which is every name neither the catalog
+        nor LiteLLM's list holds. LiteLLM forces that tool only when no reasoning is asked for, because Claude takes
+        no forced tool beside it; only offered, the tool can be left uncalled and the answer come back as prose."""
+        form = self.request(body).get("response_format")
+        if self.route != "anthropic" or not isinstance(form, dict) or form.get("type") == "text":
+            return body
+        if self.takes_no_forced_tool(model_id):
+            return body
+        from litellm.llms.anthropic.chat.transformation import (  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
+            AnthropicConfig,
+        )
+
+        if AnthropicConfig().uses_native_structured_output(model_id):
+            return body
+        return {k: v for k, v in body.items() if k not in _REASONING}
+
+    def request(self, body: Json) -> Json:
+        """The request fields a provider's own route sends: OpenAI's and the catalog's knob fields. What is checked
+        before a call is checked on this."""
+        fields = _request_fields() | self.knob_fields
+        return {k: v for k, v in body.items() if k in fields}
+
+    async def complete(self, model_id: str, body: Json) -> Completion:
+        try:
+            r = await self._through("acompletion", model_id, **self._asked(body))
+            try:
+                done = _completion(cast(JsonValue, r.model_dump()))
+            except ValueError as e:
+                raise malformed(e) from e
+            return replace(done, ended="length") if self._not_whole() else done
+        finally:
+            _STOPPED.pop(self.call, None)
+
+    async def stream(self, model_id: str, body: Json, usage: StreamUsage) -> AsyncGenerator[Json]:
+        # include_usage puts the totals on a last chunk with no choices; metering needs them.
+        try:
+            opened = await self._through(
+                "acompletion", model_id, stream=True, stream_options={"include_usage": True}, **self._asked(body)
+            )
+        finally:
+            usage.reader = READERS.pop(self.call, None)
         try:
             async for part in opened:
+                if usage.at_start is None:
+                    usage.at_start = _counted_at_start(getattr(opened, "chunks", None) or ())
                 try:
                     chunk = an_object(cast(JsonValue, part.model_dump(exclude_none=True)), "stream chunk")
+                    if _finished(chunk) and self._cut():
+                        raise ProviderError("provider_error", why="provider_error: stream closed with no stop reason")
+                    if _finished(chunk) and self._not_whole():
+                        chunk = _ended_at_length(chunk)
                     if u := _usage(chunk):
-                        usage.input_tokens = _count(u.get("prompt_tokens", 0))
-                        usage.output_tokens = _count(u.get("completion_tokens", 0))
+                        usage.read(u)
+                        # The counts as the call's row holds them, under the keys the API document names, and in
+                        # OpenAI's form the provider's `completion_tokens_details` as sent. Its other blocks, LiteLLM's
+                        # cost and a count outside the input stay out of the chunk.
+                        totals: Json = {k: u[k] for k in _USAGE_TOTALS if k in u}
+                        if "prompt_tokens" in totals:
+                            totals["prompt_tokens"] = usage.input_tokens
+                            totals["total_tokens"] = usage.input_tokens + usage.output_tokens
+                        if "completion_tokens" in totals:
+                            totals["completion_tokens"] = usage.output_tokens
+                        if (details := usage.cache.details()) is not None:
+                            totals["prompt_tokens_details"] = details
+                        kept = cast("Sequence[Any]", getattr(opened, "chunks", None) or ())
+                        if self.route == OPENAI_FORM and (output := _output_details(kept)) is not None:
+                            totals["completion_tokens_details"] = output
+                        shaped: Json = {**chunk, "usage": totals}
+                        if self.route != OPENAI_FORM:
+                            # LiteLLM builds this chunk itself for a provider that has none, with an empty choice.
+                            shaped["choices"] = []
+                        chunk = shaped
                 except ValueError as e:
                     raise malformed(e) from e
                 yield chunk
@@ -911,6 +1349,17 @@ class LiteLLMProvider(OpenAICompatibleProvider):
             # After the first chunk nothing is sent again: the failure ends the stream as the provider's.
             code, _ = _failure(e)
             raise ProviderError(code, why=f"{code}: {type(e).__name__} {_refused_fields(e)}") from e
+        finally:
+            _STOPPED.pop(self.call, None)
+            await opened.aclose()
+
+    def _cut(self) -> bool:
+        """Whether a stream on a provider's own route has ended with no stop reason from the provider."""
+        return self.route != OPENAI_FORM and self.call not in _STOPPED
+
+    def _not_whole(self) -> bool:
+        """Whether the provider ended this call's answer with a stop reason of `_NOT_WHOLE`."""
+        return _STOPPED.get(self.call) in _NOT_WHOLE
 
     async def embed(self, model_id: str, inputs: list[str], dimensions: int | None) -> Embedded:
         # LiteLLM refuses `dimensions` for a model its price map does not list as taking it; the alias's model is the
@@ -920,6 +1369,44 @@ class LiteLLMProvider(OpenAICompatibleProvider):
         )
         r = await self._through("aembedding", model_id, input=inputs, **width)
         return _embedded(cast(JsonValue, r.model_dump()), len(inputs))
+
+
+def _counted_at_start(chunks: Sequence[Any]) -> StreamUsage:
+    """The counts a provider gave before a stream's first chunk, zeros when it gave none or none that can be read.
+    `chunks` are the ones LiteLLM kept as they came: it passes no event on that holds counts alone."""
+    counts = StreamUsage()
+    for chunk in chunks:
+        said: Any = getattr(chunk, "usage", None)
+        if not hasattr(said, "model_dump"):
+            continue
+        with contextlib.suppress(ValueError):
+            counts.read(an_object(cast(JsonValue, said.model_dump(exclude_none=True)), "usage"))
+    return counts
+
+
+def _output_details(chunks: Sequence[Any]) -> Json | None:
+    """The `completion_tokens_details` the provider reported in a stream, None when it reported none. Read from the
+    chunks LiteLLM kept as they came: in the last chunk it builds, it fills the block with counts of its own. A block
+    that cannot be read is None too, since the answer it belongs to has already been sent."""
+    for chunk in reversed(chunks):
+        details = getattr(getattr(chunk, "usage", None), "completion_tokens_details", None)
+        if details is not None:
+            said = details.model_dump(exclude_none=True) if hasattr(details, "model_dump") else None
+            return cast(Json, said) if isinstance(said, dict) else None
+    return None
+
+
+def _ended_at_length(chunk: Json) -> Json:
+    """A stream chunk with each choice it ends ended as `length`."""
+    choices = cast("list[Json]", chunk.get("choices") or [])
+    ended = [{**c, "finish_reason": "length"} if c.get("finish_reason") else c for c in choices]
+    return {**chunk, "choices": cast(JsonValue, ended)}
+
+
+def _finished(chunk: Json) -> bool:
+    """Whether a stream chunk ends a choice."""
+    choices = chunk.get("choices")
+    return isinstance(choices, list) and any(isinstance(c, dict) and c.get("finish_reason") for c in choices)
 
 
 def _embedded(answer: JsonValue, count: int) -> Embedded:

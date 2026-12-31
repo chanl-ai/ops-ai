@@ -1,7 +1,6 @@
 """uc-753, cli layer: docs/usecases/tools-service/an-agent-reads-with-a-tool.md. A developer runs `opsai chat say` as the
-builder: the read answers, the write stops on an approval. The approver runs `opsai tasks approve` with the password on
-standard input; the write runs once and `opsai tools calls` lists both calls. Platform sign-in (lib/main_chains.py
-bank_stack), the scripted model."""
+builder: the read answers, the write stops on an approval. The approver runs `opsai tasks approve`; the write runs once
+and `opsai tools calls` lists both calls. Platform sign-in (lib/main_chains.py bank_stack), the scripted model."""
 
 from __future__ import annotations
 
@@ -34,10 +33,10 @@ with bank_stack() as s:
     rows = [t for t in (tasks if isinstance(tasks, list) else []) if write in json.dumps(t)]
     check("3 the approver's queue lists the write as a task", code == 0 and len(rows) == 1, tasks if not rows else rows)
     if rows:
-        code, done = ops_cli("approver", "tasks", "approve", str(rows[0]["id"]), "--password-stdin", stdin="northfield-demo\n")
-        check("4 the approver approves with the password on stdin and the write runs once", code == 0 and len(holds(s.bank)) == 1, (code, str(done)[:200], len(holds(s.bank))))
+        code, done = ops_cli("approver", "tasks", "approve", str(rows[0]["id"]))
+        check("4 the approver approves and the write runs once", code == 0 and len(holds(s.bank)) == 1, (code, str(done)[:200], len(holds(s.bank))))
     else:
-        check("4 the approver approves with the password on stdin and the write runs once", False, "no task to approve")
+        check("4 the approver approves and the write runs once", False, "no task to approve")
 
     code, calls = ops_cli("builder", "tools", "calls", "--limit", "50")
     seen = sorted((r.get("target"), r.get("decision"), r.get("status")) for r in (calls if isinstance(calls, list) else []) if r.get("target") in (read, write))

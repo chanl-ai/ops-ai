@@ -92,10 +92,24 @@ async def check_fence(conn: AsyncConnection, thread_id: str, generation: int | N
     generation is not a leased run's write and is not checked."""
     if generation is None:
         return
+    current = await _generation(conn, thread_id)
+    if current is not None and current != generation:
+        raise LeaseSupersededError(f"lease superseded: write generation {generation}, current {current}")
+
+
+async def check_held(conn: AsyncConnection, thread_id: str, generation: int | None) -> None:
+    """`check_fence` for a write only a leased run makes: a run that names no generation, or whose thread has no lease
+    row, is refused too."""
+    current = await _generation(conn, thread_id)
+    if generation is None or current != generation:
+        raise LeaseSupersededError(f"lease not held: write generation {generation}, current {current}")
+
+
+async def _generation(conn: AsyncConnection, thread_id: str) -> int | None:
+    """The thread's current generation, its lease row locked until the transaction ends; None with no row."""
     q = sa.select(thread_leases.c.generation).where(thread_leases.c.thread_id == thread_id)
     current = (await conn.execute(locked(q, thread_leases))).scalar_one_or_none()
-    if current is not None and int(current) != generation:
-        raise LeaseSupersededError(f"lease superseded: write generation {generation}, current {current}")
+    return None if current is None else int(current)
 
 
 TakeoverHook = Callable[[str, int], Awaitable[None]]

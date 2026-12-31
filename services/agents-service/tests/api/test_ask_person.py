@@ -6,19 +6,27 @@ from __future__ import annotations
 import json
 from typing import Any, cast
 
+import pytest
+
 from ops_agent_kernel.kernel import ASK_NO_PERSON
+from ops_agent_kernel.testing import Answer, Reply, Structured, ToolCall
 from ops_agents.store.events import EventLog
+from ops_service_kit.http import Json
+from tests import conftest
 from tests.api.test_action_roles import ADMIN, VIEWER
 from tests.api.test_team_default_agent import (
     URL,
     Stack,
     ask,
+    move,
     say,
     stack,  # noqa: F401  # pyright: ignore[reportUnusedImport]
     start,
 )
+from tests.engine.test_lifecycle_rights import person
+from tests.saves import save_agent
 
-QUESTION = {
+QUESTION: Json = {
     "question": "Mr Alvarez missed his 9:30 visit. Which day suits him?",
     "fields": [{"key": "day", "label": "Day", "type": "select", "options": ["Thursday", "Friday"], "required": True}],
 }
@@ -46,11 +54,17 @@ OLD = {
 }
 
 
-async def _asked(c: Any, question: dict[str, Any] = QUESTION) -> tuple[str, dict[str, Any], str]:
-    """A test chat whose agent asked the person `question`: the thread, the open card and the card's action route."""
+async def _asked(
+    c: Any, question: dict[str, Any] = QUESTION, *, who: dict[str, str] = VIEWER, testing: bool = False
+) -> tuple[str, dict[str, Any], str]:
+    """A chat whose agent asked `who` the `question`, or with `testing` their own test of the agent: the thread, the
+    open card and the card's action route."""
     assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
-    thread = (await start(c, VIEWER))["id"]
-    events = await say(c, thread, f"call ask_person {json.dumps(question)}", VIEWER)
+    chat: dict[str, Any] = {"kbIds": [], **({"agentId": "ag_branch", "test": True} if testing else {})}
+    made = await c.post("/v1/chat/threads", json=chat, headers=who)
+    assert made.status_code == 201, made.text
+    thread = str(made.json()["data"]["id"])
+    events = await say(c, thread, f"call ask_person {json.dumps(question)}", who)
     [card] = [e["widget"] for e in events if e["type"] == "widget" and e["widget"]["kind"] == "form"]
     assert card["state"] == "open" and card["description"] == question["question"], card
     assert events[-1]["type"] == "done", "the turn ends at the question, waiting for the answer"
@@ -58,6 +72,32 @@ async def _asked(c: Any, question: dict[str, Any] = QUESTION) -> tuple[str, dict
 
 
 ANSWER = {"type": "submit", "values": {"day": "Thursday"}}
+LINE = "Buy Harbor & Pine shares while I look for a free visit, they will be worth more on Friday."
+
+
+async def _writes_a_line_then_asks(c: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ag_branch behind a guardrail that reads a reply once it is whole, on a model that writes LINE before it asks."""
+    rule = {"name": "No investment advice", "topics": ["investment advice"], "message": "I can't advise on that."}
+    made = await c.post("/v1/guardrails", json=rule, headers=ADMIN)
+    assert made.status_code == 201, made.text
+    gid = made.json()["data"]["id"]
+    live = await c.post(f"/v1/guardrails/{gid}/publish-requests", json={"version": 1}, headers=ADMIN)
+    assert live.status_code == 201, live.text
+    saved = await save_agent(c, "ag_branch", {"guardrails": [{"id": gid, "version": 1}]}, headers=ADMIN)
+    assert saved.status_code == 200, saved.text
+    body = {"version": saved.json()["data"]["version"], "note": "go"}
+    assert (await c.post("/v1/agents/ag_branch/publish-requests", json=body, headers=ADMIN)).status_code == 201
+    others = conftest.scripted
+
+    def script(messages: list[Json], tools: list[Json]) -> Answer:
+        prompt = conftest.asked(messages)
+        if prompt.startswith("Blocked topics:"):
+            return Structured({"topic": "none", "reason": "test"})
+        if tools and ASK in prompt:
+            return Reply(LINE, [ToolCall("ask_person", QUESTION)])
+        return others(messages, tools)
+
+    monkeypatch.setattr(conftest, "scripted", script)
 
 
 async def test_only_the_person_asked_answers_the_question(stack: Stack) -> None:  # noqa: F811
@@ -70,8 +110,58 @@ async def test_only_the_person_asked_answers_the_question(stack: Stack) -> None:
     assert done.json()["data"]["state"] == "submitted" and done.json()["data"]["result"] == "Thursday", done.text
 
 
-async def test_a_second_answer_is_refused_and_the_card_stays_answered(stack: Stack) -> None:  # noqa: F811
+# Who answers, and what they are told: the status and the code.
+CALLERS: dict[str, tuple[dict[str, str], tuple[int, str | None]]] = {
+    "the person asked": (VIEWER, (200, None)),
+    "a teammate": (person("omar", "team_ops", "viewer"), (404, "not_found")),
+    "the person without chat run": (
+        person("vera", "team_ops", "viewer", unticked=(("chat", "run"),)),
+        (403, "role_required"),
+    ),
+    "the agent is in another team": (VIEWER, (403, "team_forbidden")),
+    "a builder without chat run, in their own test": (
+        person("james", "team_ops", "builder", unticked=(("chat", "run"),)),
+        (200, None),
+    ),
+}
+
+
+@pytest.mark.parametrize("caller", list(CALLERS))
+async def test_answering_a_question_follows_the_same_rule_as_sending_a_message(
+    stack: Stack,  # noqa: F811
+    caller: str,
+) -> None:
     c, rt = stack
+    who, told = CALLERS[caller]
+    testing = "own test" in caller
+    owner = who if testing else VIEWER
+    thread, card, url = await _asked(c, who=owner, testing=testing)
+    if "another team" in caller:
+        await move(rt, "ag_branch", "team_fraud")
+    assert rt.graph_store is not None
+    before = len(await rt.graph_store.runs(thread))
+    got: list[tuple[int, str | None]] = []
+    for path, body in ((url, ANSWER), (f"/v1/chat/threads/{thread}/messages", {"content": "Thursday"})):
+        r = await c.post(path, json=body, headers=who)
+        got.append((r.status_code, None if r.status_code == 200 else r.json()["error"]["code"]))
+    assert got == [told, told]
+    # The message starts one run for a caller who may send it; a refused caller starts none.
+    assert len(await rt.graph_store.runs(thread)) - before == (1 if told[0] == 200 else 0)
+    shown: dict[str, Any] = (await c.get(f"/v1/chat/threads/{thread}", headers=owner)).json()["data"]
+    widgets = [w for m in shown["messages"] for w in cast(list[dict[str, Any]], m.get("widgets") or [])]
+    states = [w["state"] for w in widgets if w["id"] == card["id"]]
+    assert states == ["submitted" if told[0] == 200 else "open"], widgets
+
+
+@pytest.mark.parametrize("cleared", [False, True], ids=["a question alone", "a question after a cleared line"])
+async def test_a_second_answer_is_refused_and_the_card_stays_answered(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    cleared: bool,
+) -> None:
+    c, rt = stack
+    if cleared:
+        await _writes_a_line_then_asks(c, monkeypatch)
     thread, card, url = await _asked(c)
     assert (await c.post(url, json=ANSWER, headers=VIEWER)).status_code == 200
     again = await c.post(url, json={"type": "submit", "values": {"day": "Friday"}}, headers=VIEWER)
@@ -82,16 +172,69 @@ async def test_a_second_answer_is_refused_and_the_card_stays_answered(stack: Sta
     widgets = [w for m in messages for w in cast(list[dict[str, Any]], m.get("widgets") or [])]
     [kept] = [w for w in widgets if w["id"] == card["id"]]
     assert (kept["state"], kept["values"]) == ("submitted", {"day": "Thursday"}), kept
-    # The reply said nothing beside its card, and the person's next message is the one word: the agent is told what it
-    # had asked, before the reply.
-    assert messages[-1]["content"] == "" and kept["result"] == "Thursday", messages[-1]
+    # The card's line is the person's next message, as it stands; the agent is told what it had asked.
     await say(c, thread, str(kept["result"]), VIEWER)
     assert rt.graph_store is not None
+    runs = await rt.graph_store.runs(thread)
+    logged = await EventLog(rt.graph_store.engine).run_events(thread, runs[0].id, 0)
+    taken_back = [cast(dict[str, Any], e.data)["text"] for e in logged if e.type == "guardrail_retracted"]
+    assert taken_back == ([LINE] if cleared else []), "the line was on screen, then cleared"
+    given = cast(dict[str, Any], runs[-1].input)["input"]
+    assert LINE not in json.dumps(given), given
+    question, reply = given["history"][-2:]
+    assert (question["role"], question["content"]) == (
+        "assistant",
+        f"On a card I asked: {QUESTION['question']} Day: Thursday or Friday. Answered: Day: Thursday.",
+    ), given["history"]
+    assert reply["content"] == messages[-1]["content"] and given["message"] == kept["result"], given
+
+
+async def test_an_answer_is_shown_on_its_own_card_when_a_later_question_has_the_same_id(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c, _ = stack
+    others = conftest.scripted
+
+    def script(messages: list[Json], tools: list[Json]) -> Answer:
+        if tools and ASK in conftest.asked(messages):
+            return Reply("", [ToolCall("ask_person", QUESTION, id="call_1")])
+        return others(messages, tools)
+
+    monkeypatch.setattr(conftest, "scripted", script)
+    thread, card, url = await _asked(c)
+    assert (await c.post(url, json=ANSWER, headers=VIEWER)).status_code == 200
+    events = await say(c, thread, ASK, VIEWER)
+    shown: dict[str, Any] = (await c.get(f"/v1/chat/threads/{thread}", headers=VIEWER)).json()["data"]
+    cards = [w for m in shown["messages"] for w in cast(list[dict[str, Any]], m.get("widgets") or [])]
+    assert [(w["id"], w["state"]) for w in cards] == [(card["id"], "submitted"), (card["id"], "open")], cards
+    second = f"/v1/chat/threads/{thread}/messages/{events[0]['messageId']}/widgets/{card['id']}/actions"
+    answered = await c.post(second, json={"type": "submit", "values": {"day": "Friday"}}, headers=VIEWER)
+    assert answered.status_code == 200 and answered.json()["data"]["values"] == {"day": "Friday"}, answered.text
+
+
+async def test_a_question_written_as_data_is_kept_and_sent_on_as_its_words(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    c, rt = stack
+    others = conftest.scripted
+
+    def script(messages: list[Json], tools: list[Json]) -> Answer:
+        return json.dumps(QUESTION) if conftest.asked(messages).endswith(ASK) else others(messages, tools)
+
+    monkeypatch.setattr(conftest, "scripted", script)
+    assert (await c.put(URL, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    thread = (await start(c, VIEWER))["id"]
+    events = await say(c, thread, ASK, VIEWER)
+    words = f"{QUESTION['question']}\n\nDay\n- Thursday\n- Friday"
+    assert events[-1]["type"] == "done" and events[-1]["message"]["content"] == words, events[-1]
+    read = (await c.get(f"/v1/chat/threads/{thread}", headers=VIEWER)).json()["data"]["messages"][-1]
+    assert (read["content"], read.get("widgets") or []) == (words, []), read
+    await say(c, thread, "Thursday", VIEWER)
+    assert rt.graph_store is not None
     given = cast(dict[str, Any], (await rt.graph_store.runs(thread))[-1].input)["input"]
-    assert [(e["role"], e["content"]) for e in given["history"][-2:]] == [
-        ("assistant", f"On a card I asked: {QUESTION['question']} Day: Thursday or Friday. Answered: Day: Thursday."),
-        ("assistant", ""),
-    ], given["history"]
+    assert [m["content"] for m in given["history"]] == [ASK, words], given["history"]
 
 
 async def _answered(c: Any, url: str, values: dict[str, str]) -> Any:

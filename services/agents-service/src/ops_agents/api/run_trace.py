@@ -22,7 +22,11 @@ def _data(e: EventOut) -> Json:
 
 def _usage(d: Json) -> StepUsage | None:
     u = json_object(d.get("usage"))
-    return StepUsage.model_validate(u) if u else None
+    if not u:
+        return None
+    # The cached count is saved beside `usage` (graphs/common.turn_event); an event that holds it inside is read too.
+    beside = d.get("cachedInputTokens")
+    return StepUsage.model_validate(u if beside is None else {**u, "cachedInputTokens": beside})
 
 
 def trace_of(

@@ -6924,7 +6924,7 @@
       "ChannelRow": {
         "additionalProperties": false,
         "properties": {
-          "activity7D": {
+          "activity7d": {
             "anyOf": [
               {
                 "type": "integer"
@@ -6953,7 +6953,7 @@
               }
             ]
           },
-          "errors24H": {
+          "errors24h": {
             "anyOf": [
               {
                 "type": "integer"
@@ -7019,7 +7019,7 @@
             ],
             "title": "Teamname"
           },
-          "traffic24H": {
+          "traffic24h": {
             "anyOf": [
               {
                 "type": "integer"
@@ -7051,9 +7051,9 @@
           "servesCount",
           "health",
           "paused",
-          "traffic24H",
-          "errors24H",
-          "activity7D",
+          "traffic24h",
+          "errors24h",
+          "activity7d",
           "lastActivityAt",
           "canEdit"
         ],
@@ -11467,6 +11467,25 @@
           "data"
         ],
         "title": "Envelope[BackgroundOut]",
+        "type": "object"
+      },
+      "Envelope_BatchStarted_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BatchStarted"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[BatchStarted]",
         "type": "object"
       },
       "Envelope_BatchView_": {
@@ -19531,7 +19550,7 @@
             "title": "Behind",
             "type": "integer"
           },
-          "errors24H": {
+          "errors24h": {
             "anyOf": [
               {
                 "type": "integer"
@@ -19577,7 +19596,7 @@
               }
             ]
           },
-          "traffic24H": {
+          "traffic24h": {
             "anyOf": [
               {
                 "type": "integer"
@@ -19613,8 +19632,8 @@
           "pinned",
           "behind",
           "health",
-          "traffic24H",
-          "errors24H",
+          "traffic24h",
+          "errors24h",
           "lastActivityAt"
         ],
         "title": "LivePlace",
@@ -32652,6 +32671,18 @@
         "additionalProperties": false,
         "description": "What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from\nthe model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on\na reply from its run starting to finishing, model on a test turn as the alias it ran on.",
         "properties": {
+          "cachedInputTokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cachedinputtokens"
+          },
           "calls": {
             "title": "Calls",
             "type": "integer"
@@ -32705,6 +32736,7 @@
           "calls",
           "inputTokens",
           "outputTokens",
+          "cachedInputTokens",
           "cost",
           "seconds",
           "model"
@@ -47326,6 +47358,16 @@
                 }
               }
             },
+            "description": "A run already holds this key"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_JobArmed_"
+                }
+              }
+            },
             "description": "Successful Response"
           },
           "400": {
@@ -55344,6 +55386,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CaseView_"
+                }
+              }
+            },
+            "description": "The case this producer key opened before"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -90932,6 +90984,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BatchStarted_"
+                }
+              }
+            },
+            "description": "The batch is written; its rows start soon"
           },
           "400": {
             "content": {

@@ -2,10 +2,16 @@
 
 The request sets a flag on the thread (`graph_threads.meta.stopRun`, the run's id), so it reaches the run whichever
 process holds its lease. The kernel asks `ThreadStops` before each model call and each tool call of the run's agent
-turns (ops_agent_kernel KernelPorts.stop): once the flag names the run, the turn ends with stop reason `cancelled`.
-A tool call asked about then does not run. A model call asked about then is still sent, and is cancelled as it
-answers: so a Stop that lands while a tool runs does not keep the next model call from starting. The flag names one
-run, so the thread's next run is not stopped by it.
+turns, every `stop_poll_seconds` while a model answers, and before a turn pauses for an approval (ops_agent_kernel
+KernelPorts.stop): once the flag names the run, the turn ends with stop reason `cancelled`, what it wrote so far is
+kept (a guarded agent's unchecked words leave the screen and the conversation), and no further call starts. Nobody
+waits for a read made while a model answers: it runs in a task and a database transaction of its own, and one that
+fails counts as not stopped. The flag names one run, so the thread's next run is not stopped by it.
+
+An agent the reply asked (api/agent_calls.py) runs inside the asking run, and its turn keeps the run context the
+asking turn set (graphs/agent_wrapper.py `acting_as`, which copies the thread and run already in the context), so its
+model and tool calls read the asking run's flag. One it resumes after an approval is a run of its own and reads its
+own thread's flag. A workflow run the reply started is its own run and goes on.
 """
 
 from __future__ import annotations

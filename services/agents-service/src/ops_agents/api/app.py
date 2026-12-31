@@ -9,6 +9,7 @@ import secrets
 import socket
 from collections.abc import AsyncGenerator
 from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -27,7 +28,7 @@ from ops_agents.activities.gateway import GatewayClient, GatewayReplySender, Gat
 from ops_agents.activities.knowledge import KbService, Knowledge, NoKnowledgeService
 from ops_agents.activities.tool_directory import CatalogTools, ToolDirectory, ToolsApps, ToolsOperations
 from ops_agents.activities.tools import LocalReplySender, LocalToolExecutor, ReplySender
-from ops_agents.api.error_words import WordedTools
+from ops_agents.api.error_words import ReplyTools, WordedTools
 from ops_agents.domain.agent_spec import AgentSpec
 from ops_agents.graphs import agent_wrapper
 from ops_agents.graphs.checkpointer import open_checkpointer
@@ -229,11 +230,17 @@ PUBLIC_SCOPES: dict[str, list[str]] = {
 
 
 def required_client(
-    settings: Settings, http: httpx.AsyncClient, audience: str, *, timeout: float = 10.0
+    settings: Settings,
+    http: httpx.AsyncClient,
+    audience: str,
+    *,
+    timeout: float = 10.0,
+    scopes: list[str] | None = None,
 ) -> ServiceClient:
     """Another service through ServiceClient, for the tenant (and, on a public route, the team) of the request or run
-    it acts for. Raises without a service signing key outside dev: tools and knowledge have no safe fallback."""
-    scopes = PUBLIC_SCOPES.get(audience)
+    it acts for, claiming `scopes`, or the audience's own when None. Raises without a service signing key outside dev:
+    tools and knowledge have no safe fallback."""
+    scopes = scopes or PUBLIC_SCOPES.get(audience)
     return ServiceClient.for_settings(
         settings,
         http,
@@ -246,11 +253,13 @@ def required_client(
     )
 
 
-def service_client(settings: Settings, http: httpx.AsyncClient, audience: str) -> ServiceClient | None:
+def service_client(
+    settings: Settings, http: httpx.AsyncClient, audience: str, *, scopes: list[str] | None = None
+) -> ServiceClient | None:
     """`required_client`, or None when this process has no service signing key, so it still starts and each caller
     falls back as it documents."""
     try:
-        return required_client(settings, http, audience)
+        return required_client(settings, http, audience, scopes=scopes)
     except ValueError as e:
         log.warning("no service signing key; calls to another service fall back", extra={"error": str(e)})
         return None
@@ -287,6 +296,7 @@ async def open_runtime(
         tool_search_above=settings.tool_search_above,
         tool_search_tokens=settings.tool_search_tokens,
         max_builtin_calls=settings.max_builtin_calls,
+        tool_rules=settings.feature_flags.on("tool_rules"),
     )
     db = engine or open_database(settings.database_url)
     model_error: str | None = None
@@ -317,7 +327,7 @@ async def open_runtime(
     )
     # A failed call reaches the model in words, its code kept on the call log (error_words.py).
     inner = GatewayToolExecutor(gateway_client, directory) if gateway_client else LocalToolExecutor(catalog)
-    tools = WordedTools(inner)
+    tools = ReplyTools(inner)
     replies: ReplySender = GatewayReplySender(gateway_client) if gateway_client else LocalReplySender()
     # models-service answers which aliases an agent may name; without it only the runtime's own alias is known.
     models_http = models_client or (
@@ -347,6 +357,7 @@ async def open_runtime(
             models=per_alias,
             tool_caches=ChatReads(),
             stop=ThreadStops(GraphStore(db)),
+            stop_every_s=settings.stop_poll_seconds,
         )
         if kernel_model
         else None
@@ -363,6 +374,9 @@ async def open_runtime(
         rt.team_names = PlatformTeamNames(platform)
         rt.people_names = PlatformPeopleNames(platform)
         rt.team_people = PlatformTeamPeople(platform)
+        # A client of its own: a platform-service that does not allow this scope refuses the check alone, never the
+        # reads above.
+        rt.access = service_client(settings, policies_http, "platform", scopes=["access:view"])
     rt.gateway = gateway_client is not None
     rt.model_aliases = (
         HttpModelAliases(service_client(settings, models_http, "models"))
@@ -417,7 +431,8 @@ async def open_runtime(
             rt.apps_line = AppsLine(rt)
             deps = GraphDeps(
                 catalog,
-                ports,
+                # A workflow's step fails when its call gets no answer; only an agent's reply goes on (reply_tools).
+                replace(ports, tools=WordedTools(inner)),
                 models,
                 replies,
                 settings.model_alias,
@@ -438,6 +453,7 @@ async def open_runtime(
                 tools=directory,
                 held_agents=AgentRegistry(db),
                 written=gateway_client.written_turns if gateway_client else None,
+                reply_tools=tools,
             )
             rt.graphs = build_graphs(deps, saver)
             rt.saver = saver

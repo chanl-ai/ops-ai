@@ -23,7 +23,7 @@ from ops_agents.store.base import metadata
 from ops_agents.store.reviews import review_approvals
 from ops_engine.store.tables import metadata as engine_metadata
 from ops_service_kit.settings import Settings
-from tests.conftest import FakeGraphModels, decide, fixture_knowledge, last_run, scripted_model, sse_events, step_up
+from tests.conftest import FakeGraphModels, decide, fixture_knowledge, last_run, scripted_model, sse_events
 
 from .conftest import SEED, Gateway, GatewayCall
 
@@ -146,21 +146,13 @@ async def test_a_two_approver_write_needs_a_second_person(runtime: httpx.AsyncCl
     events = await run(runtime, tid, {"input": {"agent_id": "ag_fraud", "message": message}})
     assert events[-1]["data"]["status"] == "interrupted", events[-3:]
     lee = "lee@harborpine.example"
-    mine = await step_up(runtime)
-    first = await runtime.post(f"/v1/threads/{tid}/approvals", json={"stepUpToken": mine})
+    first = await runtime.post(f"/v1/threads/{tid}/approvals", json={})
     assert first.json()["data"]["approvalToken"] is None
     assert first.json()["data"]["needed"] == 2
     # Two approvers means two people: the first approver again is refused, not counted.
-    same = await runtime.post(f"/v1/threads/{tid}/approvals", json={"stepUpToken": mine})
+    same = await runtime.post(f"/v1/threads/{tid}/approvals", json={})
     assert same.status_code == 403, same.text
-    # A step-up belongs to the person who made it: Lee cannot approve with James's.
-    borrowed = await runtime.post(
-        f"/v1/threads/{tid}/approvals", json={"stepUpToken": mine}, headers={"X-Dev-User": lee}
-    )
-    assert borrowed.status_code == 422 and "subject" in borrowed.json()["error"]["message"]
-    second = await runtime.post(
-        f"/v1/threads/{tid}/approvals", json={"stepUpToken": await step_up(runtime, lee)}, headers={"X-Dev-User": lee}
-    )
+    second = await runtime.post(f"/v1/threads/{tid}/approvals", json={}, headers={"X-Dev-User": lee})
     data = second.json()["data"]
     assert data["approvers"] == ["j.richardson@harborpine.example", "lee@harborpine.example"]
     assert data["approvalToken"]

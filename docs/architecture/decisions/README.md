@@ -1,6 +1,6 @@
 # Decision records
 
-Status: current, 2026-11-18. ADR-0017 is decided and ADR-0018 is proposed; ADR-0001 to ADR-0016 are options, several
+Status: current, 2026-12-28. ADR-0017 is decided; ADR-0019 is accepted; ADR-0018 is proposed; ADR-0001 to ADR-0016 are options, several
 superseded in part. The choice in force for each area is in [platform choices](../platform-choices.md).
 
 Each record keeps the options considered for one question, their scores and a recommendation. A record is not changed
@@ -29,6 +29,7 @@ when the build moves on: its status line says what superseded it, and the curren
 | [ADR-0016](fencing-and-timers.md) | Fencing and timers | Superseded in part: fencing by lease generation carries into `ops_engine` | [Durability, failure and audit](../durability-failure-and-audit.md) |
 | [ADR-0017](database-support.md) | Which databases Ops AI supports | Decided: PostgreSQL, and SQL Server 2025 or Azure SQL; MySQL dropped | [Data](../data.md), [Azure SQL guide](../../guide/azure-sql.md) |
 | [ADR-0018](template-copy-updates.md) | How a template copy takes an update | Proposed | [Templates](../templates.md) |
+| [ADR-0019](messages-during-a-reply.md) | What happens to words sent while a reply runs | Accepted, decided 2026-12-28 | [The agent harness](../agent-harness.md) |
 
 ## How options are scored
 

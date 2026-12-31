@@ -4,8 +4,8 @@
 docs/usecases/agents-service/an-agent-finds-its-tool-by-search.md.
 
 The banker demo's stack (harness demo(): models-service on the fake OpenAI with the committed demo rules, tools-service
-and the core bank, kb-service) with the install flag tool_search on (OPS_FLAGS) and OPS_TOOL_SEARCH_ABOVE=3, so an agent
-holding the bank's operations searches for its tools. ag_advisor is granted every bank operation but open_dispute and
+and the core bank, kb-service) with the install flags tool_search and tool_rules on (OPS_FLAGS) and
+OPS_TOOL_SEARCH_ABOVE=3, so an agent holding the bank's operations searches for its tools. ag_advisor is granted every bank operation but open_dispute and
 published. The fake's uc610 rules call a tool only when it is offered, so which rule fires shows what each request
 offered. No real model is called."""
 
@@ -48,7 +48,7 @@ def grant_bank(api: httpx.Client) -> list[str]:
 
 def main() -> None:
     # Read by the stack's agents-service, which demo() starts with this process's environment.
-    os.environ |= {"OPS_FLAGS": json.dumps(["tool_search"]), "OPS_TOOL_SEARCH_ABOVE": "3"}
+    os.environ |= {"OPS_FLAGS": json.dumps(["tool_search", "tool_rules"]), "OPS_TOOL_SEARCH_ABOVE": "3"}
     with demo() as d:
         api = d.api
         held = grant_bank(api)
@@ -139,6 +139,17 @@ def main() -> None:
             and not [e for e in forced if e.get("type") == "error"]
             and any(e.get("type") == "done" for e in forced),
             {"tried": tried, "events": [e for e in forced if e.get("type") in ("error", "tool_end")][-3:]},
+        )
+
+        _, compared = chat(api, AGENT, "uc610 compare the balances of BUS-7781 and CHQ-1003")
+        looked = calls(compared, "get_account")
+        check(
+            "8 after one repeated lookup the agent goes on to the second account and answers from both",
+            len(looked) == 3
+            and "repeatOf" in json.dumps(looked[1].get("output"))
+            and "CHQ-1003" in json.dumps(looked[2].get("output"))
+            and "both accounts" in turn_text(compared),
+            {"looked": looked, "text": turn_text(compared)[:200]},
         )
     finish()
 

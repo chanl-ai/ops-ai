@@ -37,6 +37,7 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | pathspec | 1.1.1 | Mozilla Public License 2.0 (MPL 2.0) | no | No | weak copyleft (file-level) |
 | pillow | 13.0.0 | MIT-CMU | yes | No | native code |
 | propcache | 0.5.4 | Apache-2.0 | yes | No | native code |
+| protobuf | 7.36.2 | 3-Clause BSD License | yes | No | native code |
 | pydantic-core | 2.46.5 | MIT | yes | No | native code |
 | pyodbc | 5.3.0 | MIT | yes | No | native code |
 | pypdfium2 | 5.13.0 | BSD-3-Clause, Apache-2.0, dependency licenses | yes | No | native code |
@@ -177,10 +178,12 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | openapi-schema-validator | 0.9.0 | BSD-3-Clause | transitive (dev) | no | No | Required by openapi-spec-validator |
 | openapi-spec-validator | 0.9.0 | Apache-2.0 | direct (dev) | no | No | Required by moto |
 | openpyxl | 3.1.5 | MIT | direct | no | No | Reads spreadsheets for knowledge ingest |
-| opentelemetry-api | 1.45.2 | Apache-2.0 | transitive | no | No. API only; no SDK or exporter is installed | Tracing API Strands, MCP and FastAPI call |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | direct | no | No | Tracing API Strands, MCP and FastAPI call |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | Apache-2.0 | direct | no | No | Encodes spans in the OpenTelemetry format; it sends nothing |
 | opentelemetry-instrumentation | 0.66b2 | Apache-2.0 | transitive | no | No | Required by opentelemetry-instrumentation-threading |
 | opentelemetry-instrumentation-threading | 0.66b2 | Apache-2.0 | transitive | no | No | Required by strands-agents |
-| opentelemetry-sdk | 1.45.2 | Apache-2.0 | transitive | no | No | Required by strands-agents |
+| opentelemetry-proto | 1.45.2 | Apache-2.0 | transitive | no | No | Required by opentelemetry-exporter-otlp-proto-common |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | direct | no | No | Records spans and hands them to an exporter |
 | opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | transitive | no | No | Required by opentelemetry-instrumentation, opentelemetry-sdk |
 | orjson | 3.12.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | transitive | yes | No | Fast JSON for langsmith and langgraph |
 | ormsgpack | 1.12.2 | Apache-2.0 OR MIT | transitive | yes | No | Serialises checkpoints |
@@ -193,6 +196,7 @@ The agent loop is Strands (`strands-agents[openai]`), and every model call goes 
 | platformdirs | 4.12.0 | MIT | transitive (dev) | no | No | Required by black |
 | pluggy | 1.6.0 | MIT | transitive (dev) | no | No | Required by pytest |
 | propcache | 0.5.4 | Apache-2.0 | transitive | yes | No | Required by aiohttp, yarl |
+| protobuf | 7.36.2 | 3-Clause BSD License | transitive | yes | No | Required by opentelemetry-proto |
 | puremagic | 2.2.0 | MIT | direct | no | No | Required by the workspace |
 | py-partiql-parser | 0.6.3 | MIT | transitive (dev) | no | No | Required by moto |
 | pycparser | 3.0 | BSD-3-Clause | transitive | no | No | Required by cffi |
@@ -275,7 +279,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### agents-service
 
-107 packages, 29 flagged.
+110 packages, 30 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -332,9 +336,11 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | obstore | 0.11.1 | MIT License | yes | No |
 | openai | 3.19.2 | Apache-2.0 | no | Only when called: HTTPS to models-service, or to api.openai.com for a provider model named directly |
 | openpyxl | 3.1.5 | MIT | no | No |
-| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No. API only; no SDK or exporter is installed |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | Apache-2.0 | no | No |
 | opentelemetry-instrumentation | 0.66b2 | Apache-2.0 | no | No |
 | opentelemetry-instrumentation-threading | 0.66b2 | Apache-2.0 | no | No |
+| opentelemetry-proto | 1.45.2 | Apache-2.0 | no | No |
 | opentelemetry-sdk | 1.45.2 | Apache-2.0 | no | No |
 | opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | no | No |
 | orjson | 3.12.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | yes | No |
@@ -343,6 +349,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | pdfminer-six | 20260107 | MIT | no | No |
 | pdfplumber | 0.11.10 | MIT License | no | No |
 | pillow | 13.0.0 | MIT-CMU | yes | No |
+| protobuf | 7.36.2 | 3-Clause BSD License | yes | No |
 | pycparser | 3.0 | BSD-3-Clause | no | No |
 | pydantic | 2.13.5 | MIT | no | No |
 | pydantic-core | 2.46.5 | MIT | yes | No |
@@ -389,7 +396,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### documents-service
 
-49 packages, 15 flagged.
+55 packages, 16 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -419,9 +426,15 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | mako | 1.4.3 | MIT | no | No |
 | markupsafe | 3.0.3 | BSD-3-Clause | yes | No |
 | openpyxl | 3.1.5 | MIT | no | No |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-proto | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | no | No |
 | pdfminer-six | 20260107 | MIT | no | No |
 | pdfplumber | 0.11.10 | MIT License | no | No |
 | pillow | 13.0.0 | MIT-CMU | yes | No |
+| protobuf | 7.36.2 | 3-Clause BSD License | yes | No |
 | pycparser | 3.0 | BSD-3-Clause | no | No |
 | pydantic | 2.13.5 | MIT | no | No |
 | pydantic-core | 2.46.5 | MIT | yes | No |
@@ -445,7 +458,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### files-service
 
-48 packages, 11 flagged.
+54 packages, 12 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -478,6 +491,12 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | msal | 1.39.0 | MIT | no | No |
 | msal-extensions | 1.3.1 | MIT License | no | No |
 | obstore | 0.11.1 | MIT License | yes | No |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-proto | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | no | No |
+| protobuf | 7.36.2 | 3-Clause BSD License | yes | No |
 | puremagic | 2.2.0 | MIT | no | No |
 | pycparser | 3.0 | BSD-3-Clause | no | No |
 | pydantic | 2.13.5 | MIT | no | No |
@@ -500,7 +519,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### kb-service
 
-43 packages, 13 flagged.
+49 packages, 14 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -527,9 +546,15 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | mako | 1.4.3 | MIT | no | No |
 | markupsafe | 3.0.3 | BSD-3-Clause | yes | No |
 | openpyxl | 3.1.5 | MIT | no | No |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-proto | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | no | No |
 | pdfminer-six | 20260107 | MIT | no | No |
 | pdfplumber | 0.11.10 | MIT License | no | No |
 | pillow | 13.0.0 | MIT-CMU | yes | No |
+| protobuf | 7.36.2 | 3-Clause BSD License | yes | No |
 | pycparser | 3.0 | BSD-3-Clause | no | No |
 | pydantic | 2.13.5 | MIT | no | No |
 | pydantic-core | 2.46.5 | MIT | yes | No |
@@ -550,7 +575,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### models-service
 
-77 packages, 25 flagged.
+83 packages, 26 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -601,8 +626,14 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | markupsafe | 3.0.3 | BSD-3-Clause | yes | No |
 | multidict | 6.9.1 | Apache License 2.0 | yes | No |
 | openai | 3.19.2 | Apache-2.0 | no | Only when called: HTTPS to models-service, or to api.openai.com for a provider model named directly |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-proto | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | no | No |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | no | No |
 | propcache | 0.5.4 | Apache-2.0 | yes | No |
+| protobuf | 7.36.2 | 3-Clause BSD License | yes | No |
 | pycparser | 3.0 | BSD-3-Clause | no | No |
 | pydantic | 2.13.5 | MIT | no | No |
 | pydantic-core | 2.46.5 | MIT | yes | No |
@@ -634,7 +665,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### platform-service
 
-34 packages, 10 flagged.
+40 packages, 11 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -658,6 +689,12 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | lxml | 6.1.3 | BSD-3-Clause | yes | No |
 | mako | 1.4.3 | MIT | no | No |
 | markupsafe | 3.0.3 | BSD-3-Clause | yes | No |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-proto | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | no | No |
+| protobuf | 7.36.2 | 3-Clause BSD License | yes | No |
 | pycparser | 3.0 | BSD-3-Clause | no | No |
 | pydantic | 2.13.5 | MIT | no | No |
 | pydantic-core | 2.46.5 | MIT | yes | No |
@@ -675,7 +712,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### runner-service
 
-31 packages, 10 flagged.
+37 packages, 11 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -697,6 +734,12 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | idna | 3.20 | BSD-3-Clause | no | No |
 | mako | 1.4.3 | MIT | no | No |
 | markupsafe | 3.0.3 | BSD-3-Clause | yes | No |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-proto | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-sdk | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | no | No |
+| protobuf | 7.36.2 | 3-Clause BSD License | yes | No |
 | pycparser | 3.0 | BSD-3-Clause | no | No |
 | pydantic | 2.13.5 | MIT | no | No |
 | pydantic-core | 2.46.5 | MIT | yes | No |
@@ -713,7 +756,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 
 ### tools-service
 
-108 packages, 29 flagged.
+111 packages, 30 flagged.
 
 | Package | Version | Licence | Native code | Network calls on its own |
 |---|---|---|---|---|
@@ -771,9 +814,11 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | obstore | 0.11.1 | MIT License | yes | No |
 | openai | 3.19.2 | Apache-2.0 | no | Only when called: HTTPS to models-service, or to api.openai.com for a provider model named directly |
 | openpyxl | 3.1.5 | MIT | no | No |
-| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No. API only; no SDK or exporter is installed |
+| opentelemetry-api | 1.45.2 | Apache-2.0 | no | No |
+| opentelemetry-exporter-otlp-proto-common | 1.45.2 | Apache-2.0 | no | No |
 | opentelemetry-instrumentation | 0.66b2 | Apache-2.0 | no | No |
 | opentelemetry-instrumentation-threading | 0.66b2 | Apache-2.0 | no | No |
+| opentelemetry-proto | 1.45.2 | Apache-2.0 | no | No |
 | opentelemetry-sdk | 1.45.2 | Apache-2.0 | no | No |
 | opentelemetry-semantic-conventions | 0.66b2 | Apache-2.0 | no | No |
 | orjson | 3.12.0 | MPL-2.0 AND (Apache-2.0 OR MIT) | yes | No |
@@ -782,6 +827,7 @@ The packages each service's image ships (its runtime dependencies and theirs, fr
 | pdfminer-six | 20260107 | MIT | no | No |
 | pdfplumber | 0.11.10 | MIT License | no | No |
 | pillow | 13.0.0 | MIT-CMU | yes | No |
+| protobuf | 7.36.2 | 3-Clause BSD License | yes | No |
 | pycparser | 3.0 | BSD-3-Clause | no | No |
 | pydantic | 2.13.5 | MIT | no | No |
 | pydantic-core | 2.46.5 | MIT | yes | No |

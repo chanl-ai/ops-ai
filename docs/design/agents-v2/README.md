@@ -1,7 +1,7 @@
 # Agents version 2: build specs
 
-Status: proposed design, written 2026-11-26. Nothing in this folder is built. The specs cover three releases: 1.4.0,
-1.5.0 and 1.6.0.
+Status: design, written 2026-11-26 and built in part. The specs cover three releases: 1.4.0, 1.5.0 and 1.6.0. How the
+harness works now is on [the agent harness](../../architecture/agent-harness.md), which holds where a page differs.
 
 Version 2 of agents lets a builder describe an agent in one file and get the features of the best agent libraries
 without writing a loop: plans, helpers, a sealed workspace for running code, typed answers and teams. Five protections

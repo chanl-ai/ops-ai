@@ -88,6 +88,7 @@ show. Each was checked by compiling statements with SQLAlchemy's SQL Server dial
 | `DELETE … WHERE ctid IN (SELECT … FOR UPDATE SKIP LOCKED)` | `DELETE … WITH (UPDLOCK, ROWLOCK, READPAST)` | `delete_unheld` port: a sweep inside a transaction that holds a row skips rows others hold, so two such sweeps never deadlock |
 | `FOR UPDATE` | `WITH (UPDLOCK, ROWLOCK)` | `locked` port at every site |
 | Advisory transaction lock | `sp_getapplock` with a transaction owner | `lock_key` port |
+| `SET LOCAL lock_timeout` | `SET LOCK_TIMEOUT`, which lasts for the connection, not the transaction | `lock_limit` port: a wait past the limit fails, and the block that set it puts back the limit the connection had, or discards the connection |
 | `now()`, epoch, intervals | `SYSDATETIMEOFFSET()`, `DATEDIFF_BIG`, `DATEADD` | `db_now`, `db_epoch`, `db_after` ports |
 | `tsvector` with GIN, `ts_rank_cd` | A full-text index; on Linux it needs the `mssql-server-fts` package, which the default image lacks; built into Azure SQL | `full_text` port; a custom image for on-premises installs; tests wait for asynchronous population |
 | pgvector (knowledge search by meaning) | `VECTOR(n)` on 2025 and Azure SQL; the vector index is preview on 2025 | `Vector` column type, `vector_distance_sql` (cosine distance; SQL Server body is `VECTOR_DISTANCE`) and `vector_index_ddl` (HNSW per width on PostgreSQL, none on SQL Server) in `ops_store.dialect`; kb-service's vector table and search on SQL Server are not built yet |

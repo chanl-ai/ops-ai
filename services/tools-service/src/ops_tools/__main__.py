@@ -18,7 +18,7 @@ from ops_agents.activities.catalog import load_catalog
 from ops_documents_client import DocumentsClient
 from ops_email import EmailProviders
 from ops_files_client import FilesClient
-from ops_identity import Auth, ServiceClient, service_signer
+from ops_identity import Auth, ServiceClient, collector_client, service_signer
 from ops_identity.fastapi import DEV_TENANT
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.http import Json
@@ -418,6 +418,7 @@ SERVICE = Service(
     endpoints=endpoints,
     keys=("review_key", "secrets_key"),
     schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    collector=collector_client,
     seed=_dev_seed,
 )
 

@@ -58,6 +58,7 @@ from ops_store import hang_watch
 from tests.knowledge_fixture import FixtureKnowledge
 
 from .contract import response_checker
+from .prepared_routes import share_prepared_routes
 
 SEED = Path(__file__).parent / "fixtures" / "seed"
 ROOT = Path(__file__).parents[1]
@@ -148,6 +149,7 @@ def pytest_configure(config: pytest.Config) -> None:
     # Before any fixture or migration: the test database only, never the live one (ops_service_kit.testdb).
     if (why := refusal(Settings().database_url, os.environ.get("OPS_TEST_DATABASE_URL"))) is not None:
         pytest.exit(why, returncode=4)
+    share_prepared_routes()
 
 
 # A tool result that says a workflow finished, as the wire carries it (JSON) or a repr would.
@@ -189,7 +191,7 @@ def scripted(messages: list[Json], tools: list[Json]) -> Answer:
         return Reply(tool_calls=[ToolCall("plan", SCRIPTED_PLAN), *refused])
     if returns := trailing_tool_results(messages):
         body = " ".join(returns)
-        if "rejected" in body:
+        if "rejected" in body or "declined it" in body:
             return "Understood. The hold was rejected, so the wire continues."
         if "waiting_review" in body:
             # Said in words: the run's card names it, and a reply never shows a thread id (answer_check).
@@ -212,7 +214,12 @@ def scripted(messages: list[Json], tools: list[Json]) -> Answer:
     if "<knowledge>" in text and "limit" in text.lower():
         return "The daily wire limit for a personal account is $25,000 online [1]."
     if (wire := _WIRE.search(text)) and "place_wire_hold" in offered:
-        args = {"wireId": wire.group(0), "hours": 24, "reason": "First wire to a payee added this morning."}
+        args = {
+            "wireId": wire.group(0),
+            "action": "hold",
+            "hours": 24,
+            "reason": "First wire to a payee added this morning.",
+        }
         return Reply(tool_calls=[ToolCall("place_wire_hold", args)])
     if (start := _START_WORKFLOW.search(text)) and f"workflow__{start.group(1)}" in offered:
         args = {"sender": "maria.lopez@example.com", "subject": "Disputed charge", "body": start.group(2).strip()}

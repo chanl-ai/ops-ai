@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Claude answer forms and cut answers are told apart",
+  "description": "A Claude answer form goes out as a schema or a forced tool, and an answer that broke its schema ends as length.",
+  "tag": "fix"
+}

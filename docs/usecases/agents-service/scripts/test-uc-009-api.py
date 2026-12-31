@@ -60,15 +60,12 @@ with platform() as (people, _internal), agents(env=AUTH) as api:
     assert widget is not None
     url = f"/chat/threads/{thread['id']}/messages/{events[0]['messageId']}/widgets/{widget['id']}/actions"
 
-    def step_up(who: dict[str, str]) -> str:
-        return data(people.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"]
-
-    own = api.post(url, json={"type": "approve", "stepUpToken": step_up(james)}, headers=james)
+    own = api.post(url, json={"type": "approve"}, headers=james)
     message = (own.json().get("error") or {}).get("message", "")
     check("James approving his own request is refused (403)", own.status_code == 403, own.text[:200])
     check("the refusal says someone else must decide", "someone else" in message, message)
     # Non-vacuous pair: the same approval by another person goes through, so the 403 above is about who, not what.
-    other = api.post(url, json={"type": "approve", "stepUpToken": step_up(priya)}, headers=priya)
+    other = api.post(url, json={"type": "approve"}, headers=priya)
     check(
         "Priya approving it succeeds (200)",
         other.status_code == 200 and data(other)["state"] == "approved",
@@ -295,9 +292,7 @@ with ExitStack() as stack:
         return tid, api.post(f"/v1/threads/{tid}/runs/stream", json={"input": given}, headers=who)
 
     def decides(tid: str, who: dict[str, str]) -> httpx.Response:
-        token = data(people.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"]
-        body = {"decision": "approved", "stepUpToken": token}
-        return api.post(f"/reviews/{tid}/decision", json=body, headers=who)
+        return api.post(f"/reviews/{tid}/decision", json={"decision": "approved"}, headers=who)
 
     _, refused = sent_run(james, priority="high")
     error = refused.json().get("error") or {} if refused.status_code == 422 else {}

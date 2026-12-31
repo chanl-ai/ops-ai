@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "A reply says when a change was not sent",
+  "description": "An agent says a change waits for approval only when someone was asked, and says so when a change was not sent.",
+  "tag": "fix"
+}

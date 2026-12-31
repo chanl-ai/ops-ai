@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Usage shows cached input tokens",
+  "description": "Replies, runs, test turns and model steps show input tokens read from the provider's cache. The count is saved beside a turn's usage.",
+  "tag": "new"
+}

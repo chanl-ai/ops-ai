@@ -7,7 +7,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | Id | Area | Short title | Layers | Doc |
 |---|---|---|---|---|
 | uc-001 | agents-service | Chat turn with citation | api | `agents-service/chat-turn-with-citation.md` |
-| uc-002 | agents-service | Write tool pauses and approval resumes with step-up | api, ui | `agents-service/write-tool-approval-step-up.md` |
+| uc-002 | agents-service | Write tool pauses and an approval resumes it | api, ui | `agents-service/write-tool-approval-step-up.md` |
 | uc-003 | agents-service | Simple workflow through the four thread calls | api | `agents-service/simple-workflow.md` |
 | uc-004 | agents-service | Complex workflow with fan-out, grade loop, review pause and send | api | `agents-service/complex-workflow.md` |
 | uc-005 | agents-service | A pause survives a restart | api | `agents-service/pause-survives-restart.md` |

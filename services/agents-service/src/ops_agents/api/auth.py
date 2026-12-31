@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import time
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Annotated, Literal
 
 from fastapi import Depends
@@ -24,40 +24,9 @@ from ops_policy import STEP_UP_TTL_S, HmacSigner, TokenError, header_of, verify,
 from ops_policy.step_up import STEP_UP_TYPE
 from ops_service_kit.errors import Forbidden, StepUpRequired
 
+from ..domain.turn_person import Principal as Principal  # noqa: PLC0414 - the API takes it from here
 from ..store.tenancy import current_tenant
 from .deps import Runtime
-
-
-@dataclass(frozen=True)
-class Principal:
-    name: str
-    email: str
-    team_id: str
-    # From the verified token or key, or "local" in dev; never from a header, body or path (I1).
-    tenant_id: str
-    sub: str = ""
-    # The teams the person belongs to; for the dev header caller, the one team its request names.
-    team_ids: tuple[str, ...] = ()
-    # The person's role in team_id from their membership (e.g. admin); None for dev callers and keys.
-    role: str | None = None
-    # Team to role for every team the person belongs to, from the token; a review is decided by the role in the team
-    # that reviews it, which need not be the team the request acts in. Empty for dev callers and keys.
-    roles: dict[str, str] = field(default_factory=dict[str, str])
-    # An API key of one team, not a person: it may start live runs and cancel its own, never decide.
-    is_key: bool = False
-    # The verified caller as ops_identity resolved it, which `ops_access.can` decides on; None for a Principal built in
-    # code, which `caller_of` rebuilds from the fields above.
-    identity: Caller | None = None
-    # The dev header caller (dev mode, no roles): every permission, in the one team its request names.
-    dev: bool = False
-    # A service's call made for the person named here, from a verified X-Acting-For (`maker`).
-    for_person: bool = False
-
-    @property
-    def actor(self) -> str:
-        """Who a save or a publish is recorded under: the email, else the key's or person's subject, so two API keys
-        (which have no email) are never one author."""
-        return self.email or self.sub or self.name
 
 
 async def principal(p: CurrentPrincipal) -> Principal:

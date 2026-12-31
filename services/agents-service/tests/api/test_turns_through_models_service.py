@@ -1,13 +1,15 @@
 # pyright: reportMissingTypeStubs=false, reportUnknownMemberType=false
 """Turns through models-service, by failure mode: a turn that runs on the runtime's alias instead of its agent's, a
 request without this service's model key, a record that names a different alias or request than models-service
-logged, a refusal whose message models-service wrote for a person that the turn drops or replaces, and a turn that
-breaks with no code and tells the person the assistant could not be reached."""
+logged, a run whose sums cannot be read and that keeps its thread from being read, a refusal whose message
+models-service wrote for a person that the turn drops or replaces, and a turn that breaks with no code and tells the
+person the assistant could not be reached."""
 
 from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,6 +26,7 @@ from ops_agents.api.deps import Runtime
 from ops_agents.store.base import metadata
 from ops_engine.store import metadata as engine_metadata
 from ops_identity.fastapi import DEV_TENANT
+from ops_service_kit.logging import captured_logging
 from ops_service_kit.settings import Settings
 from tests.api.test_chat import new_thread, send
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
@@ -47,8 +50,9 @@ class FakeModelsService:
         self.broken: str | None = None
         # The text a streamed reply writes and the finish reason it ends on, for a reply cut off or filtered.
         self.ending: tuple[str, str] | None = None
-        # Tool calls a streamed reply makes, (name, raw JSON arguments), ending on the length limit: the last one's
-        # arguments cut off mid-way, as a provider sends a call that ran out of tokens.
+        # Tool calls a streamed reply makes, (name, raw JSON arguments), ending as `length`: the last one's
+        # arguments cut off mid-way, as a provider sends a call that ran out of tokens, or every call whole, as
+        # models-service ends a Claude answer that broke its schema.
         self.cut_calls: list[tuple[str, str]] | None = None
 
     def handle(self, request: httpx2.Request) -> httpx2.Response:
@@ -97,9 +101,19 @@ class FakeModelsService:
         return httpx2.AsyncClient(transport=httpx2.MockTransport(self.handle))
 
 
-def _aliases() -> httpx.AsyncClient:
+@dataclass
+class CallLogSums:
+    """What the faked call log answers a thread's read with: the sums per run it holds, on a first page that says
+    more pages follow; and each read's query."""
+
+    # None: the page has no `byRun` member at all, as a models-service that does not sum runs answers.
+    by_run: list[dict[str, Any]] | None = field(default_factory=lambda: [])
+    asked: list[dict[str, str]] = field(default_factory=lambda: [])
+
+
+def _aliases(sums: CallLogSums | None = None) -> httpx.AsyncClient:
     """models-service's alias list; a budget it holds none of is a 404, a budget put
-    is taken, and its call log is empty."""
+    is taken, and its call log is empty unless `sums` holds a thread's."""
     rows = [{"name": "bank-standard", "kind": "chat"}, {"name": "bank-reasoning", "kind": "chat"}]
 
     def answer(request: httpx.Request) -> httpx.Response:
@@ -108,14 +122,28 @@ def _aliases() -> httpx.AsyncClient:
                 return httpx.Response(200, json={"success": True, "data": {}})
             return httpx.Response(404, json={"success": False, "error": {"code": "not_found", "status": 404}})
         if request.url.path == "/v1/models/calls":
-            return httpx.Response(200, json={"success": True, "data": {"data": [], "pagination": {"hasNext": False}}})
+            page: dict[str, Any] = {"data": [], "pagination": {"hasNext": False}}
+            if sums is not None:
+                sums.asked.append(dict(request.url.params))
+                page = {"data": [], "pagination": {"hasNext": True}}
+                if sums.by_run is not None:
+                    page["byRun"] = sums.by_run
+            return httpx.Response(200, json={"success": True, "data": page})
         return httpx.Response(200, json={"success": True, "data": rows})
 
     return httpx.AsyncClient(transport=httpx.MockTransport(answer), base_url="http://models")
 
 
 @pytest.fixture
-async def stack(tmp_path: Path) -> AsyncIterator[tuple[AsyncClient, Runtime, FakeModelsService]]:
+def sums() -> CallLogSums | None:
+    """None: the call log is empty. A test that reads a reply's spend parametrizes its own."""
+    return None
+
+
+@pytest.fixture
+async def stack(
+    tmp_path: Path, sums: CallLogSums | None
+) -> AsyncIterator[tuple[AsyncClient, Runtime, FakeModelsService]]:
     url = f"sqlite+aiosqlite:///{tmp_path / 'db.sqlite'}"
     engine = create_async_engine(url)
     async with engine.begin() as c:
@@ -134,7 +162,7 @@ async def stack(tmp_path: Path) -> AsyncIterator[tuple[AsyncClient, Runtime, Fak
         engine=engine,
         checkpointer=InMemorySaver(),
         graph_models=FakeGraphModels(),
-        models_client=_aliases(),
+        models_client=_aliases(sums),
         completions_client=models.client(),
         knowledge=fixture_knowledge(),
     )
@@ -143,6 +171,80 @@ async def stack(tmp_path: Path) -> AsyncIterator[tuple[AsyncClient, Runtime, Fak
         AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as client,
     ):
         yield client, cast(Runtime, app.state.runtime), models
+
+
+SUMMED = {"calls": 3, "inputTokens": 4000, "cachedInputTokens": 3000, "outputTokens": 200, "cost": "0.123400"}
+
+
+@pytest.mark.parametrize("sums", [CallLogSums()])
+async def test_a_reply_shows_its_runs_sums_as_the_call_log_summed_them_in_one_read(
+    stack: tuple[AsyncClient, Runtime, FakeModelsService], sums: CallLogSums
+) -> None:
+    client, _, _ = stack
+    thread = await new_thread(client)
+    await send(client, thread["id"], {"content": "What is the daily wire limit for a personal account?"})
+    reply = (await client.get(f"/chat/threads/{thread['id']}")).json()["data"]["messages"][-1]
+    # A row as models-service sends it: every field of the shared usage shape, null where the call log holds none.
+    row = {**SUMMED, "seconds": None, "model": None}
+    sums.by_run = [{"runId": reply["runId"], "usage": row}, {"runId": "run_of_no_reply", "usage": {**row, "calls": 9}}]
+    sums.asked.clear()
+
+    reloaded = (await client.get(f"/chat/threads/{thread['id']}")).json()["data"]["messages"][-1]
+    usage: dict[str, Any] = reloaded.get("usage") or {}
+    assert {k: usage.get(k) for k in SUMMED} == {**SUMMED, "cost": "0.12"}
+    # One read of the call log, of this thread's answered calls.
+    assert [(q.get("threadId"), q.get("outcome")) for q in sums.asked] == [(thread["id"], "ok")], sums.asked
+
+    trace = (await client.get(f"/v1/threads/{thread['id']}/runs/{reply['runId']}/trace")).json()["data"]
+    assert {k: (trace["usage"] or {}).get(k) for k in SUMMED} == {**SUMMED, "cost": "0.12"}
+    # A model step whose provider reported no cached count says null: 0 would say it read none from its cache.
+    model = [s["usage"] for s in trace["steps"] if s["kind"] == "model"]
+    assert model and [u["cachedInputTokens"] for u in model] == [None] * len(model), model
+    # The runs list reads the same sums.
+    runs = (await client.get(f"/v1/threads/{thread['id']}/runs")).json()["data"]
+    assert [(r["cost"] or {}).get("cachedInputTokens") for r in runs if r["runId"] == reply["runId"]] == [3000]
+
+    # A call log that sums no runs: the thread is read, and its reply shows no usage.
+    sums.by_run = None
+    bare = await client.get(f"/chat/threads/{thread['id']}")
+    assert bare.status_code == 200, bare.text
+    assert bare.json()["data"]["messages"][-1].get("usage") is None
+
+
+@pytest.mark.parametrize("sums", [CallLogSums()])
+async def test_a_run_whose_sums_cannot_be_read_shows_no_usage_and_its_thread_still_reads(
+    stack: tuple[AsyncClient, Runtime, FakeModelsService], sums: CallLogSums
+) -> None:
+    client, _, _ = stack
+    thread = await new_thread(client)
+    await send(client, thread["id"], {"content": "What is the daily wire limit for a personal account?"})
+    reads = f"/chat/threads/{thread['id']}"
+    run_id = (await client.get(reads)).json()["data"]["messages"][-1]["runId"]
+    await send(client, thread["id"], {"content": "And for a business account?"})
+    next_id = (await client.get(reads)).json()["data"]["messages"][-1]["runId"]
+    # A row with no `usage`, as a models-service of another version may send it, one whose cost is no amount, and the
+    # next run's, which can be read.
+    sums.by_run = [
+        {"runId": run_id, **SUMMED},
+        {"runId": "run_other", "usage": {**SUMMED, "cost": "cost-text-51ab"}},
+        {"runId": next_id, "usage": SUMMED},
+    ]
+    with captured_logging("agents-service") as lines:
+        read = await client.get(reads)
+    assert read.status_code == 200, read.text
+    shown = {m["runId"]: m.get("usage") for m in read.json()["data"]["messages"] if m["role"] == "assistant"}
+    assert list(shown) == [run_id, next_id] and shown[run_id] is None, shown
+    assert {k: (shown[next_id] or {}).get(k) for k in SUMMED} == {**SUMMED, "cost": "0.12"}, shown
+    warned = [line for line in map(json.loads, lines.getvalue().splitlines()) if line["event"] == "run_usage_unread"]
+    assert [(line["level"], line["rows"]) for line in warned] == [("warning", 2)], lines.getvalue()
+    assert all(text not in lines.getvalue() for text in ("0.123400", "cost-text-51ab", "run_other"))
+
+    trace = await client.get(f"/v1/threads/{thread['id']}/runs/{run_id}/trace")
+    assert (trace.status_code, trace.json()["data"]["usage"]) == (200, None), trace.text
+    runs = await client.get(f"/v1/threads/{thread['id']}/runs")
+    assert runs.status_code == 200, runs.text
+    listed = {r["runId"]: r["cost"] and r["cost"]["inputTokens"] for r in runs.json()["data"]}
+    assert listed == {run_id: None, next_id: SUMMED["inputTokens"]}, runs.text
 
 
 async def test_an_agents_turn_runs_on_its_alias_with_this_services_key(
@@ -256,20 +358,31 @@ async def test_a_reply_cut_off_or_filtered_ends_the_turn_with_its_code_and_a_pla
     assert reloaded["errorCode"] == code and reloaded["content"].startswith(text), reloaded
 
 
-async def test_a_tool_call_cut_off_at_the_length_limit_ends_the_turn_with_no_card_left_running(
-    stack: tuple[AsyncClient, Runtime, FakeModelsService],
+@pytest.mark.parametrize(
+    "calls",
+    [
+        [("lookup_account", '{"account": "AC-1"}'), ("lookup_account", '{"account": "AC')],
+        [("lookup_account", '{"account": "AC-1"}')],
+    ],
+    ids=["the last call cut off", "every call whole"],
+)
+async def test_a_reply_with_tool_calls_that_ended_at_length_runs_no_tool_and_ends_the_turn_as_cut_off(
+    stack: tuple[AsyncClient, Runtime, FakeModelsService], calls: list[tuple[str, str]]
 ) -> None:
     client, _, models = stack
-    models.cut_calls = [("lookup_account", '{"account": "AC-1"}'), ("lookup_account", '{"account": "AC')]
+    models.cut_calls = calls
     thread = await new_thread(client)
     _, events = await send(client, thread["id"], {"content": "Look up accounts AC-1 and AC-2."})
     last = events[-1]
     assert (last["type"], last.get("code")) == ("error", "reply_cut_off"), last
     reloaded: dict[str, Any] = (await client.get(f"/chat/threads/{thread['id']}")).json()["data"]["messages"][-1]
     # Strands ends the reply before any call starts, so the message may hold no card at all.
-    calls: list[dict[str, Any]] = reloaded.get("toolCalls") or []
+    cards: list[dict[str, Any]] = reloaded.get("toolCalls") or []
     assert reloaded["errorCode"] == "reply_cut_off", reloaded
-    assert [c["status"] for c in calls if c["status"] == "running"] == [], calls
+    assert [c["status"] for c in cards if c["status"] == "running"] == [], cards
+    # A tool that ran would have its result sent to the model in a later call.
+    sent = [m for r in models.requests for m in json.loads(r.content)["messages"]]
+    assert [m for m in sent if m["role"] == "tool"] == [], sent
 
 
 BROKEN = "pool exhausted on db-7.internal"

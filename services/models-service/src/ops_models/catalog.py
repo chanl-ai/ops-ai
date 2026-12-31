@@ -11,7 +11,12 @@ One rule for knobs, applied to every completion in `fit`: a knob the alias's mod
 call, a number is clamped to the model's range, and a choice the model does not list is left out. A model the catalog
 does not hold gets every knob as sent, under its request field, as nothing is known about its limits. agents-service
 checks a saved agent's settings against `knob_schema` and refuses one that breaks it, so a builder sees the problem;
-the gateway still fits each call, because an alias can later point at a model with other limits."""
+the gateway still fits each call, because an alias can later point at a model with other limits.
+
+`fit` decides what a catalogued model is sent. On a provider's own route LiteLLM fits the request again by its own
+model list and leaves out what it holds the model to refuse; that is a backstop. LiteLLM is given the catalog's facts
+for every catalogued model when the app starts (`providers.hold_model_facts`: forced tool, answer schema, output limit
+and temperature), so on a catalogued model the two agree."""
 
 from __future__ import annotations
 
@@ -77,6 +82,10 @@ class CatalogModel(In):
     # Whether it takes a temperature: the knob table's `sampling` knobs apply only when it does.
     temperature: bool = False
     reasoning_options: list[ReasoningOption] = Field(default_factory=list[ReasoningOption])
+    # Whether it takes a forced tool, and whether it takes an answer schema of its own. None leaves the fact to
+    # the list LiteLLM ships with.
+    forced_tool: bool | None = None
+    answer_schema: bool | None = None
 
 
 class ProviderKnobs(In):
@@ -103,6 +112,19 @@ class CatalogFile(In):
     providers: dict[str, dict[str, CatalogModel]]
     # Embedding models apart from the chat models, so no chat-model picker offers one.
     embeddings: dict[str, dict[str, EmbeddingModel]] = Field(default_factory=dict[str, dict[str, EmbeddingModel]])
+
+
+class HandKept(In):
+    """One model's facts kept by hand, with the page they were read from: laid over the snapshot's model of the
+    same id, or a whole model the snapshot does not hold yet."""
+
+    source: str
+    facts: Json
+
+
+class FactsFile(In):
+    about: str = ""
+    providers: dict[str, dict[str, HandKept]]
 
 
 class KnobsFile(In):
@@ -134,6 +156,14 @@ class Catalog:
     @classmethod
     def load(cls, folder: Path = CATALOG_DIR) -> Catalog:
         models = CatalogFile.model_validate_json((folder / "models.json").read_text())
+        kept = folder / "model_facts.json"
+        if kept.exists():
+            for provider, by_id in FactsFile.model_validate_json(kept.read_text()).providers.items():
+                held = models.providers.setdefault(provider, {})
+                for model_id, hand in by_id.items():
+                    synced = held.get(model_id)
+                    under: Json = synced.model_dump(by_alias=True) if synced else {}
+                    held[model_id] = CatalogModel.model_validate(under | hand.facts)
         return cls(models, KnobsFile.model_validate_json((folder / "knobs.json").read_text()))
 
     def model(self, catalog_id: str | None, model_id: str) -> CatalogModel | None:
@@ -191,6 +221,14 @@ class Catalog:
             "properties": properties,
             "x-catalogued": found is not None,
         }
+
+    def request_fields(self) -> frozenset[str]:
+        """The request fields any knob goes out under or sets beside it, on any provider: the top-level name, or for a
+        knob sent inside `extra_body` its name there, since `extra_body` is the OpenAI client's argument for the rest
+        of a request and not a field."""
+        wires = [w for k in self.knobs.values() for w in (k.wire, *k.also_wire, *k.with_)]
+        wires += [r.wire for p in self.providers.values() for r in p.ranges.values() if r.wire]
+        return frozenset(w.removeprefix("extra_body.").split(".")[0] for w in wires)
 
     def fit(self, body: Json, catalog_id: str | None, model_id: str) -> Json:
         """`body` as the provider receives it under the knob rule in this module's docstring."""

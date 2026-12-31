@@ -9,6 +9,7 @@ import { api } from '@/lib/api';
 import { ApiError } from '@/lib/api/contract';
 import { IdleTimeout, withIdleTimeout } from '@/lib/api/idle';
 import { withPart } from '@/lib/chat-parts';
+import { pacedDraws } from '@/lib/draw-pace';
 import { localTimeZone } from '@/lib/format';
 import { ownMessage, type SentMessage } from '@/lib/own-message';
 import { PICK_LIST } from '@/lib/pick-lists';
@@ -128,18 +129,27 @@ let turns: Record<string, LiveTurn> = {};
 let finished: Record<string, string> = {};
 const controllers: Record<string, AbortController> = {};
 const listeners = new Set<() => void>();
-const emit = () => listeners.forEach((l) => l());
+// `turns` is always current; only the screens are told less often while text streams.
+const draws = pacedDraws(() => listeners.forEach((l) => l()));
+const emit = draws.now;
+/** Tells the screens of a change: one that only adds to an answer already being written can wait for the next draw. */
+function changed(before: LiveTurn | undefined, after: LiveTurn, ev?: ChatStreamEvent) {
+  if (ev?.type === 'text' && before?.phase === 'writing' && before.assistant.content) draws.soon(after.assistant.content.length);
+  else emit();
+}
 const subscribe = (l: () => void) => {
   listeners.add(l);
   return () => {
     listeners.delete(l);
   };
 };
-function patch(threadId: string, fn: (t: LiveTurn) => LiveTurn) {
+/** `ev` is the frame behind the change, where one is. */
+function patch(threadId: string, fn: (t: LiveTurn) => LiveTurn, ev?: ChatStreamEvent) {
   const t = turns[threadId];
   if (!t) return;
-  turns = { ...turns, [threadId]: fn(t) };
-  emit();
+  const next = fn(t);
+  turns = { ...turns, [threadId]: next };
+  changed(t, next, ev);
 }
 function clear(threadId: string) {
   const { [threadId]: _, ...rest } = turns;
@@ -222,7 +232,7 @@ async function run(qc: QueryClient, threadId: string, input: SendInput, cutFrom?
     for await (const ev of withIdleTimeout(api.chat.send(threadId, { ...input, timeZone: localTimeZone() }, ctrl.signal, reply.runId), REPLY_IDLE_MS)) {
       if (ev.type === 'done' || ev.type === 'error') ended = true;
       if (ev.type === 'start') started = true;
-      patch(threadId, (t) => applyFrame(t, ev));
+      patch(threadId, (t) => applyFrame(t, ev), ev);
       // Stop pressed before the run was named: cancel it now; a server that names no run gets the stream closed.
       if (ev.type === 'start' && turns[threadId]?.stopping) {
         if (ev.runId) cancelRun(threadId, ev.runId);
@@ -436,11 +446,15 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
   const joined = (m: ChatMessage): LiveTurn => ({ threadId, by: ctrl, assistant: { id: m.id, role: 'assistant', content: '', at: m.at }, phase: 'thinking', streaming: true, rejoined: true, runId: m.runId, stopping: m.stopping || undefined });
   let draft = joined(stored);
   // The replay starts empty: the stored text stays until the replayed text is as long, so nothing shrinks or doubles.
-  const shown = () => (draft.assistant.content.length >= stored.content.length ? draft.assistant : stored);
-  const show = (more: Partial<LiveTurn> = {}) => {
+  // Once the stream replaces the text or ends the reply, its copy is the reply, however short.
+  let rewritten = false;
+  const shown = () => (rewritten || draft.assistant.content.length >= stored.content.length ? draft.assistant : stored);
+  const show = (more: Partial<LiveTurn> = {}, ev?: ChatStreamEvent) => {
     draft = { ...draft, ...more };
-    turns = { ...turns, [threadId]: { ...draft, assistant: shown(), stopping: turns[threadId]?.stopping ?? draft.stopping } };
-    emit();
+    const before = turns[threadId];
+    const next = { ...draft, assistant: shown(), stopping: before?.stopping ?? draft.stopping };
+    turns = { ...turns, [threadId]: next };
+    changed(before, next, ev);
   };
   show();
   if (draft.stopping) limitStop(threadId);
@@ -466,8 +480,9 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
             tries = 0;
             // The question is in the thread already; only the reply is live.
             draft = { ...applyFrame(draft, ev), userMessage: undefined };
-            show();
             if (ev.type === 'done' || ev.type === 'error') ended = true;
+            rewritten ||= ended || ev.type === 'replace';
+            show({}, ev);
           }
       } catch (e) {
         if (e instanceof IdleTimeout) conn.abort();
@@ -516,6 +531,7 @@ async function rejoin(qc: QueryClient, threadId: string, running: ChatMessage) {
       if (moved) {
         // Another run took the reply over: it is followed from its own first frame.
         stored = now;
+        rewritten = false;
         from = { after: 0 };
         draft = { ...joined(now), stopping: stopping || now.stopping || undefined };
         show();

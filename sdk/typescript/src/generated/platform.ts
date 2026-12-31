@@ -4011,7 +4011,7 @@ export interface components {
              * Name
              * @enum {string}
              */
-            name: "mcp_gateway" | "tool_search" | "plugin_updates" | "area_tabs" | "agents_v2" | "risk_area" | "sample_settings";
+            name: "mcp_gateway" | "tool_search" | "plugin_updates" | "area_tabs" | "agents_v2" | "risk_area" | "sample_settings" | "tool_rules";
             /** On */
             on: boolean;
         };

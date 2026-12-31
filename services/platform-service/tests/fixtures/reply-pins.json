@@ -123,6 +123,11 @@
         "description": "The console offers the settings pages still on sample data; off, they are hidden and answer not found.",
         "name": "sample_settings",
         "on": false
+      },
+      {
+        "description": "An agent goes on after one repeated tool call in a reply. The third same call ends its tool use, or the fourth when it is a lookup that keeps failing.",
+        "name": "tool_rules",
+        "on": false
       }
     ],
     "permissions": {

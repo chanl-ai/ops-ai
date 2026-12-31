@@ -542,6 +542,8 @@ erDiagram
     string key_id FK
     string alias
     int input_tokens
+    int cached_input_tokens "read from the provider's cache, within input_tokens"
+    int cache_write_tokens "written to it, within input_tokens"
     int output_tokens
     float cost
     string outcome
@@ -554,7 +556,7 @@ erDiagram
 | `provider_connections` | An account's model provider endpoint and the name of its credential, held to its tenant | built |
 | `model_aliases` | An account's versioned aliases with prices and the data sensitivity each is cleared for, held to the account by the database | built |
 | `model_keys` | Gateway keys per identity, with budget, rate limit and rotation | built |
-| `model_call_log` | Metadata for every call: alias, tokens, cost, latency, outcome | built |
+| `model_call_log` | Metadata for every call: alias, tokens (with the input read from and written to the provider's cache), cost, latency, outcome | built |
 
 ## Knowledge and files
 

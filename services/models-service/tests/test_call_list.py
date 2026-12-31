@@ -78,6 +78,9 @@ async def test_each_tenant_lists_only_its_calls_newest_first_with_its_key_totals
         "providerModel": "scripted-standard",
         "inputTokens": 10,
         "outputTokens": 20,
+        # A row logged with no cache counts lists both as zero.
+        "cachedInputTokens": 0,
+        "cacheWriteTokens": 0,
         "cost": "0.012500",
         "latencyMs": 5,
         "outcome": "ok",

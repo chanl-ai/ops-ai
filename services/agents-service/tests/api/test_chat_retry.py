@@ -2,7 +2,8 @@
 """Retry on a failed chat reply, by failure mode: a retry that pays again for the model call the first attempt was
 answered, or sends its writes under new keys; a reload that shows the question twice or keeps the failed reply; a
 retry let through where it must be refused; a second retry keyed on the first retry instead of the first attempt; a
-person who cannot send in the conversation retrying in it; and a worker finishing a dead retry under a new key.
+person who cannot send in the conversation retrying in it; a worker finishing a dead retry under a new key; and a
+retry of a reply that ended with no answer given the same nothing from the record, or making its change again.
 
 The first attempt is answered a tool call, then refused as busy on the call that follows the tool's result, so the
 reply fails part-way with one model call already answered."""
@@ -15,6 +16,7 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
 from typing import Any, cast
 
+import httpx
 import httpx2
 import pytest
 import sqlalchemy as sa
@@ -24,6 +26,7 @@ from pydantic import SecretStr
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names
 from ops_agent_kernel.types import TurnRequest
 from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
@@ -34,6 +37,7 @@ from ops_engine.store import WorkQueue
 from ops_engine.store import metadata as engine_metadata
 from ops_engine.store.tables import engine_work
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
+from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
 from tests.api.test_action_roles import VIEWER, introspect
 from tests.api.test_turns_through_models_service import (
@@ -41,10 +45,19 @@ from tests.api.test_turns_through_models_service import (
     FakeModelsService,
     _aliases,  # pyright: ignore[reportPrivateUsage] - the same alias list, kept once
 )
-from tests.conftest import SEED, FakeGraphModels, empty_engine, fixture_knowledge, sse_events
+from tests.conftest import (
+    SCRIPTED_PLAN,
+    SEED,
+    FakeGraphModels,
+    empty_engine,
+    fixture_knowledge,
+    scripted,
+    sse_events,
+)
 from tests.engine.test_chat_turns import TTL, Killed, take_over
 from tests.engine.test_chat_turns import Proc as Process
 from tests.engine.test_lifecycle_rights import jwks, person
+from tests.model_gateway import through_gateway
 
 QUESTION = "What is the daily wire limit for a personal account?"
 STREAM = {"Accept": "text/event-stream"}
@@ -454,3 +467,56 @@ async def test_a_worker_finishing_a_dead_retry_keys_its_calls_on_the_first_attem
         assert {r.headers["x-replay-key"] for r in continued} == {key}, continued
         events = sse_events(died[0].text) if died else []
         assert not any(e.get("event") == "chat.done" for e in events), "the retry finished before its process died"
+
+
+async def test_a_retry_after_an_empty_answer_asks_anew_where_the_reply_ended_and_makes_its_change_once(
+    database_url: str,
+) -> None:
+    given: list[Answer] = []
+    sent: list[tuple[str, str]] = []
+    down = True
+
+    def change(document: str) -> Reply:
+        asked = {"customerId": "C-1042", "document": document, "reason": "Moved"}
+        return Reply(tool_calls=[ToolCall("plan", SCRIPTED_PLAN), ToolCall("request_document", asked)])
+
+    def script(messages: list[Json], offered: list[Json]) -> Answer:
+        if "request_document" not in tool_names(offered):
+            return scripted(messages, offered)  # a call beside the reply's own
+        if any(m.get("role") == "tool" for m in messages):
+            answer: Answer = Reply(status=500, error={"error": {"message": "Down."}}) if down else "It is asked for."
+        else:
+            # Nothing, then the change. Any answer given anew before the change asks for another document.
+            answer = Reply() if not given else change("proof of address" if len(given) == 1 else "passport")
+        given.append(answer)
+        return answer
+
+    def tools(request: httpx.Request) -> httpx.Response:
+        data: Any = {"access": "write", "approval": None}
+        if request.url.path == "/v1/grantable-operations":
+            shape = {"description": "Asks for a document", "inputSchema": {"type": "object"}, "moduleName": "Bank"}
+            data = [
+                {"name": "request_document", "access": "write", "requiresApproval": False, "moduleId": "m", **shape}
+            ]
+        elif request.url.path == "/v1/calls":
+            body = json.loads(request.content)
+            sent.append((body["key"], body["input"]["document"]))
+            data = {"ok": True, "output": {"reference": "DOC-1"}}
+        return httpx.Response(200, json={"success": True, "data": data})
+
+    gateway = httpx.AsyncClient(transport=httpx.MockTransport(tools), base_url="http://tools")
+    async with (
+        empty_engine(database_url) as engine,
+        through_gateway(engine, FakeGraphModels(), script, gateway=gateway) as g,
+    ):
+        made = await g.client.post("/v1/chat/threads", json={"agentId": "ag_dispute", "kbIds": []})
+        thread = await _ask(g.client, thread=str(made.json()["data"]["id"]))
+        failed = (await _messages(g.client, thread))[-1]
+        assert failed["canRetry"] and failed["errorCode"] != "reply_empty", failed
+        before, down = len(given), False
+        assert (await _retry(g.client, thread, failed["id"])).status_code == 200
+        reply = (await _messages(g.client, thread))[-1]
+    assert (reply["errorCode"], reply["content"]) == (None, "It is asked for."), reply
+    assert len(given) == before + 1, "only the call the reply ended on is made anew"
+    # Sent again under the first attempt's key, which tools-service answers from its record.
+    assert (len(set(sent)), len(sent)) == (1, 2), sent

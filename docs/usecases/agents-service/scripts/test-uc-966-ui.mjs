@@ -37,7 +37,7 @@ async function formOf(page) {
   return (await buttons.count()) ? 'buttons' : (await options.count()) ? 'options' : 'none';
 }
 
-/** Decides the open task as the signed-in person: Approve confirms with the password, Reject needs a reason. */
+/** Decides the open task as the signed-in person: Reject needs a reason. */
 async function decide(page, option, reason) {
   const form = await formOf(page);
   const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 90_000 }).catch(() => undefined);
@@ -56,11 +56,6 @@ async function decide(page, option, reason) {
     await page.getByTestId('decide').click();
   } else {
     return { status: 0, form };
-  }
-  const reauth = page.getByRole('dialog').filter({ hasText: /Confirm it|password/i });
-  if (await reauth.waitFor({ timeout: 10_000 }).then(() => true, () => false)) {
-    await reauth.getByLabel(/password/i).first().fill(PASSWORD);
-    await reauth.getByRole('button', { name: /confirm|sign in|continue/i }).last().click();
   }
   const res = await sent;
   return { status: res?.status() ?? 0, form };

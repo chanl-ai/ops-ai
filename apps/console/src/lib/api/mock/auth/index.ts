@@ -34,8 +34,6 @@ interface Stored {
   ssoUsers: Record<string, MockUser>;
   /** People who linked their account at the company provider from My security, by user id, with when. */
   ssoLinked?: Record<string, string>;
-  /** Step-up tokens reauthenticate issued, reusable until they expire so one step-up covers a batch. */
-  stepUps?: Record<string, { email: string; expiresAt: string }>;
   /** The token an IdP step-up round trip left for takeStepUp. */
   pendingStepUp?: StepUp;
   /** Idle limit read from policy at sign-in, and the absolute end; later policy changes apply from the next sign-in. */
@@ -54,20 +52,12 @@ function auditSession(action: 'login' | 'rejected' | 'edited' | 'revoked' | 'app
 }
 
 /** Set by the adapter instance so other mocks (account security) read and change the same state. */
-let bridge: { user: () => MockUser | null; setPassword: (email: string, password: string) => void; stepUp: (token: string) => { email: string; expiresAt: string } | undefined } | null = null;
+let bridge: { user: () => MockUser | null; setPassword: (email: string, password: string) => void } | null = null;
 
 /** The person behind the current mock session, for mocks that act as them; null when signed out. */
 export function currentMockUser(): { id: string; email: string; name: string; method: MockUser['method']; mfaEnrolled: boolean } | null {
   const u = bridge?.user();
   return u ? { id: u.id, email: u.email, name: u.name, method: u.method, mfaEnrolled: u.mfaEnrolled } : null;
-}
-
-/** Checks a step-up token from reauthenticate, for mocks that guard step-up approvals. */
-export function verifyMockStepUp(token: string): { ok: true; email: string } | { ok: false; reason: 'unknown' | 'expired' } {
-  const t = token ? bridge?.stepUp(token) : undefined;
-  if (!t) return { ok: false, reason: 'unknown' };
-  if (new Date(t.expiresAt).getTime() <= Date.now()) return { ok: false, reason: 'expired' };
-  return { ok: true, email: t.email };
 }
 
 /** Records a new password the way a reset does, so a password change is what sign-in accepts next. */
@@ -160,13 +150,10 @@ export function createMockAuthProvider(opts: { stepUpUrl?: string } = {}): AuthP
     auditSession('rejected', who, auditSummary);
     throw err;
   };
-  const issueStepUp = (email: string, minted?: StepUp): StepUp => {
-    const token = minted?.token ?? `stepup_${Math.random().toString(36).slice(2, 10)}`;
-    const expiresAt = minted?.expiresAt ?? new Date(Date.now() + STEP_UP_MS).toISOString();
-    const st = read();
-    write({ ...st, stepUps: { ...st.stepUps, [token]: { email, expiresAt } } });
-    return { token, expiresAt };
-  };
+  const issueStepUp = (minted?: StepUp): StepUp => ({
+    token: minted?.token ?? `stepup_${Math.random().toString(36).slice(2, 10)}`,
+    expiresAt: minted?.expiresAt ?? new Date(Date.now() + STEP_UP_MS).toISOString(),
+  });
   /** The agents service's signed step-up for the same re-authentication: a password, or the IdP's callback code. */
   const mintRemote = async (path: '/v1/auth/step-up' | '/v1/auth/step-up/sso', proof: Record<string, string>): Promise<StepUp | undefined> => {
     if (!opts.stepUpUrl) return undefined;
@@ -200,7 +187,6 @@ export function createMockAuthProvider(opts: { stepUpUrl?: string } = {}): AuthP
       const s = read();
       write({ ...s, passwords: { ...s.passwords, [u.id]: password } });
     },
-    stepUp: (token) => read().stepUps?.[token],
   };
 
   const api: AuthProvider = {
@@ -328,7 +314,7 @@ export function createMockAuthProvider(opts: { stepUpUrl?: string } = {}): AuthP
         if (input.code.replace(/\s/g, '') !== DEMO_TOTP) refuse(s.user, 'Step-up failed: wrong authenticator code', new AuthError('That code is not right.', 'invalid_code'));
       }
       auditSession('approved', s.user, s.mfaEnrolled ? 'Step-up verified with password and authenticator code' : 'Step-up verified with password');
-      return issueStepUp(s.user.email, await mintRemote('/v1/auth/step-up', input.code?.trim() ? { password: input.password, code: input.code.replace(/\s/g, '') } : { password: input.password }));
+      return issueStepUp(await mintRemote('/v1/auth/step-up', input.code?.trim() ? { password: input.password, code: input.code.replace(/\s/g, '') } : { password: input.password }));
     },
     ssoLinks: async (): Promise<SsoLink[]> => {
       const s = current();
@@ -383,7 +369,7 @@ export function createMockAuthProvider(opts: { stepUpUrl?: string } = {}): AuthP
       }
       if (email !== s.user.email) refuse(s.user, `Step-up failed: ${idpName()} returned ${email || 'an unreadable answer'}`, new AuthError(`${idpName()} confirmed a different account. Sign in to ${idpName()} as ${s.user.email} and try again.`, 'invalid_token'));
       auditSession('approved', s.user, `Step-up verified with ${s.authMethod === 'google' ? 'Google' : idpName()}`);
-      const stepUp = issueStepUp(s.user.email, await mintRemote('/v1/auth/step-up/sso', { code }));
+      const stepUp = issueStepUp(await mintRemote('/v1/auth/step-up/sso', { code }));
       write({ ...read(), pendingStepUp: stepUp });
       return stepUp;
     },

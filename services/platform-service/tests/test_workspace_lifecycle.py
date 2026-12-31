@@ -27,6 +27,7 @@ from ops_platform.store.tables import api_keys, audit_entries, members, role_ass
 from ops_platform.store.tenancy import TenantDb
 from ops_platform.team_usage import TeamUsage, UsageUnavailable, team_usage
 from ops_platform.workspace_lifecycle import WorkspacePurge
+from ops_service_kit.contract import api_routes
 from ops_service_kit.ids import new_id, now_iso
 from ops_store.testing import held_by_request
 
@@ -349,10 +350,10 @@ def test_every_route_that_changes_a_workspace_or_team_names_the_audit_action_it_
     """The route-table walk: each changing route under the workspace and team paths is in ROUTE_ACTIONS with an
     action the audit page names (KIND) and some store writes."""
     changing = sorted(
-        (m, str(getattr(r, "path", "")))
-        for r in signin.app.routes
-        if str(getattr(r, "path", "")).startswith(WORKSPACE_ROUTES)
-        for m in (getattr(r, "methods", None) or ())
+        (m, str(r.path_format))
+        for r in api_routes(signin.app)
+        if str(r.path_format).startswith(WORKSPACE_ROUTES)
+        for m in (r.methods or ())
         if m in ("POST", "PUT", "PATCH", "DELETE")
     )
     assert changing, "the walk found no routes"

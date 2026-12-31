@@ -14,7 +14,7 @@ export interface HealthView {
   account?: string;
 }
 
-/** What a failed test's code means, in the words a person reads; a code not listed reads as its own words. */
+/** What a failed test's code means, in the words a person reads; a code not listed says only that the test failed. */
 const CODE_WORDS: Record<string, string> = {
   AUTH_FAILED: 'Sign-in refused',
   AUTH_EXPIRED: 'Sign-in expired',
@@ -32,9 +32,14 @@ const CODE_WORDS: Record<string, string> = {
   UPSTREAM_ERROR: 'The answer broke off',
   ANSWER_UNREADABLE: 'The answer did not read',
   RATE_LIMITED: 'Too many calls',
+  CONNECTION_NOT_SET: 'No account set up',
+  CONNECTION_MISSING: 'Account no longer exists',
+  CONNECTION_OUT_OF_SCOPE: 'Another team’s account',
+  CONNECTION_NOT_LINKED: 'Not connected yet',
+  SIGN_IN_NOT_FOUND: 'Needs sign-in',
 };
 
-export const codeWords = (code: string): string => CODE_WORDS[code] ?? code.charAt(0) + code.slice(1).toLowerCase().replace(/_/g, ' ');
+export const codeWords = (code: string): string => CODE_WORDS[code] ?? 'The test failed';
 
 /**
  * One test's result as the connection page and the connect dialog both show it: Working or Failed, the system's status

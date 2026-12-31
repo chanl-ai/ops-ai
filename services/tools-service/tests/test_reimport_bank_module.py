@@ -125,14 +125,14 @@ async def test_reimport_adds_the_levy_operations_and_sets_the_hold_policy(gw: Ap
     # The point of the run: the registry now serves the new operations and the new hold policy.
     offered = await served(gw)
     assert {"add_customer_note", "list_accounts"} <= set(offered), sorted(offered)
-    assert offered["place_hold"]["approvers"] == 1 and offered["place_hold"]["stepUp"] is True
+    assert offered["place_hold"]["approvers"] == 1 and offered["place_hold"]["stepUp"] is False
     current = next(v for v in module["versions"] if v["version"] == module["version"])
     assert module["version"] == "2.0.0" and current["status"] == "published"
     assert not module.get("pendingChanges") and script.pending_review(module) is None
     ops = {o["name"]: o for o in module["operations"]}
     assert (ops["search_customers"]["access"], ops["add_customer_note"]["access"]) == ("read", "write")
     assert (ops["place_hold"]["approvers"], ops["place_hold"]["approverTeam"]) == (1, "team_ops")
-    assert ops["place_hold"]["requiresApproval"] is True and ops["place_hold"]["stepUp"] is True
+    assert ops["place_hold"]["requiresApproval"] is True and ops["place_hold"]["stepUp"] is False
     # The stored row carries the policy the gateway and the review service read.
     stored = (await gw.call("GET", f"/{module_id}")).json()["data"]
     assert next(o for o in stored["operations"] if o["name"] == "place_hold")["approverTeam"] == "team_ops"
@@ -161,7 +161,7 @@ async def test_a_clean_stack_gets_the_module_created_reviewed_and_served(gw: Api
     module = await script.reimport(gw.client, module_id, approver=AsNadia(gw, module_id))  # type: ignore[arg-type]
     offered = await served(gw)
     assert {"get_customer", "list_accounts", "search_customers", "place_hold"} <= set(offered), sorted(offered)
-    assert offered["place_hold"]["approvers"] == 1 and offered["place_hold"]["stepUp"] is True
+    assert offered["place_hold"]["approvers"] == 1 and offered["place_hold"]["stepUp"] is False
     again_id, again_created = await script.ensure_module(gw.client, HOST)
     assert (again_id, again_created) == (module_id, False)
     again = await script.reimport(gw.client, module_id, approver=AsNadia(gw, module_id))  # type: ignore[arg-type]
@@ -287,7 +287,7 @@ async def test_the_scripts_main_sets_a_clean_stack_up_through_ensure_bank_module
     await script.main()
     offered = await served(gw)
     assert {"get_customer", "search_customers", "place_hold"} <= set(offered), sorted(offered)
-    assert offered["place_hold"]["approvers"] == 1 and offered["place_hold"]["stepUp"] is True
+    assert offered["place_hold"]["approvers"] == 1 and offered["place_hold"]["stepUp"] is False
     modules = (await gw.call("GET", "", params={"pageSize": 50})).json()["data"]["data"]
     (made,) = [m for m in modules if HOST in str(m.get("endpoint"))]
     stored = (await gw.call("GET", f"/{made['id']}")).json()["data"]

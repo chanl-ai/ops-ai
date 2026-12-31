@@ -10,9 +10,9 @@ from typing import Any
 
 from ops_agents.activities.gateway import carded
 from ops_agents.api.auth import Principal
-from ops_agents.api.child_runs import TURN_PERSON
 from ops_agents.api.error_words import worded
 from ops_agents.api.ops_tools import REQUEST_APP, OpsReads
+from ops_agents.domain.turn_person import TURN_PERSON
 
 SAM = Principal(name="Sam Adeyemi", email="s.adeyemi@harborpine.example", team_id="team_security", tenant_id="local")
 

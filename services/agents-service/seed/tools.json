@@ -45,7 +45,7 @@
  {
   "name": "place_wire_hold",
   "server": "Payments Hub",
-  "description": "Place a hold on an outbound wire so funds are not released to the payee. Moves money: every call is reviewed by Fraud Operations before it takes effect.",
+  "description": "Place or release a hold on an outbound wire. Moves money: every call is reviewed by Fraud Operations before it takes effect.",
   "access": "write",
   "requires_approval": true,
   "input_schema": {
@@ -54,6 +54,13 @@
     "wireId": {
      "type": "string",
      "description": "Wire id, e.g. W-88213"
+    },
+    "action": {
+     "type": "string",
+     "enum": [
+      "hold",
+      "release"
+     ]
     },
     "hours": {
      "type": "integer",
@@ -66,14 +73,15 @@
    },
    "required": [
     "wireId",
+    "action",
     "hours",
     "reason"
    ]
   },
   "kind": "draft",
   "approval": {
-   "title": "Hold outbound wire {wireId}",
-   "action": "Hold wire {wireId} for {hours} hours",
+   "title": "Outbound wire {wireId}: {action}",
+   "action": "Wire {wireId}: {action}, {hours} hours",
    "summary": "{reason}",
    "fields": [
     [
@@ -81,8 +89,12 @@
      "{wireId}"
     ],
     [
-     "Hold",
-     "{hours} hours"
+     "Action",
+     "{action}"
+    ],
+    [
+     "Hours",
+     "{hours}"
     ],
     [
      "Reason",
@@ -90,10 +102,10 @@
     ]
    ],
    "risk": "critical",
-   "consequence": "Approving holds this outbound wire. The payee receives nothing until the hold is released.",
+   "consequence": "A hold keeps the money from the payee until it is released. A release sends the wire.",
    "gate": "Money movement review",
    "reviewers": "Fraud Operations",
-   "result": "Hold {reference} placed on wire {wireId} for {hours} hours."
+   "result": "Wire {wireId}: {action}, {hours} hours. Reference {reference}."
   },
   "approvers": 2
  },
@@ -363,8 +375,7 @@
    "reviewers": "Operations",
    "result": "Hold {reference} placed on {accountId} for {amount}.",
    "risk": "high"
-  },
-  "step_up": true
+  }
  },
  {
   "name": "add_customer_note",

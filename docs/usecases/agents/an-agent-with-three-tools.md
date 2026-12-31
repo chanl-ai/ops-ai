@@ -278,15 +278,15 @@ Expected: an approval card; no call logged and no new hold at the bank.
 ### 10. The approver approves it
 
 ```python tab="Python" tab-group="language"
-approver.tasks.approve(chat, password="northfield-demo")
+approver.tasks.approve(chat)
 ```
 
 ```ts tab="TypeScript"
-await approver.tasks.approve(chat, { password: 'northfield-demo' });
+await approver.tasks.approve(chat);
 ```
 
 ```bash tab="CLI"
-echo northfield-demo | opsai tasks --profile approver approve "$CHAT" --password-stdin
+opsai tasks --profile approver approve "$CHAT"
 ```
 
 Expected: one call runs and the bank holds exactly one new hold of 25.

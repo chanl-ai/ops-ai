@@ -10,14 +10,15 @@ from ops_agent_kernel import judge
 from ops_agent_kernel.events import TurnFinished
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import ToolExecutor
-from ops_agent_kernel.types import ToolGrant, TurnRequest, TurnResult
+from ops_agent_kernel.types import ToolGrant, TurnResult
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.overrides import limits_for
 from ops_agents.activities.tool_directory import grants_for
-from ops_agents.activities.tools import fill
+from ops_agents.activities.tools import card_action
 from ops_agents.graphs.common import needs_step_up, today
 from ops_agents.graphs.handovers import Handovers, HandoverTools
 from ops_agents.graphs.handovers import grants as handover_grants
+from ops_agents.graphs.turn_requests import Bases, Differences, TurnIds, turn_request
 from ops_contracts.chat import StepUsage
 from ops_service_kit.errors import ApiError, ServiceUnavailable
 from ops_service_kit.http import Json, JsonList, JsonValue
@@ -105,18 +106,17 @@ async def defined_turn(
         ports = replace(ports, tools=HandoverTools(ports.tools, h, defn.id, frozenset(targets)))
         granted = [*granted, *handover_grants(targets)]
     settings = rt.catalog.settings_for(defn, rt.settings.model_alias)
-    req = TurnRequest(
-        turn_id=new_id("turn"),
-        run_id=new_id("run"),
+    req = turn_request(
         settings=settings,
-        # The spec's own loop, as a live turn runs it: under the automatic loop a write waits for a plan.
-        loop=defn.loop_settings(),
         tools=granted,
-        transcript=[],
-        user_turn=message,
-        kb_ids=_given(collections, defn, rt.settings.model_alias) if collections else defn.default_kb_ids,
-        all_team_knowledge=defn.all_team_knowledge,
-        today=today(),
+        ask=message,
+        ids=TurnIds(turn_id=new_id("turn"), run_id=new_id("run")),
+        bases=Bases(
+            _given(collections, defn, rt.settings.model_alias) if collections else defn.default_kb_ids,
+            defn.all_team_knowledge,
+        ),
+        # The spec's own loop, as a live turn runs it: under the automatic loop a write waits for a plan.
+        differ=Differences(loop=defn.loop_settings(), today=today()),
     )
     started = time.perf_counter()
     result: TurnResult | None = None
@@ -161,6 +161,7 @@ async def defined_turn(
             calls=result.usage.requests,
             input_tokens=result.usage.input_tokens,
             output_tokens=result.usage.output_tokens,
+            cached_input_tokens=result.usage.cached_input_tokens,
             model=req.settings.model_alias,
         ).model_dump(mode="json", by_alias=True),
         "knowledgeBases": [{"id": k, "name": kb_names.get(k, k)} for k in req.kb_ids],
@@ -188,12 +189,11 @@ async def defined_turn(
         call = result.interrupt.pending_call
         tool = rt.catalog.tool(call.tool)
         tpl = tool.approval if tool else None
-        values = {k: str(v) for k, v in call.input.items()}
         out["wouldPause"] = {
             "gate": tpl.gate if tpl else result.interrupt.needed,
             "reviewers": tpl.reviewers if tpl else "a reviewer",
             "tool": call.tool,
-            "action": fill(tpl.action, values) if tpl else result.interrupt.needed,
+            "action": card_action(tpl, call.input) or result.interrupt.needed,
             "stepUp": await needs_step_up(rt.graph_deps, call.tool) if rt.graph_deps else False,
         }
     return out

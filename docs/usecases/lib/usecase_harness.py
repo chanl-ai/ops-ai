@@ -1438,8 +1438,9 @@ def picks(found: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def publish_bank_module(gw: httpx.Client, host: str) -> str:
-    """The core bank's document imported as a published module, as reimport_bank_module.py leaves it, decided under
-    dev auth: every operation, reads from GET, place_hold approved by one person of team_ops with a step-up."""
+    """The core bank's document imported as a published module, decided under dev auth: every operation, reads from
+    GET, place_hold approved by one person of team_ops. Its own policy asks that person for a step-up, which
+    reimport_bank_module.py leaves off, so a use case on this module approves a tool that asks."""
     security = {"X-Dev-User": "Nadia Petrov", "X-Team-Id": "team_security"}
     source = {"kind": "openapi", "specUrl": f"https://{host}/openapi.json"}
     found = discovered(gw, source)

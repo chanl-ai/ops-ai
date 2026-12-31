@@ -890,6 +890,11 @@ class EnvelopeApproval(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeBatchStarted(TypedDict, closed=True):
+    data: BatchStarted
+    success: Literal[True]
+
+
 class EnvelopeBulkRunsResult(TypedDict, closed=True):
     data: BulkRunsResult
     success: Literal[True]
@@ -2963,6 +2968,7 @@ class StepUpToken(TypedDict, closed=True):
 
 
 class StepUsage(TypedDict, closed=True):
+    cachedInputTokens: int | None
     calls: int
     cost: str | None
     inputTokens: int
@@ -4249,11 +4255,11 @@ class ChannelPatch(TypedDict, closed=True):
 
 
 class ChannelRow(TypedDict, closed=True):
-    activity7D: int | None
+    activity7d: int | None
     canEdit: bool
     detail: str
     embed: NotRequired[Embed | None]
-    errors24H: int | None
+    errors24h: int | None
     health: Health
     id: str
     lastActivityAt: str | None
@@ -4263,7 +4269,7 @@ class ChannelRow(TypedDict, closed=True):
     servesCount: int
     teamId: str
     teamName: str | None
-    traffic24H: int | None
+    traffic24h: int | None
     type: Literal["email", "chat", "api"]
 
 
@@ -5074,12 +5080,12 @@ class ListResultWorkflowRun(TypedDict, closed=True):
 
 class LivePlace(TypedDict, closed=True):
     behind: int
-    errors24H: int | None
+    errors24h: int | None
     health: Health | None
     lastActivityAt: str | None
     pinned: bool
     schedule: NotRequired[PlaceSchedule | None]
-    traffic24H: int | None
+    traffic24h: int | None
     version: int | Literal["latest"] | None
     where: Where
 

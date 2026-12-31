@@ -346,6 +346,7 @@ class FlagOut(TypedDict, closed=True):
         "agents_v2",
         "risk_area",
         "sample_settings",
+        "tool_rules",
     ]
     on: bool
 

@@ -26,7 +26,6 @@ from ops_agent_kernel.types import (
     LoopSettings,
     PromptFragment,
     RanCall,
-    TurnRequest,
     TurnResult,
 )
 from ops_agents.activities.catalog import AgentDefinition, Catalog, load_catalog
@@ -43,12 +42,13 @@ from ops_metering import Budget
 from ops_service_kit.errors import NotFound, Unprocessable
 from ops_service_kit.http import Json
 from ops_service_kit.ids import input_hash
-from ops_service_kit.model_calls import CUT_OFF, EMPTY, FILTERED
+from ops_service_kit.model_calls import CUT_OFF, DECLINED, EMPTY, FILTERED
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
 from ..graphs.common import today
 from ..graphs.metering import step_calls
+from ..graphs.turn_requests import Bases, Differences, TurnIds, turn_request
 from ..store.agent_registry import AgentRegistry
 from ..store.engine import AsyncEngine
 from .agent_registry import definition_of
@@ -69,7 +69,7 @@ AI_STEPS_OFF = (
 
 
 # The kernel codes for a reply the model ended without a whole answer.
-REPLY_ENDED = (CUT_OFF, FILTERED, EMPTY)
+REPLY_ENDED = (CUT_OFF, DECLINED, FILTERED, EMPTY)
 
 
 @dataclass(frozen=True)
@@ -143,9 +143,7 @@ async def kernel_call(
     """One kernel turn with no tools and no knowledge whose answer must match `schema`, on `model_alias`: memory
     extraction's call and every AI step's. The ledger records it under `key`; each caller reads the result its
     own way."""
-    req = TurnRequest(
-        turn_id=key,
-        run_id=key,
+    req = turn_request(
         settings=AgentSettings(
             agent_id=agent_id,
             version=1,
@@ -156,10 +154,10 @@ async def kernel_call(
             redact_pii=redact_pii,
         ),
         tools=[],
-        transcript=[],
-        user_turn=message,
-        kb_ids=[],
-        output_schema=schema,
+        ask=message,
+        ids=TurnIds(turn_id=key, run_id=key),
+        bases=Bases(),
+        differ=Differences(output_schema=schema),
     )
     result: TurnResult | None = None
     async for event in run_turn(req, ports):
@@ -278,32 +276,31 @@ class KernelAgents:
         # The compiler appends "\n\nInput:\n" and the mapped JSON; search the prompt so those names and ids do not
         # drown the handbook terms.
         prompt, sep, _ = request.message.partition("\n\nInput:\n")
-        req = TurnRequest(
-            turn_id=request.turn_id,
-            run_id=request.turn_id,
+        req = turn_request(
             settings=settings,
             tools=await grants_for(self.directory, agent.granted_tools()),
-            transcript=[],
-            user_turn=request.message,
-            search_text=prompt if sep else request.message,
-            kb_ids=agent.default_kb_ids,
-            all_team_knowledge=agent.all_team_knowledge,
-            output_schema=request.output_schema,
-            # The agent's own loop, so a step reviews plans (and keeps the loop's limits) as the agent does in chat.
-            loop=agent.loop_settings() if self.agent_loop else LoopSettings(),
-            carried_plan=request.carried_plan,
-            approved_calls=await self._approved(request),
-            ran_calls=[
-                RanCall(
-                    str(r["key"]),
-                    str(r["tool"]),
-                    str(r["inputHash"]),
-                    r.get("output"),
-                    str(r["notEnded"]) if r.get("notEnded") else None,
-                )
-                for r in request.ran_calls
-            ],
-            today=today(at=datetime.fromisoformat(request.started_at) if request.started_at else None),
+            ask=request.message,
+            ids=TurnIds(turn_id=request.turn_id, run_id=request.turn_id),
+            bases=Bases(agent.default_kb_ids, agent.all_team_knowledge),
+            differ=Differences(
+                search_text=prompt if sep else request.message,
+                output_schema=request.output_schema,
+                # The agent's own loop, so a step reviews plans (and keeps the loop's limits) as the agent does in chat.
+                loop=agent.loop_settings() if self.agent_loop else LoopSettings(),
+                carried_plan=request.carried_plan,
+                approved_calls=await self._approved(request),
+                ran_calls=[
+                    RanCall(
+                        str(r["key"]),
+                        str(r["tool"]),
+                        str(r["inputHash"]),
+                        r.get("output"),
+                        str(r["notEnded"]) if r.get("notEnded") else None,
+                    )
+                    for r in request.ran_calls
+                ],
+                today=today(at=datetime.fromisoformat(request.started_at) if request.started_at else None),
+            ),
         )
         result: TurnResult | None = None
         # The agent's own account per app, under the choice of the chat or agent that started the run.
@@ -398,6 +395,7 @@ def kernel_agents(
         tool_search_above=settings.tool_search_above,
         tool_search_tokens=settings.tool_search_tokens,
         max_builtin_calls=settings.max_builtin_calls,
+        tool_rules=settings.feature_flags.on("tool_rules"),
     )
     through: ModelsServiceModels | None = None
     if settings.models_url and settings.models_key is not None:
@@ -412,7 +410,8 @@ def kernel_agents(
     budgets = gateway_budgets(models, db) if through is not None else None
     directory: ToolDirectory = ToolsOperations(tools) if tools is not None else CatalogTools(catalog)
     inner = GatewayToolExecutor(gateway, directory) if gateway is not None else LocalToolExecutor(catalog)
-    # A failed call reaches the model in words, its code kept on the call log (error_words.py).
+    # A failed call reaches the model in words, its code kept on the call log (error_words.py). One that gets no
+    # answer raises and fails the step's attempt, which the engine tries again under the same call keys.
     executor = WordedTools(inner)
     knowledge: Knowledge = KbService(kb) if kb is not None else NoKnowledgeService()
     ports = KernelPorts(

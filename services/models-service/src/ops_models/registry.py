@@ -15,6 +15,7 @@ import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, ValidationError, model_validator
 
@@ -28,6 +29,26 @@ BUILTIN = Path(__file__).resolve().parents[2] / "registry" / "providers"
 # The connection columns a field may be stored in, under the wire name the connection routes use.
 COLUMNS = {"base_url": "baseUrl", "api_version": "apiVersion", "region": "region"}
 Auth = Literal["bearer", "x-api-key", "api-key", "sigv4", "none"]
+
+
+# LiteLLM's name for OpenAI's chat completions form.
+OPENAI_FORM = "openai"
+# The LiteLLM routes an entry may name: the ones a test sends a call on (`tests/test_claude_route.py`). Each route
+# signs and shapes a request its own way, so an entry naming any other stops start-up.
+LITELLM_ROUTES = frozenset({OPENAI_FORM, "anthropic"})
+
+
+def _origin(url: str | None) -> tuple[str, str, int | None] | None:
+    """The scheme, host and port a URL names, or None for one that names no host."""
+    parts = urlsplit(url or "")
+    try:
+        port = parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    if not scheme or not parts.hostname:
+        return None
+    return (scheme, parts.hostname, port or {"https": 443, "http": 80}.get(scheme))
 
 
 class RegistryInvalid(ValueError):
@@ -99,6 +120,9 @@ class ProviderEntry(In):
     label: Name80
     icon: str = Field(pattern=r"^[a-z0-9-]{1,40}$")
     adapter: str
+    # The provider LiteLLM sends this type's chat calls as, when a connection calls the entry's own address:
+    # `openai` is OpenAI's chat completions form, which a customer's own server speaks.
+    litellm_provider: str = Field(default=OPENAI_FORM, pattern=r"^[a-z0-9_]{1,40}$")
     # The provider's id in the model catalog (models.dev's); none for a type whose models are not catalogued.
     catalog: str | None = None
     # Where calls go when a connection names no base URL; `{region}` is filled from the connection.
@@ -160,10 +184,23 @@ class Registry:
         entry = self.entries.get(type_id)
         if entry is not None and entry.catalog:
             return entry.catalog
-        wanted = (base_url or "").rstrip("/")
-        if not wanted:
+        called = _origin(base_url)
+        if called is None:
             return None
-        return next((e.catalog for e in self.entries.values() if e.catalog and e.base_url == wanted), None)
+        # By scheme, host and port, as the route is chosen (`litellm_for`): the two never part on one address.
+        return next((e.catalog for e in self.entries.values() if e.catalog and _origin(e.base_url) == called), None)
+
+    def litellm_for(self, base_url: str | None) -> str:
+        """The provider LiteLLM sends a connection's chat calls as: the one named by the entry whose own address
+        the connection calls, whatever its type (the chat-model route saves Claude connections as
+        OpenAI-compatible ones), else OpenAI's form. The scheme, host and port are compared whole: an address
+        that only starts with a provider's host is another server, and it must not be sent that provider's key
+        in that provider's form."""
+        called = _origin(base_url)
+        if called is None:
+            return OPENAI_FORM
+        own = (e.litellm_provider for e in self.entries.values() if _origin(e.base_url) == called)
+        return next(own, OPENAI_FORM)
 
     def listed(self) -> list[ProviderEntry]:
         return sorted(self.entries.values(), key=lambda e: e.label.lower())
@@ -171,7 +208,7 @@ class Registry:
 
 def load_registry(adapters: Iterable[str], *folders: Path | None) -> Registry:
     """Every entry in `folders`, in order, each checked: a file that is not an entry, an adapter no code registers,
-    or an id given twice raises RegistryInvalid naming the file."""
+    a LiteLLM route outside `LITELLM_ROUTES`, or an id given twice raises RegistryInvalid naming the file."""
     known = set(adapters)
     entries: dict[str, ProviderEntry] = {}
     for folder in folders:
@@ -187,6 +224,11 @@ def load_registry(adapters: Iterable[str], *folders: Path | None) -> Registry:
             if entry.adapter not in known:
                 raise RegistryInvalid(
                     f"provider registry entry {path.name}: adapter {entry.adapter!r} is not one of {sorted(known)}"
+                )
+            if entry.litellm_provider not in LITELLM_ROUTES:
+                raise RegistryInvalid(
+                    f"provider registry entry {path.name}: litellmProvider {entry.litellm_provider!r} is not one of "
+                    f"{sorted(LITELLM_ROUTES)}"
                 )
             if entry.id in entries:
                 raise RegistryInvalid(f"provider registry entry {path.name}: type {entry.id} is defined twice")

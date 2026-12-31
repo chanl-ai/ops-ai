@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "A compressed Claude stream ends whole",
+  "description": "A streamed Claude reply that arrives compressed is read to its stop reason and ends as a finished reply.",
+  "tag": "fix"
+}

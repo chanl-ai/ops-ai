@@ -48,8 +48,7 @@ await withUiStack(
     await stack.startWorker();
     mkdirSync(SHOTS, { recursive: true });
     const james = as(await tokenFor(JAMES));
-    const mayaToken = await tokenFor(MAYA);
-    const maya = as(mayaToken);
+    const maya = as(await tokenFor(MAYA));
     const { teamId: _team, ...definition } = structuredClone(SEED);
     const saved = await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: james, body: JSON.stringify({ definition: { ...definition, id: WORKFLOW, name: NAME } }) });
     if (saved.status >= 300) throw new Error(`setup: saving ${WORKFLOW} answered ${saved.status} ${(await saved.text()).slice(0, 300)}`);
@@ -121,20 +120,10 @@ await withUiStack(
 
       let caseId = null;
       await step('4 the case the run opens has no first response until a person works it', async () => {
-        // A hold moves money, so its approval asks Maya to re-enter her password first.
-        const stepUpToken = (
-          await json(
-            await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/step-up`, {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${mayaToken}`, 'Content-Type': 'application/json' },
-              body: JSON.stringify({ password: PASSWORD }),
-            }),
-          )
-        )?.token;
         const decided = await fetch(`${agents}/reviews/${encodeURIComponent(reviewId)}/decision`, {
           method: 'POST',
           headers: maya,
-          body: JSON.stringify({ decision: 'approved', reason: 'The levy names this account.', stepUpToken }),
+          body: JSON.stringify({ decision: 'approved', reason: 'The levy names this account.' }),
         });
         if (decided.status >= 300) throw new Error(`deciding answered ${decided.status} ${(await decided.text()).slice(0, 200)}`);
         const done = await until(async () => {

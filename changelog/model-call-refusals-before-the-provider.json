@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Model calls answer with a named reason",
+  "description": "A forced tool a model does not take, a file at an address, and a keyless connection are each refused with a named reason.",
+  "tag": "fix"
+}

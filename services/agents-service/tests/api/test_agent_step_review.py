@@ -8,7 +8,7 @@ from typing import Any
 
 from httpx import AsyncClient
 
-from tests.conftest import SEED, step_up
+from tests.conftest import SEED
 
 FRAUD: dict[str, Any] = next(a for a in json.loads((SEED / "chat_agents.json").read_text()) if a["id"] == "ag_fraud")
 EMAIL = {"sender": "ops@harborpine.example", "subject": "Hold request", "body": "Place a 24-hour hold on wire W-88213"}
@@ -40,14 +40,12 @@ async def test_a_gated_write_in_an_agent_step_waits_for_its_review(client: Async
     payload: dict[str, Any] = interrupt.get("payload") or {}
     assert payload.get("kind") == "approval" and payload["call"]["tool"] == "place_wire_hold"
     review = (await client.get(f"/reviews/{tid}")).json()["data"]
-    assert review["actionTool"] == "place_wire_hold" and review["stepUp"] is True
+    assert review["actionTool"] == "place_wire_hold" and review["stepUp"] is False
 
 
 async def test_deciding_it_resumes_the_agent_and_finishes_the_workflow(client: AsyncClient) -> None:
     tid = await paused_on_agent_review(client)
-    res = await client.post(
-        f"/reviews/{tid}/decision", json={"decision": "approved", "stepUpToken": await step_up(client)}
-    )
+    res = await client.post(f"/reviews/{tid}/decision", json={"decision": "approved"})
     assert res.status_code == 200, res.text
     state = (await client.get(f"/v1/threads/{tid}/state")).json()["data"]
     assert state["interrupt"] is None

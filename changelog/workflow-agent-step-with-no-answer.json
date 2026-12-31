@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "An agent step with no answer takes the error path", "description": "A workflow's agent step whose model sends nothing is asked once more, then leaves by error with reply_empty. Check what follows that path.", "tag": "fix"}

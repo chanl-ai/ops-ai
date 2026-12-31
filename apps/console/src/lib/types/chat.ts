@@ -76,7 +76,7 @@ export interface ApprovalWidget extends WidgetBase {
   risk: 'critical' | 'high' | 'medium' | 'low';
   /** Set when approving changes a production system; the approval is confirmed with this text. */
   consequence?: string;
-  /** True when the operation being approved needs two approvers; the console asks for a step-up first. Set by the server. */
+  /** True when the operation or the workspace is set to ask for a step-up; the console asks for it before approving. Set by the server. */
   stepUp?: boolean;
   /** The paused step the card is for; a decision names it. */
   approvalId?: string;

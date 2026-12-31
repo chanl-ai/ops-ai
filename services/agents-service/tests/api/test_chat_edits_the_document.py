@@ -29,7 +29,6 @@ from ops_agent_kernel.testing import (
     Reply,
     Structured,
     ToolCall,
-    system_text,
     tool_names,
     trailing_tool_results,
 )
@@ -37,7 +36,7 @@ from ops_agent_kernel.types import TurnRequest
 from ops_agents.activities.catalog import GuardrailRule
 from ops_agents.api import child_runs
 from ops_agents.api.chat_history import history_entry
-from ops_agents.graphs import agent_wrapper
+from ops_agents.graphs import turn_requests
 from ops_contracts.chat import ChatMessage
 from ops_contracts.chat import ToolCall as StoredCall
 from ops_service_kit.http import Json
@@ -58,8 +57,6 @@ DOC = "file_review"
 NOTE = "file_note"
 ASK = "Rewrite this."
 DONE = "Done, revised text: Cash is 14% of the portfolio."
-# The heading of what earlier replies read, in the agent's instructions (kernel.EARLIER_READS).
-READ_EARLIER = "Read earlier in this conversation"
 # The longest edit, as JSON, that a later message is sent again as a call.
 REPLAYED_CHARS = 4000
 
@@ -252,7 +249,6 @@ async def test_the_next_message_is_sent_the_last_replys_edit_as_a_call_with_its_
     earlier = [m for m in sent if m.get("role") in ("assistant", "tool")]
     order = ["call" if m.get("tool_calls") else "result" if m.get("role") == "tool" else "said" for m in earlier]
     assert order == ["call", "result", "said"] and "Done." in str(earlier[-1].get("content")), earlier
-    assert EDIT not in system_text(sent).partition(READ_EARLIER)[2], system_text(sent).partition(READ_EARLIER)[2]
 
 
 async def test_an_edit_too_long_to_send_again_goes_as_a_call_that_says_its_text_was_left_out(
@@ -427,7 +423,7 @@ async def test_a_second_try_that_ends_badly_leaves_the_first_answer_in_the_reply
 
     monkeypatch.setattr(conftest, "scripted", held)
     if hangs == "time":
-        monkeypatch.setattr(agent_wrapper, "TurnRequest", partial(TurnRequest, deadline_seconds=8))
+        monkeypatch.setattr(turn_requests, "TurnRequest", partial(TurnRequest, deadline_seconds=8))
     sending = asyncio.create_task(_send(chat, ASK, openDocument=DOC, selection=PARTS["pieces"]))
     if hangs == "stop":
         await asyncio.wait_for(asked.wait(), 30)
@@ -459,7 +455,7 @@ async def test_an_edit_saved_or_still_being_saved_is_not_marked_as_leaving_the_d
     helped, held = EDITS[edit]
     files.holds_edits = held
     if held:
-        monkeypatch.setattr(agent_wrapper, "TurnRequest", partial(TurnRequest, deadline_seconds=8))
+        monkeypatch.setattr(turn_requests, "TurnRequest", partial(TurnRequest, deadline_seconds=8))
     answers: list[Answer] = [Reply(tool_calls=[_edit()])]
     if helped:
         agents = app.state.runtime.catalog.agents
@@ -607,7 +603,8 @@ def _said(*calls: StoredCall) -> Json:
 
 def test_a_teams_own_tool_named_as_a_built_in_one_is_kept_as_a_read() -> None:
     entry = _said(_stored("Ledger", "create_document", {"title": "Invoice 7"}))
-    assert "edits" not in entry and "Invoice 7" in str(entry.get("reads")), entry
+    [kept] = cast(list[Json], entry["calls"])
+    assert "wroteDocument" not in kept and "Invoice 7" in str(kept["input"]), entry
 
 
 async def test_the_edits_sent_again_are_capped_in_total_and_the_newest_are_the_ones_sent_whole(

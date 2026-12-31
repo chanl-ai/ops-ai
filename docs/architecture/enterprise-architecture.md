@@ -338,7 +338,7 @@ Configuration comes from the process environment through one settings class per 
 
 <!-- site: cards -->
 - **Secrets**: The enterprise secrets manager (Vault, Azure Key Vault, AWS Secrets Manager) places values in the process environment. Tool credentials are read only by the data gateway, provider keys only by the AI gateway and storage credentials only by the files service. In test and production a service starts once its review key and secrets key are set.
-- **Observability**: Services write structured events today (`model_call`, `unhandled_error`, timer events), and every run keeps a journal of its steps, owners and recoveries. Export through an OpenTelemetry collector to the enterprise APM, LangSmith or Langfuse is planned.
+- **Observability**: Services write structured events today (`model_call`, `unhandled_error`, timer events), and every run keeps a journal of its steps, owners and recoveries. The steps of an agent's reply go as spans, without text, to an OpenTelemetry collector the installation names (`OPS_TELEMETRY_ENDPOINT`); metrics are planned.
 
 | Environment | `OPS_ENVIRONMENT` | What starts |
 |---|---|---|
@@ -352,6 +352,8 @@ Configuration comes from the process environment through one settings class per 
 | `OPS_MODELS_URL` | unset | Set: model calls and key budgets go through the AI gateway |
 | `OPS_LEASE_TTL_SECONDS` | 15 | Time before another process takes over a stopped run |
 | `OPS_SWEEP_INTERVAL_SECONDS` | 3 | How often each process checks for expired leases |
+| `OPS_STOP_POLL_SECONDS` | 1 | How often a reply asks whether a person stopped it, while its answer is written; the answer never waits for it |
+| `OPS_RIGHT_CHECK_WAIT_SECONDS` | 1.5 | How long agents-service waits to learn whether a person may still use an agent; no answer in that time counts as not known. No reply asks yet |
 | `OPS_REVIEW_TOKEN_TTL_SECONDS` | 900 | Approval token lifetime |
 | `OPS_TURN_DEADLINE_SECONDS` | 120 | Upper bound on one chat turn |
 | `OPS_PRICES` | empty | Model prices per million tokens by alias, used for cost and budgets |

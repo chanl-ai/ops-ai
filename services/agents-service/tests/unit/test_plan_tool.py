@@ -184,8 +184,8 @@ async def test_a_turn_stopped_by_a_sign_in_marks_the_step_waiting() -> None:
     assert planner.from_part(part) is not None
 
 
-@pytest.mark.parametrize("waits", ["approval", "answer", "account", None])
-def test_a_step_paused_again_in_the_next_message_shows_its_note_once(waits: str | None) -> None:
+@pytest.mark.parametrize("waits", ["approval", "answer", "account"])
+def test_a_step_paused_again_in_the_next_message_shows_its_note_once(waits: str) -> None:
     first = planner.part(planner.paused(plan_of("done", "doing", "todo"), waits, "Mail"))
     carried = planner.from_part(first)
     assert carried is not None, "a paused plan goes on in the next message"
@@ -240,7 +240,7 @@ def test_the_chat_keeps_one_plan_part_on_top_and_hands_an_open_plan_to_the_next_
     parts = builder.message.parts or []
     assert [p.id for p in parts] == ["wp_plan", "wp_c1"], [p.id for p in parts]
     carried: dict[str, Any] = history_entry(builder.message)
-    assert carried["plan"]["steps"][1]["status"] == "blocked" and "reads" in carried, carried
+    assert carried["plan"]["steps"][1]["status"] == "blocked" and "calls" in carried, carried
     # An approval pause keeps the plan, the running skill and the tools a stopped skill holds through the run's
     # saved state: the resumed turn is the same reply and goes on at the same step.
     call = PendingCall("c", "k", "a", "t", "s", "write", {}, "h")

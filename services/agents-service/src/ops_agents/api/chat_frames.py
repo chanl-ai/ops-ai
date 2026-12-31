@@ -26,6 +26,8 @@ from ops_contracts.chat import (
     ErrorEvent,
     PartEvent,
     StartEvent,
+    ToolEndEvent,
+    ToolStartEvent,
     WidgetEvent,
 )
 from ops_contracts.errors import run_error
@@ -56,6 +58,7 @@ from .runs import graph_store
 
 PREFIX = "chat."
 ENDS = ("chat.done", "chat.error")
+TEXT, REPLACE = "chat.text", "chat.replace"
 POLL_SECONDS = 0.25
 # A reply's last frames are logged after its run has ended; a follower waits this many polls for them.
 _GRACE_POLLS = 8
@@ -89,7 +92,7 @@ async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[
                 else w
                 for w in m.widgets or []
             ]
-    messages = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
+    messages = [seen_by(me, hitl_facade.message_as_seen_by(me, m, row.team_id)) for m in messages]
     messages = [
         await plan_waits.message_as_seen_by(rt, me, row, m, later=messages[i + 1 :]) for i, m in enumerate(messages)
     ]
@@ -111,6 +114,8 @@ async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamE
         if card.state in ("pending", "awaiting_second"):
             card = card.model_copy(update={"can_decide": await hitl_facade.can_decide(rt, me, row.id)})
         return frame.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)})
+    if isinstance(frame, ToolStartEvent | ToolEndEvent):
+        return frame.model_copy(update={"call": seen_by(me, frame.call)})
     if isinstance(frame, PartEvent):
         return frame.model_copy(update={"part": await plan_waits.part_as_seen_by(rt, me, row, frame.part)})
     if isinstance(frame, DoneEvent):
@@ -168,14 +173,17 @@ def _frame_of(e: EventOut) -> ChatStreamEvent:
 async def follow(
     rt: Runtime, me: Principal, row: StoredThread, run_id: str, after: int, *, live: bool = True
 ) -> AsyncGenerator[dict[str, str]]:
-    """The run's frames with a seq above `after`, as envelopes. Ends at the reply's done or error frame; a run that
-    ended without one (its process died) ends after a short wait for its last frames, stored as running still or not."""
+    """The run's frames with a seq above `after`, as envelopes, without the text and the earlier `replace`s that the
+    last `replace` logged took back. Ends at the reply's done or error frame; a run that ended without one (its process
+    died) ends after a short wait for its last frames, stored as running still or not."""
     store, cursor, quiet = graph_store(rt), after, 0
     while True:
         batch = await EventLog(store.engine).run_events(row.id, run_id, cursor)
+        # The read holds every event logged so far, so its last `replace` is the run's last one.
+        replaced = max((e.seq for e in batch if e.type == REPLACE), default=0)
         for e in batch:
             cursor = e.seq
-            if not e.type.startswith(PREFIX):
+            if not e.type.startswith(PREFIX) or (e.type in (TEXT, REPLACE) and e.seq < replaced):
                 continue
             yield await envelope(rt, me, row, run_id, seq=e.seq, frame=_frame_of(e))
             if e.type in ENDS:

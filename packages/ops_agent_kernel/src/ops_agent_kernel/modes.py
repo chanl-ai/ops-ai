@@ -20,6 +20,11 @@ DIRECT_REASON = "Answered without a plan, a helper or the workspace."
 NO_REASON = "No reason given."
 WHY_CHARS = 200
 PLAN_FIRST = "Write the plan first with the plan tool, then call this again."
+# The same refusal for a change whose plan the person declined in this reply.
+PLAN_DECLINED = (
+    "The person declined the plan this change was part of, so it was not made. Do not call it again or send that plan "
+    "again. If their reason asks for something else, write a plan for that."
+)
 NO_WORKSPACE = "This agent has no workspace."
 # The server a helper's grant (`agent__<id>`) and a workspace tool are offered under.
 HELPERS_SERVER = "agents"

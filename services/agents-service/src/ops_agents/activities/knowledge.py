@@ -13,7 +13,7 @@ create_app's `knowledge` (tests/knowledge_fixture.py).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, cast
+from typing import Protocol, cast, runtime_checkable
 
 from ops_agent_kernel.ports import KnowledgeUnavailableError
 from ops_agent_kernel.types import BaseAnswer, KnowledgeFound, Passage
@@ -34,6 +34,7 @@ class KbRef:
     name: str
 
 
+@runtime_checkable
 class KnowledgeBases(Protocol):
     async def bases(self) -> list[KbRef]: ...
 

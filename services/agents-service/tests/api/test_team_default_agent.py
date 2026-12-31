@@ -83,7 +83,10 @@ async def budget_stack(database_url: str) -> AsyncIterator[Stack]:
         Identity(audience="agents", jwks=jwks, introspect=introspect, key_cache_s=0),
         ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents"), scopes=settings.service_scopes),
     )
-    async with empty_engine(database_url) as engine, through_gateway(engine, FakeGraphModels(), auth=auth) as g:
+    async with (
+        empty_engine(database_url) as engine,
+        through_gateway(engine, FakeGraphModels(), checked=True, auth=auth) as g,
+    ):
         yield g.client, g.runtime
 
 

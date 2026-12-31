@@ -189,7 +189,8 @@ Two approvals are always on. No spec, team or install setting switches them off;
 A grant is asked for with the tool `sandbox.request_access {kind, host, method?, pathPrefix?, why}`. It is a write, so it
 pauses the turn at `before_tool` like any other approval. Who may approve is the tenant's approval policy: under the
 two-person rule the person who asked cannot, and an admin of the team can
-(`services/agents-service/src/ops_agents/api/auth.py:262`). An approved grant is a row the gate honours for that
+(`require_not_own` in
+`services/agents-service/src/ops_agents/api/auth.py`). An approved grant is a row the gate honours for that
 sandbox until the turn ends plus `OPS_TOOLS_SANDBOX_GRANT_MINUTES`. Deleting an agent-made file with a shell command is
 not held: nothing outside the sandbox changes, and the last saved copy still has the file.
 

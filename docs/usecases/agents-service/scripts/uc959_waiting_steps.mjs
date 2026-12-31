@@ -5,7 +5,7 @@ import { check, replyDone } from '@ops-ai/usecase-runner/harness';
 import { join } from 'node:path';
 import { specBody } from '../../lib/agent_save.mjs';
 import { WIRE } from '../../lib/chat_replies.mjs';
-import { PASSWORD, agents } from '../../lib/workflow_ui.mjs';
+import { agents } from '../../lib/workflow_ui.mjs';
 
 /** Every word these steps look for: what follows a step's title, and the state its icon's label gives. */
 const WORDS = {
@@ -37,10 +37,7 @@ export async function waitingSteps({ call, thread, open, admin, shots }) {
   const live = await call(`/v1/agents/${id}/publish-requests`, { method: 'POST', body: JSON.stringify({ version: saved.body.data?.version, note: 'uc-959' }) }, admin);
   if (live.status >= 300) throw new Error(`setup: the agent was not published (${saved.status}, ${live.status} ${JSON.stringify(live.body).slice(0, 300)})`);
 
-  const decide = async (tid, body) => {
-    const up = await call('/v1/auth/step-up', { method: 'POST', body: JSON.stringify({ password: PASSWORD }) }, admin);
-    return (await call(`/reviews/${tid}/decision`, { method: 'POST', body: JSON.stringify({ ...body, stepUpToken: up.body.data?.token }) }, admin)).status;
-  };
+  const decide = async (tid, body) => (await call(`/reviews/${tid}/decision`, { method: 'POST', body: JSON.stringify(body) }, admin)).status;
 
   const atWidth = async ({ name: at, width, height }) => {
     const w = await open();

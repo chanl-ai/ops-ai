@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "A failed tool call reads in plain words",
+  "description": "The chat, the call logs and the call details say what happened and what to do next, and show no error codes.",
+  "tag": "improved"
+}

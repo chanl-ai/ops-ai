@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "Agents check before they repeat a refused change", "description": "When a change was refused before it was sent, the agent checks whether an earlier try went through before it asks for it again.", "tag": "fix"}

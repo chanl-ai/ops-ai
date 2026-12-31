@@ -1,3 +1,4 @@
+import { callRows, unshownRows } from '../../lib/call-rows.ts';
 import { plural } from '../../lib/format.ts';
 import { asFormRead, needsCheck } from '../../lib/read-rows.ts';
 import type { ActionField, DocumentRead, Review, TaskAction, TypedTask } from '@/lib/types/domain';
@@ -124,25 +125,15 @@ function typedView(r: Review, task: TypedTask, details: KindNode[]): TaskView {
     { label: 'Where it came from', value: text(why?.source) },
   ].filter((x) => x.value);
   if (whyFields.length) decide.push({ type: 'entity', title: 'Why it is here', fields: whyFields });
-  // The question already says some values ("Hold 2,000.00 on account CHQ-2219?"); the card adds what it does not say.
   const question = text(regions.header?.title) || r.question || r.title || '';
-  const inQuestion = (v: unknown) => String(v ?? '').length > 2 && question.toLowerCase().includes(String(v).toLowerCase());
-  const emailShown = [...evidence, ...decide].some((n) => n.type === 'email');
-  const unsaid = facts.filter((f) => !inQuestion(f.value) && !(emailShown && /^(from|to|subject)$/i.test(f.label)));
+  // A sender, recipient or subject the email beside the card already shows is not listed again.
+  const mails = [...evidence, ...decide].filter((n): n is EmailNode => n.type === 'email');
+  const inEmail = (f: { label: string; value: string | number }) => {
+    const key = f.label.toLowerCase();
+    return (key === 'from' || key === 'to' || key === 'subject') && mails.some((m) => m[key] === String(f.value));
+  };
+  const unsaid = facts.filter((f) => !inEmail(f));
   if (unsaid.length) decide.push({ type: 'entity', title: task.type.name, fields: unsaid });
-  // The write's fields as the operation labels them, worded by the API (write_preview.fields).
-  const described = Array.isArray(regions.write_preview?.fields) ? (regions.write_preview!.fields as Data[]) : [];
-  if (described.length) {
-    // A value the facts or the question already show (account, amount, reason) is said once: matched by its label, or
-    // by its value with number formatting set aside (2000 is the facts' 2,000.00).
-    const plainNumber = (v: unknown) => String(v ?? '').replace(/,/g, '').replace(/\.0+$/, '');
-    const saidLabels = new Set(facts.map((f) => f.label.toLowerCase()));
-    const saidValues = new Set(facts.map((f) => plainNumber(f.value)));
-    const changes = described
-      .map((f) => ({ label: text(f.label), value: text(f.value) }))
-      .filter((f) => f.label && !saidLabels.has(f.label.toLowerCase()) && !saidValues.has(plainNumber(f.value)) && !inQuestion(f.value));
-    if (changes.length) decide.push({ type: 'confirm', title: 'What it changes', details: changes, confirm: { label: 'Approve', reply: '' }, actionsOff: true });
-  }
   // The review's own read, when the server still sends it, carries what correcting and confirming need (records,
   // corrections, key fields); the form region's copy is the fallback.
   const read = r.read ?? (regions.form ? asFormRead(fileId, regions.form.fields) : undefined);
@@ -159,7 +150,7 @@ function typedView(r: Review, task: TypedTask, details: KindNode[]): TaskView {
     : [];
   return {
     // A read is asked by what it holds ("Check 2 key fields read from TEST012.pdf"), the same words on its list row.
-    question: (read && readQuestion(read)) || text(regions.header?.title) || r.question || r.title,
+    question: (read && readQuestion(read)) || question,
     evidence,
     decide,
     details: [...historyNodes, ...details],
@@ -259,7 +250,30 @@ export function taskView(r: Review): TaskView {
   const { details, technical } = detailsOf(r);
   const view = regionsOf(r, details);
   // A task with no regions of its own (legacy) draws the review's body, which already shows the proposal.
-  return { ...view, decide: view.legacy ? view.decide : [...proposalNodes(r.proposal), ...view.decide], technical };
+  return { ...view, decide: view.legacy ? view.decide : withCall(r, [...proposalNodes(r.proposal), ...view.decide]), technical };
+}
+
+/** What a choice or the held call does and sends, drawn above the page's own buttons. */
+const preview = (title: string, summary: string | null | undefined, fields: ActionField[] | undefined): KindNode => ({
+  type: 'confirm',
+  title,
+  summary: summary ?? undefined,
+  details: (fields ?? []).map((f) => ({ label: f.label || '(no name)', value: f.value })),
+  confirm: { label: title, reply: '' },
+  actionsOff: true,
+});
+
+/** The decision's nodes with every value the waiting call sends: the rows none of them shows are added. */
+function withCall(r: Review, nodes: KindNode[]): KindNode[] {
+  const choices = (r.options ?? []).filter((o) => o.fields?.length);
+  // A typed task's choices that send different calls are each shown whole, so it is clear which one sends what.
+  const apart = r.task && choices.length > 1 ? choices.map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [];
+  const decide = [...nodes, ...apart];
+  const shown = decide.flatMap((n) => (n.type === 'entity' ? n.fields : n.type === 'confirm' ? (n.details ?? []) : []));
+  const rows = unshownRows([...callRows(r), ...(choices.length === 1 ? choices[0].fields! : [])], shown);
+  // Rows that one choice alone sends say which choice it is.
+  const only = choices.length === 1 ? ` · ${choices[0].label ?? choices[0].name}` : '';
+  return rows.length ? [...decide, preview(`What it changes${only}`, undefined, rows)] : decide;
 }
 
 function regionsOf(r: Review, details: KindNode[]): TaskView {
@@ -314,14 +328,6 @@ function regionsOf(r: Review, details: KindNode[]): TaskView {
   if (r.sourceFile) evidence.push({ type: 'viewer', fileId: r.sourceFile });
   // The agent's reasons as a list in the product font: a document node is drawn as a quoted passage.
   if (reason.length) evidence.push({ type: 'brief', title: 'Why it was asked', sections: [{ title: 'Reasons', items: reason.map((text) => ({ text })) }] });
-  const preview = (title: string, summary: string | null | undefined, fields: ActionField[] | undefined): KindNode => ({
-    type: 'confirm',
-    title,
-    summary: summary ?? undefined,
-    details: (fields ?? []).map((f) => ({ label: f.label, value: f.value })),
-    confirm: { label: title, reply: '' },
-    actionsOff: true,
-  });
   return {
     question: r.question ?? r.title,
     evidence,

@@ -31,8 +31,8 @@ from typing import Any, Protocol, TypedDict
 from urllib.parse import urlencode
 
 from fastapi import FastAPI
-from fastapi.routing import APIRoute, iter_route_contexts
 
+from .contract import api_routes
 from .logging import captured_logging
 
 # The longest a request may keep a transaction open.
@@ -87,9 +87,8 @@ StatementBudget = Callable[[Path], Awaitable[list[str]]]
 
 
 def get_routes(app: FastAPI) -> list[str]:
-    found = (r for r in iter_route_contexts(app.routes) if isinstance(r.original_route, APIRoute))
     # A route left out of the OpenAPI document is still one a caller reaches, so it is budgeted too.
-    return sorted({str(r.path_format) for r in found if "GET" in (r.methods or ())})
+    return sorted({str(r.path_format) for r in api_routes(app) if "GET" in (r.methods or ())})
 
 
 async def over_budget(

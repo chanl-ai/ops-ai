@@ -619,8 +619,10 @@ opsai workflows run route_support_message --wait --input '{&quot;text&quot;: &qu
 <tr><td>The reply does not fit the output schema</td><td><code>schema_error</code></td></tr>
 <tr><td>The reply was cut off at the model&#39;s length limit</td><td><code>reply_cut_off</code></td></tr>
 <tr><td>The provider&#39;s content filter stopped the reply</td><td><code>reply_filtered</code></td></tr>
-<tr><td>The model declined, or sent nothing, when the step asked for structured output</td><td><code>reply_empty</code></td></tr>
+<tr><td>The model sent nothing, or declined a step that asks for structured output</td><td><code>reply_empty</code></td></tr>
+<tr><td>The model declined an agent step that asks for no structured output</td><td><code>reply_declined</code></td></tr>
 </tbody></table></div>
+<p>An agent step that asks for no structured output asks the model once more when it sends nothing, and fails if nothing comes again. Join a step to <code>error</code> that says what should happen then: no version of a workflow can be made while nothing follows it.</p>
 <p>Each failed step records the model alias it asked for and the model that answered, so you can tell whether the alias fell back to another model. For <code>schema_error</code> the message also quotes the first 200 characters of the reply, which usually shows whether the model answered in prose or with the wrong fields. Where your team masks personal data in AI steps (<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/security/data-handling-and-masking.md">Data handling and masking</a>), the quoted text is masked as well.</p>
 <p>The sample message ends with the outcome <code>billing</code>. A model answer outside the categories leaves by <code>error</code> and ends as
 <code>classify_failed</code>. <code>opsai workflows types</code> lists every step type by id, label and group, and
@@ -1098,9 +1100,15 @@ sign-in and in the same process, the model call after that second read is made a
 operation <code>threads_messages_retry</code>, which is <code>POST /v1/threads/{thread_id}/messages/{message_id}/retry</code>.</p>
 <h4 id="ops-assistant-follow-up-questions">Follow-up questions</h4>
 <ul>
-<li>For 5 minutes, a chat reuses what it has already read from an app with your own sign-in, so follow-up questions are
-answered faster. It does not reuse a read made on the team&#39;s account, because the team&#39;s account may see different
-records from the ones you can see. The reply tells you when it used an earlier read. Saving a change to that app
+<li>The assistant is given what it looked up earlier in the same chat, with the results, so it can explain or build on an
+answer it gave. In a long chat the older results are shortened and then left out. Records may have changed since, so
+ask it to look again when that matters.</li>
+<li>Earlier results are not given to an agent the chat moves to, by a mention or a handover: it reads only what was said.
+They are also left out once the agent no longer has the tool or the knowledge base they came from. Ask it to look the
+data up again.</li>
+<li>For 5 minutes, a chat also reuses what it has already read from an app with your own sign-in, so follow-up questions are
+answered faster. A new lookup on the team&#39;s account always reads the app again, because the team&#39;s account may see
+different records from the ones you can see. The reply tells you when it used an earlier read. Saving a change to that app
 clears the reused reads, so the next lookup reads the app afresh.</li>
 <li>Under a reply, short suggestion chips offer likely next questions. Press one to ask it.</li>
 <li>The assistant may suggest things to remember, but it asks you first. It does not store a memory without asking.</li>
@@ -1456,7 +1464,7 @@ opsai tasks list --view open</code></pre></div>
 <tr><td>Which provider a person uses</td><td>Chosen by their email domain, once the domain is proven with a DNS TXT record</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Multi-factor authentication</td><td>Through your identity provider</td><td><span class="b b-ok">Built</span> (by the provider)</td></tr>
 <tr><td>Password</td><td>For an installation with no identity provider: PBKDF2-SHA256 with 600,000 iterations, at least 12 characters, a lockout after 5 wrong passwords for one email, or 50 from one source address, in 15 minutes, reset links by mail</td><td><span class="b b-ok">Built</span></td></tr>
-<tr><td>Fresh sign-in for sensitive decisions (step-up)</td><td>A payment approval needs a sign-in less than five minutes old, by password or through the same identity provider; the decision keeps a fingerprint of it</td><td><span class="b b-ok">Built</span></td></tr>
+<tr><td>Fresh sign-in for sensitive decisions (step-up)</td><td>Off by default. A tool or the workspace can ask approvers for a sign-in less than five minutes old, by password or through the same identity provider; the decision keeps a fingerprint of it</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Invites</td><td>An admin invites by email; the invite holds a hashed single-use token; a person who already has an account signs in first</td><td><span class="b b-ok">Built</span></td></tr>
 </tbody></table></div>
 <p>Once you are signed in, you hold a short-lived token that renews itself for up to 8 hours. Every service checks the
@@ -1691,8 +1699,12 @@ the 300 seconds the gateway reserves for a call.</p>
 <p>A streamed answer reaches your program rebuilt by the gateway&#39;s retry library. OpenAI clients read it as the same
 message. A program that reads the raw stream should take the token counts from the last piece that carries them and the
 end from the first <code>finish_reason</code>.</p>
-<p>A request that carries <code>extra_body</code> must send a JSON object. Any other value is refused with 400 <code>validation_failed</code>
-before the provider is called.</p>
+<p>A setting for the model is a field of the request itself, beside <code>messages</code>, where it is fitted to the alias&#39;s model.
+A request that carries an <code>extra_body</code>, <code>extra_headers</code>, <code>extra_query</code> or <code>timeout</code> field, whatever its value, is
+refused with 400 <code>validation_failed</code> before the provider is called; the message names the field, and the fields an
+<code>extra_body</code> held, and no value. These are arguments of the OpenAI client, which is not affected: it writes what
+<code>extra_body</code> holds into the request as fields of their own and sends the others as headers, a query string and its
+own wait.</p>
 <h3 id="models-data-sensitivity">Data sensitivity</h3>
 <p>Each alias version is cleared for one level: public, internal, confidential or restricted. A call may name the level of
 the data it carries, and the gateway refuses the call when the alias is not cleared for that level. The same applies to
@@ -1952,9 +1964,11 @@ your own database and a real model, and add <code>-f deploy/compose/dba.yaml</co
 <tr><td><code>agents_v2</code></td><td>A workflow&#39;s agent step runs its agent&#39;s own loop, so a plan the agent&#39;s builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0</td></tr>
 <tr><td><code>risk_area</code></td><td>The console shows the Risk area (portfolio, project hub, assessment draft) and platform-service answers its <code>/v1/risk</code> routes; off, both answer not found. Its data is a fictional sample until a stored source replaces it (<code>OPS_RISK_SOURCE</code>)</td></tr>
 <tr><td><code>sample_settings</code></td><td>The console pages that still show sample data: the settings pages Usage and cost, Notifications, Webhooks, Gate policies and My security, the Wiki and its collections, and the Model inventory under Evals. Off, they are hidden and their addresses answer not found</td></tr>
+<tr><td><code>tool_rules</code></td><td>An agent that repeats a tool call once in a reply gets the first result again and goes on with its other tools. At the third same call it answers with what it has, or at the fourth when it is a lookup that keeps failing. A lookup that failed because the app did not answer, could not be reached or had an error of its own is sent again when the agent repeats it, at most three times in all. A change is never sent twice by this rule. Off, the first repeat ends the agent&#39;s tool use for that reply</td></tr>
 </tbody></table></div>
 <p>If <code>OPS_FLAGS</code> contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
-knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.</p>
+knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.
+Before you change versions, read <a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/upgrade.md#feature-flags-and-a-change-of-version">Feature flags and a change of version</a>.</p>
 <h3 id="install-set-the-embedding-model">Set the embedding model</h3>
 <p>Knowledge search by meaning needs one embedding model for the whole install. Two settings in <code>ops-ai.env</code> name it.</p>
 <div class="table-wrap"><table>
@@ -2209,6 +2223,15 @@ into the settings file, and keep every key you already have. Changing an existin
 </tbody></table></div>
 <p>On Fly staging, <code>apps.py secrets</code> and <code>apps.py one-secrets</code> add any missing key to the kept keys file themselves and
 leave the existing keys as they are.</p>
+<h4 id="operate-feature-flags-and-a-change-of-version">Feature flags and a change of version</h4>
+<p>A service does not start on a flag name it does not know. <code>OPS_FLAGS</code> may therefore name only
+<a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/install.md#turn-on-a-feature-flag">flags</a> that every running service has. This holds for every flag.</p>
+<ul>
+<li><strong>A new flag:</strong> turn it on only after every service runs the new version.</li>
+<li><strong>Going back a version:</strong> first take each flag that the earlier version does not have out of <code>OPS_FLAGS</code>, and apply
+the setting.</li>
+<li><strong>A release that removes a flag:</strong> take the flag out of <code>OPS_FLAGS</code> before you upgrade to that release.</li>
+</ul>
 <h4 id="operate-upgrading-to-the-agents-v2-release">Upgrading to the agents v2 release</h4>
 <ul>
 <li><strong>Model-call and budget history is deleted.</strong> The upgrade drops <code>model_call_records</code>, <code>thread_budgets</code> and their
@@ -2476,10 +2499,11 @@ code. Read the area your use case touches, then start with the <a href="https://
 <tr><td>Versioned aliases over any OpenAI-compatible endpoint, with prices and clearance</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Model keys per caller with budgets, tenant shares, rate limits, expiry and rotation</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>A metadata-only call log</td><td><span class="b b-ok">Built</span></td></tr>
-<tr><td>Sending a call again when the provider reports it did not process it, with a 240 second deadline, and a refusal of an <code>extra_body</code> that is not a JSON object</td><td><span class="b b-ok">Built</span> for OpenAI-compatible connections (<a href="#models-retries">Models</a>)</td></tr>
+<tr><td>Sending a call again when the provider reports it did not process it, with a 240 second deadline, and a refusal of a request that carries an <code>extra_body</code>, <code>extra_headers</code>, <code>extra_query</code> or <code>timeout</code> field</td><td><span class="b b-ok">Built</span> sending again on OpenAI-compatible connections, calls to Claude&#39;s own API included; the refusal on every connection (<a href="#models-retries">Models</a>)</td></tr>
 <tr><td>A data sensitivity gate per alias</td><td><span class="b b-part">Partial</span> the gate is built; callers do not yet mark each call&#39;s level</td></tr>
 <tr><td>A console page for connections and aliases</td><td><span class="b b-ok">Built</span> Settings › Workspace › Models</td></tr>
-<tr><td>Anthropic&#39;s own API, failover between providers</td><td><span class="b b-plan">Planned</span></td></tr>
+<tr><td>Anthropic&#39;s own API as a connection type</td><td><span class="b b-ok">Built</span> (<a href="#models">Models</a> says how each provider type was tested)</td></tr>
+<tr><td>Failover between providers</td><td><span class="b b-plan">Planned</span></td></tr>
 </tbody></table></div>
 <h3 id="whats-built-today-identity-governance-and-audit">Identity, governance and audit</h3>
 <div class="table-wrap"><table>

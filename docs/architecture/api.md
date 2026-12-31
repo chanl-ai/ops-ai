@@ -1,6 +1,6 @@
 # The API
 
-Status: current, checked against the code on 2026-11-18. Designed and not built: the deployment pointer and environment, webhooks, review policies, editing a thread's state, cancelling a thread and a general `Idempotency-Key` header. The decided design is [workflows and agents](../design/workflows/workflows-and-agents.md).
+Status: current, checked against the code on 2026-11-18. Designed and not built: the deployment pointer and environment, webhooks, review policies, editing a thread's state and a general `Idempotency-Key` header. The decided design is [workflows and agents](../design/workflows/workflows-and-agents.md).
 
 ## Decisions
 
@@ -50,7 +50,7 @@ narrower shape; "proposed" has no code.
 | Threads | `PATCH /v1/threads/{id}/state` | Edit state while waiting, journaled | Proposed |
 | Threads | `GET /v1/threads/{id}/history` | Every step with inputs and outputs by reference | Partial: `GET /v1/threads/{id}/runs` lists runs and node sequences |
 | Threads | `GET …/runs/{runId}/events?after=seq` | Re-attach from the stored event log | In code: SSE of the stored events in the designed shape, `seq` above `after`; `follow=false` returns what is stored and closes |
-| Threads | `POST …/cancel` | Cooperative stop | Proposed for threads; an engine run cancels at `POST /v1/runs/{run_id}/cancel` |
+| Threads | `POST /v1/threads/{id}/runs/{run_id}/cancel` | Stops a running reply before its next step | In code (`routers/graphs.py`, `api/turn_stop.py`); an engine run cancels at `POST /v1/runs/{run_id}/cancel` |
 | Threads | `POST /v1/threads/{id}/route-to-people` | Hand remaining steps to people | In code for definition workflows; a code graph answers 409 `not_routable` ([durability-failure-and-audit.md](durability-failure-and-audit.md#side-effect-classes)) |
 | Threads | `POST /v1/threads/{id}/migrate` | Move a waiting thread to a newer version | In code |
 | Threads | `GET`, `PATCH`, `DELETE /v1/threads/{id}`, `POST /v1/threads/bulk-update`, `bulk-delete`, `…/settings`, `…/connectors` | Read a conversation; title, pin, archive, hand-over; hide | Built (`routers/conversations.py`): each calls the chat handler, which reads under `chat.view` (404 otherwise, so the owner-only cap holds) and then checks `chat.edit` or `chat.delete`. A thread that is not a conversation is 404 on every change route; `GET` answers its ThreadView. `POST /v1/threads` takes `chat` (a conversation's start) or `graph`, and `GET /v1/threads?conversation=true` is the chat list (search, filters, facets, `recent`) |

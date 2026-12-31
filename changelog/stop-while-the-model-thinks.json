@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Stop works while the model is still thinking",
+  "description": "Stop ends a reply within a couple of seconds, also before its first word or while the model pauses.",
+  "tag": "fix"
+}

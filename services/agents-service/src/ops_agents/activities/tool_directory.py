@@ -59,7 +59,7 @@ class OperationRef:
     approvers: int = 1
     # The operation's declared result shape (`x-ops-shape`), for the shaper; None when it declares none.
     output_shape: str | None = None
-    # Approving a call asks for a step-up: set on the operation, or two approvers.
+    # Approving a call asks for a step-up: set on the operation, off by default.
     step_up: bool = False
     # What people see in place of the name: a plugin tool's manifest title; None for any other tool.
     title: str | None = None
@@ -210,7 +210,7 @@ class ToolsOperations:
                 module_name=str(o["moduleName"]),
                 approvers=int(o.get("approvers") or 1),
                 output_shape=o.get("outputShape"),
-                step_up=bool(o.get("stepUp")) or int(o.get("approvers") or 1) > 1,
+                step_up=bool(o.get("stepUp")),
                 title=o.get("title"),
                 test_account=bool(o.get("testAccount")),
                 added=o.get("added") is not False,
@@ -222,6 +222,12 @@ class ToolsOperations:
         ]
         self._cache[key] = (self.clock(), refs)
         return refs
+
+    def kept(self) -> list[OperationRef]:
+        """The list last read for the current tenant and team, whatever its age and with no call: what a tool is
+        when tools-service itself does not answer. Empty when none was read."""
+        hit = self._cache.get((current_tenant(), current_team()))
+        return hit[1] if hit is not None else []
 
     def forget(self) -> None:
         """Drops the current tenant and team's kept list, so the next read asks again (a tool offered moments ago)."""
@@ -254,7 +260,7 @@ class CatalogTools:
                 module_id=None,
                 module_name=t.server,
                 approvers=t.approvers,
-                step_up=t.step_up or t.approvers > 1,
+                step_up=t.step_up,
             )
             for t in self.catalog.tools
         ]

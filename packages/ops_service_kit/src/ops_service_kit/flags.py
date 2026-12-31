@@ -14,7 +14,14 @@ from typing import Literal, TypedDict
 # The names, as a type, so the platform answer's schema and the console's generated types carry them; a test keeps
 # this and FLAGS equal.
 FlagName = Literal[
-    "mcp_gateway", "tool_search", "plugin_updates", "area_tabs", "agents_v2", "risk_area", "sample_settings"
+    "mcp_gateway",
+    "tool_search",
+    "plugin_updates",
+    "area_tabs",
+    "agents_v2",
+    "risk_area",
+    "sample_settings",
+    "tool_rules",
 ]
 
 
@@ -63,6 +70,14 @@ FLAGS: tuple[Flag, ...] = (
             "The console offers the settings pages still on sample data; off, they are hidden and answer not found."
         ),
         remove_when="Each of those pages reads a live service, or is deleted.",
+    ),
+    Flag(
+        name="tool_rules",
+        description=(
+            "An agent goes on after one repeated tool call in a reply. The third same call ends its tool use, or the "
+            "fourth when it is a lookup that keeps failing."
+        ),
+        remove_when="The tool rules are released to every install.",
     ),
 )
 

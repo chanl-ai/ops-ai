@@ -590,7 +590,7 @@ export interface Review {
   evidence: Evidence[];
   /** Present on publish requests: what would ship and how it tested. */
   publish?: PublishRequestInfo;
-  /** True when the operation being approved needs two approvers; the console asks for a step-up first. Set by the API. */
+  /** True when the operation or the workspace is set to ask for a step-up; the console asks for it before approving. Set by the API. */
   stepUp?: boolean;
   /** Present on model validation reviews (second-line approval by Model Risk). */
   modelValidation?: import('./model-validation').ModelValidationRequest;

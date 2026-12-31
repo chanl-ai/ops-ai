@@ -6921,14 +6921,14 @@ export interface components {
         /** ChannelRow */
         ChannelRow: {
             /** Activity7D */
-            activity7D: number | null;
+            activity7d: number | null;
             /** Canedit */
             canEdit: boolean;
             /** Detail */
             detail: string;
             embed?: components["schemas"]["Embed"] | null;
             /** Errors24H */
-            errors24H: number | null;
+            errors24h: number | null;
             health: components["schemas"]["Health"];
             /** Id */
             id: string;
@@ -6946,7 +6946,7 @@ export interface components {
             /** Teamname */
             teamName: string | null;
             /** Traffic24H */
-            traffic24H: number | null;
+            traffic24h: number | null;
             /**
              * Type
              * @enum {string}
@@ -8400,6 +8400,15 @@ export interface components {
         /** Envelope[BackgroundOut] */
         Envelope_BackgroundOut_: {
             data: components["schemas"]["BackgroundOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[BatchStarted] */
+        Envelope_BatchStarted_: {
+            data: components["schemas"]["BatchStarted"];
             /**
              * Success
              * @constant
@@ -11537,7 +11546,7 @@ export interface components {
             /** Behind */
             behind: number;
             /** Errors24H */
-            errors24H: number | null;
+            errors24h: number | null;
             health: components["schemas"]["Health"] | null;
             /** Lastactivityat */
             lastActivityAt: string | null;
@@ -11545,7 +11554,7 @@ export interface components {
             pinned: boolean;
             schedule?: components["schemas"]["PlaceSchedule"] | null;
             /** Traffic24H */
-            traffic24H: number | null;
+            traffic24h: number | null;
             /** Version */
             version: number | "latest" | null;
             where: components["schemas"]["Where"];
@@ -15943,6 +15952,11 @@ export interface components {
          *     a reply from its run starting to finishing, model on a test turn as the alias it ran on.
          */
         StepUsage: {
+            /**
+             * Cachedinputtokens
+             * @default null
+             */
+            cachedInputTokens: number | null;
             /** Calls */
             calls: number;
             /**
@@ -22085,8 +22099,17 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description A run already holds this key */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JobArmed_"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -26106,6 +26129,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description The case this producer key opened before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_CaseView_"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -44560,6 +44592,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Union_DryRun__BatchStarted__"];
+                };
+            };
+            /** @description The batch is written; its rows start soon */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BatchStarted_"];
                 };
             };
             /** @description Invalid request */

@@ -35,7 +35,6 @@ from tests.unit.test_skill_steps_kernel import Script, program, reply, stepped
 
 NEVER = ["Never promise a refund date.", "Never name another customer."]
 ADDED = "Added by the person for this conversation, after your instructions:\nAnswer in French."
-READ = 'lookup_charge {"chargeId": "CH-1"} answered {"amount": 200}'
 DISCLOSURE = Skill("sk_always", 1, "Bank disclosure", "bank-disclosure", "", "always", "End with: member CDIC.")
 FEES = Skill("sk_fees", 1, "Fee waiver", "fee-waiver", "Asks about a fee.", "on_match", "Waive once a year.")
 
@@ -70,7 +69,7 @@ async def test_the_sections_keep_their_order_and_the_never_rules_come_last_in_bo
         AgentSettings("ag_disputes", 1, fragments, "m", skills=[DISCLOSURE, FEES, dispute, card]), never=NEVER
     )
     model = Script(("switch_skill", {"slug": "open-a-dispute"}), "Which charge is it?")
-    ask = TurnRequest("t1", "th1", settings, [], user_turn="I want to dispute a charge.", earlier_reads=[READ])
+    ask = TurnRequest("t1", "th1", settings, [], user_turn="I want to dispute a charge.")
     await reply(ask, model)
     sent = model.instructions[1]
     sections = [
@@ -88,7 +87,6 @@ async def test_the_sections_keep_their_order_and_the_never_rules_come_last_in_bo
         DISCLOSURE.instructions,
         "Skills you can load",
         "Skills you can start",
-        READ,
         "# Now: Open a dispute, step 1 of 2",
         "# Rules for this skill",
         "Quote the charge amount back to the person.",

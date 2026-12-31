@@ -28,7 +28,7 @@ from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import Ed25519Signer, mint
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
-from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
+from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, response_checker, scripted_model
 
 PLATFORM = Ed25519Signer.generate("registry-pins")
 ORIGIN = "https://intranet.bank.example"
@@ -76,10 +76,11 @@ async def started(url: str, *, seed: bool = True) -> AsyncGenerator[tuple[AsyncC
         ),
         knowledge=fixture_knowledge(),
     )
+    hooks = {"response": [response_checker(app)]}
     try:
         async with (
             app.router.lifespan_context(app),
-            AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+            AsyncClient(transport=ASGITransport(app=app), base_url="http://test", event_hooks=hooks) as client,
         ):
             yield client, app.state.runtime
     finally:

@@ -5,7 +5,7 @@ No model client and no service: only text in and text out."""
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Protocol
 
 # A tag naming any data block, opening or closing, in any letter case or spacing: text inside one block must neither end
@@ -32,9 +32,13 @@ def escape(content: str) -> str:
 
 def knowledge_block(passages: Sequence[BlockPassage], *, first: int = 1) -> str:
     """The passages numbered from `first`, the numbers an answer cites them by."""
+    return numbered_block(list(enumerate(passages, first)))
+
+
+def numbered_block(passages: Sequence[tuple[int, BlockPassage]]) -> str:
+    """The passages under the numbers given with them."""
     rows = [
-        f"[{i}] {escape(p.title)} — {escape(p.section)} (version {p.version}): {escape(p.text)}"
-        for i, p in enumerate(passages, first)
+        f"[{i}] {escape(p.title)} — {escape(p.section)} (version {p.version}): {escape(p.text)}" for i, p in passages
     ]
     return "<knowledge>\n" + "\n".join(rows) + "\n</knowledge>"
 
@@ -119,15 +123,27 @@ def with_markers(text: str, markers: str) -> str:
 
 
 def refusal_only(text: str) -> str:
-    """The sentences of a refusal that say what was not found, without markers. The rest of a refusal restates passages
-    that did not answer the question, uncited, so it is left out."""
-    kept = [s for s in _sentences(without_markers(text)) if _refuses(s)]
+    """The sentences of a refusal that say what was not found, and its questions to the person, without markers. The
+    rest of a refusal restates passages that did not answer the question, uncited, so it is left out."""
+    kept = [s for s in _sentences(without_markers(text)) if _refuses(s) or s.rstrip("*_ ").endswith("?")]
     return " ".join(kept) if kept else without_markers(text)
 
 
 def without_markers(text: str) -> str:
     """`text` with its [n] citation markers taken out."""
     return re.sub(r"\s*\[\d+\]", "", text)
+
+
+def renumbered(text: str, now: Mapping[int, int | None]) -> str:
+    """`text` with each marker [n] that `now` names changed to its number there, or taken out when that is None."""
+
+    def sub(m: re.Match[str]) -> str:
+        n = int(m.group(2))
+        if n not in now:
+            return m.group(0)
+        return "" if now[n] is None else f"{m.group(1)}[{now[n]}]"
+
+    return re.sub(r"(\s*)\[(\d{1,2})\]", sub, text)
 
 
 def withholds(shape: str, withhold_uncited: bool) -> bool:

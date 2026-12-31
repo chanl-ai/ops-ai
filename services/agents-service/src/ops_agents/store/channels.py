@@ -89,6 +89,9 @@ thread_inbox = sa.Table(
     info=TENANT_SCOPED,
 )
 
+# The inbox kind a channel delivers. The table may hold others, which channel delivery and its read leave alone.
+CHANNEL_MESSAGE = "customer_reply"
+
 
 @dataclass(frozen=True)
 class Deployment:
@@ -214,11 +217,14 @@ class ChannelStore(RuntimeStore):
     async def add_to_inbox(
         self, c: AsyncConnection, thread_id: str, key: str, *, kind: str, payload: Any, status: str, now: str
     ) -> tuple[str, int]:
-        """Adds a message to the thread's inbox once; a redelivery returns the first entry's status and position."""
+        """Adds a message to the thread's inbox once; a redelivery returns the first entry's status and position. A key
+        that an entry of another kind holds is refused, as the key is unique in the thread whatever the kind."""
         existing = (
             await c.execute(
                 sa.select(thread_inbox.c.status, thread_inbox.c.seq).where(
-                    thread_inbox.c.thread_id == thread_id, thread_inbox.c.message_key == key
+                    thread_inbox.c.thread_id == thread_id,
+                    thread_inbox.c.message_key == key,
+                    thread_inbox.c.kind == kind,
                 )
             )
         ).first()
@@ -236,18 +242,23 @@ class ChannelStore(RuntimeStore):
             )
             + 1
         )
-        await c.execute(
-            thread_inbox.insert().values(
-                thread_id=thread_id,
-                message_key=key,
-                seq=seq,
-                kind=kind,
-                payload=payload,
-                status=status,
-                created_at=now,
-                delivered_at=now if status == "delivered" else None,
-            )
+        row = thread_inbox.insert().values(
+            thread_id=thread_id,
+            message_key=key,
+            seq=seq,
+            kind=kind,
+            payload=payload,
+            status=status,
+            created_at=now,
+            delivered_at=now if status == "delivered" else None,
         )
+        try:
+            async with self.attempt(c):
+                await c.execute(row)
+        except IntegrityError:
+            raise Conflict(
+                "This message key is already in use on this thread; send the message with another."
+            ) from None
         return status, seq
 
     async def thread_for_key(self, external_key: str) -> str | None:
@@ -261,23 +272,36 @@ class ChannelStore(RuntimeStore):
         return str(found) if found is not None else None
 
     async def inbox(self, thread_id: str) -> list[Json]:
-        q = thread_inbox.select().where(thread_inbox.c.thread_id == thread_id).order_by(thread_inbox.c.seq)
+        """The thread's channel messages, in arrival order."""
+        q = (
+            thread_inbox.select()
+            .where(thread_inbox.c.thread_id == thread_id, thread_inbox.c.kind == CHANNEL_MESSAGE)
+            .order_by(thread_inbox.c.seq)
+        )
         async with self.tx() as c:
             return [dict(r) for r in (await c.execute(q)).mappings()]
 
     async def deliver_queued(self, thread_id: str, now: str) -> list[int]:
-        """Marks the thread's queued messages delivered, in arrival order. Returns their positions."""
+        """Marks the thread's queued channel messages delivered, in arrival order. Returns their positions."""
         async with self.tx() as c:
             q = (
                 sa.select(thread_inbox.c.seq)
-                .where(thread_inbox.c.thread_id == thread_id, thread_inbox.c.status == "queued")
+                .where(
+                    thread_inbox.c.thread_id == thread_id,
+                    thread_inbox.c.kind == CHANNEL_MESSAGE,
+                    thread_inbox.c.status == "queued",
+                )
                 .order_by(thread_inbox.c.seq)
             )
             seqs = [int(r.seq) for r in await c.execute(q)]
             if seqs:
                 await c.execute(
                     thread_inbox.update()
-                    .where(thread_inbox.c.thread_id == thread_id, thread_inbox.c.seq.in_(seqs))
+                    .where(
+                        thread_inbox.c.thread_id == thread_id,
+                        thread_inbox.c.kind == CHANNEL_MESSAGE,
+                        thread_inbox.c.seq.in_(seqs),
+                    )
                     .values(status="delivered", delivered_at=now)
                 )
             return seqs

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "A stopped or paused reply shows what it used",
+  "description": "A reply that is stopped, waits for an approval or meets a limit shows the model calls and tokens it used.",
+  "tag": "fix"
+}

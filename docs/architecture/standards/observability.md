@@ -107,3 +107,23 @@ once and retries transport failures on reads only.
 
 Check: no check yet. Needed: an `.importlinter` contract that `httpx` is imported only by `ops_identity.client`, the
 two gateways and `ops_service_kit.model_calls`, and the timeout ratchet in `CF2`.
+
+## Spans to a collector
+
+Status: current. This section adds no rule id. `ops_service_kit.telemetry` sends spans to the collector
+`OPS_TELEMETRY_ENDPOINT` names, and it stands apart from three rules above:
+
+| Rule | What telemetry does | Why |
+|---|---|---|
+| `OB1` | Its three log lines go through the kit. The OpenTelemetry packages' own loggers are silenced | Their lines carry an error's text, which can hold the collector's address |
+| `OB6` | The post goes through `ops_identity.collector_client`, which each service passes as `Service.collector`, and not through `ServiceClient`: one attempt, no retry, each step limited to `OPS_TELEMETRY_POST_TIMEOUT_S` | A collector is not one of our services: it gets no caller token, and a retry would hold spans in memory during an outage |
+| Settings | The address and the wait are read by `Settings`. Every argument of the SDK that would otherwise come from an `OTEL_*` variable is passed in code. `OTEL_SDK_DISABLED` has no argument: the SDK reads it into the provider's private `_disabled` attribute, which `_Provider` sets back, so an SDK release that renames the attribute needs a change here, and the test with that variable set fails until then | An `OTEL_*` variable set on a host for another program must not move or widen what leaves |
+
+What leaves is an allow list of exact attribute names with a check on each value
+([operations](../operations.md#spans-to-a-collector)). The check is on the value's form, so one risk remains: a
+tool name that a model made up leaves when it reads as an id (at most 64 letters, digits and `. _ : / -`), for
+example a single word a person typed that the model then used as a tool name. Text with a space does not leave. A
+name whose values are a few known words (the tool status) leaves as one of those words only.
+
+Check: `packages/ops_service_kit/tests/test_telemetry.py` (what leaves, and when a start is refused) and
+`packages/ops_identity/tests/test_collector_client.py` (the client: proxy, CA file, redirect, wait).

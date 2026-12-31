@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "A plan step reads done only when its change ran", "description": "After a declined or failed change, no later step is ticked, even once another is approved. With several approvals, the last message shows no plan.", "tag": "fix"}

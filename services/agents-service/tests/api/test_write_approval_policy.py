@@ -26,6 +26,7 @@ from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import Ed25519Signer, mint
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model, sse_events, step_up
+from tests.contract import response_checker
 
 PLATFORM = Ed25519Signer.generate("platform-test")
 WRITE = 'call request_document {"customerId": "C-1042", "document": "proof of address", "reason": "Moved"}'
@@ -86,9 +87,10 @@ async def _client(settings: Settings, *, platform: bool) -> AsyncIterator[AsyncC
         auth=auth,
         knowledge=fixture_knowledge(),
     )
+    hooks = {"response": [response_checker(app)]}
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test", event_hooks=hooks) as client,
     ):
         app.state.runtime.team_names = _Names()
         yield client

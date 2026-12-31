@@ -309,7 +309,7 @@ async def test_allow_for_this_chat_is_kept_on_a_repeated_approval(chat: AsyncCli
     assert (await _calls(chat, JAMES, thread)).count("success") == 2
 
 
-@pytest.mark.parametrize(("decision", "ran"), [("approved", "sent to C-1042"), ("rejected", "rejected this action")])
+@pytest.mark.parametrize(("decision", "ran"), [("approved", "sent to C-1042"), ("rejected", "declined it")])
 async def test_a_process_that_stops_before_the_decided_step_leaves_it_to_run_once(
     chat: AsyncClient,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,

@@ -70,7 +70,8 @@ PLUGIN_MAY_HAVE_SENT = frozenset({"UPSTREAM_UNREACHABLE", "PLUGIN_FAILED"})
 def definitely_not_done(error: Any) -> bool:
     """Whether a recorded gateway error proves the call did nothing: it never left (NEVER_SENT), the gateway refused it
     before sending (REFUSED_BEFORE_SENDING, or its own side), or the system answered with a 4xx refusal. Anything else,
-    a plugin failure (PLUGIN_MAY_HAVE_SENT) or an unknown code included, may have run. Read only by a Redrive."""
+    a plugin failure (PLUGIN_MAY_HAVE_SENT) or an unknown code included, may have run. Read by a
+    Redrive, and by an agent's reply for an app's 4xx answer."""
     if not isinstance(error, dict) or sent_and_unanswered(error):
         return False
     e = cast(Json, error)

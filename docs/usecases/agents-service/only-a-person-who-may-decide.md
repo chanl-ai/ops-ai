@@ -48,7 +48,7 @@ reviewer decides it, then has signed-in people decide outside the team they act 
 | 2 | Joe approves it in Reviews | 403 |
 | 3 | Joe approves it on the chat card | 403 |
 | 4 | Joe bulk-decides it | Nothing is decided; his task is skipped with the refusal |
-| 5 | Maya approves it with a step-up | 200; the chat resumes once |
+| 5 | Maya approves it | 200; the chat resumes once |
 | 6 | Joe posts the same decision again | 403 |
 | 7 | Maya posts the same decision again | 200, approved; no second resume |
 | 8 | A workflow with one Human Task is made live | Live |

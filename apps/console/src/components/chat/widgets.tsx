@@ -146,8 +146,8 @@ function ChartView({ widget }: WidgetProps<ChartWidget>) {
 function Fields({ fields }: { fields: { label: string; value: string }[] }) {
   return (
     <dl className={cn(FACTS, 'px-3 py-2.5')}>
-      {fields.map((f) => (
-        <React.Fragment key={f.label}>
+      {fields.map((f, i) => (
+        <React.Fragment key={i}>
           <dt>{f.label}</dt>
           <dd className="min-w-0 break-words">{f.value}</dd>
         </React.Fragment>

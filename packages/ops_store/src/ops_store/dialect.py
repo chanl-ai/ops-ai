@@ -8,6 +8,7 @@ for postgresql, mssql and sqlite (the unit tests' database); any other dialect i
   await conn.execute(upsert(conn, t, row, keys=["id"]))           # insert, or update the row with the same key
   await conn.execute(insert_ignore(conn, t, row, keys=["id"]))    # insert unless a row with the same key exists
   await lock_key(conn, f"thread:{thread_id}")                     # one writer per key until the transaction ends
+  async with lock_limit(conn, 0.9): ...                           # a lock not given in that time is an error
   t.c.due_at <= db_now(); db_epoch(); db_after(seconds)           # the database's clock, never the host's
 
 `with_for_update()` alone renders nothing on SQL Server, so a lock taken that way vanishes there with no error; the
@@ -140,6 +141,53 @@ async def lock_key(conn: AsyncConnection, key: str) -> None:
             await conn.execute(_MS_KEY_LOCK, {"key": key[:255]})
         case _:
             return
+
+
+async def _set_lock_timeout(conn: AsyncConnection, ms: int) -> None:
+    """Puts SQL Server's lock limit back to `ms`. The setting is the session's, so a pooled connection would carry the
+    block's on: one that refuses this, as after a statement cancelled mid-flight, is discarded."""
+    if conn.invalidated:
+        return
+    try:
+        await conn.execute(sa.text(f"SET LOCK_TIMEOUT {ms}"))
+    except BaseException:
+        await conn.invalidate()
+        raise
+
+
+@asynccontextmanager
+async def lock_limit(conn: AsyncConnection, seconds: float) -> AsyncGenerator[None]:
+    """Each statement in the block waits at most `seconds` for each lock, then fails with a DBAPIError, by the
+    database's own limit: a statement cut off by the caller instead may go on waiting on the server. After the block
+    the connection has the limit it had before it, its own or that of a block around this one.
+
+    On PostgreSQL the limit is the transaction's, so outside one it sets nothing, and after a block that failed it
+    lasts until the transaction, or the savepoint around the block, is rolled back. On SQL Server `lock_key` waits by
+    it too, and a connection that refuses to go back to its limit is discarded: a block that ended well then fails,
+    and its work is rolled back."""
+    ms = max(1, round(seconds * 1000))
+    match dialect_of(conn):
+        case "postgresql":
+            had = await conn.scalar(sa.text("SELECT current_setting('lock_timeout')"))
+            await conn.execute(sa.text(f"SET LOCAL lock_timeout = {ms}"))
+            yield
+            # Skipped when the block fails: the rollback to before the block takes the limit back with it.
+            await conn.execute(sa.text("SELECT set_config('lock_timeout', :had, true)"), {"had": had})
+        case "mssql":
+            had = int(await conn.scalar(sa.text("SELECT @@LOCK_TIMEOUT")) or 0)
+            try:
+                # Inside, as a call cut off here may leave the limit set.
+                await conn.execute(sa.text(f"SET LOCK_TIMEOUT {ms}"))
+                yield
+            except BaseException as first:
+                try:
+                    await _set_lock_timeout(conn, had)
+                except Exception:
+                    raise first from first.__cause__
+                raise
+            await _set_lock_timeout(conn, had)
+        case _:
+            yield
 
 
 # Upserts ----------------------------------------------------------------------------------------------------------
@@ -721,6 +769,7 @@ __all__ = [
     "full_text",
     "insert_ignore",
     "lock_key",
+    "lock_limit",
     "locked",
     "system_tx",
     "upsert",

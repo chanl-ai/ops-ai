@@ -38,13 +38,16 @@ from ops_service_kit.errors import Forbidden, NotFound
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.ids import new_id, now_iso
 
+from ..activities.catalog import AgentDefinition
+from ..domain.turn_person import TURN_PERSON
 from ..store.events import EventLog
 from ..store.graphs import StoredThread
+from ..store.reviews import ReviewStore
 from ..store.team_defaults import TeamDefaults
 from .agent_registry import registry
 from .auth import caller_of
 from .chat_threads import CHAT_GRAPH
-from .child_runs import TURN_PERSON, ChildRuns, refused_with_no_person, run_child, turn_email
+from .child_runs import ChildRuns, lacks_only_a_person, refused_with_no_person, run_child, turn_email
 from .deps import Runtime
 from .run_kind import handed_on
 from .runs import config, graph_store, pending, resolve
@@ -61,6 +64,17 @@ BUDGET_REACHED: Json = {
     "code": "chain_budget_reached",
     "error": "The budget this conversation shares with the agents it asks is spent.",
 }
+# What it reads when the specialist's reply failed (TurnResult.stop_reason): it may have changed something by then.
+NO_ANSWER: Json = {
+    "status": "no_answer",
+    "error": "The agent ended without an answer. A change may have been made: check before asking it again.",
+}
+# What it reads beside any ending when a person declined a call the specialist made.
+DECLINED_THERE: Json = {
+    "declined": "A person declined something this agent asked to do, so that was not done. Its answer may not say so. "
+    "Ask for it again only if the person wants it."
+}
+FAILED = ("error", "deadline", "schema_error", "no_output", "guardrail_unavailable")
 
 
 async def agent_team(rt: Runtime, agent_id: str) -> str | None:
@@ -70,6 +84,12 @@ async def agent_team(rt: Runtime, agent_id: str) -> str | None:
     if agent_id not in owners:
         raise NotFound(f"Agent {agent_id}")
     return owners[agent_id] or None
+
+
+async def reply_team(rt: Runtime, meta: Json, team_id: str | None) -> str | None:
+    """The team a reply in a conversation is asked for in: its agent's (`meta`), else the conversation's `team_id`."""
+    agent_id = str(meta.get("agentId") or "")
+    return (await agent_team(rt, agent_id) if agent_id else None) or team_id or None
 
 
 def _reaches(thread: StoredThread, who: Caller | None, team: str | None, name: str) -> bool:
@@ -111,6 +131,11 @@ class AgentCalls:
         none. It was opened only after the call passed every check, so going on with it needs none again."""
         row = await graph_store(self.rt).thread_by_key(f"tool:{key}")
         return row if row is not None and row.parent_thread_id == parent_thread_id else None
+
+    async def _declined(self, thread_id: str) -> bool:
+        """Whether a person declined any call the specialist made on its thread, also when they approved a later one."""
+        decisions = await ReviewStore(graph_store(self.rt).engine).decisions_of(thread_id)
+        return any(d.decision == "rejected" for d in decisions.values())
 
     async def _log_withheld(self, asker: Asker, thread_id: str, run_id: object) -> None:
         """Records, on the turn's thread, the agent grants the rule for a turn with no person withheld, and why."""
@@ -184,17 +209,34 @@ class AgentCalls:
         thread = await graph_store(self.rt).thread_row(thread_id) if thread_id else None
         if thread is None:
             return []
-        agent_id = asker.agent_id
         person = TURN_PERSON.get()
         who = caller_of(person) if person is not None else None
+        # Every specialist is the default agent's to ask for a person only; with none, it asks its grants alone.
+        found = await self._specialists(asker, thread, as_default=who is not None)
+        return [self._grant(a) for a, team in found if _reaches(thread, who, team, a.name)]
+
+    async def holds(self, asker: Asker) -> set[str]:
+        thread = await self._turn_thread()
+        if thread is None:
+            return set()
+        return {
+            called_as("agent", a.id)
+            for a, team in await self._specialists(asker, thread, as_default=True)
+            if lacks_only_a_person(refused_with_no_person(thread, team, f"agent {a.name}"))
+        }
+
+    async def _specialists(
+        self, asker: Asker, thread: StoredThread, *, as_default: bool
+    ) -> list[tuple[AgentDefinition, str | None]]:
+        """The live agents of the thread's tenant that `asker` may ask, each with the team that owns it, less the ones
+        its chain refuses, whoever the turn runs for: its grants and, `as_default`, every specialist while it is its
+        team's default (never on an embedded page)."""
+        agent_id = asker.agent_id
         on = self._chain(thread, asker)
-        out: list[ToolGrant] = []
-        seen: set[str] = set()
-        granted = list(asker.grants)
-        # Every specialist is the default agent's to ask for a member of the team only: with no person, or for a
-        # visitor of an embedded page, it holds its grants alone.
+        out: list[tuple[AgentDefinition, str | None]] = []
+        granted = list(dict.fromkeys(asker.grants))
         if (
-            who is not None
+            as_default
             and await TeamDefaults(self.rt.db).agent(thread.team_id) == agent_id
             and not await ChildRuns(self.rt).on_a_page(thread.id)
         ):
@@ -202,7 +244,7 @@ class AgentCalls:
         # Only the agents of the thread's tenant: the catalogue holds every tenant's.
         owners = await registry(self.rt).tenant_owners({sid for sid in granted if sid != agent_id})
         for sid in granted:
-            if sid == agent_id or sid in seen or sid not in owners:
+            if sid == agent_id or sid not in owners:
                 continue
             a = self.rt.catalog.agent(sid)
             if a is None:
@@ -211,10 +253,7 @@ class AgentCalls:
                 on.extended(a.id, a.version)
             except ChainRefusedError:
                 continue
-            if not _reaches(thread, who, owners[sid] or None, a.name):
-                continue
-            seen.add(sid)
-            out.append(self._grant(a))
+            out.append((a, owners[sid] or None))
         return out
 
     async def hand_targets(self, wanted: list[str]) -> list[str]:
@@ -339,6 +378,9 @@ class AgentCalls:
                 needs_review=f"{callee.name}: {needed}" if needed else callee.name,
                 nested={"threadId": thread_id, "interruptId": str(waiting[0]["id"])},
             )
+        declined = await self._declined(thread_id)
+        if declined:
+            base = base | DECLINED_THERE
         runs = await store.runs(thread_id)
         if runs and runs[-1].status == "error":
             return ToolOutcome(ok=False, output=base | {"status": "failed"})
@@ -346,4 +388,7 @@ class AgentCalls:
             # The specialist's reply ended at the budget its chain shares: the asking agent reads what it had written
             # and answers from that.
             return ToolOutcome(ok=False, output=base | BUDGET_REACHED | {"answer": values.get("reply")})
-        return ToolOutcome(ok=True, output=base | {"status": "answered", "answer": values.get("reply")})
+        if values.get("stop") in FAILED:
+            return ToolOutcome(ok=False, output=base | NO_ANSWER | {"written": values.get("reply")})
+        # Not a success when something was declined: the step it was asked for is not done by its answer.
+        return ToolOutcome(ok=not declined, output=base | {"status": "answered", "answer": values.get("reply")})

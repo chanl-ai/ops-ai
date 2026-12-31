@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict, cast
 
 from ops_access import can
+from ops_agents.activities.tools import input_name
 from ops_contracts.field_values import required_empty
 from ops_engine.definition import ACCOUNT_CONNECTED, Finisher, finished_by
 from ops_engine.store import RUN_PREFIX, DefinitionRow, DefinitionStore, RunStore
@@ -51,7 +52,7 @@ from .legacy_tasks import NOT_READ, legacy_task
 from .option_inputs import held_calls
 from .platform_policies import PolicyUnread
 from .review_sla import sla_hours
-from .review_text import describe_call, question, requester, source_file
+from .review_text import currency_of, describe_call, question, requester, source_file
 from .task_type_seeds import task_type_store
 from .task_view import TaskReads, typed_task
 from .team_names import deciding_team
@@ -546,10 +547,24 @@ def _number(value: object) -> float | None:
         return None
 
 
+def _account_currency(args: Json, accounts: list[Json]) -> str | None:
+    """The one currency of the accounts the call names by id or number, whatever the input is called
+    (from_account_id, account_number). None when it names none, or one the review did not read."""
+    read = {
+        str(v): str(a.get("currency") or "")
+        for a in accounts
+        for k, v in a.items()
+        if input_name(k) in ("id", "number", "accountid", "accountnumber")
+    }
+    named = [str(v) for k, v in args.items() if input_name(k).endswith(("account", "accountid", "accountnumber"))]
+    found = {read.get(v, "") for v in named}
+    return found.pop() or None if len(found) == 1 else None
+
+
 def typed_fields(draft: object, calls: list[ProposedCall]) -> TypedFields:
     """What a review row shows from its step's summary and proposed calls, for any workflow: the customer (the summary's
-    matched customer, else its record's name), the amount the first call would act on, that call's account currency
-    (none when no account was read), and the proposal as one readable line instead of the summary's raw dict."""
+    matched customer, else its record's name), the amount the first call would act on, its currency (the call's own,
+    else its account's), and the proposal as one readable line instead of the summary's raw dict."""
     d = json_object(draft)
     customer, record = d.get("customer"), d.get("record")
     found = json_object(customer)
@@ -561,7 +576,6 @@ def typed_fields(draft: object, calls: list[ProposedCall]) -> TypedFields:
     if amount is None:
         amount = _number(read.get("amount"))
     accounts = [json_object(a) for a in entries(d.get("accounts")) if isinstance(a, dict)]
-    account = next((a for a in accounts if a.get("id") == args.get("account_id")), accounts[0] if accounts else {})
     if tool := first.get("tool"):
         proposal = f"{tool}: " + ", ".join(f"{k} {v}" for k, v in args.items())
     else:
@@ -569,7 +583,7 @@ def typed_fields(draft: object, calls: list[ProposedCall]) -> TypedFields:
     return {
         "customer": str(name or ""),
         "amount": amount,
-        "currency": str(account["currency"]) if account.get("currency") else None,
+        "currency": currency_of(first) or _account_currency(args, accounts),
         "proposal": proposal,
     }
 
@@ -1048,10 +1062,11 @@ async def view(
         deadline["dueAt"] = None
     typed = typed_fields(draft, calls)
     # Each call in words; typed_fields reads the input named amount as the review's amount, so that input is
-    # shown as money in the account's currency.
+    # shown as money in the currency of the account that call acts on.
     money_key = "amount" if typed["amount"] is not None else None
     described = [
-        await describe_call(rt, json_object(c), currency=typed["currency"], money_key=money_key) for c in calls
+        await describe_call(rt, json_object(c), currency=typed_fields(draft, [c])["currency"], money_key=money_key)
+        for c in calls
     ]
     declared = _listed_options(payload)
     labels = {str(o.get("name")): str(o.get("label") or str(o.get("name")).capitalize()) for o in declared}

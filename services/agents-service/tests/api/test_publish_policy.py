@@ -26,6 +26,7 @@ from ops_service_kit.settings import Settings
 from tests.api.test_engine_definitions import basic
 from tests.api.test_graph_versions import definition as graph_definition
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
+from tests.contract import response_checker
 from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, introspect, jwks
 
 from ..saves import save_agent
@@ -50,9 +51,10 @@ async def _stack(auto: bool) -> AsyncIterator[AsyncClient]:
         auth=auth,
         knowledge=fixture_knowledge(),
     )
+    hooks = {"response": [response_checker(app)]}
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c,
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://t", event_hooks=hooks) as c,
         AsyncClient(transport=MockTransport(platform), base_url="http://platform") as policies,
     ):
         reader = ServiceClient(

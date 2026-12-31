@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from ops_service_kit.http import Json
 from ops_service_kit.narrow import json_object
 
-from .providers import Completion
+from .providers import CacheCounts, Completion
 
 PURPOSES = frozenset({"turn", "closing", "check", "judge", "summary"})
 # Four covers the deepest chain: a step in a group in a run started by a team test's eval budget.
@@ -83,6 +83,8 @@ def recorded(done: Completion) -> str:
             "tool_calls": done.tool_calls,
             "ended": done.ended,
             "refusal": done.refusal,
+            "cached_tokens": done.cache.read,
+            "cache_write_tokens": done.cache.written,
         }
     )
 
@@ -92,14 +94,17 @@ def replayed(response: str) -> Completion:
     data = json_object(json.loads(response))
     text = data.get("text")
     calls = data.get("tool_calls")
+    input_tokens = int(str(data.get("input_tokens") or 0))
     return Completion(
         text=None if text is None else str(text),
-        input_tokens=int(str(data.get("input_tokens") or 0)),
+        input_tokens=input_tokens,
         output_tokens=int(str(data.get("output_tokens") or 0)),
         tool_calls=[json_object(c) for c in calls] if isinstance(calls, list) else [],
         # A replayed reply ends the way the recorded one did, so a cut-off or filtered answer never replays as whole.
         ended=str(data["ended"]) if data.get("ended") else None,
         refusal=str(data["refusal"]) if data.get("refusal") else None,
+        # Read as a provider's own block is: a row recorded without the counts reports none.
+        cache=CacheCounts.of({"prompt_tokens_details": data}, input_tokens),
     )
 
 
@@ -151,7 +156,13 @@ class StreamedAnswer:
                 found.name = str(fn["name"])
             found.arguments += str(fn.get("arguments") or "")
 
-    def completion(self, input_tokens: int, output_tokens: int) -> Completion:
+    def written(self) -> str:
+        """Everything the model wrote so far, for counting a reply that stopped early: its text, then each tool
+        call's name and arguments."""
+        calls = [self.calls[i] for i in sorted(self.calls)]
+        return "".join([*self.parts, *(f"{c.name}{c.arguments}" for c in calls)])
+
+    def completion(self, input_tokens: int, output_tokens: int, cache: CacheCounts) -> Completion:
         calls = [self.calls[i].wire() for i in sorted(self.calls)]
         text = "".join(self.parts)
         # A reply of tool calls only has no text, as a non-streamed one says with a null content.
@@ -161,4 +172,5 @@ class StreamedAnswer:
             output_tokens=output_tokens,
             tool_calls=calls,
             ended=self.ended,
+            cache=cache,
         )

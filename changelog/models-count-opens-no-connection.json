@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "Token counts open no outside connection", "description": "When the model gateway counts a stopped reply itself, it uses its built-in tokenizer and downloads none from Hugging Face.", "tag": "fix"}

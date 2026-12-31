@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "Stop ends a reply while its answer is written", "description": "Stop ends a reply while it is being written and keeps the words shown. An agent with a guardrail shows no unchecked words.", "tag": "fix"}

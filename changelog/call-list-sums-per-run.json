@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "The call list sums a thread's calls per run",
+  "description": "A thread's call list answers each run's calls, tokens, cached tokens and cost in one read. Update agents-service and models-service together.",
+  "tag": "new"
+}

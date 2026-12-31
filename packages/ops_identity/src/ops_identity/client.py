@@ -15,10 +15,14 @@ comes back as `ServiceCallError` carrying the callee's status and `error.code`, 
 409 on to the person unchanged. A read that fails in transport (a refused or reset connection, a timeout) is tried
 again, as many times as the endpoint's `retries`; a write never is, because the callee may have acted before the
 connection broke.
+
+`collector_client` builds the one other client: the one a process posts its spans to a telemetry collector with. A
+collector is not one of our services, so it gets no token and no request id.
 """
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -29,12 +33,15 @@ import httpx
 from ops_policy import Ed25519Signer
 from ops_service_kit.errors import ApiError, ServiceUnavailable
 from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import json_object
 from ops_service_kit.request_timing import current, current_request_id
-from ops_service_kit.settings import Settings
+from ops_service_kit.settings import Settings, StartRefused
 
 from .resolve import mint_service_token
 from .service_keys import service_signer
+
+log = get_logger(__name__)
 
 
 class ServiceCallError(ApiError):
@@ -56,6 +63,48 @@ def segment(value: str) -> str:
     if value in ("", ".", "..") or "/" in value or "\\" in value:
         raise ValueError(f"{value!r} is not one path segment")
     return quote(value, safe="")
+
+
+class _Collector:
+    """A telemetry collector as `ops_service_kit.telemetry.Collector` asks for it: synchronous, because the spans are
+    posted from a thread of their own."""
+
+    def __init__(self, address: str, timeout_s: float) -> None:
+        self._address = address
+        # trust_env=False: no proxy variable and no netrc file is read. For an https address the TLS context is the
+        # library's default one, which reads SSL_CERT_FILE and SSL_CERT_DIR, so a company CA works as it does for
+        # every other client here. A plain http address reads neither. The scheme is compared as the address check
+        # reads it, in any case.
+        tls: Any = True
+        if address.lower().startswith("https:"):
+            try:
+                tls = httpx.create_ssl_context()
+            except OSError:
+                # `from None`: the error's text is the path.
+                raise StartRefused(
+                    "SSL_CERT_FILE or SSL_CERT_DIR: the CA file or folder it names cannot be read, and "
+                    "OPS_TELEMETRY_ENDPOINT is an https address"
+                ) from None
+        self._http = httpx.Client(trust_env=False, verify=tls, follow_redirects=False, timeout=timeout_s)
+
+    def post(self, path: str, body: bytes, content_type: str) -> int:
+        # Streamed, and closed once the status is known: the collector's body is never read.
+        with self._http.stream(
+            "POST", self._address + path, content=body, headers={"content-type": content_type}
+        ) as answer:
+            return answer.status_code
+
+    def close(self) -> None:
+        self._http.close()
+
+
+def collector_client(settings: Settings) -> _Collector:
+    """The client for the collector at `settings.telemetry_endpoint`, each step of a post limited to
+    `telemetry_post_timeout_s`; what a service passes as `Service.collector`. ValueError when no address is set, and
+    StartRefused when a CA variable names what cannot be read."""
+    if settings.telemetry_endpoint is None:
+        raise ValueError("OPS_TELEMETRY_ENDPOINT is not set: there is no collector to post to")
+    return _Collector(settings.telemetry_endpoint, settings.telemetry_post_timeout_s)
 
 
 def _none() -> str | None:
@@ -218,6 +267,39 @@ async def own_request_answer(platform: ServiceClient, *, tenant: str, team: str,
         return json_object(await platform.post("/v1/access/check", body, tenant=tenant, team=team))
     except (ServiceCallError, ServiceUnreachable):
         return None
+
+
+async def may_now(
+    platform: ServiceClient | None,
+    *,
+    tenant: str,
+    team: str,
+    email: str,
+    area: str,
+    action: str,
+    timeout: float,  # noqa: ASYNC109
+) -> bool | None:
+    """Whether the person with `email` may take `area.action` in `team` of `tenant` at this moment, by
+    platform-service's access check; None when that is not known: no `platform`, a token that cannot be made, no answer
+    within `timeout` seconds in all, or any answer but a yes or a no. A 404 is not known either, since a person nobody
+    knows and a route an older release lacks answer the same. Asked once: the caller decides whether to ask again.
+
+    `platform` is a client for this question alone, whose only scope is `access:view`: platform-service refuses every
+    call whose token claims a scope it does not allow, so a client with other uses must not claim it."""
+    if platform is None:
+        return None
+    body = {"email": email, "area": area, "action": action}
+    try:
+        # The client's own limit holds for each step of a call, this one for the whole of it.
+        async with asyncio.timeout(timeout):
+            answer = json_object(
+                await platform.post("/v1/access/check", body, tenant=tenant, team=team, timeout=timeout)
+            )
+    except Exception as e:  # whatever went wrong, nobody answered: reading it as a yes or a no would be a guess
+        log.warning("right_not_known", area=area, action=action, error=type(e).__name__)
+        return None
+    allowed = answer.get("allowed")
+    return allowed if isinstance(allowed, bool) else None
 
 
 def _data(audience: str, r: httpx.Response) -> Any:

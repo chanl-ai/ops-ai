@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "An amount shows only a known currency", "description": "A workflow approval shows an amount without a currency when its account was not read, so nobody approves it in the wrong one.", "tag": "fix"}

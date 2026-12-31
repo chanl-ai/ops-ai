@@ -4,8 +4,10 @@ Routes return hand-built JSON through `ok()`, which FastAPI does not validate, s
 what a route sends. Attached as an httpx response hook, this turns every API test into a contract test against the
 document a generated SDK would read: a JSON response must be a status the operation documents, and its body must
 match that status's schema. The models refuse unknown fields (`additionalProperties: false`), so a field a route adds
-and its model lacks fails here. Undocumented operations are skipped; each service's scripts/check_openapi.py keeps
-that set from growing.
+and its model lacks fails here. A documented operation with no reply type is on its service's openapi-untyped.txt, a
+list that may only shrink (scripts/check_openapi.py): its errors are checked, its success reply is not. A route left out
+of the document on purpose has its success reply checked against the type it declares, and stays out of the document;
+one that declares none is skipped.
 
 `boundaries(app)` walks the routes themselves, where the document cannot tell: each request body must be an `In`
 and each reply an `Out` all the way down (`MD1`, `MD4`). scripts/check_typed_boundaries.py runs it on every service
@@ -31,9 +33,9 @@ from fastapi import FastAPI, params
 from fastapi.datastructures import DefaultPlaceholder
 from fastapi.dependencies.models import Dependant
 from fastapi.responses import JSONResponse
-from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 from jsonschema import Draft202012Validator
-from pydantic import BaseModel
+from pydantic import BaseModel, TypeAdapter
 from pydantic import JsonValue as PydanticJsonValue
 
 from ops_contracts.skill_run import RunModel
@@ -52,9 +54,25 @@ class Contract:
         self.components: dict[str, Any] = doc.get("components", {})
         self.operations: list[tuple[re.Pattern[str], str, dict[str, Any]]] = []
         for path, ops in doc["paths"].items():
-            pattern = re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", path) + "$")
             for method, op in ops.items():
-                self.operations.append((pattern, method.upper(), op))
+                self.operations.append((_pattern(path), method.upper(), op))
+        # Behind the documented ones and in the app's order, one without a type too, so a path that two of them match is
+        # read as the first. Built here, once per app shape: a reply costs the same lookup and validation as any other.
+        for route in api_routes(app):
+            if not route.include_in_schema:
+                self._leave_out(route)
+
+    def _leave_out(self, route: RouteContext) -> None:
+        """Adds a route that is not in the document with the reply type it declares, as FastAPI would write it."""
+        declared = route.response_model
+        schema = {} if declared is None else TypeAdapter[Any](declared).json_schema(mode="serialization")
+        reply = {"content": {"application/json": {"schema": schema}}}
+        op = {
+            "operationId": f"{route.name} (not in the document)",
+            LEFT_OUT: True,
+            "responses": {str(route.status_code or 200): reply},
+        }
+        self.operations += [(_pattern(route.path_format or ""), m, op) for m in route.methods or ()]
 
     def operation(self, method: str, path: str) -> dict[str, Any] | None:
         return next((op for p, m, op in self.operations if m == method and p.match(path)), None)
@@ -62,8 +80,10 @@ class Contract:
     def check(self, method: str, path: str, status: int, body: Any) -> None:
         op = self.operation(method, path)
         if op is None or (status < 400 and not typed(op)):
-            # Untyped operations are on check_openapi's shrinking allowlist; their errors are still checked.
+            # No such route, or no reply type to hold a success to: openapi-untyped.txt lists the documented ones.
             return
+        if status >= 400 and op.get(LEFT_OUT):
+            return  # its route declares the success reply only
         documented = op["responses"].get(str(status))
         assert documented is not None, f"{op['operationId']} answered {status}, which it does not document"
         schema = documented.get("content", {}).get("application/json", {}).get("schema")
@@ -75,6 +95,13 @@ class Contract:
             raise AssertionError(
                 f"{op['operationId']} {status} does not match its schema at {where}: {errors[0].message}"
             )
+
+
+LEFT_OUT = "x-left-out"
+
+
+def _pattern(path: str) -> re.Pattern[str]:
+    return re.compile("^" + re.sub(r"\{[^}]+\}", "[^/]+", path) + "$")
 
 
 def typed(op: dict[str, Any]) -> bool:
@@ -108,23 +135,29 @@ def _handler(endpoint: Any) -> tuple[str, str, int]:
     )
 
 
+def api_routes(app: FastAPI) -> Iterator[RouteContext]:
+    """Each API route a caller reaches, an included router's too, with what the include adds: its prefix, responses
+    and dependencies. Relies on FastAPI 0.141.1 (uv.lock), where `app.routes` holds an included router as one nested
+    entry, so a loop over `app.routes` alone sees none of its routes, and `iter_route_contexts` opens it."""
+    return (ctx for ctx in iter_route_contexts(app.routes) if isinstance(ctx.original_route, APIRoute))
+
+
 def app_shape(app: FastAPI) -> tuple[Any, ...]:
-    """What an app's response contract is built from: each API route's path, methods, handler (by where it is
+    """What an app's response contract is built from: each API route's full path, methods, handler (by where it is
     written), response model, status code and extra documented responses. Two apps share a contract only when all of
     it matches; a model built per app (a different class each time) makes the shapes differ, so that app gets its own
     contract."""
     return tuple(
         (
-            r.path,
+            r.path_format,
             tuple(sorted(r.methods or ())),
             _handler(r.endpoint),
             r.response_model,
             r.status_code,
-            repr(sorted((str(k), repr(v)) for k, v in (r.responses or {}).items())),
+            repr(sorted((str(k), repr(v)) for k, v in cast("dict[Any, Any]", r.responses).items())),
             r.include_in_schema,
         )
-        for r in app.routes
-        if isinstance(r, APIRoute)
+        for r in api_routes(app)
     )
 
 
@@ -257,10 +290,10 @@ def boundaries(app: FastAPI) -> list[tuple[str, str]]:
     document is skipped; a route with two bad bodies is one finding. Operation ids are the document's."""
     paths: dict[str, dict[str, Any]] = app.openapi()["paths"]
     found: set[tuple[str, str]] = set()
-    for ctx in iter_route_contexts(app.routes):
-        route = ctx.original_route
-        if not isinstance(route, APIRoute) or not ctx.include_in_schema:
+    for ctx in api_routes(app):
+        if not ctx.include_in_schema:
             continue
+        route = cast(APIRoute, ctx.original_route)
         ops = paths.get(ctx.path_format or "", {})
         for op in {str(ops[m.lower()]["operationId"]) for m in ctx.methods or () if m.lower() in ops}:
             bodies = list(_bodies(ctx.dependant))

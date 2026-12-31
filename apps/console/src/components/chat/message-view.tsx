@@ -18,6 +18,7 @@ import { useCan, useMyPermissions } from '@/hooks/me-queries';
 import { bytes } from '@/lib/format';
 import { modelRefusal, refusalReader } from '@/lib/model-refusals';
 import { failureKindWords } from '@/lib/failure-words';
+import { startedRun } from '@/lib/chat-run';
 import { codeOf } from '@chanl-ai/ops-ai';
 import { inviteAnswer } from '@/lib/invite-answer';
 import { foldedLine, orderReply, partOf } from '@/lib/reply-order';
@@ -207,7 +208,7 @@ export function AssistantMessage({
   // Undefined while permissions load; the wording then waits rather than guessing the reader is a member. A failed
   // permissions request never answers, so it reads as a member rather than leaving the placeholder up.
   const managesSettings = refusalReader(useCan('settings', 'manage'), useMyPermissions().isError);
-  const refusal = message.error ? modelRefusal(message.errorCode, managesSettings) : undefined;
+  const refusal = message.error ? modelRefusal(message.errorCode, managesSettings, message.error) : undefined;
   // Kind and retryable from the stream's error event; on reload from the stored code, through the one code table.
   const failed = message.error ? codeOf(message.errorCode) : undefined;
   const failKind = message.errorKind ?? failed?.kind ?? 'internal';
@@ -215,11 +216,11 @@ export function AssistantMessage({
   // again instead, when its failure is one that clears.
   const mayRegenerate = message.errorRetryable ?? failed?.retryable ?? false;
   // A listed refusal has its own words for the reader; anything else is worded by its kind, never by its exception text.
-  const failText = message.pageError?.text ?? (refusal && !refusal.code ? refusal.text : `${failureKindWords(failKind, 'reply')}.`);
+  const failText = message.pageError?.text ?? (refusal && (refusal.own || !refusal.code) ? refusal.text : `${failureKindWords(failKind, 'reply')}.`);
   // What the reply suggests keeping asks its own line; what it kept, or anyone else's suggestion, is told in one line.
   const suggested = (message.remembered ?? []).filter((r) => r.status === 'suggested' && !!r.value);
   const kept = (message.remembered ?? []).filter((r) => !suggested.includes(r));
-  const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c) || !!inviteAnswer(c);
+  const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c) || !!inviteAnswer(c) || !!startedRun(c);
   // What the reply wrote is a card of its own, and the calls that wrote it are not listed as steps.
   const written = React.useContext(DocumentsInChat) ? writtenIn(message) : [];
   // An invite's card says its result in words, in place of the part the reply drew for the call.
@@ -371,7 +372,7 @@ export function AssistantMessage({
 
       {message.stopped && settled && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Square className="size-3" /> Stopped. The answer above is what arrived before you stopped it.
+          <Square className="size-3" /> {message.content.trim() ? 'Stopped. The answer above is what arrived before you stopped it.' : 'Stopped.'}
         </p>
       )}
 
@@ -389,7 +390,7 @@ export function AssistantMessage({
       {message.error && settled && (
         <Alert variant="destructive">
           <AlertTriangle className="size-4" />
-          <AlertTitle>{message.pageError?.title ?? 'The answer stopped part-way'}</AlertTitle>
+          <AlertTitle>{message.pageError?.title ?? (message.content.trim() || message.widgets?.length || ordered.plan || ordered.parts.length || ordered.shown.some(isCard) ? 'The answer stopped part-way' : 'No answer came')}</AlertTitle>
           <AlertDescription className="space-y-2">
             {refusal?.pending ? (
               <Skeleton className="h-4 w-3/4" data-testid="reply-error-loading" />

@@ -100,6 +100,16 @@ def looping(messages: list[Json], tools: list[Json]) -> Answer:
     return "Still looking."
 
 
+def searching_twice(messages: list[Json], tools: list[Json]) -> Answer:
+    """A drafter that makes one search twice and then another, for as long as it is offered them; its reply names the
+    searches it made."""
+    made = sum(m.get("role") == "tool" for m in messages)
+    if made < 3 and "find_tools" in tool_names(tools):
+        name = "find_tools" if made < 2 else "find_skills"
+        return Reply(tool_calls=[ToolCall(name, {"query": "loan"}, id=f"c{made}")])
+    return Structured({"reply": f"{made} searches", "spec": DRAFTED_SPEC})
+
+
 def acting(messages: list[Json], tools: list[Json]) -> Answer:
     """A tried agent that places a hold when asked and hands severe reports to the dispute desk."""
     offered, said = tool_names(tools), last_user_text(messages)
@@ -249,6 +259,15 @@ async def test_a_drafter_that_keeps_going_stops_at_its_limits(api: AsyncClient) 
     usage, reply = r.json()["data"]["usage"], r.json()["data"]["reply"]
     assert usage["partial"] is True and 0 < usage["calls"] <= 3, usage
     assert Decimal(usage["costUsd"]) <= Decimal(str(CAP)) and reply.startswith(PARTIAL), (usage, reply)
+
+
+@pytest.mark.parametrize("script", [searching_twice])
+async def test_a_drafter_goes_on_after_one_repeat_with_the_tool_rules_on(api: AsyncClient) -> None:
+    rt = rt_of(api)
+    rt.catalog = rt.catalog.model_copy(update={"tool_rules": True})
+    r = await api.post(DRAFT, json={"description": ASK}, headers=BUILDER)
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["reply"] == "3 searches", r.json()["data"]["reply"]
 
 
 @pytest.mark.parametrize("script", [acting])

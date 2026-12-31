@@ -4,6 +4,8 @@ scratch SQL Server database holding the chain's golden DDL when OPS_MSSQL_SERVER
 
 from __future__ import annotations
 
+import asyncio
+import json
 import os
 from collections.abc import AsyncGenerator, AsyncIterator, Iterator
 from contextlib import asynccontextmanager
@@ -305,6 +307,137 @@ class Models:
         listed = await self.client.get("/v1/models/keys", params={"ids": key_id}, headers=SERVICE)
         keys = listed.json()["data"]["data"]
         return Decimal(next(k for k in keys if k["id"] == key_id)["spent"])
+
+
+URL = "/v1/models/chat/completions"
+
+
+async def hangs_up(
+    app: Models,
+    body: dict[str, Any],
+    headers: dict[str, str],
+    *,
+    after: int,
+    slow: bool = False,
+    stays: asyncio.Event | None = None,
+    gone: asyncio.Event | None = None,
+) -> None:
+    """Sends a call straight to the app, as a server does, and hangs up once `after` pieces of the reply have come:
+    with none, as the reply's head comes. A `slow` caller leaves while the last of them, with none the head, is still
+    being sent; one that `stays` reads no further and sets it instead. Setting `gone` hangs up at any time."""
+    asked = [{"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}]
+    came: list[bytes] = []
+    gone = gone or asyncio.Event()
+
+    async def receive() -> dict[str, Any]:
+        if asked:
+            return asked.pop()
+        await gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: dict[str, Any]) -> None:
+        if piece := message.get("body"):
+            came.append(piece)
+        if len(came) >= after:
+            (stays or gone).set()
+            if slow:
+                await asyncio.Event().wait()
+
+    sent = {"host": "models", "content-type": "application/json", **headers}
+    scope = {
+        "type": "http",
+        # A server on this version tells the app of a caller who left by a message, as uvicorn does.
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": URL,
+        "raw_path": URL.encode(),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(k.lower().encode(), v.encode()) for k, v in sent.items()],
+        "client": ("127.0.0.1", 1),
+        "server": ("models", 80),
+    }
+    await asyncio.wait_for(app.app(scope, receive, send), 20)
+
+
+async def one_row(app: Models, key_id: str) -> dict[str, Any]:
+    """The key's one call, once it is written."""
+    rows: list[dict[str, Any]] = []
+    for _ in range(250):
+        if rows := await app.calls(key_id):
+            break
+        await asyncio.sleep(0.02)
+    assert len(rows) == 1, rows
+    return rows[0]
+
+
+# An OpenAI answer in several message items, and the fake that gives it.
+NOTE = "Send the wire ID and how long to hold it (up to 72 hours)."
+SHOWN = "I need the wire ID to place the hold."
+WITH_AN_EFFORT: dict[str, Any] = {
+    "messages": [{"role": "user", "content": "Hold it"}],
+    "tools": [{"type": "function", "function": {"name": "place_wire_hold", "parameters": {"type": "object"}}}],
+    # With tools and an effort the call goes by the Responses API on any address.
+    "reasoning_effort": "low",
+}
+
+
+def said(at: int, phase: str, text: str) -> dict[str, Any]:
+    content: list[dict[str, Any]] = [{"type": "output_text", "text": text, "annotations": []}]
+    return {
+        "id": f"msg_{at}",
+        "type": "message",
+        "role": "assistant",
+        "status": "completed",
+        "content": content,
+        "phase": phase,
+    }
+
+
+def whole(items: list[dict[str, Any]]) -> dict[str, Any]:
+    usage = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+    made = {"id": "resp_1", "object": "response", "created_at": 1, "model": "gpt-5.4-mini", "status": "completed"}
+    return {**made, "output": items, "usage": usage, "tools": [], "tool_choice": "auto", "parallel_tool_calls": True}
+
+
+def events(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    sent: list[dict[str, Any]] = [{"type": "response.created", "response": {**whole([]), "status": "in_progress"}}]
+    for at, item in enumerate(items):
+        opened: dict[str, Any] = {**item, "content": []} if item["type"] == "message" else {**item, "arguments": ""}
+        sent.append({"type": "response.output_item.added", "output_index": at, "item": opened})
+        if item["type"] == "message":
+            part = {"output_index": at, "item_id": item["id"], "content_index": 0}
+            for word in item["content"][0]["text"].split(" "):
+                delta = word if word == item["content"][0]["text"].split(" ")[0] else f" {word}"
+                sent.append({"type": "response.output_text.delta", **part, "delta": delta})
+        else:
+            part = {"output_index": at, "item_id": item["id"]}
+            sent.append({"type": "response.function_call_arguments.delta", **part, "delta": item["arguments"]})
+        sent.append({"type": "response.output_item.done", "output_index": at, "item": item})
+    return [*sent, {"type": "response.completed", "response": whole(items)}]
+
+
+@asynccontextmanager
+async def openai_answering(items: list[dict[str, Any]]) -> AsyncGenerator[str]:
+    """OpenAI on this machine, answering with `items`, as events when asked for a stream."""
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        head = (await reader.readuntil(b"\r\n\r\n")).decode().split("\r\n")
+        fields = {name.lower(): value.strip() for name, _, value in (line.partition(":") for line in head[1:])}
+        asked = json.loads(await reader.readexactly(int(fields.get("content-length", 0))))
+        kind = "text/event-stream" if asked.get("stream") else "application/json"
+        lines = [f"data: {json.dumps(e)}\n\n" for e in events(items)]
+        body = ("".join(lines) if asked.get("stream") else json.dumps(whole(items))).encode()
+        writer.write(f"HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\nconnection: close\r\n".encode())
+        writer.write(b"content-length: %d\r\n\r\n%s" % (len(body), body))
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    async with server:
+        yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1"
 
 
 @pytest.fixture

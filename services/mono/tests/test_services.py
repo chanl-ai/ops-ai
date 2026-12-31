@@ -1,6 +1,7 @@
 """What each service declares to the shared start, by failure mode: a key no longer required outside dev, so a
 service starts on a public default; a schema check dropped, so new code serves on an old database; a seed or a check
-that silently stops running. Removing any of them from a service's entry point fails here."""
+that silently stops running; no client for the telemetry collector. Removing any of them from a service's entry point
+fails here."""
 
 from __future__ import annotations
 
@@ -32,5 +33,7 @@ def declared(service: Service) -> tuple[str, tuple[str, ...], bool, bool, bool]:
 
 def test_every_service_declares_its_keys_schema_seed_and_check() -> None:
     modules = MODULES | {name: module for name, (module, _) in APART.items()}
-    found = {name: declared(importlib.import_module(module).SERVICE) for name, module in modules.items()}
-    assert found == DECLARED
+    services: dict[str, Service] = {name: importlib.import_module(module).SERVICE for name, module in modules.items()}
+    assert {name: declared(service) for name, service in services.items()} == DECLARED
+    # Each hands the start a client for the telemetry collector: without one it does not start once an address is set.
+    assert [name for name, service in services.items() if service.collector is None] == []

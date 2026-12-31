@@ -53,7 +53,7 @@ async def stack(database_url: str) -> AsyncIterator[Gateway]:
     )
     async with (
         empty_engine(database_url) as engine,
-        through_gateway(engine, FakeGraphModels(), fan_out, auth=auth) as g,
+        through_gateway(engine, FakeGraphModels(), fan_out, checked=True, auth=auth) as g,
     ):
         yield g
 

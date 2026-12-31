@@ -1,6 +1,7 @@
 """Testing a saved model key and listing what it reaches, by failure mode: the provider asked with the wrong header or
 place for its kind (OpenAI, Azure OpenAI, Anthropic); a key the provider refuses read as working, or the provider's
-own answer passed back; the key sent to a host that is not the provider, to a private address, or along a redirect;
+own answer passed back; the key sent to a host that is not the provider, to a private address, or along a redirect,
+by the fetcher the app builds for itself as well;
 and someone who is not an account admin testing a key. The provider and DNS are fakes here."""
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import pytest
 from ops_identity.fastapi import current_principal
 from ops_models.app import create_models_app
 from ops_service_kit.contract import response_checker
-from ops_service_kit.public_address import PublicFetch
+from ops_service_kit.public_address import PublicFetch, SystemResolver
 
 from .conftest import Models
 from .test_provider_keys import people
@@ -137,6 +138,26 @@ async def test_a_redirect_is_not_followed_with_the_key(rig: Rig) -> None:
     checked = await rig.client.post("/v1/provider-keys/MAIN/check", json={"provider": "openai"})
     assert checked.json()["data"]["ok"] is False, checked.text
     assert [s[0] for s in rig.seen] == ["api.openai.com/v1/models"]
+
+
+async def test_the_apps_own_fetcher_follows_no_redirect_with_the_key(
+    models: Models, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every other case here brings its own fetcher. With the one the app builds, a redirect to another public host
+    is not followed: the key reaches the provider's address and no other."""
+
+    async def public(self: SystemResolver, host: str, port: int) -> list[str]:
+        return ["52.1.2.3"]
+
+    monkeypatch.setattr(SystemResolver, "resolve", public)
+    seen: list[tuple[str, str]] = []
+    app = create_models_app(models.engine, upstream=_upstream(seen, ["https://elsewhere.example/v1/models"]))
+    app.dependency_overrides[current_principal] = people(f"t_{uuid4().hex[:8]}")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://models") as client:
+        assert (await client.put("/v1/provider-keys/MAIN", json={"value": GOOD})).status_code == 200
+        checked = await client.post("/v1/provider-keys/MAIN/check", json={"provider": "openai"})
+    assert checked.json()["data"]["ok"] is False, checked.text
+    assert [s[0] for s in seen] == ["api.openai.com/v1/models"]
 
 
 async def test_only_an_account_admin_tests_a_key(rig: Rig) -> None:

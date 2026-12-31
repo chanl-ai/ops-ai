@@ -114,9 +114,9 @@ class ChannelRow(Out):
     serves_count: int
     health: Health
     paused: bool
-    traffic24h: int | None
-    errors24h: int | None
-    activity7d: int | None
+    traffic24h: int | None = Field(alias="traffic24h")
+    errors24h: int | None = Field(alias="errors24h")
+    activity7d: int | None = Field(alias="activity7d")
     last_activity_at: str | None
     can_edit: bool
     # Chat channels only.
@@ -436,8 +436,8 @@ class LivePlace(Out):
     pinned: bool
     behind: int
     health: Health | None
-    traffic24h: int | None
-    errors24h: int | None
+    traffic24h: int | None = Field(alias="traffic24h")
+    errors24h: int | None = Field(alias="errors24h")
     last_activity_at: str | None
     # A workflow step's schedule, in words from the server, with its next run; none for a channel or an unscheduled one.
     schedule: PlaceSchedule | None = None

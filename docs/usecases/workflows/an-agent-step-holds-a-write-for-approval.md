@@ -189,17 +189,17 @@ nothing; only the API script reads the bank itself, here and in steps 4 and 5.
 ```python tab="Python" tab-group="language"
 # The two-person rule: whoever started the run does not decide its write.
 with pytest.raises(Forbidden):
-    james.tasks.approve(task, password="northfield-demo")
+    james.tasks.approve(task)
 ```
 
 ```ts tab="TypeScript"
 // The two-person rule: whoever started the run does not decide its write.
-await assert.rejects(james.tasks.approve(task, { password: 'northfield-demo' }), Forbidden);
+await assert.rejects(james.tasks.approve(task), Forbidden);
 ```
 
 ```bash tab="CLI"
 # The two-person rule: whoever started the run does not decide its write.
-if echo northfield-demo | opsai tasks approve "$TASK" --password-stdin; then exit 1; fi
+if opsai tasks approve "$TASK"; then exit 1; fi
 ```
 
 Expected: refused (403) with "someone else has to decide it"; the run is still waiting.
@@ -207,22 +207,19 @@ Expected: refused (403) with "someone else has to decide it"; the run is still w
 ### 4. The reviewer approves and the run finishes
 
 ```python tab="Python" tab-group="language"
-# The password answers the step-up a write asks of whoever approves it.
-maya.tasks.approve(task, password="northfield-demo")
+maya.tasks.approve(task)
 done = james.runs.wait(started["runId"])
 assert (done["status"], done["outcome"]) == ("succeeded", "frozen"), done
 ```
 
 ```ts tab="TypeScript"
-// The password answers the step-up a write asks of whoever approves it.
-await maya.tasks.approve(task, { password: 'northfield-demo' });
+await maya.tasks.approve(task);
 const done = await james.runs.wait(started.runId);
 assert.deepEqual([done.status, done.outcome], ['succeeded', 'frozen']);
 ```
 
 ```bash tab="CLI"
-# The password answers the step-up a write asks of whoever approves it.
-echo northfield-demo | opsai tasks --profile approver approve "$TASK" --password-stdin
+opsai tasks --profile approver approve "$TASK"
 opsai runs events "$(jq -r .id <<<"$RUN")" > /dev/null   # follows the run until it ends
 opsai runs --json show "$(jq -r .id <<<"$RUN")" | jq -e '.status == "succeeded" and .outcome == "frozen"'
 ```

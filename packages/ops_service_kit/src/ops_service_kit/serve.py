@@ -18,6 +18,8 @@ import contextlib
 import contextvars
 import signal
 import sys
+import threading
+import time
 import traceback
 from collections.abc import Awaitable, Callable, Coroutine, Generator, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
@@ -32,6 +34,7 @@ from uvicorn.config import STARTUP_FAILURE
 
 from .logging import configure_logging, get_logger, name_service
 from .settings import Settings, StartRefused, enter_scope, require_keys
+from .telemetry import Collector, exporting
 
 log = get_logger(__name__)
 
@@ -140,6 +143,8 @@ class Service:
     # Refuses a database behind this build. Handed in: this package does not import the store.
     schema: Callable[[Settings], None] | None = None
     seed: Callable[[Settings], Awaitable[None]] | None = None
+    # Builds the client the process's spans are posted with. Handed in: this package does not import ops_identity.
+    collector: Callable[[Settings], Collector] | None = None
 
 
 def prepare(service: Service) -> Settings:
@@ -516,10 +521,15 @@ async def _until_signalled(work: Callable[[asyncio.Event], Awaitable[None]]) -> 
     await work(stop)
 
 
-def _run(work: Callable[[asyncio.Event], Awaitable[None]], exit_wait_s: float) -> None:
+def _run(
+    work: Callable[[asyncio.Event], Awaitable[None]], exit_wait_s: float, flush: Callable[[float], None] | None = None
+) -> None:
     """`work` in a loop of its own until a stop signal, as `asyncio.run` would, except for how the loop closes:
     `asyncio.run` waits without a limit for every task it cancels, so one task that swallows its cancellation would
-    keep the process from exiting. Here the tasks left, and then the loop's threads, get `exit_wait_s` each."""
+    keep the process from exiting. Here the tasks left, and then the loop's threads, get `exit_wait_s` each. `flush`
+    is called last with what is left of those two waits, so it adds nothing to the longest stop."""
+    # The stop handlers call into the loop. Before it closes a signal gets the handlers that were there before.
+    before = {signum: signal.getsignal(signum) for signum in (signal.SIGINT, signal.SIGTERM)}
     # The loop uvicorn picks for its own `run` (uvloop where it is installed). log_config=None: a Config sets up
     # uvicorn's own log handlers when it is made, and their lines are not JSON, name no service and hide no token.
     factory = uvicorn.Config(app="", log_config=None, access_log=False).get_loop_factory()
@@ -529,11 +539,17 @@ def _run(work: Callable[[asyncio.Event], Awaitable[None]], exit_wait_s: float) -
         with contextlib.suppress(KeyboardInterrupt):
             loop.run_until_complete(_until_signalled(work))
     finally:
+        closing = time.monotonic()
         try:
             loop.run_until_complete(_close(loop, exit_wait_s))
         finally:
+            if threading.current_thread() is threading.main_thread():
+                for signum, handler in before.items():
+                    signal.signal(signum, signal.SIG_DFL if handler is None else handler)
             asyncio.set_event_loop(None)
             loop.close()
+            if flush is not None:
+                flush(max(0.0, closing + 2 * exit_wait_s - time.monotonic()))
 
 
 async def _close(loop: asyncio.AbstractEventLoop, wait_s: float) -> None:
@@ -558,7 +574,8 @@ def main(service: Service) -> None:
         _log_not_prepared(e)
         raise SystemExit(_named(service.name, _said(e))) from None
     try:
-        _run(lambda stop: serve(service, settings, stop), settings.stop_exit_wait_s)
+        flush = exporting(service.name, settings, service.collector)
+        _run(lambda stop: serve(service, settings, stop), settings.stop_exit_wait_s, flush)
     except StartFailed as e:
         raise SystemExit(STARTUP_FAILURE) from e
     except Exception as e:
@@ -584,7 +601,24 @@ def main_all(
         async with within() if within is not None else contextlib.nullcontext():
             await serve_all(ready, stop)
 
+    # Each member reads an environment of its own, and the process posts to one collector with one client.
+    services = ", ".join(each.service.name for each in ready)
+    if len({each.settings.telemetry_endpoint for each in ready}) > 1:
+        raise SystemExit(
+            f"{name}: OPS_TELEMETRY_ENDPOINT is not the same for every service of the process ({services}). The "
+            "process posts to one collector: set the one address for all of them, or for none"
+        )
+    if len({each.settings.telemetry_post_timeout_s for each in ready if each.settings.telemetry_endpoint}) > 1:
+        raise SystemExit(
+            f"{name}: OPS_TELEMETRY_POST_TIMEOUT_S is not the same for every service of the process ({services}). The "
+            "process posts to one collector: set the one wait for all of them, or for none"
+        )
     try:
-        _run(work, max((each.settings.stop_exit_wait_s for each in ready), default=0.0))
+        flush = exporting(name, ready[0].settings, ready[0].service.collector) if ready else None
+    except Exception as e:
+        _log_failed(e)
+        raise SystemExit(_named(name, _said(e))) from None
+    try:
+        _run(work, max((each.settings.stop_exit_wait_s for each in ready), default=0.0), flush)
     except StartFailed as e:
         raise SystemExit(str(e)) from e

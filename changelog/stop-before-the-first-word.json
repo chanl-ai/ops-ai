@@ -1,0 +1,1 @@
+{"date": "2026-12-29", "title": "Stop before the first word ends the call at once", "description": "When you press Stop while the model is still thinking, the call to the provider ends right away. You are charged for what was sent.", "tag": "fix"}

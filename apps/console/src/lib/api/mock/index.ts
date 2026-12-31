@@ -36,7 +36,7 @@ import { createGovernanceMock } from './governance';
 import { createSignInPolicyMock } from './sign-in-policy';
 import { createInvitesMock } from './invites';
 import { createOAuthMock } from './oauth';
-import { currentMockUser, registerMockUser, setMockPassword, verifyMockStepUp } from './auth';
+import { currentMockUser, registerMockUser, setMockPassword } from './auth';
 import { createAccountMock } from './sessions';
 import { createMockWorkspacePolicies } from './workspace-policies';
 import { createAgentGovernanceMock } from './agent-governance';
@@ -206,8 +206,6 @@ export function createMockApi(): OpsApi {
     };
   });
 
-  // Approving a call whose operation needs two approvers asks for a step-up, as agents-service does.
-  const needsStepUp = (r: Review) => !!r.actionTool && F.TWO_APPROVER_TOOLS.has(r.actionTool);
   // What the service sends per person (hitl_facade.with_rights), so the console reads rights and never works them out:
   // a task nobody decides carries none, and Return is offered where a task has someone to go back to.
   const rightsOf = (r: Review): Pick<Review, 'canAssign' | 'canReassign' | 'canReturn'> => {
@@ -215,14 +213,8 @@ export function createMockApi(): OpsApi {
     const returnable = (r.kind === 'publish_request' || r.kind === 'agent_publish' || r.kind === 'skill_publish' || r.kind === 'template_submission' || !r.runId) && r.kind !== 'egress_host';
     return { canAssign: decides && r.assignee !== me, canReassign: decides && !!r.assignee, canReturn: r.canReturn ?? (decides && returnable) };
   };
-  const withAgentName = (r: Review): Review => ({ ...r, ...rightsOf(r), agentName: agents.find((a) => a.slug === r.agentSlug)?.name, stepUp: needsStepUp(r) });
-  /** 422 unless the token came from a re-authentication by the signed-in person in the last 5 minutes. */
-  const requireStepUp = (token?: string) => {
-    const v = verifyMockStepUp(token ?? '');
-    const who = currentMockUser()?.email;
-    // No session means nobody to match the token to, so it is refused like a token from another account.
-    if (!v.ok || !who || v.email !== who) throw new ApiError(!who ? 'Sign in again to approve this action.' : v.ok ? 'Re-authenticate to approve this actiont: the step-up belongs to another account.' : v.reason === 'expired' ? 'Re-authenticate to approve this actiont: your step-up expired after 5 minutes.' : 'Re-authenticate to approve this actiont: it needs a step-up first.', 422);
-  };
+  // No sample operation asks its approver for a step-up; two approvers alone do not, as in agents-service.
+  const withAgentName = (r: Review): Review => ({ ...r, ...rightsOf(r), agentName: agents.find((a) => a.slug === r.agentSlug)?.name, stepUp: false });
   const teamReviews = () => reviews.filter((r) => inTeam(r.skillPublish?.ownerTeam ?? r.templateSubmission?.submittedTeam ?? (r.agentPublish ? agents.find((a) => a.id === r.agentPublish!.agentId)?.owner : undefined) ?? wfOwner(r.workflowId)));
 
   const versions: Record<string, Version[]> = {};
@@ -1246,9 +1238,6 @@ export function createMockApi(): OpsApi {
             Object.assign(r, { status: input.decision, decidedAt: new Date().toISOString(), decisionReason: input.reason, assignee: me, approvals: input.decision === 'approved' ? [me] : [] });
             return r;
           }
-          // A call that needs two approvers needs a step-up from the last 5 minutes, in every channel; the audit records it.
-          if (input.decision === 'approved' && needsStepUp(r)) requireStepUp(input.stepUpToken);
-          if (input.decision === 'approved' && needsStepUp(r)) auditSink.log({ action: 'approved', target: { type: 'review', name: r.id, href: `/reviews?review=${r.id}` }, summary: `Approved ${r.id} (${r.actionTool}); step-up verified`, owner: wfOwner(r.workflowId) });
           if (input.decision === 'approved' && r.policy.fourEyes && !r.approvals.length) {
             Object.assign(r, { approvals: [me], assignee: me, status: 'in_review' });
             return r;
@@ -1274,12 +1263,9 @@ export function createMockApi(): OpsApi {
           Object.assign(r, { status: 'returned', decidedAt: new Date().toISOString(), decisionReason: 'Withdrawn by the requester', approvals: [] });
           return r;
         }),
-      bulkDecide: (ids, decision, reason, opts) =>
+      bulkDecide: (ids, decision, reason) =>
         respond(() => {
           if (decision !== 'approved' && !reason?.trim()) throw new ApiError('A reason is required to reject or return.', 400);
-          // One step-up covers the batch; without it nothing in a batch that needs one is decided.
-          const stepUp = decision === 'approved' && ids.some((rid) => { const r = reviews.find((x) => x.id === rid); return !!r && isOpen(r) && needsStepUp(r); });
-          if (stepUp) requireStepUp(opts?.stepUpToken);
           return bulk(ids, (rid) => {
             const r = reviews.find((x) => x.id === rid);
             if (!r) return 'Not found';
@@ -1288,7 +1274,6 @@ export function createMockApi(): OpsApi {
             if (decision === 'approved' && (r.risk === 'critical' || r.risk === 'high')) return `${r.risk} risk needs an individual decision`;
             if (decision === 'approved' && r.policy.fourEyes) return 'Needs two approvers';
             Object.assign(r, { status: decision, decidedAt: new Date().toISOString(), decisionReason: reason, assignee: r.assignee ?? me });
-            if (decision === 'approved' && needsStepUp(r)) auditSink.log({ action: 'approved', target: { type: 'review', name: r.id, href: `/reviews?review=${r.id}` }, summary: `Approved ${r.id} (${r.actionTool}) in bulk; step-up verified`, owner: wfOwner(r.workflowId) });
             resumeStartedRun(r);
           });
         }),

@@ -9,6 +9,7 @@ import { Message, MessageAction, MessageActions, MessageContent, MessageResponse
 import { PromptInput, PromptInputButton, PromptInputFooter, PromptInputHeader, PromptInputSubmit, PromptInputTextarea, PromptInputTools } from '@/components/ai-elements/prompt-input';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
+import { failedCallWords } from '@/lib/failure-words';
 import { cn } from '@/lib/utils';
 
 import { BlockedImage, DefaultLink, MARKDOWN_TEXT, SAFE_REHYPE as REHYPE } from './safe-markdown';
@@ -19,7 +20,8 @@ import { BlockedImage, DefaultLink, MARKDOWN_TEXT, SAFE_REHYPE as REHYPE } from 
 /** The scrolling message list: sticks to the newest message while it streams, with a jump-to-latest button. */
 export function ChatConversation({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <Conversation className="min-h-0 flex-1">
+    // An answer grows several lines a draw, which a smooth scroll trails: the newest lines would stay below the fold.
+    <Conversation className="min-h-0 flex-1" resize="instant">
       <ConversationContent className={cn('mx-auto w-full max-w-3xl gap-4 px-4 py-4', className)}>{children}</ConversationContent>
       <ConversationScrollButton aria-label="Jump to the newest reply" />
     </Conversation>
@@ -59,6 +61,18 @@ const CITE = /\s?\[\^?(\d+)\]/g;
 // The markdown renderer may prefix an in-page link with user-content-.
 const CITE_HREF = /^#(?:user-content-)?cite-(\d+)$/;
 
+// The link renderer reads the caller's citation renderer from here, so it stays one component for the life of the page:
+// a new one at each draw would throw away and rebuild every link in the answer.
+const Citation = React.createContext<(n: number) => React.ReactNode>(() => null);
+
+function ReplyLink(props: React.ComponentProps<typeof DefaultLink>) {
+  const renderCitation = React.useContext(Citation);
+  const cite = props.href?.match(CITE_HREF);
+  return cite ? <>{renderCitation(Number(cite[1]))}</> : <DefaultLink {...props} />;
+}
+
+const REPLY_COMPONENTS = { a: ReplyLink, img: BlockedImage };
+
 /**
  * The agent's reply as markdown, streamed. `renderCitation` draws each [n] marker; a marker cut off mid-stream stays
  * hidden until it completes. MessageResponse re-renders only when its text changes, and citations arrive after the
@@ -66,20 +80,12 @@ const CITE_HREF = /^#(?:user-content-)?cite-(\d+)$/;
  */
 export function ChatResponse({ text, renderCitation, streaming, citations = 0 }: { text: string; renderCitation: (n: number) => React.ReactNode; streaming?: boolean; citations?: number }) {
   const src = (streaming ? text.replace(/\s*\[\^?\d*$/, '') : text).replace(CITE, (_, n: string) => ` [${n}](#cite-${n})`);
-  const components = React.useMemo(
-    () => ({
-      a: (props: React.ComponentProps<typeof DefaultLink>) => {
-        const cite = props.href?.match(CITE_HREF);
-        return cite ? <>{renderCitation(Number(cite[1]))}</> : <DefaultLink {...props} />;
-      },
-      img: BlockedImage,
-    }),
-    [renderCitation],
-  );
   return (
-    <MessageResponse key={citations} className={MARKDOWN_TEXT} components={components} rehypePlugins={REHYPE} isAnimating={streaming}>
-      {src}
-    </MessageResponse>
+    <Citation.Provider value={renderCitation}>
+      <MessageResponse key={citations} className={MARKDOWN_TEXT} components={REPLY_COMPONENTS} rehypePlugins={REHYPE} isAnimating={streaming}>
+        {src}
+      </MessageResponse>
+    </Citation.Provider>
   );
 }
 
@@ -94,7 +100,9 @@ const TOOL_STATE: Record<ChatToolState, ToolUIPart['state']> = {
 
 /** One tool call: its name and state on one line, open to show the input and the output. `summary` stays in view while
  * the card is closed, for a call whose work goes on after it returned. */
-export function ChatToolCall({ name, state, input, output, error, detail, badge, summary }: { name: string; state: ChatToolState; input: unknown; output?: unknown; error?: string; detail?: React.ReactNode; badge?: React.ReactNode; summary?: React.ReactNode }) {
+export function ChatToolCall({ name, state, input, output, error: said, detail, badge, summary }: { name: string; state: ChatToolState; input: unknown; output?: unknown; error?: string; detail?: React.ReactNode; badge?: React.ReactNode; summary?: React.ReactNode }) {
+  // A failed call gives back the gateway's error, code and all: it is read as words and not shown as it is.
+  const error = state === 'failed' ? (said ?? failedCallWords(output)) : said;
   // A finished call asks for nothing, so it is one small line, its state in words for a screen reader only.
   const quiet = state === 'success' && !badge && !summary;
   return (
@@ -110,7 +118,7 @@ export function ChatToolCall({ name, state, input, output, error, detail, badge,
       <ToolContent>
         {detail && <div className="px-3 pt-2 text-xs text-muted-foreground">{detail}</div>}
         <ToolInput input={input} className="px-3 py-2" />
-        {state === 'running' && !summary ? <p className="px-3 pb-2 text-xs text-muted-foreground">Waiting for the tool to return…</p> : <ToolOutput output={output as ToolUIPart['output']} errorText={error} className="px-3 py-2" />}
+        {state === 'running' && !summary ? <p className="px-3 pb-2 text-xs text-muted-foreground">Waiting for the tool to return…</p> : <ToolOutput output={(error ? undefined : output) as ToolUIPart['output']} errorText={error} className="px-3 py-2" />}
       </ToolContent>
     </Tool>
   );

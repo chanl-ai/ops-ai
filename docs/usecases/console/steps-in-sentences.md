@@ -8,7 +8,7 @@ itself and fell back to names a builder chose: Activity titled calls `list_accou
 input keys in the browser, the Run panel printed the workflow's id and the outcome's key, and a case's first response
 had no writer, so its clock ran until it breached. The use case runs on the demo stack with a worker: James starts a
 copy of the seeded `customer_hold` workflow (named "Hold on a customer's account (uc-508)") for Marcus Bell, Maya
-approves the hold after re-entering her password, and James adds a note to the case the run opens.
+approves the hold, and James adds a note to the case the run opens.
 
 ## Steps and expected results
 

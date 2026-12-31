@@ -26,7 +26,7 @@ from ops_engine.ports import EnginePorts, Faults
 from ops_engine.store import DefinitionStore, RunRow, RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_files_client import FilesClient
-from ops_identity import ServiceClient
+from ops_identity import ServiceClient, collector_client
 from ops_service_kit.logging import get_logger
 from ops_service_kit.serve import Parts, Service
 from ops_service_kit.serve import main as start
@@ -355,6 +355,7 @@ SERVICE = Service(
     endpoints=lambda settings: settings.identity_endpoints,
     keys=("session_token_key",),
     schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    collector=collector_client,
 )
 
 

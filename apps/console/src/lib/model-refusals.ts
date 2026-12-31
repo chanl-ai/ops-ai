@@ -71,10 +71,15 @@ const REFUSALS: Record<string, Refusal> = {
 
 const FALLBACK = 'The model could not answer. Retry in a moment; if it keeps happening, ask an admin.';
 
+// A reply that ended without a whole answer: the agent loop writes a fixed sentence for each (kernel.py ENDED), which
+// says whether a change may have been made, so it is shown as sent.
+const ENDED_EARLY = new Set(['reply_empty', 'reply_declined', 'reply_cut_off', 'reply_filtered']);
+
 /**
  * The refusal behind `code` for a reader who manages settings (`admin`) or not: the sentence to show and, for an admin
  * whose fix is on a settings page, that page. A code not listed gets the plain fallback and keeps `code` for a details
  * control. Undefined when there is no code: that error is not a model refusal and the caller shows its own message.
+ * A reply that ended early reads as `sent`, the service's `own` sentence, and keeps `code` for the details control.
  * `admin` undefined means permissions are still loading: a refusal worded by role comes back `pending`, so the caller
  * waits rather than showing an admin the members' sentence.
  */
@@ -99,8 +104,10 @@ export function refusalClause(code: string): string | undefined {
 export function modelRefusal(
   code: string | undefined,
   admin: boolean | undefined,
-): { text: string; fixAt?: string; code?: string; pending?: true } | undefined {
+  sent?: string,
+): { text: string; fixAt?: string; code?: string; own?: true; pending?: true } | undefined {
   if (!code) return undefined;
+  if (sent && ENDED_EARLY.has(code)) return { text: sent, code, own: true };
   const r = REFUSALS[code];
   if (!r) return { text: FALLBACK, code };
   if (admin === undefined && !r.anyone && (r.admin !== r.member || r.fixAt)) return { text: r.said, pending: true };

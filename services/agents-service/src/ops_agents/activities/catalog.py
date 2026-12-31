@@ -334,9 +334,9 @@ class ToolDefinition(_Model):
     view_title: str | None = None
     view_fields: list[tuple[str, str]] = []
     approval: ApprovalTemplate | None = None
-    # Distinct people who approve a call to this write (the registry's `approvers`; 2 also asks for a step-up).
+    # Distinct people who approve a call to this write (the registry's `approvers`).
     approvers: int = 1
-    # Approving asks for a step-up even with one approver (the registry's `stepUp`).
+    # Approving asks for a step-up (the registry's `stepUp`).
     step_up: bool = False
     # The tool's "ask first" flag (tests/unit/test_write_declarations.py). True is the tool's own default answer, a
     # reviewer's approval, which beats its app and team like any tool-level setting; left out, they decide.
@@ -379,6 +379,8 @@ class Catalog(_Model):
     tool_search_above: int | None = None
     # Its schema token budget for the same search, None with the flag off.
     tool_search_tokens: int | None = None
+    # The install flag tool_rules (AgentSettings.tool_rules).
+    tool_rules: bool = False
     # The deployment's per-turn cap on the kernel's own tools, for an agent that sets none.
     max_builtin_calls: int = MAX_BUILTIN_CALLS
     # Agents taken out of service (paused, unpublished): kept so a turn already under way, or an approval decided
@@ -449,6 +451,7 @@ class Catalog(_Model):
             end_check=True,
             tool_search_above=self.tool_search_above,
             tool_search_tokens=self.tool_search_tokens,
+            tool_rules=self.tool_rules,
             max_builtin_calls=self.max_builtin_calls if agent.max_builtin_calls is None else agent.max_builtin_calls,
             pinned_tools=frozenset(agent.pinned_tools),
             redact_pii=agent.redact_pii,
@@ -497,10 +500,11 @@ def load_catalog(
     tool_search_above: int | None = None,
     tool_search_tokens: int | None = None,
     max_builtin_calls: int | None = None,
+    tool_rules: bool = False,
 ) -> Catalog:
     """With no seed directory (outside dev, unless one is named) the catalogue is empty. `tool_search` is the install
     flag, `tool_search_above` and `tool_search_tokens` its thresholds; None takes the kernel's default, as does
-    `max_builtin_calls`."""
+    `max_builtin_calls`. `tool_rules` is the install flag of that name."""
 
     def read(name: str, empty: Any) -> Any:
         return json.loads((seed_dir / name).read_text()) if seed_dir else empty
@@ -522,4 +526,5 @@ def load_catalog(
         if tool_search
         else None,
         max_builtin_calls=MAX_BUILTIN_CALLS if max_builtin_calls is None else max_builtin_calls,
+        tool_rules=tool_rules,
     )

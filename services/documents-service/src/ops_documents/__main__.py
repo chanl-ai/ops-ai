@@ -26,7 +26,7 @@ from ops_documents.renditions import HttpConverter, Renditions
 from ops_documents.store import ExportsStore, ReadingsStore, documents_relay, engine_for
 from ops_documents.tools_client import plugin_templates
 from ops_files_client import FilesClient
-from ops_identity import ActingForTokens, Auth, ServiceClient, service_signer
+from ops_identity import ActingForTokens, Auth, ServiceClient, collector_client, service_signer
 from ops_service_kit.serve import Listener, Parts, Service
 from ops_service_kit.serve import main as start
 from ops_service_kit.settings import Settings
@@ -121,6 +121,7 @@ SERVICE = Service(
     # files-service keeps the bytes it reads; agents-service says which workflows read a document type.
     endpoints=lambda settings: ("agents", "files", *settings.identity_endpoints),
     schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    collector=collector_client,
 )
 
 

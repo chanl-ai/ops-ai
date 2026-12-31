@@ -82,3 +82,22 @@ test('a field a person corrected is no longer marked to check on the page, and d
   assert.deepEqual(viewer?.type === 'viewer' && viewer.boxes?.map((b) => [b.key, b.check]), [['debtor', false], ['court', true]]);
   assert.equal(view.question, 'Check 1 field read from notice.pdf');
 });
+
+test('a waiting call shows every value it sends, whatever the facts and the question already say', () => {
+  const task = {
+    type: { id: 'generic_decision', version: 1, name: 'Decision' },
+    regions: [
+      { region: 'header', data: { title: 'Hold 500 on account ACC-1?' } },
+      { region: 'facts', data: { facts: [{ label: 'Amount', value: '2,000' }, { label: 'Reason', value: 'hold' }] } },
+    ],
+    actions: [],
+    warnings: [],
+  };
+  const actionFields = [{ label: 'Amount', value: '20,000' }, { label: 'Account', value: 'ACC-1' }];
+  const text = JSON.stringify(taskView({ id: 'r7', title: 'Hold', task, actionFields } as unknown as Review).decide);
+  for (const value of ['"2,000"', '"20,000"', '"hold"', '"ACC-1"']) assert.ok(text.includes(value), `${value} is not on the task: ${text}`);
+  // Rows that one choice alone sends say which choice it is.
+  const options = [{ name: 'approve' }, { name: 'reject', label: 'Reject', fields: [{ label: 'Note', value: 'sent back' }] }];
+  const chosen = taskView({ id: 'r8', title: 'Hold', task, options } as unknown as Review).decide;
+  assert.ok(chosen.some((n) => n.type === 'confirm' && n.title === 'What it changes · Reject'), JSON.stringify(chosen));
+});

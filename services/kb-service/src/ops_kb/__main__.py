@@ -10,7 +10,7 @@ from pathlib import Path
 
 import httpx
 
-from ops_identity import Auth, ServiceClient
+from ops_identity import Auth, ServiceClient, collector_client
 from ops_service_kit.logging import get_logger
 from ops_service_kit.serve import Listener, Parts, Service
 from ops_service_kit.serve import main as start
@@ -121,6 +121,7 @@ SERVICE = Service(
     build=build,
     endpoints=endpoints,
     schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    collector=collector_client,
     seed=_seed,
 )
 

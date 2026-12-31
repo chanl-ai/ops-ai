@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Ask about a looked-up record in a knowledge chat",
+  "description": "Keep asking about a lookup or change until the chat uses its knowledge, and about its ids or amounts later. Follow-ups can cite earlier passages.",
+  "tag": "fix"
+}

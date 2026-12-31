@@ -2,8 +2,8 @@
 
 A read's result is kept for a short time, keyed by the tool and its input; the caller keeps one cache per conversation
 and person, so a person never reads another's results. A follow-up that makes the same read answers from the cache, and
-the model is told the result is from earlier in the conversation. A successful write to an app forgets everything read
-from that app, so a read after a save reads again.
+the model is told the result is from earlier in the conversation. A write sent to an app, however it ended,
+forgets everything read from that app, so a read after a save reads again.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ class ToolCache:
         return all(now - k.at > self.keep_s for k in self.entries.values())
 
     def wrote(self, app: str) -> None:
-        """A write to `app` succeeded: what was read from it may have changed."""
+        """A write was sent to `app`: what was read from it may have changed."""
         for key in [k for k in self.entries if k[0] == app]:
             self.entries.pop(key, None)
 

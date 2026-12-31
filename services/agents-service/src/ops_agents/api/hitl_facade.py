@@ -55,7 +55,7 @@ from .auth import (
 from .deps import Runtime
 from .option_inputs import apply_inputs, held_calls, is_blank
 from .review_sla import sla_hours
-from .review_text import describe_call, operations
+from .review_text import currency_of, describe_call, operations
 from .run_person import requester_in_record
 from .runs import Graph, GraphsUnavailable, config, definition, execute, graph_store, pending, resolve, resolve_rows
 from .team_names import deciding_team
@@ -495,7 +495,7 @@ def sent_by_tools(payload: ThreadPayload | Json) -> bool:
 
 
 async def _needs_step_up(rt: Runtime, payload: ThreadPayload | Json) -> bool:
-    """Approving needs a step-up when the operation asks for one (its policy's `stepUp`, which two approvers imply).
+    """Approving needs a step-up when the operation asks for one (its policy's `stepUp`).
     A step with options needs one when any option's call does."""
     if not sent_by_tools(payload):
         return bool(payload.get("step_up"))
@@ -816,11 +816,24 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
     # What the proposal would move: the first option's (or the call's) input named amount, as the operation spells it.
     proposals: list[Json] = [dict(cast(Json, o.get("call") or {})) for o in options] + ([call] if call else [])
     amount = _amount_of(proposals)
-    # The currency the call itself names, so its amount reads in it; none is guessed when it names none.
-    currency = _currency_of(proposals)
+    # The currency of the call the amount is read from; none is guessed when it names none.
+    moves = next((p for p in proposals if _amount_of([p]) is not None), None)
+    currency = currency_of(moves) if moves is not None else None
     money_key = _money_key(call) if amount is not None else None
     # The step's own call in words, as a workflow review words it (engine_reviews.view): what approving does and sends.
-    described = await describe_call(rt, call, currency=currency, money_key=money_key) if call.get("tool") else None
+    described = (
+        await describe_call(rt, call, currency=currency_of(call), money_key=money_key) if call.get("tool") else None
+    )
+    for o in options:
+        # Each choice's own call in the same words, so the reviewer reads what that choice sends.
+        sends = cast(Json, o.get("call") or {})
+        said = (
+            await describe_call(rt, sends, currency=currency_of(sends), money_key=_money_key(sends))
+            if sends.get("tool")
+            else None
+        )
+        o["consequence"] = (said["consequence"] or said["sentence"]) if said else None
+        o["fields"] = cast(JsonList, said["fields"]) if said else []
     customer: Json = dict(payload.get("customer") or {})
     origin: Json = {"kind": "chat", "threadId": row["id"], "agentName": agent_name} if chat else {"kind": "workflow"}
     view: ChatReview = {
@@ -885,16 +898,6 @@ def _money_key(call: Json) -> str | None:
     """The call's input `_amount_of` reads as its amount, so describe_call shows that one as money."""
     inputs: Json = dict(cast(Json, call.get("input") or {}))
     return next((k for k in inputs if k.replace("_", "").casefold().endswith("amount")), None)
-
-
-def _currency_of(proposals: list[Json]) -> str | None:
-    """The first proposed call input named currency (an ISO code such as EUR), when it is text."""
-    for proposal in proposals:
-        inputs: Json = dict(cast(Json, proposal.get("input") or {}))
-        for key, value in inputs.items():
-            if key.replace("_", "").casefold().endswith("currency") and isinstance(value, str) and value.strip():
-                return value.strip().upper()
-    return None
 
 
 def _reasoning(payload: ThreadPayload | Json) -> list[str]:

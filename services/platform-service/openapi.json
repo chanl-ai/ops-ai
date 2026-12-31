@@ -3640,7 +3640,8 @@
               "area_tabs",
               "agents_v2",
               "risk_area",
-              "sample_settings"
+              "sample_settings",
+              "tool_rules"
             ],
             "title": "Name",
             "type": "string"

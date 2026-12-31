@@ -24,7 +24,7 @@ from ops_agent_kernel.events import TurnFinished
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.layout import required_tools
 from ops_agent_kernel.ports import ToolExecutor, ToolOutcome
-from ops_agent_kernel.types import AgentSettings, PromptFragment, TurnRequest, TurnResult
+from ops_agent_kernel.types import AgentSettings, PromptFragment, TurnResult
 from ops_agents.activities.agent_limits import check_limits, limits_of
 from ops_agents.activities.knowledge import KnowledgeUnavailable
 from ops_agents.activities.tool_directory import ToolsUnavailable
@@ -35,6 +35,7 @@ from ops_agents.app.agent_spec import HelperFacts, Versions
 from ops_agents.app.instruction_sections import SectionList, headings, menu_labels
 from ops_agents.domain import agent_spec as doc
 from ops_agents.graphs.metering import step_calls
+from ops_agents.graphs.turn_requests import Bases, Differences, TurnIds, turn_request
 from ops_contracts.loops import LoopKindOut, Requirement
 from ops_identity.fastapi import Tx
 from ops_metering import Budget
@@ -659,14 +660,15 @@ async def _drafter_turn(rt: Runtime, offers: drafts.Offers, message: str, budget
         max_steps=rt.settings.agents_builder_max_steps,
         max_builtin_calls=0,
         redact_pii=False,
+        tool_rules=rt.catalog.tool_rules,
     )
-    req = TurnRequest(
-        turn_id=new_id("turn"),
-        run_id=new_id("run"),
+    req = turn_request(
         settings=settings,
         tools=drafts.search_grants(),
-        user_turn=message,
-        output_schema=drafts.SCHEMA,
+        ask=message,
+        ids=TurnIds(turn_id=new_id("turn"), run_id=new_id("run")),
+        bases=Bases(),
+        differ=Differences(output_schema=drafts.SCHEMA),
     )
     ports = replace(rt.ports, tools=drafts.DrafterTools(offers))
     result: TurnResult | None = None

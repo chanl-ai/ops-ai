@@ -174,7 +174,11 @@ def _mapping(header: list[str], inputs: Json) -> tuple[dict[str, str], list[str]
     return mapping, [h for h in header if h not in mapping and h.strip()]
 
 
-@router.post("/v1/workflows/{workflow_id}/batches", response_model=Envelope[DryRun | BatchStarted])
+@router.post(
+    "/v1/workflows/{workflow_id}/batches",
+    response_model=Envelope[DryRun | BatchStarted],
+    responses={202: {"model": Envelope[BatchStarted], "description": "The batch is written; its rows start soon"}},
+)
 async def start_batch(rt: Rt, me: Me, workflow_id: str, body: BatchIn) -> JSONResponse:
     """Reads the file's rows and either shows how they map (dryRun) or writes the batch, whose rows the workflow
     worker starts a few at a time (202). No request transaction: the file is read from Files between the workflow

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Model calls use the saved address and key",
+  "description": "A model call is sent to the saved connection's address with its saved key, and only request fields are passed on.",
+  "tag": "fix"
+}

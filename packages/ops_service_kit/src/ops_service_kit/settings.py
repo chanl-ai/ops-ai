@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from decimal import Decimal, InvalidOperation
 from functools import cache
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -53,6 +54,8 @@ _PLATFORM_SEED = _REPO_ROOT / "services" / "platform-service" / "seed" / "people
 PLUGIN_ENTRY_POINTS = "ops_ai.plugins"
 # The widest vector an index takes on both supported databases (Azure SQL's vector type; pgvector's HNSW takes 2,000).
 MAX_EMBEDDING_WIDTH = 1998
+# The keys of an OPS_PRICES entry that code reads, each a price per million tokens.
+PRICE_KEYS = frozenset({"input", "output", "cachedInput", "cacheWrite"})
 
 
 @cache
@@ -94,6 +97,8 @@ class Endpoint(BaseModel):
 
 # How long models-service waits for a provider's whole answer before it refuses the call as provider_timeout.
 PROVIDER_WAIT_S = 60.0
+# While an answer streams: how often a reply asks whether a person stopped it.
+STOP_POLL_SECONDS = 1.0
 
 
 class ModelsEndpoint(Endpoint):
@@ -187,6 +192,10 @@ class ScopedSettings(BaseSettings):
     """Settings read from the environment of the service they are built in: the scope's where several services share
     a process, else the process's. Every settings class a service reads its environment with extends this."""
 
+    # A refused value is never in the error pydantic prints: it can be a key or an address with a password, and a
+    # program that builds its settings outside `serve` (a migration, a script) prints that error as it is.
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
     @classmethod
     def settings_customise_sources(
         cls,
@@ -241,8 +250,17 @@ class Settings(ScopedSettings):
     # can outlast those 4 s by as long as the thread runs. A service alone in its process has no limit of its own.
     stop_wait_s: float = Field(default=15.0, gt=0)
     # After the stop: how long the tasks still running get to end once cancelled, and then the loop's threads, each.
-    # Twice this is the 4 s above.
+    # Twice this is the 4 s above. With OPS_TELEMETRY_ENDPOINT set, the spans still queued get what those two steps
+    # left of the 4 s, so a collector that does not answer adds nothing to them.
     stop_exit_wait_s: float = Field(default=2.0, gt=0)
+    # The base address of an OpenTelemetry collector (OPS_TELEMETRY_ENDPOINT, e.g. https://collector.internal:4318);
+    # the process posts its spans to /v1/traces under it (ops_service_kit.telemetry). Unset: no span is recorded and no
+    # connection is opened. The address carries no credentials, query, fragment, space or control character, and no
+    # log line prints it.
+    telemetry_endpoint: str | None = None
+    # How long each step of a post to that collector may take: connecting, sending, waiting for the answer. A post is
+    # tried once, so a longer wait holds a batch in memory for longer during an outage and never sends it again.
+    telemetry_post_timeout_s: float = Field(default=5.0, gt=0)
     # How long a starting process waits for a service it needs at start (kb-service's seed uploads through
     # files-service), and how long each probe of it may take: a short probe keeps the whole wait near ready_wait_s.
     ready_wait_s: float = Field(default=60.0, gt=0)
@@ -351,6 +369,13 @@ class Settings(ScopedSettings):
     resend_url: str = "https://api.resend.com"
     resend_api_key: SecretStr | None = None
     turn_deadline_seconds: float = 120.0
+    # While an answer streams, a reply asks at most this often whether a person stopped it (agents-service
+    # api/turn_stop.py): one read of the thread's row each time, which nobody waits for. A read that fails counts as not
+    # stopped, and the next one asks again.
+    stop_poll_seconds: float = Field(default=STOP_POLL_SECONDS, gt=0)
+    # How long agents-service waits for platform-service to say whether a person may still use an agent
+    # (api/waiting_words.py). No answer in that time counts as not known, never as a yes or a no.
+    right_check_wait_seconds: float = Field(default=1.5, gt=0)
     # A run holds its thread's lease and renews it every third of the TTL; a lease past expiry belongs to a dead
     # process, and the sweeper (every sweep_interval) continues that thread from its last checkpoint.
     lease_ttl_seconds: float = 15.0
@@ -424,7 +449,8 @@ class Settings(ScopedSettings):
     # address is used; with neither, a decision waits to be applied.
     tools_url: str | None = None
     # Model prices per million tokens by alias (E12), e.g. OPS_PRICES='{"default": {"input": "1.25", "output": "10"}}'.
-    # An alias with no entry costs zero, which is right for a scripted or self-hosted model.
+    # An alias with no entry costs zero, which is right for a scripted or self-hosted model. An entry may also give
+    # "cachedInput" and "cacheWrite", which models-service writes on the install's shared aliases.
     prices: dict[str, dict[str, str]] = Field(default_factory=dict[str, dict[str, str]])
     gateway_port: int = 8720
     # Dev only: the tool-module registry is seeded from this file when it starts on an empty tenant.
@@ -791,6 +817,9 @@ class Settings(ScopedSettings):
                 "models:budgets",
                 # tools:approve: it alone asks tools-service to decide a call for a review and to mint its approval.
                 "tools:approve",
+                # access:view: platform-service's access check, asked whether the person a reply runs for may still use
+                # the agent, before the reply reads words they added to it; claimed only by that check's own client.
+                "access:view",
             ],
             # deployments:view: it reads a mailbox's reply sender when a send_reply names the mailbox.
             # settings:view: a tool module publish reads the team's publishReview live.
@@ -968,6 +997,28 @@ class Settings(ScopedSettings):
         if missing:
             raise SystemExit(f"{', '.join(missing)} must be set: this process cannot run without the service it names")
 
+    @field_validator("prices")
+    @classmethod
+    def _prices_that_can_bill(cls, v: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+        # A price below zero, or one that is no number, would be written on an alias and bill calls at it.
+        for alias, entry in v.items():
+            for key in sorted(PRICE_KEYS & entry.keys()):
+                try:
+                    price = Decimal(entry[key])
+                except InvalidOperation:
+                    price = None
+                if price is None or not price.is_finite() or price < 0:
+                    raise ValueError(
+                        f"OPS_PRICES entry {alias!r} gives {key} {entry[key]!r}; a price is a number, zero or more"
+                    )
+        return v
+
+    def unread_price_keys(self) -> list[tuple[str, str]]:
+        """Each (alias, key) of OPS_PRICES no code reads. They do not stop a start, since an install may hold one."""
+        return [
+            (alias, key) for alias, entry in sorted(self.prices.items()) for key in sorted(entry.keys() - PRICE_KEYS)
+        ]
+
     @field_validator("embedding_width")
     @classmethod
     def _indexable_width(cls, v: int) -> int:
@@ -977,6 +1028,28 @@ class Settings(ScopedSettings):
                 "embedding model for a narrower vector (OpenAI's text-embedding-3 models take a width)."
             )
         return v
+
+    @field_validator("telemetry_endpoint")
+    @classmethod
+    def _collector_base_address(cls, value: str | None) -> str | None:
+        # No message here repeats the value: a refused address can hold a password or a token.
+        if value is None:
+            return None
+        # Read from the value as given: urlsplit drops a tab, a line break and what leads the address before it parses.
+        if any(each.isspace() or not each.isprintable() for each in value):
+            raise ValueError("must carry no space or control character")
+        try:
+            parts = urlsplit(value)
+            parts.port  # noqa: B018  # reading it raises on a port that is not a number
+        except ValueError:
+            raise ValueError("must be an http or https address") from None
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("must be an http or https address")
+        if parts.username is not None or parts.password is not None:
+            raise ValueError("must carry no user name or password")
+        if "?" in value or "#" in value:
+            raise ValueError("must carry no query string or fragment")
+        return value.rstrip("/")
 
     @field_validator("bind_host")
     @classmethod
@@ -1202,9 +1275,14 @@ LIVE_DATABASE = "ops_runtime"
 
 def litellm_import_switches() -> None:
     """Set before LiteLLM is first imported, through the environment, which is where it reads them: its price map is
-    read from the copy it ships with, never fetched from GitHub, and it loads no `.env` file from the working folder."""
+    and its list of Anthropic beta headers are read from the copies it ships with, never fetched from GitHub, it loads
+    no `.env` file from the working folder, and it downloads no tokenizer from Hugging Face: for a model named like one
+    there (a Llama, say) it counts tokens with its default tokenizer, without a connection. An environment that sets a
+    switch itself keeps its value."""
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    os.environ.setdefault("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
     os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 
 def migration_test_urls() -> tuple[str | None, str | None]:

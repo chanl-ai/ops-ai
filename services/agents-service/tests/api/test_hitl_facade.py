@@ -1,5 +1,6 @@
 """Cases runs and Reviews on the console's routes, by failure mode: a paused run missing from "needs a person", a
-decision sending twice when repeated, a decision lost when its resume fails, and a money approval without step-up."""
+decision sending twice when repeated, a decision lost when its resume fails, and an approval that asks for a step-up
+going through without one."""
 
 from __future__ import annotations
 
@@ -100,7 +101,7 @@ async def test_decision_stands_when_its_resume_fails_and_a_retry_resumes(stack: 
     assert sum(r["nodes"].count("send_reply") for r in runs) == 1
 
 
-async def test_a_two_approver_approval_without_step_up_is_refused_and_not_recorded(
+async def test_an_approval_that_asks_for_a_step_up_is_refused_without_one_and_not_recorded(
     stack: tuple[AsyncClient, Runtime], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, _ = stack

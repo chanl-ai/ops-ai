@@ -172,7 +172,7 @@ await withUiStack(
       check('5 the approved reply leaves from the complaints mailbox', ack.status === 200 && done?.outcome === 'replied' && done?.status === 'waiting' && !done?.finishedAt && has(done, ['ack:approve', 'reply:ok']).length === 0 && after === before + 1, { ack: ack.status === 200 ? 200 : await ack.text(), status: done?.status, outcome: done?.outcome, steps: path(done), before, after });
     });
 
-    // 6. The hold it started is approved by two people, each re-authenticating; then the complaint is done.
+    // 6. The hold it started is approved, by a second person too while it still waits; then the complaint is done.
     await step('6 once its hold is placed the complaint run succeeds', async () => {
       const hold = (await runsOf('customer_hold')).find((k) => k.startedBy?.runId === run?.id);
       // While the hold waits, the complaint's page says it waits on a run it started.
@@ -193,8 +193,7 @@ await withUiStack(
       const codes = [];
       for (const who of [M, P]) {
         if (((await detail(hold.id))?.waiting ?? {}).node !== 'review') break;
-        const stepUp = (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/step-up`, { method: 'POST', headers: who, body: JSON.stringify({ password: PASSWORD }) })).json()).data?.token;
-        const res = await fetch(`${agents}/reviews/${hold.id}/decision`, { method: 'POST', headers: who, body: JSON.stringify({ decision: 'approved', reason: 'uc-249', stepUpToken: stepUp }) });
+        const res = await fetch(`${agents}/reviews/${hold.id}/decision`, { method: 'POST', headers: who, body: JSON.stringify({ decision: 'approved', reason: 'uc-249' }) });
         codes.push(res.status === 200 ? 200 : `${res.status} ${(await res.text()).slice(0, 300)}`);
         await sleep(1500);
       }

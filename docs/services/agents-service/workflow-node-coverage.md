@@ -28,7 +28,7 @@ make usecase-test UC=uc-249 LAYER=ui
 | Combine (`ops.data.combine`) | Put the facts together (`complaint_triage`) | uc-249 #1 | out |
 | Join (`ops.flow.join`) | Meet (`uc400_branches`): limits and screening branches | uc-400 #1, #2 | out |
 | Call a tool, read (`ops.action.tool`) | Look up the customer, Their accounts (`customer_hold`) | uc-248 #1 | ok |
-| Call a tool, write under approval (`ops.action.tool`) | Place the hold (`customer_hold`, two approvers with step-up); Reply to the customer (`complaint_triage`) | uc-248 #2, #5; uc-249 #5 | ok |
+| Call a tool, write under approval (`ops.action.tool`) | Place the hold (`customer_hold`, two approvers); Reply to the customer (`complaint_triage`) | uc-248 #2, #5; uc-249 #5 | ok |
 | Call a tool, outside system (`ops.action.tool`) | Tell the outside system: `notify_webhook` (`customer_hold`) | uc-248 #2 (payload read back from the stand-in) | ok |
 | Agent with an output schema (`ops.ai.agent`) | Triage the complaint, `ag_dispute` (`complaint_triage`) | uc-249 #1, #3 | ok |
 | Extract with fields (`ops.ai.extract`) | Read the complaint (`complaint_triage`) | uc-249 #1 | ok |

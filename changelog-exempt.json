@@ -38,6 +38,10 @@
     "reason": "The entry it names is folded into chat-reply-ending-read: both are a conversation read in the instant it changes."
   },
   {
+    "commit": "56864b6e0",
+    "reason": "The entry it names is folded into usage-shows-cached-input-tokens: no released version saves the count in another place."
+  },
+  {
     "commit": "ec5672df0",
     "reason": "The entry it names is dropped: it told of an upgrade nobody can run, since the oldest version that upgrades, 1.0.0, already holds that step."
   }

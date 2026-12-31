@@ -87,6 +87,9 @@ class Rule:
     ends_times: int | None = None
     # A pattern the system prompt must match, beside `when` or `after`, its named groups filling `{name}` as theirs do.
     told: str | None = None
+    # A pattern the result of an earlier call must match, its named groups filling `{name}`: an answer that needs what
+    # an earlier reply looked up is given only when the request still carries it.
+    known: str | None = None
 
 
 @dataclass(frozen=True)
@@ -119,6 +122,7 @@ def load_script(folder: Path) -> Script:
             ends=str(r["ends"]) if r.get("ends") else None,
             ends_times=int(r["ends_times"]) if r.get("ends_times") is not None else None,
             told=str(r["told"]) if r.get("told") else None,
+            known=str(r["known"]) if r.get("known") else None,
         )
         for r in listed
     ]
@@ -249,6 +253,7 @@ def _rule_for(script: Script, messages: list[dict[str, Any]], offered: set[str])
     finished = _last_call(messages)
     user_said = [_text(m) for m in messages if m.get("role") == "user"]
     system = "\n\n".join(_text(m) for m in messages if m.get("role") in ("system", "developer"))
+    results = "\n".join(_text(m) for m in messages[:-1] if m.get("role") == "tool")
     for rule in script.rules:
         if rule.tool and rule.tool not in offered and not (rule.force and offered - {ANSWER_TOOL}):
             continue
@@ -266,6 +271,11 @@ def _rule_for(script: Script, messages: list[dict[str, Any]], offered: set[str])
             if on_system is None:
                 continue
             captured.update({k: v for k, v in on_system.groupdict().items() if v is not None})
+        if rule.known:
+            on_known = re.search(rule.known, results, re.IGNORECASE | re.DOTALL)
+            if on_known is None:
+                continue
+            captured.update({k: v for k, v in on_known.groupdict().items() if v is not None})
         if rule.after:
             if finished != rule.after:
                 continue
@@ -317,7 +327,9 @@ def _ends_now(
         return False
     if rule.ends_times is None or ended is None:
         return True
-    asked = next((_text(m) for m in reversed(messages) if m.get("role") == "user"), "")
+    said = [_text(m) for m in messages if m.get("role") == "user"]
+    # A rule that looks at what was said before counts by all of it: what it answers may read the same in every chat.
+    asked = "\n".join(said if rule.before else said[-1:])
     key = (script.rules.index(rule), asked)
     if ended.get(key, 0) >= rule.ends_times:
         return False

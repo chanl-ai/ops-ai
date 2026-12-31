@@ -110,6 +110,10 @@ graph_runs = sa.Table(
 )
 
 
+# The runs that draw a reply in a conversation. A retry runs a failed reply's stored question again, so it draws a reply
+# with its settings and no second question. The other kinds only record something: a timer, a lease, a late end.
+REPLY_KINDS: Final = ("input", "retry", "resume", "recovery")
+
 # A thread's meta: the writes "Allow for this chat" was answered for on a repeated approval.
 TOOLS_ALLOWED: Final = "toolsAllowed"
 

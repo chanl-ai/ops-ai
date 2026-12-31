@@ -18,7 +18,7 @@ service rules: [services/CLAUDE.md](../CLAUDE.md). Cross-folder rules: [root gui
 | `src/ops_agents/api/app.py` | `create_app` (`:459`): the FastAPI app, wiring of stores, gateway, models and background loops |
 | `src/ops_agents/api/routers/` | One router per area (agents, chat, workflows, cases, reviews, tasks, widgets, mailboxes, ...) |
 | `src/ops_agents/api/` (other modules) | Chat turns, leases and the sweeper, timers, metering, the journal, the worker, review and publish flows |
-| `src/ops_agents/api/auth.py` | The route dependencies: `caller` (`:55`), `caller_in(area)` (`:61`), which still asks a service token for `<area>:view` |
+| `src/ops_agents/api/auth.py` | The route dependencies: `caller` and `caller_in(area)`, which still asks a service token for `<area>:view` |
 | `src/ops_agents/store/` | All database code; `store/tenancy.py:30` names the tenant role `ops_runtime_tenant` |
 | `src/ops_agents/graphs/` | LangGraph graphs (`agent_wrapper`, `simple_workflow`, `complex_workflow`), JSON definitions, versions |
 | `src/ops_agents/activities/` | Tool, knowledge and gateway calls the graphs and the agent kernel make; the seed catalogue loader |

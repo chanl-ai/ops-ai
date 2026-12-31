@@ -11,7 +11,7 @@ from pathlib import Path
 import httpx
 
 from ops_email import EmailProviders
-from ops_identity import ServiceAuth, ServiceClient, service_verifiers
+from ops_identity import ServiceAuth, ServiceClient, collector_client, service_verifiers
 from ops_service_kit.serve import Listener, Parts, Service
 from ops_service_kit.serve import main as start
 from ops_service_kit.settings import Settings
@@ -138,6 +138,7 @@ SERVICE = Service(
     # The workspaces' sign-in secrets are sealed under it (store/signin_secrets.py).
     keys=("secrets_key",),
     schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    collector=collector_client,
     seed=dev_seed,
 )
 

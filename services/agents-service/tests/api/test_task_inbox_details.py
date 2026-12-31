@@ -84,6 +84,9 @@ async def test_a_workflow_steps_approvals_are_read_and_the_reader_is_told_they_a
     assert (review["approvalsNeeded"], review["viewerApproved"]) == (2, True), review
     [row] = [r for r in data(await c.get("/reviews", headers=REVIEWER))["data"] if r["id"] == review["id"]]
     assert (row["approvalsNeeded"], row["viewerApproved"]) == (2, True), row
+    again = await c.post(f"/reviews/{run}/decision", json={"decision": "approved"}, headers=REVIEWER)
+    assert again.status_code == 403 and "different person" in again.json()["error"]["message"], again.text
+    assert data(await c.get(f"/reviews/{run}", headers=REVIEWER))["approvals"] == ["maya@harborpine.example"]
 
 
 async def test_assign_reassign_and_return_are_offered_exactly_when_their_routes_accept_them(

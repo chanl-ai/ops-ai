@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "An answer appears once",
+  "description": "When OpenAI sends a working note and then its answer, the reply shows the answer once instead of both joined together.",
+  "tag": "fix"
+}

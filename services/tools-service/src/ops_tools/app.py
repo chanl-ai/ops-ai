@@ -214,7 +214,7 @@ class GrantableOperation(Out):
     reviewer_role: str | None = None
     source: str = "team"
     approvers: int
-    # Approving asks for a step-up: set on the operation, or two approvers.
+    # Approving asks for a step-up: set on the operation, off by default.
     step_up: bool = False
     # The declared result shape (x-ops-shape), which agents-service's shaper prefers when the data fits it.
     output_shape: str | None = None

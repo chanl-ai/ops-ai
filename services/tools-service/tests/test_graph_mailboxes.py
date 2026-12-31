@@ -34,6 +34,7 @@ from ops_tools.store.secrets import SecretStore
 from .conftest import credentials
 from .service_clients import fake_service
 from .test_mailbox_senders import Agents
+from .test_mailboxes import client
 
 TEAM, SECRET, MS_TENANT, CLIENT = "team_ops", "M365_CLIENT_SECRET", "contoso-tenant", "app-1"
 MAILBOX, FAKE_IP = "levy@contoso.example", "10.77.0.9"
@@ -157,8 +158,7 @@ async def stores(engine: AsyncEngine, tenant: str) -> AsyncIterator[tuple[AsyncE
 
 
 async def call(engine: AsyncEngine, tenant: str, graph: FakeGraph, path: str, **body: Any) -> httpx.Response:
-    transport = httpx.ASGITransport(app=app_for(engine, graph))
-    async with httpx.AsyncClient(transport=transport, base_url="http://tools") as c:
+    async with client(app_for(engine, graph)) as c:
         payload = {"connection": body.pop("connection", connection()), **body}
         return await c.post(f"/v1/mailboxes/{path}", json=payload, headers=headers(tenant))
 

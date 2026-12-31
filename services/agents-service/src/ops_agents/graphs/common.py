@@ -29,6 +29,7 @@ from ops_agent_kernel.events import (
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolExecutor, ToolOutcome
 from ops_agent_kernel.types import (
+    CITED_CHARS,
     Access,
     AgentSettings,
     EarlierRun,
@@ -46,6 +47,7 @@ from ops_agents.activities.attachments import ATTACHMENT_KB
 from ops_agents.activities.catalog import AgentDefinition, Catalog
 from ops_agents.activities.tool_directory import CatalogTools, ToolDirectory, grants_for
 from ops_agents.activities.tools import ReplySender
+from ops_agents.domain.turn_person import TURN_PERSON
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, WORKFLOW_TOOL_PREFIX, SkillRunState
 from ops_metering import Usage
 from ops_service_kit.http import Json, JsonValue
@@ -199,12 +201,15 @@ class GraphDeps:
     held_agents: HeldAgents | None = None
     # Which of some replies saved a document (GatewayClient.written_turns); None says nothing of any reply.
     written: Callable[[Sequence[str]], Awaitable[list[str]]] | None = None
+    # The tool port of an agent's reply, which goes on when a call gets no answer; a workflow's step runs on
+    # `ports.tools`, which raises then. None replies on `ports.tools` too (unit tests).
+    reply_tools: ToolExecutor | None = None
 
 
 async def needs_step_up(deps: GraphDeps, tool: str) -> bool:
-    """Whether approving a call to `tool` needs a step-up: its operation asks for one, or two people approve it."""
+    """Whether approving a call to `tool` needs a step-up: only when its operation asks for one."""
     ops = await (deps.tools or CatalogTools(deps.catalog)).operations()
-    return any(o.name == tool and (o.approvers > 1 or o.step_up) for o in ops)
+    return any(o.name == tool and o.step_up for o in ops)
 
 
 async def agent_grants(deps: GraphDeps, agent: AgentDefinition) -> list[ToolGrant]:
@@ -218,6 +223,10 @@ class WorkflowRunner(Protocol):
 
     async def offers(self, granted: list[str]) -> list[ToolGrant]:
         """Tool grants for the `workflow:<id>` names an agent holds whose workflow is published."""
+        ...
+
+    async def holds(self, granted: list[str]) -> set[str]:
+        """Those same workflows, by tool name, whoever the turn is for; asked by `held_with_no_person` alone."""
         ...
 
     async def run(
@@ -279,6 +288,10 @@ class OpsRunner(Protocol):
         """The Ops tools when `agent_id` is its team's default agent and the turn has a person; none otherwise."""
         ...
 
+    async def holds(self, agent_id: str) -> set[str]:
+        """The Ops tools the agent itself holds, whoever the turn is for; asked by `held_with_no_person` alone."""
+        ...
+
     async def run(self, tool: str, arguments: Json) -> ToolOutcome: ...
 
 
@@ -305,6 +318,10 @@ class MemoryRunner(Protocol):
 
     async def offers(self, agent_id: str) -> list[ToolGrant]:
         """The `search_memory` grant when the agent remembers and the turn has a person."""
+        ...
+
+    async def holds(self, agent_id: str) -> set[str]:
+        """`search_memory` when the agent remembers, whoever the turn is for; asked by `held_with_no_person` alone."""
         ...
 
     async def run(self, arguments: Json) -> ToolOutcome: ...
@@ -346,6 +363,11 @@ class AgentRunner(Protocol):
         """`agent__<id>` grants for the agents `asker` may ask on this turn: its own `agent:<id>` grants, every
         specialist for its team's default agent on a turn with a person, and none its chain refuses. `resuming` is
         the key of the paused call a resumed turn goes on with: the agent that call already asked stays offered."""
+        ...
+
+    async def holds(self, asker: Asker) -> set[str]:
+        """The agents `asker` itself may ask, by tool name, whoever the turn is for; asked by `held_with_no_person`
+        alone."""
         ...
 
     async def run(
@@ -392,6 +414,8 @@ async def ports_with_workflows(
     specialists the person may ask. `granted` and `version` are those of the definition the turn runs, so a draft
     under test is offered what the draft grants."""
     ports, offers = deps.ports, list[ToolGrant]()
+    if deps.reply_tools is not None:
+        ports = replace(ports, tools=deps.reply_tools)
     if deps.workflows is not None and (
         found := await deps.workflows.offers([g for g in granted if g.startswith("workflow:")])
     ):
@@ -405,6 +429,25 @@ async def ports_with_workflows(
         names = frozenset(g.name for g in reads)
         ports, offers = replace(ports, tools=OpsTools(ports.tools, deps.ops, names)), [*offers, *reads]
     return ports, offers
+
+
+async def held_with_no_person(deps: GraphDeps, granted: list[str], *, agent_id: str, version: int) -> set[str]:
+    """The tools of `ports_with_workflows` that the agent itself holds now, by name, on a turn that has no person, such
+    as one that goes on after a review: by the checks of an offer, less those on the person. Empty on a turn with one,
+    whose offers already say it all, asked here once for every `holds`. It answers what the agent may still be told, so
+    none of them is offered or run."""
+    held = set[str]()
+    if TURN_PERSON.get() is not None:
+        return held
+    if deps.workflows is not None:
+        held |= await deps.workflows.holds([g for g in granted if g.startswith("workflow:")])
+    if deps.agents is not None:
+        held |= await deps.agents.holds(Asker.of(agent_id, version, granted))
+    if deps.memory is not None:
+        held |= await deps.memory.holds(agent_id)
+    if deps.ops is not None:
+        held |= await deps.ops.holds(agent_id)
+    return held
 
 
 class AppsRunner(Protocol):
@@ -558,7 +601,7 @@ async def _kernel_turn(
                             **({"pieceNumber": r.passage.piece_number} if r.passage.piece_number else {}),
                             # An attached file opens in Files; every other passage is a knowledge item.
                             **({"fileId": r.passage.document_id} if r.passage.kb_id == ATTACHMENT_KB else {}),
-                            "snippet": r.passage.text[:280],
+                            "snippet": r.passage.text[:CITED_CHARS],
                         }
                         for r in refs
                     ],
@@ -640,6 +683,9 @@ def turn_event(r: TurnResult, *, loop: str, version: int | None, document_unchan
             "inputTokens": r.usage.input_tokens,
             "outputTokens": r.usage.output_tokens,
         },
+        # Beside `usage`, whose fields a version without this count reads with a model that refuses any other. Left
+        # out when no call of the turn reported the count: 0 would say none was read from a cache.
+        **({"cachedInputTokens": n} if (n := r.usage.cached_input_tokens) is not None else {}),
         **({"barMet": r.bar_met} if r.bar_met is not None else {}),
         # The discovery cap a call reached; the turn may still have answered, so the stop reason alone does not say.
         **({"discoveryCapReached": r.discovery_cap_reached} if r.discovery_cap_reached is not None else {}),
@@ -671,6 +717,8 @@ class PendingApproval(TypedDict):
     held: NotRequired[dict[str, list[str]]]
     # A helper agent's pause the turn waits on (Interrupt.nested); absent for the turn's own call.
     nested: NotRequired[Json]
+    # What the turn's person may not use (Interrupt.withheld); absent on a pause stored without it.
+    withheld: NotRequired[list[str]]
 
 
 def pending_approval(i: Interrupt) -> PendingApproval:
@@ -692,6 +740,7 @@ def pending_approval(i: Interrupt) -> PendingApproval:
         "plan": i.plan,
         "run": i.run.model_dump(mode="json", by_alias=True) if i.run is not None else None,
         "held": {k: [*v] for k, v in i.held.items()},
+        "withheld": [*i.withheld],
     }
     if i.nested:
         out["nested"] = i.nested
@@ -729,4 +778,5 @@ def interrupt_from_state(d: Json) -> Interrupt:
         SkillRunState.model_validate(run) if (run := v.get("run")) else None,
         {k: [*held] for k, held in (v.get("held") or {}).items()},
         v.get("nested"),
+        [*(v.get("withheld") or [])],
     )

@@ -212,6 +212,29 @@ TOKEN_MISSING = "write needs an approval token"
 HELD = "this change needs approval before it runs"
 # The gateway refuses a write its check before sending wants a person for with this code (tools-service send_check).
 NEEDS_REVIEW_CODE = "needs_review"
+# The gateway's refusals (403 and 409) that say this attempt was not sent. They come before the gateway looks for an
+# earlier send of the same change, so they say nothing about one. The others mean the change may be under way: it is
+# still running, or another worker went on with the run.
+REFUSED_UNSENT = frozenset(
+    {
+        "ACCOUNT_NOT_YOURS",
+        "CALL_ABANDONED",
+        "FORBIDDEN",
+        "GATEWAY_REFUSED",
+        "MODULE_DRIFTED",
+        "MODULE_NOT_PUBLISHED",
+        "OPERATION_HIDDEN",
+        "OWN_REQUEST",
+        "PACKAGE_MISSING",
+        "PLUGIN_DISABLED",
+        "ROLE_REQUIRED",
+        "SANDBOX_REQUIRED",
+        "SCOPE_REQUIRED",
+        "SYSTEM_WORKFLOW_ONLY",
+        "TEAM_FORBIDDEN",
+        "TEAM_REQUIRED",
+    }
+)
 NEEDS_REVIEW = "the approval is too old to renew; it needs a fresh review"
 
 
@@ -633,8 +656,9 @@ class GatewayToolExecutor:
                 if (forget := getattr(self._directory, "forget", None)) is not None:
                     forget()
                 return ToolOutcome(False, f"Held: {HELD}.", needs_review=HELD)
-            # Back to the model as information, like any tool error; the gateway has logged the refusal.
-            return ToolOutcome(False, f"The tool gateway refused this call: {e}.")
+            # Back to the model as information, like any tool error; the gateway has logged the refusal. Its code is
+            # kept, as a later message says by it whether the call can have been made.
+            return ToolOutcome(False, {"error": f"The tool gateway refused this call: {e}.", "code": e.code})
         except ServiceCallError as e:
             # 422 invalid input and the like: the gateway's error envelope is the outcome, not an exception that
             # would end a graph run or a turn.
@@ -654,8 +678,9 @@ class GatewayToolExecutor:
         if data["ok"] and view is None:
             # A shaped result is drawn by the console's widget registry; the chat names it after the call (wp_<id>).
             op = await self._operation(tool)
-            if op is not None and op.output_shape == NO_CARD:
-                # The tool draws no card of its own: a save the agent reports with its own card, for one.
+            if tool == SEARCH_TOOL or (op is not None and op.output_shape == NO_CARD):
+                # The tool draws no card of its own: a save the agent reports with its own card, for one, or a search,
+                # whose passages the answer cites.
                 return ToolOutcome(True, data["output"], None, signed_in=signed_in)
             part = shape_part(
                 data["output"],
@@ -666,6 +691,12 @@ class GatewayToolExecutor:
             shaped: Json = {"part": part}
             view = shaped if part is not None else None
         return ToolOutcome(bool(data["ok"]), data["output"], view, signed_in=signed_in)
+
+    def kept(self, tool: str) -> OperationRef | None:
+        """`tool` as the directory last listed it, with no call to it; None when it is not known, which a caller
+        counts as a change."""
+        kept = getattr(self._directory, "kept", None)
+        return next((o for o in kept() if o.name == tool), None) if kept is not None else None
 
     async def _operation(self, tool: str) -> OperationRef | None:
         """The operation's declared result shape and title, or None without a directory or when it is down."""

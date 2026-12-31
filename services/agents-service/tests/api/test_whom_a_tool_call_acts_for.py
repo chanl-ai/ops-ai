@@ -3,13 +3,12 @@ on each call and each approval, and the call's runContext), by failure mode: a t
 on after a review acts for somebody other than the person who sent its message; a helper asked after the review does,
 or a workflow started then; the approvals of a workflow an agent started name nobody as the person who asked; an
 agent's test, an eval run or a workflow's test acts for nobody; a thread an API key started acts for a person, or the
-workflow its turn starts does; a turn acts for whoever answered its pause; and a call names no turn, or after a review
-or a budget pause another turn than the one that asked, so two writes of one turn refuse each other as strangers';
-a workflow's case is handed the thread and lease number of what started it, so two cases' writes
-count as one; and a letter's start does not name the person's message it answers, or which start of the reply it
-is, so Regenerate or
-Retry makes a second letter or one letter is taken for another.
-tools-service is the one thing faked, at its HTTP edge, and keeps what it was sent."""
+workflow its turn starts does; a turn acts for whoever answered its pause; a turn its sender goes on with shows a
+result they may not open any more; and a call names no turn, or after a review or a budget pause another turn than the
+one that asked, so two writes of one turn refuse each other as strangers'; a workflow's case is handed the thread and
+lease number of what started it, so two cases' writes count as one; and a letter's start does not name the person's
+message it answers, or which start of the reply it is, so Regenerate or Retry makes a second letter or one letter is
+taken for another. tools-service is the one thing faked, at its HTTP edge, and keeps what it was sent."""
 
 from __future__ import annotations
 
@@ -27,6 +26,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from ops_agent_kernel.contract import RESULT_WITHHELD
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names, trailing_tool_results
 from ops_agents.activities.gateway import EXPIRED, RunContext, current_run_context
 from ops_agents.api import child_runs
@@ -53,7 +53,7 @@ from ops_identity import (
 from ops_identity.testing import service_token
 from ops_metering import Budget
 from ops_policy import verify
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonList
 from ops_service_kit.settings import Settings
 from ops_store.team_scope import acting_as
 from tests import conftest
@@ -71,7 +71,10 @@ SECOND_REVIEWER, ANA = person("ana", "team_ops", "approver"), "ana@harborpine.ex
 # What a caller might send to name the person itself; no call may ever act for it.
 NAMED_BY_THE_CALLER = "mallory@harborpine.example"
 READ = 'call lookup_customer {"query": "C-1042"}'
-WRITE = 'call request_document {"customerId": "C-1042", "document": "proof of address", "reason": "Moved"}'
+STEPS: JsonList = [{"title": "Read what waits", "status": "doing"}, {"title": "Ask for it", "status": "todo"}]
+PLAN: Json = {"title": "Ask for a document", "why": "You asked for one", "steps": STEPS}
+DOCUMENT: Json = {"customerId": "C-1042", "document": "proof of address", "reason": "Moved"}
+WRITE = f"call request_document {json.dumps(DOCUMENT)}"
 WRITES = ("request_document",)
 # A write that runs at once.
 START = "create_document"
@@ -797,6 +800,43 @@ async def test_a_turn_goes_on_after_its_pause_for_who_sent_it_whoever_answers(
         answered = await c.post(f"/v1/threads/{thread}/runs/stream", json=raised, headers=ADMIN)
         assert answered.status_code == 200, answered.text
         assert tools.seen == [("lookup_customer", acts_for)], tools.seen
+
+
+@pytest.mark.parametrize("may_open_reviews", [True, False], ids=["reviews open", "reviews taken away"])
+async def test_a_turn_its_sender_goes_on_with_shows_the_results_they_may_open_now(
+    budget_desk: tuple[AsyncClient, Tools], monkeypatch: pytest.MonkeyPatch, may_open_reviews: bool
+) -> None:
+    c, tools = budget_desk
+    put = await c.put("/v1/chat/default-agent", json={"agentId": AGENT}, headers=ADMIN)
+    assert put.status_code == 200, put.text
+    asked: list[list[Json]] = []
+
+    def lists_tasks_then_asks_for_the_write(messages: list[Json], offered: list[Json]) -> Answer:
+        asked.append(messages)
+        if any(m.get("role") == "tool" for m in messages):
+            return "Asked for it."
+        tasks, write = ToolCall("my_human_tasks", {}, id="tasks"), ToolCall("request_document", DOCUMENT)
+        return Reply(tool_calls=[ToolCall("plan", PLAN), tasks, write])
+
+    monkeypatch.setattr(conftest, "scripted", lists_tasks_then_asks_for_the_write)
+    made = await c.post(
+        "/v1/threads", json={"graph": f"agent:{AGENT}", "budget": {"maxCalls": 1}}, headers=SECOND_BUILDER
+    )
+    thread = str(made.json()["data"]["threadId"])
+    assert await _send(c, thread, "What waits for me? Ask Maria for her new address too.", SECOND_BUILDER) == (
+        "interrupted"
+    )
+    decided = await _approve(c, thread)
+    assert decided.status_code == 200, decided.text
+    assert len(asked) == 1, "the turn waits on its spent budget once the write ran"
+    now = SECOND_BUILDER if may_open_reviews else person("jane", "team_ops", "builder", unticked=(("reviews", "view"),))
+    went_on = await c.post(f"/v1/threads/{thread}/runs/stream", json={"resume": {"decision": "approved"}}, headers=now)
+    assert went_on.status_code == 200, went_on.text
+
+    assert len(asked) == 2, went_on.text
+    [told] = [str(m["content"]) for m in asked[-1] if m.get("tool_call_id") == "tasks"]
+    assert (told == RESULT_WITHHELD) is not may_open_reviews, told
+    assert tools.what().count("request_document") == 1, tools.seen
 
 
 async def test_the_approvals_of_a_workflow_an_agent_started_name_the_person_its_turn_acted_for(desk: Desk) -> None:

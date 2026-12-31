@@ -1,6 +1,16 @@
 # Runtime contract and the Strands loop
 
-Status: proposed design, written 2026-11-26. Nothing on this page is built. Release 1.4.0.
+Status: built in part, written 2026-11-26 as a design and checked against the code on 2026-12-28. The loop runs on
+Strands behind this contract. Where the build differs, the table below and
+[the agent harness](../../architecture/agent-harness.md) hold.
+
+| This page says | As built |
+|---|---|
+| The conversation between turns is kept in the library's own state, and `chat_history.py` is deleted | Each reply is rebuilt from the stored messages, with the tool calls and results of earlier replies. `chat_history.py` stays |
+| Long conversations use the library's summarising manager | Our own summary past 20 messages; the library's manager is off |
+| The loop falls back to a second model through the library's router | Not used. The kernel holds a backup alias today, and it moves to models-service |
+| A separate question decides an approval before the call | The call itself answers that it needs a person, and nothing has run |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` turns tracing on | `OPS_TELEMETRY_ENDPOINT` does, and no `OTEL_*` variable. The loop's steps leave as spans with ids, times and counts and never with text ([operations](../../architecture/operations.md#spans-to-a-collector)). There is no `OPS_TRACE_CONTENT` |
 
 An agent answers by asking a model what to do next, doing it, and repeating. Today a published library runs that
 repetition and our own code wraps it with the rules for one reply. This page replaces the library with Strands, keeps

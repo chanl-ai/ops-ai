@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "A call with an unknown outcome says to check first", "description": "When a tool call was cut off and may have run, the call log says to check the app before trying again.", "tag": "fix"}

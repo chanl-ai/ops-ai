@@ -12,12 +12,25 @@ from typing import Any, Literal, NotRequired, TypedDict
 
 from ops_contracts.knowledge_answer import withheld, withholds
 from ops_contracts.skill_run import SkillProgram, SkillRunState
-from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.http import Json
 
 # `workflow`: the tool starts a published workflow, whose own review steps are the gate (workflows-as-tools.md).
 Access = Literal["read", "write", "workflow"]
 LoopKind = Literal["auto", "single", "plan_execute", "supervisor", "swarm", "workflow", "evaluator", "long_running"]
 ModeName = Literal["direct", "plan", "helpers", "sandbox"]
+# What a model request of a reply is for. The purpose it is billed under (X-Call-Purpose) is another thing: a
+# correction is billed as a check.
+Kind = Literal["turn", "closing", "check", "correction", "summary"]
+
+
+@dataclass(frozen=True)
+class Piece:
+    """One part of a model request: which it is, whether the model gets it whole, and its estimated size."""
+
+    id: str
+    kind: Literal["instructions", "message", "result", "passages", "memory", "tail"]
+    state: Literal["sent", "trimmed", "withheld"]
+    tokens: int
 
 
 @dataclass(frozen=True)
@@ -213,8 +226,8 @@ class AgentSettings:
     max_builtin_calls: int | None = MAX_BUILTIN_CALLS
     # Granted tools offered on every step even when the rest hide behind search_tools (the agent's pinned tools).
     pinned_tools: frozenset[str] = frozenset[str]()
-    # Check the finished answer with no model call (answer_check.py): an error code, a stray last word, a question
-    # after reads that all succeeded, uncited knowledge. A defect gets one correction call naming it.
+    # Check the finished answer with no model call (answer_check.py): an error code, a stray last word, an offer to
+    # try again after lookups that all failed, uncited knowledge. A defect gets one correction call naming it.
     end_check: bool = False
     # More granted tools than this and they are searched for, not all offered; 0 means always search. None is
     # off, every tool offered: the install flag tool_search is off by default.
@@ -222,6 +235,9 @@ class AgentSettings:
     # With tool search on, granted schemas estimated past this many tokens are searched for at any count; None: no
     # budget, the count alone decides.
     tool_search_tokens: int | None = None
+    # On, a call made in two steps of one reply leaves the tools open and the third closes them; a lookup that failed
+    # in a way that may pass is sent in three steps at most (tool_runner.repeat). Off, the second call closes them.
+    tool_rules: bool = False
     # A caller's temperature within the agent's limits; None leaves the model's default.
     temperature: float | None = None
     # Checked before and after the answer by a classification call; none means today's path, no extra call.
@@ -360,20 +376,42 @@ class Question:
 
 @dataclass(frozen=True)
 class PastCall:
-    """A call an earlier reply made, as the model is shown it again."""
+    """A tool call an earlier reply made and what it answered. `approved`: a person approved it before it ran, which
+    the model is told with the result; False also when that is not known."""
 
     name: str
     input: Json
-    output: JsonValue
+    output: Any
+    approved: bool = False
+
+
+# How much of a cited passage's text is stored with the reply that cites it.
+CITED_CHARS = 280
+
+
+@dataclass(frozen=True)
+class PastSource:
+    """A source an earlier reply cited as [n]: its document, and how the cited passage's text starts (CITED_CHARS).
+    `found`: that start as a passage, when it was found beside the question and may be sent again; None for one a call
+    brought, which its call carries, and for one this turn may not be sent."""
+
+    n: int
+    document_id: str
+    snippet: str
+    found: Passage | None = None
 
 
 @dataclass(frozen=True)
 class TranscriptMessage:
+    """An earlier message. For a reply, `calls` are the calls the model is sent again, each with its result, before
+    the text, and `sources` what its [n] markers named: the numbers of another turn, which this turn's replace.
+    `calls_withheld`: it made a call that this turn's agent may not be sent again."""
+
     role: Literal["user", "assistant"]
     content: str
-    # The calls the reply made before its text. A reply shown without them reads as an example of answering "Done"
-    # with no call, which a model follows.
     calls: tuple[PastCall, ...] = ()
+    sources: tuple[PastSource, ...] = ()
+    calls_withheld: bool = False
 
 
 @dataclass(frozen=True)
@@ -410,6 +448,9 @@ class Interrupt:
     # A pause that belongs to another turn this call ran, a helper agent's on its own thread ({threadId,
     # interruptId}): deciding it decides that turn's call, and this turn goes on once that one has answered.
     nested: Json | None = None
+    # What the paused turn's person may not use (TurnRequest.withheld), read with their rights. The resumed turn is told
+    # the same: the only person its request has is the one who decided. Empty on a pause stored without it.
+    withheld: list[str] = field(default_factory=list[str])
 
 
 @dataclass(frozen=True)
@@ -511,8 +552,6 @@ class TurnRequest:
     # On-match skills an earlier turn of the conversation loaded ({skillId, version, name, matched}): this turn keeps
     # them loaded with their bodies in the system prompt, so a follow-up does not load them again.
     carried_skills: list[Json] = field(default_factory=list[Json])
-    # What earlier turns of the conversation read, one line each, so a follow-up answers from them, not a new read.
-    earlier_reads: list[str] = field(default_factory=list[str])
     # A plan an earlier turn left unfinished (a Connect card paused it): this turn goes on from its first open step.
     carried_plan: Json | None = None
     # The running-skill record the reply before this one returned (TurnResult.run): this turn goes on at its step.
@@ -582,11 +621,13 @@ class CitationRef:
 @dataclass(frozen=True)
 class TokenUsage:
     """Tokens and provider requests one turn used. Zero when the turn failed before the model answered: a failed
-    provider call is not reported back with its usage."""
+    provider call is not reported back with its usage. `cached_input_tokens` is the part of `input_tokens` the
+    provider read from its prompt cache, and None when no call reported that count."""
 
     input_tokens: int = 0
     output_tokens: int = 0
     requests: int = 0
+    cached_input_tokens: int | None = None
 
 
 @dataclass

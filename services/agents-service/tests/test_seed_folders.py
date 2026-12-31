@@ -1,7 +1,8 @@
 """Services seed from their own seed/ folders, never test fixtures, by failure mode: a dev service still
 reading tests/ (so a test change changes what the product shows), production starting with the demo seed, a named
 seed directory being dropped outside dev, and rule 3b missing a tests/ path in source code or flagging a name that
-is not one. Also rule 7 missing a route that builds its own stream of events."""
+is not one. Also rule 7 missing a route that builds its own stream of events, rule 8 a turn's request written outside
+its one place, and rule 9 a model request that writes its own text."""
 
 from __future__ import annotations
 
@@ -92,3 +93,37 @@ def test_rule_7_finds_a_route_that_builds_its_own_stream() -> None:
     assert found(route, "from sse_starlette import EventSourceResponse as Sse\nx = Sse(frames)\n") == 1
     assert found(route, "def run() -> EventSourceResponse:\n    return event_stream(frames)\n") == 0
     assert found(scripts.STREAM_OWNER, scripts.STREAM_OWNER.read_text()) == 0
+
+
+def test_rule_8_finds_a_turn_request_written_outside_its_one_place() -> None:
+    scripts: Any = check_standards
+
+    def found(path: Path, source: str) -> int:
+        out: list[str] = []
+        scripts.check_turn_requests(path, ast.parse(source), out)
+        return len(out)
+
+    graph = scripts.REQUEST_OWNER.parent / "definition.py"
+    assert found(graph, "req = TurnRequest(turn_id=t, run_id=r, settings=s, tools=[])\n") == 1
+    assert found(graph, "from ops_agent_kernel import types\nreq = types.TurnRequest(t, r, s, [])\n") == 1
+    assert found(graph, "def run(req: TurnRequest) -> None: ...\n") == 0
+    assert found(scripts.REQUEST_OWNER, scripts.REQUEST_OWNER.read_text()) == 0
+
+
+def test_rule_9_finds_a_model_request_that_writes_its_own_text() -> None:
+    scripts: Any = check_standards
+    kernel, driver, _ = scripts.SENDERS
+
+    def found(path: Path, sent: str) -> int:
+        out: list[str] = []
+        scripts.check_model_requests(path, ast.parse(f"b = build(kind, start, said, tail)\nc = other()\n{sent}\n"), out)
+        return len(out)
+
+    assert found(kernel, "structured.ask(m, system=b.system, messages=b.messages, purpose=p)") == 0
+    assert found(kernel, "structured.ask(m, system=b.system, messages=b.messages, prompt='Again.', purpose=p)") == 1
+    assert found(kernel, "structured.ask(m, system=b.system + rule, messages=b.messages, purpose=p)") == 1
+    assert found(kernel, "structured.ask(m, system=c.system, messages=c.messages, purpose=p)") == 1
+    sent = "class M(Base):\n    def stream(self): super().stream({}, None, b.system)"
+    assert found(driver, sent.format("cast(Any, b.messages)")) == 0
+    assert found(driver, sent.format("messages")) == 1
+    assert all(found(p, p.read_text()) == 0 for p in scripts.SENDERS)

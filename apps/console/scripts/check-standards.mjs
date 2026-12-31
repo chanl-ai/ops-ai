@@ -85,9 +85,7 @@ for (const f of files) {
   }
 
   // 4. Only the API entry reads env. proxy.ts also reads the server-side switch that lets a use-case run open /dev and /preview.
-  if (f.rel !== 'src/lib/api/index.ts' && f.rel !== 'src/proxy.ts') {
-    for (const m of text.matchAll(/process\.env\.(?!NODE_ENV)/g)) report(f, m.index, 'reads process.env outside src/lib/api/index.ts');
-  }
+  for (const m of envHits(f.rel, text)) report(f, m.index, 'reads process.env outside src/lib/api/index.ts');
 
   // 17. Reads go through hooks/team-query.ts: a raw React Query read neither waits for the person's team nor
   //     keys its answer by team, so it can ask for a team they do not hold or show one team's data in another.
@@ -561,6 +559,11 @@ function fieldHits(text) {
 function saveWordHits(text) {
   return [...text.matchAll(/Saving soon|Draft v[^`'"\n]*saved/g)].map((m) => ({ index: m.index }));
 }
+/** Rule 4: a setting read outside the API entry. A test sets what the code under it reads, so tests are skipped. */
+function envHits(rel, text) {
+  if (rel === 'src/lib/api/index.ts' || rel === 'src/proxy.ts' || /\.test\.tsx?$/.test(rel)) return [];
+  return [...text.matchAll(/process\.env\.(?!NODE_ENV)/g)];
+}
 if (process.argv.includes('--self-test')) {
   // Each plant is one way a page size above 50 gets past a digits-only reading; the last three must stay clean.
   const plants = [
@@ -575,6 +578,8 @@ if (process.argv.includes('--self-test')) {
     ['const rows: number = 4 * 5;\nuseRows({ pageSize: rows })', 0],
   ];
   const rules = [
+    ['env: a source file reading a setting', envHits('src/hooks/plant.ts', 'const url = process.env.PLANT_URL;'), 1],
+    ['env: a test setting one', envHits('src/hooks/plant.test.ts', "process.env.PLANT_URL = 'x';"), 0],
     ['label: three words', labelHits('<Button onClick={() => go()}>Generate with the builder</Button>'), 1],
     ['label: two words with an icon and a count', labelHits('<Button><Plus /> Add skill {n}</Button>'), 0],
     ['label: addLabel of three words', labelHits('<Picker addLabel="Choose a workflow" />'), 1],

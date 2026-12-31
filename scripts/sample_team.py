@@ -551,7 +551,7 @@ def ensure_bank_module(
         # A module in review was set up before the review was asked for, and refuses every change until it is decided.
         for op in module["operations"] if module["status"] != "in_review" else []:
             if op["name"] == "place_hold":
-                policy = {"approvers": 1, "approverTeam": builder.team, "requiresApproval": True, "stepUp": True}
+                policy = {"approvers": 1, "approverTeam": builder.team, "requiresApproval": True, "stepUp": False}
                 if any(op.get(k) != v for k, v in policy.items()):
                     data(api.patch(f"/v1/tool-modules/{made['id']}/operations/{op['id']}", json=policy))
             elif op["name"] == "notify_webhook" and op.get("requiresApproval") is not False:

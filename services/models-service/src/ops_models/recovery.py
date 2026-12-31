@@ -2,13 +2,16 @@
 
 The provider bills a call before models-service records it. When the settle and its fallback both fail (the database
 is gone right after the provider answered), or the server stops before a settle ends, the call's whole charge is logged
-at error level as one record (`model_call_row_lost`, `model_call_settle_unfinished_at_stop`), and nothing is written.
-An operator replays those lines once the database is back:
+at error level as one record (`model_call_row_lost`, `model_call_settle_unfinished_at_stop`). An operator replays
+those lines once the database is back:
 
     uv run python -m ops_models.recovery < lines.jsonl
 
-The call's id is the row's primary key, and a replay writes the row first, so a replay of a call already charged (a
-settle whose commit landed though it reported a failure, or a line replayed twice) writes nothing and adds no spend.
+The call's id is the primary key of its row (`model_call_log.id`, or `model_calls_untenanted.id` for a call that named
+no tenant), and the row and every ledger are one transaction, so a call is charged once whichever write commits first.
+A replay writes the row first: for a call already charged (a settle whose commit landed though it reported a failure, or
+a line replayed twice) it writes nothing and adds no spend. A settle that the stop did not wait for may still commit
+after its line is written; when the call was replayed by then, it fails on that key and is rolled back whole.
 
 Log lines mask personal data, so a value holding an email or a long run of digits reaches the log masked (`[email]`,
 `[account]`): a `user:<email>` key's id, a model name with a date in it. Such a line is never replayed, since it would

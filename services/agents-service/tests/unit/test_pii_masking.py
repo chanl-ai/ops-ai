@@ -551,6 +551,25 @@ def test_a_number_split_across_chunks_is_never_shown_in_part(cut: int) -> None:
     assert "6789" not in shown and "ann.lee" not in shown and "4401235567" not in shown and "555-0147" not in shown
 
 
+@pytest.mark.parametrize(
+    "written",
+    [
+        "+1 416 555 0143",
+        "4111 1111 1111 1111",
+        '{"ssn": "123 45 6789"}',
+        '"The number that the customer gave us over the phone for the bank account number": "BUS-7781"',
+        '{"account": "Chequing 4410 at the branch on Main Street, opened by the customer"}',
+        "40590 4 4 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 97164 88 02 68 0735 21168 1716 9137898170151",
+    ],
+)
+def test_a_value_written_with_spaces_is_masked_wherever_the_reply_is_cut(written: str) -> None:
+    said = f"Customer on file.\n- Reach them on {written}\n- Products: Mortgage LN-0048213, Chequing CHQ-1182."
+    assert mask(said) != said
+    for chunks in (re.findall(r"\S+\s*", said), *([said[:i], said[i:]] for i in range(1, len(said)))):
+        stream = StreamMasker()
+        assert "".join(stream.push(chunk) for chunk in chunks) + stream.flush() == mask(said), chunks
+
+
 CASE_REPLY = "Grace has an open request about the trust account, see Case 00045120: Update the beneficiary today."
 
 

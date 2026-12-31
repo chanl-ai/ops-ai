@@ -4044,11 +4044,6 @@ export interface components {
             /** Title */
             title?: string | null;
         };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
-        };
         /** HeaderIn */
         HeaderIn: {
             /** Key */
@@ -6889,19 +6884,6 @@ export interface components {
             method: string;
             /** Url */
             url: string;
-        };
-        /** ValidationError */
-        ValidationError: {
-            /** Context */
-            ctx?: Record<string, never>;
-            /** Input */
-            input?: unknown;
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
         };
         /** VersionRef */
         VersionRef: {

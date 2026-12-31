@@ -89,10 +89,6 @@ def resumes(api: httpx.Client, thread: str) -> int:
     return sum(1 for r in runs if r.get("kind") == "resume")
 
 
-def step_up(api: httpx.Client, who: dict[str, str]) -> str:
-    return str(data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=who))["token"])
-
-
 with people_stack() as (accounts, api):
     PRIYA = bearer(signed_in(accounts, "p.shah@harborpine.example"), "team_ops")
     JAMES.update(bearer(signed_in(accounts, "j.richardson@harborpine.example"), "team_ops"))
@@ -124,9 +120,7 @@ with people_stack() as (accounts, api):
     )
 
     # 5. Maya, an Approver, approves; the chat goes on once.
-    first = api.post(
-        f"/reviews/{thread}/decision", json={"decision": "approved", "stepUpToken": step_up(accounts, MAYA)}, headers=MAYA
-    )
+    first = api.post(f"/reviews/{thread}/decision", json={"decision": "approved"}, headers=MAYA)
     check("5 Maya approves and the chat resumes once", first.status_code == 200 and resumes(api, thread) == 1, first.text[:300])
 
     # 6-7. The same decision posted again: refused to Joe, answered to Maya, and nothing resumes again.

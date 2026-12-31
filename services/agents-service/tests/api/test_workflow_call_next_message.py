@@ -151,7 +151,6 @@ async def next_message(
         "user_turn": text,
         "carried_plan": entry.get("plan"),
         "carried_run": result.run,
-        "earlier_reads": entry.get("reads", []),
         "earlier_runs": earlier_runs,
     }
     return replace(after, **changes)

@@ -24,7 +24,7 @@ from ops_policy import Ed25519Signer, mint, mint_step_up
 from ops_service_kit.errors import StepUpRequired
 from ops_service_kit.settings import Settings
 from tests.api.test_chat import new_thread, send
-from tests.conftest import SEED, FakeGraphModels, empty_engine, sse_events, started, step_up
+from tests.conftest import SEED, FakeGraphModels, empty_engine, sse_events, started
 
 PLATFORM = Ed25519Signer.generate("platform-test")
 MAYA = "m.okafor@harborpine.example"
@@ -120,18 +120,6 @@ async def approval_widget(client: AsyncClient, content: str) -> tuple[str, str, 
     return thread["id"], url, widget
 
 
-async def test_a_money_decision_records_the_fingerprint_of_its_step_up(client: AsyncClient) -> None:
-    tid, url, widget = await approval_widget(client, "Place a 24-hour hold on wire W-88213")
-    assert widget["stepUp"] is True
-    token = await step_up(client)
-    approved = await client.post(url, json={"type": "approve", "stepUpToken": token})
-    assert approved.status_code == 200, approved.text
-    review = (await client.get(f"/reviews/{tid}")).json()["data"]
-    assert review["status"] == "approved"
-    assert review["stepUpRef"] == step_up_ref(token)
-    assert review["stepUpRef"] is not None and token not in review["stepUpRef"]
-
-
 async def test_a_decision_that_needed_no_step_up_records_none(client: AsyncClient) -> None:
     tid, url, _ = await approval_widget(client, "Place a 24-hour hold on wire W-88213")
     rejected = await client.post(url, json={"type": "reject", "reason": "Not this one."})
@@ -187,12 +175,12 @@ async def test_a_deployed_install_has_no_development_step_up_routes(deployed: tu
     assert (password.status_code, sso.status_code) == (404, 404)
 
 
-async def test_a_deployed_install_takes_only_platform_services_step_up(
-    deployed: tuple[AsyncClient, Runtime],
-) -> None:
-    client, rt = deployed
+async def held_for_step_up(client: AsyncClient, rt: Runtime, monkeypatch: pytest.MonkeyPatch) -> str:
+    """A thread waiting on a hold whose operation asks for a step-up itself; nothing else about the approval does."""
+    held = rt.catalog.tool("place_wire_hold")
+    assert held is not None
+    monkeypatch.setitem(held.__dict__, "step_up", True)
     requester = session("j.richardson@harborpine.example", "builder")
-    approver = session(MAYA, "admin")
     made = await client.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": []}, headers=requester)
     assert made.status_code == 201, made.text
     tid = made.json()["data"]["id"]
@@ -202,6 +190,33 @@ async def test_a_deployed_install_takes_only_platform_services_step_up(
         headers={**requester, "Accept": "text/event-stream"},
     )
     assert any(e["type"] == "widget" and e["widget"].get("stepUp") for e in sse_events(sent.text)), sent.text
+    return tid
+
+
+async def test_the_approvals_route_asks_for_the_step_up_a_tool_is_set_to_ask_for(
+    deployed: tuple[AsyncClient, Runtime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, rt = deployed
+    url = f"/v1/threads/{await held_for_step_up(client, rt, monkeypatch)}/approvals"
+    approver = session(MAYA, "admin")
+
+    without = await client.post(url, json={}, headers=approver)
+    assert without.status_code == 422 and without.json()["error"]["code"] == "step_up_required", without.text
+    another = await client.post(
+        url, json={"stepUpToken": platform_step_up("n.petrov@harborpine.example")}, headers=approver
+    )
+    assert another.status_code == 422 and "someone else" in another.json()["error"]["message"], another.text
+    # The same person and call with her own step-up, so the refusals above are about the token alone.
+    own = await client.post(url, json={"stepUpToken": platform_step_up(MAYA)}, headers=approver)
+    assert own.status_code == 200 and own.json()["data"]["approvers"] == [MAYA], own.text
+
+
+async def test_a_deployed_install_takes_only_platform_services_step_up(
+    deployed: tuple[AsyncClient, Runtime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, rt = deployed
+    tid = await held_for_step_up(client, rt, monkeypatch)
+    approver = session(MAYA, "admin")
 
     async def approve(token: str) -> Response:
         body = {"decision": "approved", "stepUpToken": token}
@@ -211,6 +226,9 @@ async def test_a_deployed_install_takes_only_platform_services_step_up(
     assert refused.status_code == 422, refused.text
     assert (await client.get(f"/reviews/{tid}", headers=approver)).json()["data"]["status"] == "pending"
     # The same person and case with platform-service's step-up, so the refusal above is about the token alone.
-    accepted = await approve(platform_step_up(MAYA))
+    token = platform_step_up(MAYA)
+    accepted = await approve(token)
     assert accepted.status_code == 200, accepted.text
-    assert accepted.json()["data"]["status"] == "approved"
+    decided = accepted.json()["data"]
+    assert (decided["status"], decided["stepUpRef"]) == ("approved", step_up_ref(token))
+    assert token not in decided["stepUpRef"]

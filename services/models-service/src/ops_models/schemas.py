@@ -6,11 +6,13 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
+from ops_contracts.chat import StepUsage
 from ops_service_kit.http import ExternalOut, In, Json, ListResult, Out, Passthrough
+from ops_service_kit.narrow import json_object
 
 
 class Health(Out):
@@ -98,6 +100,9 @@ class AliasOut(Out):
     cleared_sensitivity: str
     input_per_million: str
     output_per_million: str
+    # Per million input tokens the provider read from its cache, or wrote to it; None prices them as input.
+    cached_input_per_million: str | None = None
+    cache_write_per_million: str | None = None
     status: str
     reasoning_effort: str | None = None
     images: bool = False
@@ -180,6 +185,9 @@ class CallOut(Out):
     images: int = 0
     # The install's shared default served the call, not an alias of the account's own.
     served_by_shared: bool = False
+    # The parts of inputTokens read from the provider's prompt cache and written to it.
+    cached_input_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 class KeySpend(Out):
@@ -188,11 +196,30 @@ class KeySpend(Out):
     cost: str
 
 
+class RunSpend(Out):
+    """One run's matching calls summed, whichever page they are on."""
+
+    run_id: str | None = Field(description="The run the calls named; null for the calls that named none.")
+    usage: StepUsage = Field(
+        description=(
+            "The run's sums. `cost` and `cachedInputTokens` are always set here; `seconds` and `model` are null, "
+            "since the call log keeps neither for a run."
+        )
+    )
+
+
 class CallPage(ListResult[CallOut]):
     """A page of calls on the shared list contract, and per key the count and cost of every call that matches,
     whichever page it is on."""
 
     by_key: list[KeySpend]
+    by_run: list[RunSpend] | None = Field(
+        default=None,
+        description=(
+            "With `threadId`: the matching calls summed per run, across every page. Null without `threadId`: "
+            "runs are not summed over a tenant's whole log."
+        ),
+    )
 
 
 class Admission(Out):
@@ -244,6 +271,11 @@ class BudgetQuery(In):
     ids: list[str] = Field(min_length=1, max_length=200)
 
 
+# Arguments of the OpenAI client's chat call that are not fields of the request: the client turns them into fields
+# beside `messages`, headers, a query string and its own wait.
+CLIENT_ARGUMENTS = ("extra_body", "extra_headers", "extra_query", "timeout")
+
+
 class ChatCompletionRequest(Passthrough):
     """OpenAI's chat completion request. Fields this service does not read (temperature, tool_choice and the rest) are
     kept and forwarded to the provider."""
@@ -252,9 +284,25 @@ class ChatCompletionRequest(Passthrough):
     messages: list[dict[str, Any]]
     stream: bool = False
     tools: list[dict[str, Any]] | None = None
-    # Settings the provider takes beyond OpenAI's, merged with the other unread fields before sending. Typed here so a
-    # body that is not an object is the caller's 400, not a provider failure, and is never sent or dropped.
-    extra_body: Json | None = Field(default=None, alias="extra_body")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _carries_no_client_argument(cls, sent: object) -> object:
+        """A setting is a field of the request itself, where this service reads and fits it, and a header is sent as
+        a header. A request that carries one of CLIENT_ARGUMENTS, whatever it holds, is the caller's 400, told which
+        and, of `extra_body`, the names it held; never a value."""
+        if not isinstance(sent, dict):
+            return sent
+        given = json_object(cast(object, sent))
+        found = [name for name in CLIENT_ARGUMENTS if name in given]
+        if not found:
+            return given
+        names = sorted(json_object(given.get("extra_body")))
+        inside = f" extra_body held: {', '.join(names)}." if names else ""
+        raise ValueError(
+            f"{', '.join(found)}: not a field of a model call. Send each setting as its own field and each header "
+            f"as a header.{inside}"
+        )
 
 
 class ToolFunction(ExternalOut):
@@ -280,17 +328,33 @@ class ChatMessage(ExternalOut):
     refusal: str | None = None
 
 
+# How a reply ended, as the API document says it.
+FINISH = (
+    "`stop`: the answer is whole. `tool_calls`: the model calls tools. `length`: ended before the answer was whole; "
+    "its content can be cut short and a tool call in it is not run. `content_filter`: refused by the model or "
+    "stopped by the provider's filter."
+)
+
+
 class ChatChoice(ExternalOut):
     index: int
     message: ChatMessage
-    # `length`: cut at the output limit; `content_filter`: stopped by the provider's filter.
-    finish_reason: Literal["stop", "tool_calls", "length", "content_filter"]
+    finish_reason: Literal["stop", "tool_calls", "length", "content_filter"] = Field(description=FINISH)
+
+
+class PromptTokensDetails(ExternalOut):
+    """What the provider reported of its prompt cache; a count it did not report is left out."""
+
+    cached_tokens: int | None = None
+    cache_write_tokens: int | None = None
 
 
 class ChatUsage(ExternalOut):
     prompt_tokens: int
     completion_tokens: int
     total_tokens: int
+    # Present only when the provider reported it: no block says nothing was reported, which is not a count of zero.
+    prompt_tokens_details: PromptTokensDetails | None = None
 
 
 class ChatCompletion(ExternalOut):
@@ -316,7 +380,7 @@ class ChunkChoice(ExternalOut):
     index: int
     delta: ChunkDelta
     # Always set, `null` until the last chunk: OpenAI clients read the key on every chunk.
-    finish_reason: Literal["stop", "tool_calls", "length", "content_filter"] | None
+    finish_reason: Literal["stop", "tool_calls", "length", "content_filter"] | None = Field(description=FINISH)
 
 
 class ChatChunk(ExternalOut):

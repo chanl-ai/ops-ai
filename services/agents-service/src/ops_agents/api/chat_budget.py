@@ -27,9 +27,10 @@ from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id, now_iso
 
 from ..store.events import EventLog
+from ..store.graphs import REPLY_KINDS
 from ..store.leases import LeaseHeldError
 from .auth import Principal, caller_of
-from .chat_threads import REPLY_KINDS, chat_row, owned_by, update_meta
+from .chat_threads import chat_row, owned_by, update_meta
 from .deps import Runtime
 from .runs import config, execute, graph_store, pending, resolve
 

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Stop ends the model's writing too",
+  "description": "When you stop a reply, or it meets its time limit, the model stops writing within moments, so little beyond what you saw is charged.",
+  "tag": "fix"
+}

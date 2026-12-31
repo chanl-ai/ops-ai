@@ -3,6 +3,7 @@ run's cost stored as 0 while its turns and judge spent tokens."""
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 from httpx import AsyncClient
@@ -20,7 +21,7 @@ from ops_agents.domain.evals import (
     judge_evidence,
     turn_from_test,
 )
-from ops_metering import PriceTable, Usage, cost
+from ops_metering import Price, Usage, cost
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, empty_engine, scripted_model, started
 
@@ -101,7 +102,8 @@ async def test_a_kept_run_stores_the_priced_usage_of_its_turns_and_judge(
         probe = Settings(database_url=database_url, seed_dir=SEED)
         async with started(engine, probe, graph_models) as (_, c):
             alias = (await c.post(f"/v1/agents/{AGENT}/test", json={"message": "Hello"})).json()["data"]["model"]
-        prices = {alias: {"input": "1000", "output": "3000"}}
+        # The cache prices of an entry are the gateway's to charge: a run is priced at input and output alone.
+        prices = {alias: {"input": "1000", "output": "3000", "cachedInput": "1", "cacheWrite": "2000"}}
         settings = Settings(database_url=database_url, seed_dir=SEED, prices=prices)
         async with started(engine, settings, graph_models, checked=True) as (_, c):
             turn = (await c.post(f"/v1/agents/{AGENT}/test", json={"message": "Hello"})).json()["data"]
@@ -115,7 +117,7 @@ async def test_a_kept_run_stores_the_priced_usage_of_its_turns_and_judge(
         turn["usage"]["inputTokens"] + found.usage.input_tokens,
         turn["usage"]["outputTokens"] + found.usage.output_tokens,
     )
-    expected = float(cost(spent, PriceTable.parse(prices).price(alias)))
+    expected = float(cost(spent, Price(Decimal(1000), Decimal(3000))))
     assert stored["results"][0]["draft"]["checks"][0]["status"] == CHECK_STATUS_PASS
     assert stored["costUsd"] > 0
     assert stored["costUsd"] == expected
