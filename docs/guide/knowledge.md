@@ -65,7 +65,8 @@ people and agents outside that team cannot search it.
 Bases started from **Answers with sources** or **Fewer, safer answers** write an answer from the passages they find and
 cite those passages by number. In the **Test** sheet the answer appears under **Answer · written by this base**, and `opsai kb search` prints
 it too. From code, the query route `POST /v1/knowledge-bases/{id}/query` returns it in `answer`, with the passages in
-`chunks` and `citations`. If an answer cites nothing, the base shows its no-answer message instead.
+`chunks` and `citations`. If an answer cites nothing, the base shows its no-answer message instead. In a chat, an
+answer told from a record the agent looked up is kept without a citation.
 
 When no model can write the answer, you get the passages on their own, and `answerSkipped` gives the reason. The
 knowledge service may have no model service, the model may have taken too long, the model provider may not have been
@@ -334,7 +335,7 @@ The **Answer** section holds four settings:
 | Answer setting | What it does |
 |---|---|
 | Gives back | **An answer with citations**, or **Passages only** |
-| Withhold an answer with no cited passage | An answer that cites nothing from this base is replaced by the no-answer message. Shown only when the base gives back an answer |
+| Withhold an answer with no cited passage | An answer that cites nothing from this base is replaced by the no-answer message. In a chat, an answer told from a record the agent looked up is kept. Shown only when the base gives back an answer |
 | Decline a question about a subject no passage names | A question naming a service, platform, portal, redesign, project, system or team that no cited passage mentions gets the no-answer message. The check reads English words, so turn it off for a base in another language. Shown only when the base gives back an answer |
 | When nothing is found | The no-answer message, said when no passage passes the floors or an answer is withheld |
 

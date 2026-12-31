@@ -25,6 +25,7 @@ Not released yet. Upgrade from 1.0.0 or later.
 - SDK callers: no SDK reads `OPS_BASE_URL`, `OPS_API_KEY`, `OPS_TOKEN`, `OPS_TEAM` or `OPS_PROFILE`. Read them in your script and pass them. The `opsai` command line still reads them.
 - SDK callers: the `profile` argument is removed from `OpsAI(...)` and `new OpsAI({...})`. Use `OpsAI.from_login("name")` or `OpsAI.fromLogin('name')`.
 - TypeScript callers: a client that holds a person's token and an API key sends the token and not the key, as the Python client does.
+- SDK callers: a channel's counts are typed `traffic24h`, `errors24h` and `activity7d`, the names the API sends. So are `traffic24h` and `errors24h` on the places an agent or a workflow is live (`GET /v1/agents/{agent_id}/live`, `GET /v1/workflows/{workflow_id}/live`).
 - Command line scripts: `opsai agents list`, `opsai workflows types` and `opsai people me` print short lines for people. Add `--json` where a script reads their output; the JSON is unchanged.
 - API callers: a knowledge base search that gives `settings`, `overrides`, `runtime` or `runAsId` a value is refused with a 400, `unsupported_field`. The four never had an effect; leave them out.
 - MCP links: a link made before 2.0.0 names no knowledge bases, so its searches find nothing. Make the link again and choose its knowledge bases.

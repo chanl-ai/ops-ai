@@ -49,7 +49,7 @@ In the console you will find the same views in three places. **Governance › Ac
 | Which provider a person uses | Chosen by their email domain, once the domain is proven with a DNS TXT record | Built |
 | Multi-factor authentication | Through your identity provider | Built (by the provider) |
 | Password | For an installation with no identity provider: PBKDF2-SHA256 with 600,000 iterations, at least 12 characters, a lockout after 5 wrong passwords for one email, or 50 from one source address, in 15 minutes, reset links by mail | Built |
-| Fresh sign-in for sensitive decisions (step-up) | A payment approval needs a sign-in less than five minutes old, by password or through the same identity provider; the decision keeps a fingerprint of it | Built |
+| Fresh sign-in for sensitive decisions (step-up) | Off by default. A tool or the workspace can ask approvers for a sign-in less than five minutes old, by password or through the same identity provider; the decision keeps a fingerprint of it | Built |
 | Invites | An admin invites by email; the invite holds a hashed single-use token; a person who already has an account signs in first | Built |
 
 Once you are signed in, you hold a short-lived token that renews itself for up to 8 hours. Every service checks the

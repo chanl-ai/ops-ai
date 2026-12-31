@@ -64,6 +64,16 @@ into the settings file, and keep every key you already have. Changing an existin
 On Fly staging, `apps.py secrets` and `apps.py one-secrets` add any missing key to the kept keys file themselves and
 leave the existing keys as they are.
 
+### Feature flags and a change of version
+
+A service does not start on a flag name it does not know. `OPS_FLAGS` may therefore name only
+[flags](install.md#turn-on-a-feature-flag) that every running service has. This holds for every flag.
+
+- **A new flag:** turn it on only after every service runs the new version.
+- **Going back a version:** first take each flag that the earlier version does not have out of `OPS_FLAGS`, and apply
+  the setting.
+- **A release that removes a flag:** take the flag out of `OPS_FLAGS` before you upgrade to that release.
+
 ### Upgrading to the agents v2 release
 
 - **Model-call and budget history is deleted.** The upgrade drops `model_call_records`, `thread_budgets` and their

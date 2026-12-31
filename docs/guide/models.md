@@ -136,8 +136,12 @@ A streamed answer reaches your program rebuilt by the gateway's retry library. O
 message. A program that reads the raw stream should take the token counts from the last piece that carries them and the
 end from the first `finish_reason`.
 
-A request that carries `extra_body` must send a JSON object. Any other value is refused with 400 `validation_failed`
-before the provider is called.
+A setting for the model is a field of the request itself, beside `messages`, where it is fitted to the alias's model.
+A request that carries an `extra_body`, `extra_headers`, `extra_query` or `timeout` field, whatever its value, is
+refused with 400 `validation_failed` before the provider is called; the message names the field, and the fields an
+`extra_body` held, and no value. These are arguments of the OpenAI client, which is not affected: it writes what
+`extra_body` holds into the request as fields of their own and sends the others as headers, a query string and its
+own wait.
 
 ## Data sensitivity
 

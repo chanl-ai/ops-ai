@@ -77,5 +77,6 @@ when someone reports that work is slow.
 
 ## Limits
 
-- Metrics and an OpenTelemetry exporter are planned. For now you read the signals above from the console and the database.
+- Metrics are planned. For now you read the signals above from the console and the database.
+- Traces go to your own OpenTelemetry collector when you set `OPS_TELEMETRY_ENDPOINT`: the steps of each agent reply, with times and token counts and no text.
 - A per-team cap on concurrent runs exists (`OPS_ENGINE_TEAM_CAP`) and is off by default. A per-tenant cap is planned.
