@@ -24,7 +24,7 @@ export default function FilePreviewPage() {
   const cited = Math.floor(Number(useSearchParams().get('page'))) || undefined;
   return (
     <FilePage>
-      {({ file, latest, openExtract, canExtract }) => (
+      {({ file, latest, readsState, openExtract, canExtract }) => (
         <SplitView
           id="file-preview"
           bare
@@ -32,7 +32,7 @@ export default function FilePreviewPage() {
           leftMin="35"
           rightMin="30"
           left={<FileViewer file={file} boxes={boxesOf(latest)} selected={selected} onSelect={setSelected} startPage={cited} />}
-          right={<FileFieldList latest={latest} onExtract={openExtract} canExtract={canExtract} selected={selected} onSelect={setSelected} />}
+          right={readsState ?? <FileFieldList latest={latest} onExtract={openExtract} canExtract={canExtract} selected={selected} onSelect={setSelected} />}
         />
       )}
     </FilePage>

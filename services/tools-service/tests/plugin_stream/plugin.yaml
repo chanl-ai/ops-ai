@@ -1,0 +1,30 @@
+schema: ops-ai/plugin@2
+id: test.stream
+title: File store
+version: 0.1.0
+sdk: "1"
+connection:
+  kinds: [bearer]
+  sign_in: [team]
+  health_check: { path: "/me" }
+settings:
+  base_url: { type: string, title: System address, default: "https://api.files.test" }
+  files_url: { type: string, title: Download address, default: "https://download.files.test" }
+egress: ["{base_url}", "{files_url}"]
+endpoint: "{base_url}"
+error_when: error
+tools:
+  - name: list_files
+    title: List files
+    access: read
+    knowledge: list_items
+    input: { since: { type: string, required: false }, cursor: { type: string, required: false } }
+    request: { method: GET, path: /files }
+  - name: get_file
+    title: Read a file
+    access: read
+    knowledge: get_item
+    function: tests.plugin_stream.kb:get_file
+    input: { id: { type: string } }
+knowledge_sources:
+  - { name: files, title: Files, list: list_files, get: get_file }

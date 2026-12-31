@@ -11,7 +11,7 @@ import { LoadingButton } from '@/components/shared/loading-button';
 import { Stepper } from '@/components/shared/stepper';
 import { KeyValues, Section } from '@/components/shared/surface';
 import { SourceScopeStep, useSourceScopePreview } from '@/components/sources/source-scope-step';
-import { initialValues, valueErrors } from '@/components/sources/source-values-form';
+import { isBlank, initialValues, valueErrors } from '@/components/sources/source-values';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -26,7 +26,8 @@ import type { SourceKindOption } from '@/lib/types/knowledge';
 const STEPS = ['Source', 'What to include', 'Review'] as const;
 
 /** The app sources whose items are files, as their plugin's manifest marks them; a watch copies each item's bytes. */
-const watchable = (k: SourceKindOption) => k.type === 'tool' && !!k.files && !!k.pickers && !!k.source;
+// An app that is off or not set up is left out, as it was before Add source listed it.
+const watchable = (k: SourceKindOption) => k.type === 'tool' && !!k.files && !!k.pickers && !!k.source && k.state !== 'off' && k.state !== 'needs_sign_in_setup';
 const kindKey = (k: SourceKindOption) => `${k.plugin}/${k.source}`;
 
 /** A watch's named folders as the dialog keeps them: per input, each id's name. */
@@ -75,10 +76,10 @@ export function WatchFolderDialog({ open, onOpenChange, watch }: { open: boolean
   const inputs = kind?.type === 'tool' ? (kind.inputs ?? {}) : {};
   const errors = valueErrors(inputs, values);
   // An empty required field is said once Next was pressed; a malformed value is said as it is typed.
-  const shownErrors = Object.fromEntries(Object.entries(errors).filter(([n]) => attempted || !(values[n] === undefined || values[n] === '' || (Array.isArray(values[n]) && !(values[n] as unknown[]).length))));
+  const shownErrors = Object.fromEntries(Object.entries(errors).filter(([n]) => attempted || !isBlank(values[n])));
   const valid = Object.keys(errors).length === 0;
   const nameError = name.trim().length < 2 || name.trim().length > 80 ? 'Name it in 2 to 80 characters.' : undefined;
-  const preview = useSourceScopePreview(kind, values, step >= 2);
+  const preview = useSourceScopePreview(kind, values, step >= 2, 'watchedFolder');
 
   // Opened afresh each time: a watch opens on its folders with its own values, a new one on step 1.
   React.useEffect(() => {

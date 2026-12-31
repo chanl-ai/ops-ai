@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import put_in_files
+from usecase_harness import put_in_files, sync_now
 
 FIXTURES = Path(__file__).resolve().parents[3] / "services" / "agents-service" / "tests" / "fixtures" / "seed"
 # platform-service's dev seed (James Richardson, builder); the password is the dev seed's.
@@ -69,7 +69,9 @@ def seed(kb: httpx.Client, files: httpx.Client, owner: str) -> dict[str, int]:
         ]
         if ids:
             ok(kb.post(f"/v1/sources/{source['id']}/files", json={"fileIds": ids}))
-        run = ok(kb.post(f"/v1/sources/{source['id']}/sync"))
+        run = sync_now(kb, source["id"])
+        if run["status"] == "failed":
+            sys.exit(f"seed_fixture_knowledge: the sync of {base['name']} failed: {run['errors'][:3]}")
         indexed[base["id"]] = int(run["counts"]["upserted"])
     return indexed
 

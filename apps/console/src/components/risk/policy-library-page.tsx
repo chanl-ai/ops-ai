@@ -106,7 +106,7 @@ export function PolicyLibraryPage() {
               <TabsTrigger key={t} value={t}>
                 {TAB_WORDS[t]}
                 {t === 'documents' && kb.data && <span className="ml-1 text-muted-foreground tabular-nums">{count(kb.data.stats.documents)}</span>}
-                {t === 'sources' && kb.data && <span className="ml-1 text-muted-foreground tabular-nums">{count(kb.data.sources.length)}</span>}
+                {t === 'sources' && kb.data && <span className="ml-1 text-muted-foreground tabular-nums">{count(kb.data.syncedSources)}</span>}
               </TabsTrigger>
             ))}
           </TabsList>

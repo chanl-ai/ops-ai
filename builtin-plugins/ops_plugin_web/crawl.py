@@ -11,7 +11,8 @@ a 429 or 503 stops the call so kb-service resumes later. A listing that follows 
 the next ones, so it hands the page's content over with it and the page is not fetched twice. Otherwise each changed
 page is fetched by `get_page`, which sends the ETag or date it was last read with, so an unchanged page answers 304
 and costs no transfer. The listing is whole every run (`lists_whole`): a page that left the sitemap, its links or the
-rules is gone.
+rules is gone. A listing that could not read a named sitemap, a start address or a page whose links it follows says so
+(`incomplete`), since a page it did not see may still be there.
 
 Every address a call reaches is checked by tools-service against the source's own hosts and the account's egress
 policy, which refuses private and link-local addresses unless the account allows them. Pages that need JavaScript to
@@ -24,6 +25,7 @@ import contextlib
 import json
 import re
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
@@ -35,8 +37,8 @@ from xml.etree import ElementTree
 from ops_plugin_sdk import BadInput, Context, NotFound, PluginError, RateLimited, Response, tool
 
 AGENT = "OpsAI-Knowledge"
-DEPTH, MAX_DEPTH = 2, 5
-MAX_PAGES, MAX_PAGES_CAP = 500, 5000
+DEPTH, MAX_DEPTH = 3, 5
+MAX_PAGES, MAX_PAGES_CAP = 1000, 5000
 RATE, MIN_RATE, MAX_RATE = 1.0, 0.2, 5.0
 # Each call stops in time to answer well inside the gateway's 30-second deadline; the cursor carries on from there.
 BUDGET_S = 20.0
@@ -50,6 +52,8 @@ JS_MIN_CHARS = 200
 # the source's own site only.
 MAX_REDIRECTS = 5
 REDIRECTS = (301, 302, 303, 307, 308)
+# A row that says no page was left out: a sitemap the site does not have, or one of another site.
+NOT_A_PAGE = "NOT_A_PAGE"
 TEXT_TYPES = ("text/html", "application/xhtml+xml", "text/plain", "text/markdown")
 
 
@@ -86,8 +90,9 @@ def site_of(source: dict[str, Any]) -> Site:
     scheme, host = next(iter(hosts))
     if scheme not in ("https", "http"):
         raise BadInput("A start address is a web address beginning https://.")
-    include = [str(p) for p in cast(list[Any], source.get("include") or [])]
-    exclude = [str(p) for p in cast(list[Any], source.get("exclude") or [])]
+    # A blank rule is no rule: left in, a blank include would match the home page only and leave every other out.
+    include = [str(p).strip() for p in cast(list[Any], source.get("include") or []) if str(p).strip()]
+    exclude = [str(p).strip() for p in cast(list[Any], source.get("exclude") or []) if str(p).strip()]
     # An include written as !pattern is an exclude, as the console's rule list writes it.
     exclude += [p[1:] for p in include if p.startswith("!")]
     include = [p for p in include if not p.startswith("!")]
@@ -148,6 +153,10 @@ class Fetcher:
         self.interval = 1.0 / site.rate
         self.last = 0.0
         self.started = time.monotonic()
+        # Why robots.txt, which may name sitemaps, was not read.
+        self.no_robots = ""
+        # Answers read ahead (`moved_to`), each handed to the first plain `get` of its address.
+        self.ahead: dict[str, tuple[str, Response]] = {}
 
     def slower(self, delay: float | None) -> None:
         if delay and delay > self.interval:
@@ -169,6 +178,9 @@ class Fetcher:
     def get(self, url: str, headers: dict[str, str] | None = None) -> Response:
         """The answer at `url` after its redirects (up to MAX_REDIRECTS, each one paced like any request); `final`
         says where it came from. A redirect off the site, or one hop too many, raises OffSite with the reason."""
+        if headers is None and url in self.ahead:
+            self.final, read = self.ahead.pop(url)
+            return read
         self.final = url
         for _ in range(MAX_REDIRECTS + 1):
             r = self._one(self.final, headers)
@@ -177,28 +189,67 @@ class Fetcher:
                 return r
             target = normal(urljoin(self.final, location))
             if not self.site.same_site(target):
-                raise OffSite(f"{self.final} redirects to {target}, off {self.site.host}.")
+                raise OffSite(f"{self.final} redirects to {target}, off {self.site.host}.", target)
             self.final = target
         raise OffSite(f"{url} redirects more than {MAX_REDIRECTS} times.")
 
 
 class OffSite(PluginError):
-    """A redirect the crawler does not follow: to another site, or past MAX_REDIRECTS."""
+    """A redirect the crawler does not follow: to another site (`target`), or past MAX_REDIRECTS."""
+
+    def __init__(self, message: str, target: str | None = None) -> None:
+        super().__init__(message)
+        self.target = target
+
+
+class Moved(PluginError):
+    """Every start address of the source leads to another site: `targets` holds where, in the order of the starts."""
+
+    def __init__(self, targets: list[str]) -> None:
+        self.targets = targets
+        parts = urlsplit(targets[0])
+        self.to = f"{parts.scheme}://{parts.netloc}"
+        super().__init__(f"This site moved to {self.to}. Change the start address to read it there.")
+
+
+def moved_to(fetch: Fetcher) -> list[str]:
+    """Where each start address leads, by its first step off the site, when all of them do; empty as soon as one is
+    still answered here. An answer read is kept for the listing, so the address is not asked for twice."""
+    targets: list[str] = []
+    for start in fetch.site.starts:
+        if not fetch.time_left():
+            return []
+        try:
+            answer = fetch.get(start)
+        except RateLimited:
+            raise
+        except OffSite as e:
+            if e.target is None:
+                return []
+            targets.append(e.target)
+        except PluginError:
+            return []
+        else:
+            fetch.ahead[start] = (fetch.final, answer)
+            return []
+    return targets
 
 
 def robots_of(fetch: Fetcher) -> RobotFileParser:
-    """The site's robots.txt for OpsAI-Knowledge (and *): a missing one allows everything, a server error refuses
-    everything (RFC 9309), and its Crawl-delay slows the fetcher."""
+    """The site's robots.txt for OpsAI-Knowledge (and *): a missing one allows everything, and its Crawl-delay slows
+    the fetcher. A server error refuses everything (RFC 9309) until the site answers again, so the call fails: pages
+    listed as refused would leave search for a fault of the site's."""
     parser = RobotFileParser()
     try:
         r = fetch.get(f"{fetch.site.root}/robots.txt")
-    except OffSite:
+    except OffSite as e:
         # RFC 9309: a robots.txt that cannot be reached through its redirects is unavailable, which allows crawling.
+        fetch.no_robots = str(e)
         parser.parse([])
         return parser
     if r.status_code >= 500:
-        parser.parse(["User-agent: *", "Disallow: /"])
-    elif r.status_code >= 400:
+        raise PluginError(f"robots.txt answered {r.status_code}, so the site has not said which pages may be read.")
+    if r.status_code >= 400:
         parser.parse([])
     else:
         parser.parse(r.text.splitlines())
@@ -206,14 +257,14 @@ def robots_of(fetch: Fetcher) -> RobotFileParser:
     return parser
 
 
-def sitemap_entries(text: str) -> tuple[list[tuple[str, str | None]], list[str]]:
-    """(page address, lastmod) of a urlset, and the child sitemaps of an index."""
+def sitemap_entries(text: str) -> tuple[list[tuple[str, str | None]], list[str]] | None:
+    """(page address, lastmod) of a urlset, and the child sitemaps of an index; None for a text that is no sitemap."""
     if len(text) > SITEMAP_MAX_BYTES or "<!DOCTYPE" in text[:500].upper() or "<!ENTITY" in text:
-        return [], []
+        return None
     try:
         root = ElementTree.fromstring(text)
     except ElementTree.ParseError:
-        return [], []
+        return None
     pages: list[tuple[str, str | None]] = []
     children: list[str] = []
     for node in root:
@@ -303,6 +354,20 @@ class Walk:
 
     # Sitemap lines of robots.txt left out (another site's, or not an address), each [address, reason], said once.
     refused: list[list[str]] = field(default_factory=list[list[str]])
+    # No sitemap was named, so /sitemap.xml is a guess: a site without one is whole without it.
+    guessed: bool = False
+    # What could not be read and may have named more pages: the first one's reason, and how many.
+    fault: str = ""
+    faults: int = 0
+
+    def missed(self, why: str) -> None:
+        self.fault = self.fault or why
+        self.faults += 1
+
+    @property
+    def incomplete(self) -> str:
+        """Why pages may be missing from the listing; empty when it saw all of them."""
+        return f"{self.fault} {self.faults - 1} more could not be read." if self.faults > 1 else self.fault
 
     @classmethod
     def first(cls, site: Site, robots: RobotFileParser) -> Walk:
@@ -318,11 +383,13 @@ class Walk:
                 found.append(address)
             else:
                 refused.append([address, f"A Sitemap line of robots.txt names another site than {site.host}."])
-        if not found:
+        guessed = not found
+        if guessed:
             found.append(f"{site.root}/sitemap.xml")
         pages = [[s, 0] for s in site.starts if not _is_sitemap(s)]
         started = _now()
-        return cls(sitemaps=[[s, 0] for s in dict.fromkeys(found)], queue=pages, started=started, refused=refused)
+        sitemaps = [[s, 0] for s in dict.fromkeys(found)]
+        return cls(sitemaps=sitemaps, queue=pages, started=started, refused=refused, guessed=guessed)
 
     def dump(self) -> str:
         return json.dumps(self.__dict__, separators=(",", ":"))
@@ -335,18 +402,23 @@ def _is_sitemap(url: str) -> bool:
 
 def walk(
     ctx: Context, site: Site, state: Walk | None, *, content: bool
-) -> tuple[list[dict[str, Any]], Walk | None, float]:
-    """One call's share of a listing: rows for the pages found (skipped ones with their reason), and where the next
-    call carries on (None when the listing is done). With `content`, a page read to follow its links carries its
-    content, so it is not fetched again."""
+) -> tuple[list[dict[str, Any]], Walk, bool, float]:
+    """One call's share of a listing: rows for the pages found (skipped ones with their reason), where the listing got
+    to, and whether the next call carries on from there. With `content`, a page read to follow its links carries its
+    content, so it is not fetched again. Raises Moved when every start address leads to another site."""
     fetch = Fetcher(ctx, site)
     robots = robots_of(fetch)
-    state = state or Walk.first(site, robots)
+    if state is None:
+        if targets := moved_to(fetch):
+            raise Moved(targets)
+        state = Walk.first(site, robots)
+    if fetch.no_robots and not state.faults:
+        state.missed(fetch.no_robots)
     seen = set(state.seen)
     rows: list[dict[str, Any]] = []
 
     def take(url: str, lastmod: str | None) -> bool:
-        """Lists a page once; False when the page cap is reached."""
+        """Lists a page once; False when the source's page limit is reached."""
         url = normal(url)
         if url in seen or not site.same_site(url):
             return True
@@ -358,28 +430,51 @@ def walk(
             rows.append(_row(url, updated=state.started, skipped=why))
         else:
             state.taken += 1
-            rows.append(_row(url, updated=lastmod or state.started, marker=lastmod))
+            # No date is given as none, so a date rule does not take the page for one changed today. Its marker
+            # moves with each listing, so the page is asked for every time.
+            rows.append(_row(url, updated=lastmod or "", marker=lastmod or state.started))
         return True
 
+    def no_sitemap(address: str, why: str, *, fault: bool) -> None:
+        """One sitemap that cannot be read leaves the rest of the listing working. One that was named, or that the
+        site failed to answer, may hold pages the listing does not see."""
+        row = {"id": address, "title": "Sitemap", "updated_at": state.started, "skipped": why}
+        if fault:
+            state.missed(f"{address}: {why}")
+        rows.append(row if fault else row | {"skipped_code": NOT_A_PAGE})
+
     for address, why in state.refused:
-        rows.append({"id": address, "title": "Sitemap", "updated_at": state.started, "skipped": why})
+        no_sitemap(address, why, fault=False)
     state.refused = []
     capped = False
+    # Pages found past the limit, and whether more may lie where the listing did not look.
+    left: set[str] = set()
+
+    def leave(found: Iterable[str]) -> None:
+        for u in map(normal, found):
+            if u not in seen and site.same_site(u) and not rule_says(site, u) and robots.can_fetch(AGENT, u):
+                left.add(u)
+
     while state.sitemaps and fetch.time_left():
         address, level = state.sitemaps.pop(0)
+        named = not state.guessed or int(level) > 0
         try:
             r = fetch.get(str(address))
-        except (OffSite, PluginError) as e:
-            if isinstance(e, RateLimited):
-                raise
-            # One sitemap that cannot be read leaves the rest of the listing working.
-            rows.append({"id": str(address), "title": "Sitemap", "updated_at": state.started, "skipped": str(e)})
+        except RateLimited:
+            raise
+        except PluginError as e:
+            no_sitemap(str(address), str(e), fault=True)
             continue
         if r.status_code >= 400:
-            rows.append({"id": str(address), "title": "Sitemap", "updated_at": state.started,
-                         "skipped": f"The sitemap answered {r.status_code}."})  # fmt: skip
+            fault = named or r.status_code >= 500
+            no_sitemap(str(address), f"The sitemap answered {r.status_code}.", fault=fault)
             continue
-        pages, children = sitemap_entries(r.text)
+        entries = sitemap_entries(r.text)
+        if entries is None:
+            if named:
+                no_sitemap(str(address), "The answer is not a sitemap.", fault=True)
+            continue
+        pages, children = entries
         if int(level) == 0:
             state.sitemaps += [[normal(c), 1] for c in children if site.same_site(normal(c))]
         for loc, lastmod in pages:
@@ -387,13 +482,14 @@ def walk(
                 capped = True
                 break
         if capped:
-            state.sitemaps = []
+            leave(loc for loc, _ in pages)
     while state.queue and not capped and fetch.time_left():
         address, depth = state.queue.pop(0)
         url = normal(str(address))
         listed = url in seen
         if not listed and not take(url, None):
             capped = True
+            leave([url])
             break
         if not site.follow or int(depth) >= site.depth or not rows or rows[-1]["id"] != url or "skipped" in rows[-1]:
             continue
@@ -402,8 +498,14 @@ def walk(
         except OffSite as e:
             rows[-1] = _row(url, updated=state.started, skipped=str(e))
             state.taken -= 1
+            if int(depth) == 0:
+                state.missed(str(e))
             continue
         if r.status_code >= 400:
+            # A linked page that is gone or closed takes its links with it; a start address or a failing server does
+            # not say that the pages behind it left.
+            if int(depth) == 0 or r.status_code >= 500:
+                state.missed(f"{url} answered {r.status_code}, so the pages it links to were not looked for.")
             continue
         page = read_page(r.text)
         if content and r.headers.get("content-type", "text/html").split(";")[0].strip() in TEXT_TYPES:
@@ -412,9 +514,13 @@ def walk(
     state.seen = sorted(seen)
     done = not state.sitemaps and not state.queue
     if capped:
-        rows.append({"id": f"{site.root}#capped", "title": "Page cap", "updated_at": state.started,
-                     "skipped": f"Stopped at {site.max_pages} pages, the source's cap."})  # fmt: skip
-    return rows, None if done or capped else state, fetch.interval
+        leave(str(address) for address, _ in state.queue)
+        # A sitemap not read, or a page whose links were not followed, may hold more than was counted.
+        more = "at least " if state.sitemaps or (site.follow and (state.queue or left)) else ""
+        rows.append({"id": f"{site.root}#capped", "title": "Page limit", "updated_at": state.started,
+                     "skipped": f"Stopped at {site.max_pages} pages, the source's limit; "
+                                f"{more}{len(left)} more were found and left out."})  # fmt: skip
+    return rows, state, not (done or capped), fetch.interval
 
 
 def _content(url: str, r: Response, page: _Page | None = None) -> dict[str, Any]:
@@ -440,12 +546,14 @@ def list_pages(
     del since
     site = site_of(source)
     state = Walk(**json.loads(cursor)) if cursor else None
-    rows, after, pace = walk(ctx, site, state, content=True)
+    rows, state, more, pace = walk(ctx, site, state, content=True)
     # The seconds between two requests to the site (its rate, or robots.txt's Crawl-delay when slower): the fetches of
     # changed pages that follow, one call each, keep to it too.
     out: dict[str, Any] = {"items": rows, "pace_s": pace}
-    if after is not None:
-        out["next_cursor"] = after.dump()
+    if more:
+        out["next_cursor"] = state.dump()
+    if state.incomplete:
+        out["incomplete"] = state.incomplete
     return out
 
 
@@ -481,18 +589,31 @@ def get_page(ctx: Context, source: dict[str, Any], id: str, tag: str | None = No
 @tool(access="read")
 def preview_site(ctx: Context, source: dict[str, Any]) -> dict[str, Any]:
     """The first pages the source would take in, each with its outcome; the first few that would be fetched are read
-    to flag those that show their text only with JavaScript. Nothing is stored."""
+    to flag those that show their text only with JavaScript. A site that moved is answered with the settings that read
+    it at its new address, for the person to take or leave. Nothing is stored."""
     site = site_of(source)
-    rows, after, _ = walk(ctx, site, None, content=False)
+    try:
+        rows, _, more, _ = walk(ctx, site, None, content=False)
+    except Moved as e:
+        moved = [
+            {"id": start, "outcome": f"Moved to {target}", "will_fetch": False}
+            for start, target in zip(site.starts, e.targets, strict=True)
+        ]
+        offered: dict[str, Any] = {"found": 0, "will_fetch": 0, "pages": moved[:PREVIEW_PAGES], "capped": False}
+        starts = list(dict.fromkeys(e.targets))
+        if len({(urlsplit(s).scheme, urlsplit(s).hostname) for s in starts}) == 1:
+            # A source reads one site, so starts that went to several have no address to offer.
+            offered["suggestion"] = {"message": f"This site moved to {e.to}.", "values": {"start": starts}}
+        return offered
     fetch = Fetcher(ctx, site)
     pages: list[dict[str, Any]] = []
     checked = 0
-    capped = after is not None or any(r["id"].endswith("#capped") for r in rows)
+    capped = more or any(r["id"].endswith("#capped") for r in rows)
     for r in rows:
-        if r["id"].endswith("#capped"):
+        if r["id"].endswith("#capped") or r.get("skipped_code") == NOT_A_PAGE:
             continue
         outcome, will = (r["skipped"], False) if "skipped" in r else ("Will fetch", True)
-        if will and checked < JS_CHECK and not source.get("render") and fetch.time_left():
+        if will and checked < JS_CHECK and fetch.time_left():
             checked += 1
             try:
                 answer = fetch.get(r["id"])

@@ -5,8 +5,10 @@ No model client and no service: only text in and text out."""
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
-from typing import Protocol
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Protocol, TypedDict
+
+from .errors import CODES
 
 # A tag naming any data block, opening or closing, in any letter case or spacing: text inside one block must neither end
 # it nor start another, or words from a file or a passage would read to the model as outside the data.
@@ -41,6 +43,65 @@ def numbered_block(passages: Sequence[tuple[int, BlockPassage]]) -> str:
         f"[{i}] {escape(p.title)} — {escape(p.section)} (version {p.version}): {escape(p.text)}" for i, p in passages
     ]
     return "<knowledge>\n" + "\n".join(rows) + "\n</knowledge>"
+
+
+# What a model is told when kb-service says none of a search's passages answers the question: with passages listed, with
+# none, and with a part of the search missing, which never says that the knowledge bases hold no answer.
+WEAK_MATCHES = (
+    "The passages listed are weak matches for this question. Answer from one only if it states the answer; otherwise "
+    "say the knowledge bases do not hold it."
+)
+NOTHING_ANSWERS = (
+    "Nothing in the knowledge bases answers this question. Any passages listed are weak matches: do not answer from "
+    "them."
+)
+PART_NOT_SEARCHED = (
+    "Part of the knowledge search did not run ({parts}), so what answers this question may have been missed. {then}"
+)
+_WEAK_THEN = (
+    "The passages listed are weak matches: answer from one only if it states the answer; otherwise say the search was "
+    "incomplete, not that the knowledge bases hold no answer."
+)
+_NONE_THEN = (
+    "Any passages listed are weak matches: do not answer from them, and say the search was incomplete, not that the "
+    "knowledge bases hold no answer."
+)
+_PARTS = {"keyword": "search by words", "meaning": "search by meaning"}
+# A lane that did run and matched no passage at all; kb-service lists it as skipped.
+_RAN_EMPTY = "no_candidates"
+
+
+class LaneSkipped(TypedDict):
+    """One row of a search reply's `lanes.skipped`: a part of the search that did not run, and why."""
+
+    lane: str
+    reason: str
+
+
+def cut_short(reasons: Iterable[str]) -> bool:
+    """Whether a part of a search did not run for a reason that passes by itself (the `reason` of its `lanes.skipped`
+    rows), so finding nothing does not yet show that the bases hold no answer. An embedding model an admin has to set up
+    (no model, no key, a spent budget) does not cut a search short: every search runs without that part until then."""
+    return any(why == "words_not_ready" or _passes(why) for why in reasons)
+
+
+def _passes(why: str) -> bool:
+    """Whether the model's refusal in `embedding_unavailable: <code>` may be gone at the next search, by the one error
+    table; a code the table does not hold (the search's own `timeout`) may be."""
+    lane, _, code = why.partition(": ")
+    return lane == "embedding_unavailable" and (code not in CODES or CODES[code].retryable)
+
+
+def search_note(no_answer: bool, skipped: Sequence[LaneSkipped], *, listed: bool) -> str:
+    """What to tell a model beside a search's passages, from the reply's `noAnswer` and its `lanes.skipped`
+    rows, and whether it `listed` any passage; empty when a passage answers."""
+    if not no_answer:
+        return ""
+    missed = [row["lane"] for row in skipped if row["reason"] != _RAN_EMPTY]
+    if not missed:
+        return WEAK_MATCHES if listed else NOTHING_ANSWERS
+    parts = ", ".join(_PARTS.get(lane, lane) for lane in missed)
+    return PART_NOT_SEARCHED.format(parts=parts, then=_WEAK_THEN if listed else _NONE_THEN)
 
 
 def cited_numbers(text: str) -> list[int]:

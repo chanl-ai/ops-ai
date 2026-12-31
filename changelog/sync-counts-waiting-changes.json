@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-30",
+  "title": "A sync says how many changes wait for approval",
+  "description": "A sync that held a changed document for review reported nothing changed. It now counts the changes that wait for a decision.",
+  "tag": "fix"
+}

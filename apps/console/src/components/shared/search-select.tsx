@@ -71,6 +71,7 @@ export function SearchSelect<P extends OptionsPage = OptionsPage>({
   const choose = (id: string, o: P['data'][number] | null) => {
     onChange(id, o);
     setOpen(false);
+    setSearch('');
   };
   return (
     <Popover open={open} onOpenChange={(o) => (setOpen(o), o || setSearch(''))}>

@@ -640,3 +640,6 @@ async def test_the_apps_list_filters_on_having_an_account_and_counts_it(
         seen[want] = sorted(c["name"] for c in body["data"])
         assert body["pagination"]["total"] == len(seen[want]), body["pagination"]
     assert seen == {"true": ["Desk", f"Ledger {TEAM}"], "false": ["Header key desk"]}, seen
+    reads = await client.get("/v1/apps", params={"offers": "knowledge", "pageSize": 50}, headers=admin(tenant))
+    names = [c["name"] for c in reads.json()["data"]["data"]]
+    assert "Desk" in names and f"Ledger {TEAM}" not in names, names

@@ -6,6 +6,7 @@ from .acting_for import HEADER as ACTING_FOR_HEADER
 from .acting_for import NO_PERSON as ACTING_FOR_NO_PERSON
 from .acting_for import ActingForPerson, ActingForTokens
 from .client import (
+    Arriving,
     ServiceCallError,
     ServiceClient,
     ServiceUnreachable,
@@ -39,6 +40,7 @@ __all__ = [
     "ActingForPerson",
     "ActingForTokens",
     "ActingPerson",
+    "Arriving",
     "Auth",
     "CurrentCaller",
     "CurrentPrincipal",

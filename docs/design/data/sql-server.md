@@ -5,8 +5,9 @@ dialect ports in `packages/ops_store/src/ops_store/dialect.py`, SQL Server DDL c
 reviewed golden files and tests (`deploy/database/mssql.py`, `deploy/database/tests/test_mssql_ddl.py`), the
 portability check (`scripts/check_portable_store.py`) with its shrinking baseline (`portable-baseline.txt`), and the
 import contracts in `.importlinter`. Not built yet: the checkpointer on SQLAlchemy Core (it still uses asyncpg), a
-registered SQL Server backend for the conformance suites, full-text on SQL Server, and the full test matrix. Where this
-plan and ADR-0017 differ, the ADR wins: SQL Server 2025 is the minimum and MySQL is dropped.
+registered SQL Server backend for the conformance suites, and the full test matrix. Knowledge search by word is built on
+a word table of its own (`kb_unit_words`), with no full-text index, and is not proven: its suite has not passed on SQL
+Server yet. Where this plan and ADR-0017 differ, the ADR wins: SQL Server 2025 is the minimum and MySQL is dropped.
 
 ## The problem
 
@@ -39,7 +40,7 @@ portability baseline file is the current list.
 | Clock and interval functions (`extract(epoch, now())`, `make_interval`, `date_trunc`) | 5 sites, 4 files | Runtime error; needs the clock port |
 | JSONB operators | 3, all in the checkpointer | Promote the filtered keys to columns |
 | Arrays, `= ANY(…)`, `unnest` | 7 sites, 2 files | `IN` lists (2,100-parameter cap) or `OPENJSON` |
-| Full-text search (`tsvector`, `ts_rank_cd`, GIN) | 7 sites, 3 files | Full-text index and `CONTAINSTABLE` |
+| Full-text search (`tsvector`, `ts_rank_cd`, GIN) | 7 sites, 3 files | Knowledge: the word table `kb_unit_words`. Agent memory: a full-text index and `CONTAINSTABLE` where the server has it |
 | pgvector | 0 | Not on the critical path |
 | `postgresql_where` partial indexes | 3 | Add `mssql_where`; SQLAlchemy ignores the PostgreSQL option silently |
 | `timestamptz` | 69 columns | Native `DATETIMEOFFSET` |
@@ -90,8 +91,8 @@ show. Each was checked by compiling statements with SQLAlchemy's SQL Server dial
 | Advisory transaction lock | `sp_getapplock` with a transaction owner | `lock_key` port |
 | `SET LOCAL lock_timeout` | `SET LOCK_TIMEOUT`, which lasts for the connection, not the transaction | `lock_limit` port: a wait past the limit fails, and the block that set it puts back the limit the connection had, or discards the connection |
 | `now()`, epoch, intervals | `SYSDATETIMEOFFSET()`, `DATEDIFF_BIG`, `DATEADD` | `db_now`, `db_epoch`, `db_after` ports |
-| `tsvector` with GIN, `ts_rank_cd` | A full-text index; on Linux it needs the `mssql-server-fts` package, which the default image lacks; built into Azure SQL | `full_text` port; a custom image for on-premises installs; tests wait for asynchronous population |
-| pgvector (knowledge search by meaning) | `VECTOR(n)` on 2025 and Azure SQL; the vector index is preview on 2025 | `Vector` column type, `vector_distance_sql` (cosine distance; SQL Server body is `VECTOR_DISTANCE`) and `vector_index_ddl` (HNSW per width on PostgreSQL, none on SQL Server) in `ops_store.dialect`; kb-service's vector table and search on SQL Server are not built yet |
+| `tsvector` with GIN, `ts_rank_cd` | A full-text index; on Linux it needs the `mssql-server-fts` package, which the default image lacks; built into Azure SQL | Knowledge does not use it: each unit's stemmed words are rows of `kb_unit_words`, written with the unit, so the default image is enough and nothing waits for population. Agent memory uses it only where the server has it |
+| pgvector (knowledge search by meaning) | `VECTOR(n)` on 2025 and Azure SQL; the vector index is preview on 2025 | `Vector` column type, `vector_distance` (cosine distance; SQL Server body is `VECTOR_DISTANCE`) and `vector_index_ddl` (HNSW per width on PostgreSQL, none on SQL Server) in `ops_store.dialect`. The column is `VECTOR(1536)`; a shorter vector is padded with zeros, which changes no cosine distance, and a wider model is refused at start. kb-service's vector table and search run on both |
 | Partial index | Filtered index (simple predicates only) | `mssql_where` beside each `postgresql_where` |
 | Case-sensitive UTF-8 text | A database created with `Latin1_General_100_BIN2_UTF8` | The migrate job refuses any other collation |
 | Readers never block writers | `READ_COMMITTED_SNAPSHOT` is off by default on SQL Server, on by default on Azure SQL | The migrate job sets or checks it |
@@ -121,7 +122,7 @@ same methods and do not learn which database is underneath.
 | Store classes | Each PostgreSQL-only call becomes a port call: a dialect insert becomes `upsert(...)`, `.with_for_update()` becomes `locked(q, table)`, `func.now()` becomes `db_now()` |
 | `ops_store.dialect` | The ports, each choosing its renderer from the connection's dialect (PostgreSQL, SQL Server, and SQLite for unit tests) |
 | `ops_store` backends | A SQL Server backend registered with all guarantees, so the existing conformance suites (leases, timer claims, audit) run on it |
-| Baseline and security | A service's SQL Server schema compiled from its metadata, then the security policy, lookup procedures, full-text catalog and filtered unique indexes |
+| Baseline and security | A service's SQL Server schema compiled from its metadata, then the security policy, lookup procedures, agent memory's full-text catalog where the server has full-text, and filtered unique indexes |
 | Checkpointer | Rewritten on SQLAlchemy async Core with a `MetaData` for its three tables; same serializer and blob format |
 | Tests | The same tests; `OPS_TEST_DATABASE_URL` selects the database |
 
@@ -157,7 +158,7 @@ are, and every migration written after the baseline runs on both databases.
 | Mechanism | Detail |
 |---|---|
 | Where the baseline comes from | Compiled from the store models with no server, reviewed as golden SQL files per chain, and checked by a test that the files equal what the models compile to |
-| Preconditions the migrate job checks | UTF-8 binary collation, `READ_COMMITTED_SNAPSHOT` on, full-text installed (knowledge only), a recent compatibility level |
+| Preconditions the migrate job checks | UTF-8 binary collation, `READ_COMMITTED_SNAPSHOT` on, a recent compatibility level |
 | Parity in CI | PostgreSQL after its chain equals the store metadata, and PostgreSQL after its chain equals SQL Server after its baseline (tables, columns, nullability, unique keys, indexes). A migration that changes one without the other fails the build |
 | Migrations after the baseline | Written with Alembic operations and the dialect helper only, and run on both databases in CI |
 
@@ -188,7 +189,7 @@ Estimates are engineer-days for one engineer who knows the repository, tests inc
 | 5 | Tools | Tools suite green on both | 3-4 |
 | 6 | Engine and agents stores | Agents suite (without the checkpointer) green on both; the worker crash test green on SQL Server | 6-8 |
 | 7 | Checkpointer on SQLAlchemy Core | LangGraph's checkpointer suite green on both; write p95 within 10% of asyncpg on PostgreSQL | 5-7 |
-| 8 | Knowledge full-text | Knowledge suite and the cited-answers use case green on both | 4-5 |
+| 8 | Knowledge search by word, on its own word table | Knowledge suite and the cited-answers use case green on both | 4-5 |
 | 9 | Install proof, CI matrix, Azure SQL job, supported-database page | The install proof passes on SQL Server | 3-4 |
 | | Total | | 37-48 |
 
@@ -205,7 +206,7 @@ embeddings yet.
 | Readers blocking writers | Locking `READ COMMITTED` by default on SQL Server | The migrate job refuses a database without `READ_COMMITTED_SNAPSHOT` |
 | Gaps in the security policy | Session context outlives the transaction; schema-bound predicate functions block altering the columns they reference; predicates can leak row existence through error side channels | The port clears context and the pool resets connections; a migration helper drops and recreates the policy around tenant-column changes; the store filter stays the first control |
 | JSON indexing | A JSON path cannot be indexed portably | A filtered field is a column |
-| Full-text differences | Different stemming and ranking, asynchronous population, word breakers changed in 2025 | Ranking floors per dialect; tests wait for population |
+| Search by word differs | PostgreSQL stems and ranks in the database; on SQL Server kb-service stems (`snowballstemmer`) and ranks in SQL | Tests ask both databases the same questions; a measurement decides whether PostgreSQL moves to the word table |
 | Behaviour that passes PostgreSQL tests | NULLs sort first ascending on SQL Server and last on PostgreSQL; trailing spaces are ignored in `=`; at most 2,100 parameters per statement | Lists sort on non-null columns or state `nulls_last()`; the port chunks `IN` lists; CI runs every suite on both |
 | Licensing for testers | Developer edition is free for development and test only | Development and CI use Developer edition; a bank brings its own licence |
 

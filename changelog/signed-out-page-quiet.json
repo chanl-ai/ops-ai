@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Signed-out pages go straight to sign-in",
+  "description": "Opening a page while signed out no longer asks for team details first.",
+  "tag": "fix"
+}

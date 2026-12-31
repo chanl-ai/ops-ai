@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -36,6 +37,8 @@ from .types import (
 
 # The built-in tool that searches knowledge bases; the kernel narrows it to the turn's own bases (_own_knowledge).
 SEARCH_KNOWLEDGE = "search_knowledge"
+# What a search that names no base is noted under (TurnState.searched).
+EVERY_BASE = "*"
 # The server a call to a name outside the agent's grants is recorded under: it reached none.
 UNGRANTED = "none"
 # What a call that finished this reply ended as; a repeat of one is answered from it.
@@ -231,10 +234,15 @@ class TurnState:
     # The search_knowledge calls sent to the gateway: only one of these failing says the knowledge service is down; a
     # search refused before it (a base the agent does not hold, a barred tool) is the agent's own doing.
     sent_searches: set[str] = field(default_factory=set[str])
+    # Those of them the knowledge service would not run as asked, which is no outage.
+    refused_searches: set[str] = field(default_factory=set[str])
     # Set when comparing the answer with the earlier calls failed (_from_earlier_call): not tried or logged again.
     earlier_call_unread: bool = False
     # Each searched base's answer settings by id, in search order, from the knowledge block and search_knowledge.
     kb_answers: dict[str, BaseAnswer] = field(default_factory=dict[str, BaseAnswer])
+    # By base, the model step whose knowledge search of it last failed or ran in part, 0 for the search before the
+    # first step; without those a later step's search read whole (TurnResult.search_unfinished).
+    unfinished: dict[str, int] = field(default_factory=dict[str, int])
     # Calls being made now, by (tool, input hash): the same call made twice in one step waits for the first.
     inflight: dict[tuple[str, str], asyncio.Event] = field(default_factory=dict[tuple[str, str], asyncio.Event])
     # The reads made or begun before a change to the same app: the same read again is sent, not answered from them, and
@@ -291,6 +299,17 @@ class TurnState:
     words: joining.Words | None = None
     # What the reply says after the answer, once every check of the answer has run.
     last_line: str = ""
+
+    def searched(self, bases: Sequence[str], *, whole: bool) -> None:
+        """Notes how a knowledge search of `bases` ended; one that names none is of every base of the team. One that
+        ran whole makes up for those of earlier steps on the same bases, never for one asked beside it in the same
+        step, which was for something else."""
+        if not whole:
+            self.unfinished.update(dict.fromkeys(bases or [EVERY_BASE], self.step))
+            return
+        for base in bases or list(self.unfinished):
+            if self.unfinished.get(base, self.step) < self.step:
+                del self.unfinished[base]
 
     def mode(self, name: ModeName, reason: str) -> None:
         """Names `name` at its first use this turn; its event goes out with the call's result."""
@@ -619,6 +638,8 @@ def with_numbers(passages: list[Passage], result: Json, most: int | None = None)
                 kb_id=str(p.get("knowledgeBase") or ""),
                 page=page if isinstance(page := p.get("page"), int) else None,
                 piece_number=piece if isinstance(piece := p.get("pieceNumber"), int) else None,
+                verified=bool(p.get("verified")) and not p.get("reviewOverdue"),
+                review_overdue=bool(p.get("reviewOverdue")),
             )
         )
         numbered.append({"n": len(passages), **p})

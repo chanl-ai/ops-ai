@@ -486,6 +486,40 @@ class JitSettings(TypedDict, closed=True):
     team: NotRequired[str | None]
 
 
+class JobCounts(TypedDict, closed=True):
+    byKind: dict[str, int]
+    byState: dict[str, int]
+
+
+class JobError(TypedDict, closed=True):
+    code: str
+    message: str
+
+
+class JobPerson(TypedDict, closed=True):
+    id: str
+    name: str
+
+
+class JobProgress(TypedDict, closed=True):
+    done: int
+    total: int | None
+    unit: str
+
+
+class JobSubject(TypedDict, closed=True):
+    id: str
+    kind: str
+    name: str
+
+
+class JobTotals(TypedDict, closed=True):
+    failed: int
+    running: int
+    stuck: int
+    unreachable: list[str]
+
+
 JsonValue: TypeAlias = Any
 
 
@@ -818,10 +852,12 @@ class RiskCitation(TypedDict, closed=True):
     n: int
     page: int | None
     pieceNumber: int | None
+    reviewOverdue: NotRequired[bool | None]
     role: Literal["project", "corpus"]
     section: str
     snippet: str
     title: str
+    verified: NotRequired[bool | None]
     version: str
 
 
@@ -1429,6 +1465,11 @@ class EnvelopeInvitePreview(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeJobTotals(TypedDict, closed=True):
+    data: JobTotals
+    success: Literal[True]
+
+
 class EnvelopeMetadataOut(TypedDict, closed=True):
     data: MetadataOut
     success: Literal[True]
@@ -1645,6 +1686,42 @@ class InviteBulkOut(TypedDict, closed=True):
     invites: list[InviteLink]
     skipped: list[InviteSkip]
     updated: list[str]
+
+
+class JobOut(TypedDict, closed=True):
+    attempt: int
+    canCancel: bool
+    canRetry: bool
+    error: JobError | None
+    finishedAt: str | None
+    id: str
+    kind: Literal[
+        "knowledge_sync",
+        "knowledge_rebuild",
+        "document_reading",
+        "document_extraction",
+        "packet_split",
+        "workflow_run",
+        "event_delivery",
+    ]
+    nextTryAt: str | None
+    progress: JobProgress | None
+    queuedAt: str
+    startedAt: str | None
+    startedBy: JobPerson | None
+    state: Literal["waiting", "running", "done", "failed", "stuck", "cancelled"]
+    stateReason: Literal["person", "worker", "next_try"] | None
+    subject: JobSubject
+    teamId: str | None
+    teamName: str | None
+
+
+class JoinedJobsPage(TypedDict, closed=True):
+    counts: JobCounts
+    data: list[JobOut]
+    pagination: Pagination
+    sources: list[str]
+    unreachable: list[str]
 
 
 class KeyRef(TypedDict, closed=True):
@@ -1896,6 +1973,16 @@ class EnvelopeInventoryEntry(TypedDict, closed=True):
 
 class EnvelopeInviteBulkOut(TypedDict, closed=True):
     data: InviteBulkOut
+    success: Literal[True]
+
+
+class EnvelopeJobOut(TypedDict, closed=True):
+    data: JobOut
+    success: Literal[True]
+
+
+class EnvelopeJoinedJobsPage(TypedDict, closed=True):
+    data: JoinedJobsPage
     success: Literal[True]
 
 

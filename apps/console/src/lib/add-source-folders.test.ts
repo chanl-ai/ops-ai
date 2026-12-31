@@ -19,7 +19,7 @@ const files = {
   files: true,
   defaults: {
     parsing: { ocr: 'auto', tables: true, vision: false },
-    cleaning: { furniture: true, mainContent: true, siteRepeats: true, duplicates: 'flag' },
+    cleaning: { furniture: true, mainContent: true, siteRepeats: true, duplicates: 'flag', leaveOut: [] },
     ingest: { preset: 'help_centre', strategies: ['structure', 'context_headers'], size: 400, overlap: 40, childSize: 120, questionsPerSection: 3, columns: [], model: 'bank-standard', approval: { status: 'not_needed', approvedSteps: [] } },
     rules: [],
     metadataMapping: [],
@@ -39,7 +39,7 @@ test('Add source sends the folder path of each uploaded file, so two files of on
     name: 'Branch fee sheets',
     values: {},
     schedule: { kind: 'manual' },
-    ai: { questions: false, drafts: false },
+    ai: { questions: false, drafts: false, cards: false },
     fileIds: uploads.map((u) => u.fileId),
     names: folderNames(uploads),
   });

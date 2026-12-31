@@ -24,7 +24,7 @@ from ops_kb.files import KnowledgeFiles
 from ops_kb.store.knowledge import KnowledgeStore, kb_changes, kb_sources
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -80,11 +80,16 @@ async def client(engine: AsyncEngine, tenant: str, tmp_path: Path, ai: Ai) -> As
 
 async def drafted(client: httpx.AsyncClient) -> tuple[dict[str, Any], dict[str, Any]]:
     src = await file_source(client)
-    data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": ["structure", "faq_pairs"]}}))
+    data(
+        await client.patch(
+            f"/v1/sources/{src['id']}",
+            json={"ingest": {"strategies": ["structure", "faq_pairs"], "joinSections": False}},
+        )
+    )
     body = {"name": "Wires", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", SECTIONS))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     return src, kb
@@ -93,7 +98,12 @@ async def drafted(client: httpx.AsyncClient) -> tuple[dict[str, Any], dict[str, 
 async def test_the_source_says_which_ai_steps_wait_for_approval(client: httpx.AsyncClient) -> None:
     """The source page worked out the waiting steps itself while the API said none waited."""
     src = await file_source(client)
-    data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": ["structure", "faq_pairs"]}}))
+    data(
+        await client.patch(
+            f"/v1/sources/{src['id']}",
+            json={"ingest": {"strategies": ["structure", "faq_pairs"], "joinSections": False}},
+        )
+    )
     waiting = data(await client.get(f"/v1/sources/{src['id']}"))
     assert waiting["aiStepsWaiting"] == ["faq_pairs"] and waiting["kindLabel"] == "Files", waiting
     data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
@@ -173,7 +183,7 @@ async def test_a_changed_section_is_drafted_again_and_its_approved_pair_marked_f
     ai.asked.clear()
     changed = [SECTIONS[0], ("Cut-off", "Wires sent after five in the afternoon leave on the next business day.")]
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", changed))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     assert ai.asked == ["Cut-off"], "the unchanged section is not drafted again"
     open_now = await queue(client)
     assert sorted((d["status"], d["faq"]["answer"]) for d in open_now) == [
@@ -281,7 +291,7 @@ async def test_a_draft_decided_as_a_sync_replaces_it_keeps_its_decision(
         return await plain(self, tenant_id, change_id, values)
 
     monkeypatch.setattr(KnowledgeStore, "update_change", update_change)
-    await client.post(f"/v1/sources/{src['id']}/sync")
+    await sync_run(client, src["id"])
     monkeypatch.undo()
     status = data(await client.get(f"/v1/knowledge-changes/{recall['id']}"))["status"]
     kept = {"approved", "source_changed"} if decision == "approve" else {"rejected"}

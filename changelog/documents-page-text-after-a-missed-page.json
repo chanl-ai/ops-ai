@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Page text stays when one page was missed",
+  "description": "When the model cannot read one page of a file, the other pages keep their text, and the missed page says why.",
+  "tag": "fix"
+}

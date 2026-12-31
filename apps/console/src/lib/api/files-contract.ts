@@ -27,12 +27,17 @@ import type {
   DocumentType,
   DocumentTypeInput,
   DocumentTypeList,
+  DocumentTypePrompt,
+  DocumentTypeReadFiles,
   DocumentTypeSample,
   DocumentTypeSampleInput,
   DocumentTypeTestEstimate,
   DocumentTypeTestRun,
+  DocumentTypeTry,
+  DocumentTypeTryEstimate,
   DocumentTypeVersion,
   DocumentTypeVersionInput,
+  ReadingCost,
 } from '@/lib/types/document-types';
 import type { DocumentLayout, Extraction, ExtractionInput } from '@/lib/types/extractions';
 import type { ListParams, ListResult, OptionsPage, OptionsParams } from '@/lib/types/query';
@@ -99,14 +104,24 @@ export interface FilesApi {
     create(input: DocumentTypeInput): Promise<DocumentType>;
     /** Saves version n+1; earlier versions never change. */
     addVersion(id: string, input: DocumentTypeVersionInput): Promise<DocumentTypeVersion>;
+    /** What the version sends the model, without any document. A correction made on a file the caller may not open is counted, not shown. */
+    versionPrompt(id: string, version: number): Promise<DocumentTypePrompt>;
+    readingCost(): Promise<ReadingCost>;
     /** `expected` names fields of the newest version; a list of records when that version reads several. */
     addSample(id: string, input: DocumentTypeSampleInput): Promise<DocumentTypeSample>;
     removeSample(id: string, sampleId: string): Promise<void>;
-    /** What testing the version spends: one model call per sample, at most `capped` samples. */
+    /** What testing the version spends: `calls` to `maxCalls` model calls over at most `capped` samples. */
     estimate(id: string, version: number): Promise<DocumentTypeTestEstimate>;
     /** Queues a test over the samples; 400 when the type has none. */
     startTest(id: string, version: number): Promise<DocumentTypeTestRun>;
     test(id: string, testId: string): Promise<DocumentTypeTestRun>;
+    /** What a try of 1 to 5 files spends. 400 when the caller's team hides personal data, since a try could show them no value. */
+    tryEstimate(id: string, files: number, version: Pick<DocumentTypeVersionInput, 'readingTier' | 'many'>): Promise<DocumentTypeTryEstimate>;
+    /** The files the type read last that the caller may open, newest first. */
+    readFiles(id: string, limit: number): Promise<DocumentTypeReadFiles>;
+    /** Reads the files with a version that is not saved. 409 while a try of the type runs. */
+    startTry(id: string, input: { version: DocumentTypeVersionInput; fileIds: string[] }): Promise<DocumentTypeTry>;
+    getTry(id: string, tryId: string): Promise<DocumentTypeTry>;
   };
   /** documents-service `/v1/documents/extractions`: reading a file with a document type. */
   extractions: {

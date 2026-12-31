@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Word files and decks get their real title",
+  "description": "A Word file or deck that carries no properties is titled by its first heading, and shows no made-up author or date.",
+  "tag": "fix"
+}

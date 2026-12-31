@@ -6,6 +6,10 @@ from dataclasses import dataclass
 
 from .store.knowledge import ItemChanges, ItemRow, ItemWrite, RunError, parse_line
 
+# The status of a file a rule of its source leaves out once its title is read (`error` names the rule). No document has
+# it: nothing is stored for the file, and a document it had goes.
+EXCLUDED = "excluded"
+
 
 @dataclass(frozen=True)
 class Settled:
@@ -21,6 +25,8 @@ class Settled:
     unchanged: bool = False
     # What was read is not the version that answers (held for review, or no text), so nothing of it is kept on the item.
     set_aside: bool = False
+    # A changed version this read put in Changes, where it waits for a person's decision.
+    waiting: bool = False
 
 
 def settled_row(row: ItemRow, over: ItemChanges, *, unchanged: bool = False) -> Settled:

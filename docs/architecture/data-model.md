@@ -676,6 +676,10 @@ erDiagram
 | `kb_items, kb_item_versions, kb_chunks` | Documents, their versions and the passages retrieval returns | built |
 | `kb_changes, kb_runs` | What changed on each sync, and each sync run | built |
 | `kb_retired_bases` | The id of a deleted knowledge base, so a search that names it skips it and an agent keeps its other bases | built |
+| `kb_units, kb_unit_vectors, kb_unit_words` | What is searched: each passage's units, a unit's vector, and a unit's words, which search reads on SQL Server | built |
+| `kb_jobs` | Queued and running syncs, rebuilds and clean-ups | built |
+| `kb_unanswered` | Questions a base could not answer and answers marked wrong, masked, with a count and no asker | built |
+| `kb_item_flags` | A person's note that a document is outdated or needs a check | built |
 | `files` | One row per file: type, digest, purpose, scan result, sensitivity, retention class and storage location. The storage location is shown only to people who hold `files.manage` in the file's team, which Admin and Builder do. The file list searches name, uploader and digest, filters by upload date, purpose, scan result and sensitivity, and counts each view (quarantined, under legal hold, unused for 30 days, expiring within 30 days) and each filter value with grouped queries, so no page counts rows it did not load | built |
 | `file_blobs` | One row per digest in a team, so two uploads of the same bytes share one stored file, even when they finish together | built |
 | `file_versions, file_references, file_legal_holds` | Each version is its own stored object; a reference blocks deletion; a legal hold keeps its history after release | built |
@@ -813,6 +817,7 @@ erDiagram
 | `extraction_corrections` | A person's correction of one field, with the original value and confidence kept | built |
 | `document_types, document_type_versions` | A team's document types and their immutable versions: fields with rules and key fields, templates, checks, date order, page images | built |
 | `document_type_samples, document_type_tests` | Files with the values a version should read, and priced test runs against them | built |
+| `document_type_tries, document_type_try_files` | A person's try of an unpublished version: the draft, and per file the values it read | built |
 | `document_type_examples` | What corrections teach a type: the field, the line its value was printed on and the corrected value, one per read and field, per team. Later reads are given the newest few; a field keeps its newest 10, and a deleted file's examples go with its reads. People see the line and value masked as their team masks personal data | built |
 | `documents_outbox` | Correction events written with the correction and relayed to agents-service; delivered and replaced rows are pruned after 7 days | built |
 | `documents_exports` | One row per file a person asked to have made from a version of a written item: who, the format, the state and the person's time zone; one is made at a time for a person, version and format | built |

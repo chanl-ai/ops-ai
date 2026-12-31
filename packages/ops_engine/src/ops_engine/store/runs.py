@@ -45,6 +45,8 @@ IDS_PER_QUERY = 1000
 BULK_LIMIT = 500
 # A run that another run's step started names that run in created_by: `run:<parent id>`.
 CHILD_PREFIX = "run:"
+# What the dedupe key of the work row a Retry or Redrive queues begins with, so a run's tries can be counted.
+RETRY_PREFIX = "retry:"
 
 
 class RunRow(Out):
@@ -627,9 +629,9 @@ class RunStore:
         queue = WorkQueue(self.tx, owner="retry", ttl=0)
         if waiting:
             payload = {"resume": {"retry": True}, "node": waiting.get("node"), "iteration": waiting.get("iteration")}
-            await queue.enqueue(run_id, "resume", f"retry:{run_id}:{at}", payload)
+            await queue.enqueue(run_id, "resume", f"{RETRY_PREFIX}{run_id}:{at}", payload)
         else:
-            await queue.enqueue(run_id, "retry", f"retry:{run_id}:{at}")
+            await queue.enqueue(run_id, "retry", f"{RETRY_PREFIX}{run_id}:{at}")
         return await self.row(run_id), True
 
     async def redrive(self, run_id: str, *, onto: Repin | None = None) -> tuple[RunRow | None, bool]:

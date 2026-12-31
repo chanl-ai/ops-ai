@@ -5,8 +5,9 @@ and shown once to a model that can see, and its description becomes the page's t
 nobody takes it for the author's words. The description is stored with the reading, so it is cited like any page and
 never asked for again for the same bytes.
 
-Only knowledge reads ask for pictures, with the source's sensitivity; a picture goes at the stricter of that and the
-file's own level in files-service. Gates, in order, before any picture leaves: the file's limit of pages read by a
+Knowledge reads ask for pictures, with the source's sensitivity; a picture goes at the stricter of that and the
+file's own level in files-service. A split asks too, at the file's own level
+(Readings.pictures_told). Gates, in order, before any picture leaves: the file's limit of pages read by a
 model, then the team's pageImages policy (read when the reading is asked for, kept POLICY_FRESH_S, and part of its
 key), then models-service's clearance for pictures and for that sensitivity, and its daily limit on
 documents-service's key. A gate that says no leaves that page unread with the reason in plain words and the reading
@@ -23,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from ops_documents.job_runner import busy
 from ops_extract import page_images
+from ops_ingest.parsers.spreadsheet import XLSX_MIME
 from ops_ingest.reading import Block, Page
 from ops_ingest.reading.models import NOT_DESCRIBED
 from ops_service_kit.http import Json
@@ -44,7 +46,7 @@ EMPTY_BELOW_CHARS = 20
 # boxes are named: the labels alone do not say how the parts connect. A scanned page of prose has hundreds of words.
 LABELS_BELOW_WORDS = 30
 STEP = "read:vision"
-DRAWABLE = ("application/pdf", *page_images.IMAGE_MIMES)
+DRAWABLE = ("application/pdf", XLSX_MIME, *page_images.IMAGE_MIMES)
 
 SYSTEM = (
     "You read one page of a document from its picture. First write out every word you can see on it. Then describe "
@@ -212,7 +214,8 @@ class PictureReading:
             update={
                 "source": "model",
                 "text": text,
-                "blocks": [block],
+                # A sheet that holds only a picture keeps its name as the heading of what the picture shows.
+                "blocks": [*(b for b in page.blocks if page.source == "none" and b.kind == "heading"), block],
                 "words": [],
                 "unread_reason": None,
                 "unread_code": None,

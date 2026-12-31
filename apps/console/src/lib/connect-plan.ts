@@ -226,6 +226,8 @@ export interface PluginSpec {
   settings: { name: string; label: string; default?: string | null; secret: boolean; perAccount: boolean; locked: boolean }[];
   /** The kind's fields the plugin fixes itself. */
   fixed: string[];
+  /** The plugin's own names for its sign-in kinds and their fields, by kind id or field name. */
+  labels?: Record<string, string>;
   /** Whose login the plugin lets calls sign in with: team or person. */
   signIn?: string[];
 }
@@ -257,7 +259,7 @@ export function pluginGroups(kind: Kind, kinds: Kinds, plugin: PluginSpec, saved
   if (kind.signsIn) return { main: perAccount, more: [] };
   // A field the plugin fixes (how its key is sent) is never asked: what a team typed would replace it. Nor is the
   // OAuth client of a kind that fetches a token with it: that is an app credential, picked.
-  const asked = kind.fields.filter((f) => !plugin.fixed.includes(f.name) && !(kind.holdsToken && CLIENT_FIELDS.includes(f.name)));
+  const asked = kind.fields.filter((f) => !plugin.fixed.includes(f.name) && !(kind.holdsToken && CLIENT_FIELDS.includes(f.name))).map((f) => ({ ...f, label: plugin.labels?.[f.name] ?? f.label }));
   return { main: [...asked.filter((f) => !f.advanced), ...perAccount], more: [...asked.filter((f) => f.advanced), ...kinds.certificate] };
 }
 

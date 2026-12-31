@@ -20,10 +20,11 @@ import httpx
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate
-from usecase_harness import ROOT, check, data, fake_openai, finish, in_team, kb, models, put_in_files, until
+from usecase_harness import ROOT, check, data, fake_openai, finish, in_team, kb, models, put_in_files, until, sync_now
 
 sys.path.insert(0, str(ROOT / "sdk" / "python" / "src"))
 from ops_ai import OpsAI
+from ops_ai.errors import Conflict
 
 OWNER = "maya@harborpine.example"
 RULES = {
@@ -92,7 +93,7 @@ def main() -> None:
             fid = put_in_files(k.files_url, "help.pdf", HELP)
             body = {"type": "file", "name": "Loan help", "fileIds": [fid], "kbIds": [base["id"]]}
             src = data(k.post("/v1/sources", json=body))
-            data(k.post(f"/v1/sources/{src['id']}/sync"))
+            sync_now(k, src['id'])
             saved = kb_api.sources_update(
                 src["id"],
                 {
@@ -132,6 +133,16 @@ def main() -> None:
                 "17 the SDK approves the AI steps, edits a draft and approves the drafts in one call",
                 bool(drafts) and edited.get("status") == "pending" and {d["status"] for d in decided} == {"approved"},
                 {"drafts": len(drafts), "decided": [d["status"] for d in decided]},
+            )
+            ids, refused = [d["id"] for d in drafts], dict[str, Any]()
+            try:
+                kb_api.changes_decide({"ids": ids, "decision": "reject"})
+            except Conflict as e:
+                refused = e.details or {}
+            check(
+                "17a the SDK reads which changes an answer refused, and which it decided",
+                refused.get("decided") == [] and [r["id"] for r in refused.get("refused", [])] == ids,
+                refused,
             )
             found = kb_api.knowledge_bases_query(
                 base["id"], {"question": "quokka how long is a payment holiday"}

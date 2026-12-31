@@ -7,7 +7,7 @@ re-index produces. It is pure apart from model calls, which go through the `Mode
 
 Order of steps:
 
-1. `clean` on the parsed text.
+1. `clean` on the parsed text, then `ai_clean` on what it leaves.
 2. Tables to `row` chunks under `table_rows`; beside a splitter, a table too small to look up stays in its section's
    text. Without `table_rows`, every table stays in its section's text.
 3. One splitter over the remaining text: `structure` (default), `fixed` or `topic`.
@@ -32,6 +32,7 @@ from ops_ingest.models import (
     SplitCounts,
     SplitResult,
 )
+from ops_ingest.strategies.ai_clean import leave_out_samples
 from ops_ingest.strategies.base import SplitContext, set_furniture_apart
 from ops_ingest.strategies.clean import clean_document
 from ops_ingest.strategies.context_headers import add_context_headers
@@ -53,17 +54,18 @@ DOCUMENTS_SPLIT: list[IngestStrategy] = ["structure", "context_headers", "table_
 # compares against to find the sources whose tables are still in their text.
 LEGACY_DOCUMENTS_SPLIT: list[IngestStrategy] = ["structure", "context_headers"]
 
-# A source's steps name the first preset they match, and `email_templates` equals the legacy list, so a source saved
-# before rows became pieces reads as Email templates until it is upgraded.
+# A source's preset is read back from its steps, so each preset here has steps no other has. The headings-only steps
+# (`LEGACY_DOCUMENTS_SPLIT`) name none: they were `documents` before rows became pieces and are what a plain split at
+# headings uses, so a preset holding them (`email_templates` once did) would name every such source after a guess.
 PRESETS: dict[str, list[IngestStrategy]] = {
     "documents": list(DOCUMENTS_SPLIT),
     "policy_manual": ["structure", "context_headers", "parent_child"],
     "help_centre": ["clean", "structure", "context_headers"],
     "rate_table": ["table_rows"],
-    "email_templates": list(LEGACY_DOCUMENTS_SPLIT),
 }
 
 _STEP_NAMES = {
+    "ai_clean": "AI cleaning",
     "topic": "Topic grouping",
     "faq": "Likely questions",
     "faq_pairs": "FAQ drafts",
@@ -106,7 +108,7 @@ def validate_settings(settings: IngestSettings) -> None:
 
 def preset_for(strategies: list[IngestStrategy]) -> str:
     """The preset id the API stores: a named preset when the strategies match one, else `custom`."""
-    wanted = set(strategies) - {"card"}
+    wanted = set(strategies) - {"card", "ai_clean"}
     return next((pid for pid, steps in PRESETS.items() if set(steps) == wanted), "custom")
 
 
@@ -166,6 +168,8 @@ class Pipeline:
         if "clean" in strategies:
             document, removed = clean_document(document)
             ctx.removed_chars += removed
+        if ai("ai_clean"):
+            document = leave_out_samples(document, ctx)
 
         chunks: list[Chunk] = []
         row_chunks: list[Chunk] = []
@@ -225,6 +229,7 @@ class Pipeline:
             notes=ctx.notes,
             pairs=pairs,
             section_digests=ctx.section_digests,
+            left_out=ctx.left_out,
         )
         result.counts = SplitCounts(
             chunks=len(chunks),

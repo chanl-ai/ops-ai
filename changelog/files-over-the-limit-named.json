@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Files over the size limit are named",
+  "description": "A sync that meets a file over the limit ends partial, names it with its size, and keeps the copy it had.",
+  "tag": "fix"
+}

@@ -564,6 +564,10 @@ function envHits(rel, text) {
   if (rel === 'src/lib/api/index.ts' || rel === 'src/proxy.ts' || /\.test\.tsx?$/.test(rel)) return [];
   return [...text.matchAll(/process\.env\.(?!NODE_ENV)/g)];
 }
+/** Rule 31: a console change is proved by a use case or a walk. A unit test file that is not in tests-baseline.json says
+    in a `// Unit test because:` line what a walk cannot see (money, access, what is sent to the server). */
+const TEST_REASON = /^\/\/ Unit test because: \S+ \S+/m;
+const unexplainedTest = (rel, text, listed) => /\.test\.tsx?$/.test(rel) && !listed.includes(rel) && !TEST_REASON.test(text);
 if (process.argv.includes('--self-test')) {
   // Each plant is one way a page size above 50 gets past a digits-only reading; the last three must stay clean.
   const plants = [
@@ -632,6 +636,10 @@ if (process.argv.includes('--self-test')) {
     ['cell: a join of fixed parts', cellHits("<TableCell>{[a.city, a.state].filter(Boolean).join(', ')}</TableCell>"), 0],
     ['name: a slug regex by hand', [nameRuleAt("const s = n.toLowerCase().replace(/[^a-z0-9]+/g, '-');")].filter((i) => i >= 0), 1],
     ['name: a blank check by hand', [nameRuleAt("const e = { name: name.trim() ? undefined : 'Name the role.' };")].filter((i) => i >= 0), 1],
+    ['test: a new file without a reason', unexplainedTest('src/lib/new.test.ts', "test('x', () => {});", []) ? [1] : [], 1],
+    ['test: a reason left blank', unexplainedTest('src/lib/new.test.ts', '// Unit test because:\ntest();', []) ? [1] : [], 1],
+    ['test: a new file with its reason', unexplainedTest('src/lib/new.test.ts', '// Unit test because: a walk cannot see what is sent.', []) ? [1] : [], 0],
+    ['test: a listed file', unexplainedTest('src/lib/old.test.ts', '', ['src/lib/old.test.ts']) ? [1] : [], 0],
     ['name: nameError', [nameRuleAt("const e = { name: nameError(name, 'Name the role.') };")].filter((i) => i >= 0), 0],
   ];
   const badRules = rules.filter(([, hits, want]) => hits.length !== want);
@@ -680,6 +688,11 @@ if (reuseWrite) {
   const kept = Object.fromEntries(Object.keys(REUSE).map((k) => [k, (reuseBaseline[k] ?? []).filter((rel) => reuseNow[k].includes(rel)).sort()]));
   writeFileSync(reusePath, JSON.stringify(kept, null, 2) + '\n');
 }
+
+const testsListed = readJson(join(root, 'scripts/tests-baseline.json'), []);
+for (const f of files)
+  if (unexplainedTest(f.rel, f.text, testsListed))
+    report(f, 0, 'rule 31: a new unit test file (prove a console change with a use case or a walk; if a walk cannot see it, say why in a line "// Unit test because: ...")');
 
 // Rules 24-28 and 30 over the files.
 const rulesPath = join(root, 'scripts/rules-baseline.json');

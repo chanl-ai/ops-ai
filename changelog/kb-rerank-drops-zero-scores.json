@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Passages the reranker rejects are left out", "description": "A passage the reranker scores under 1 of 10 is no longer returned or answered from.", "tag": "fix"}

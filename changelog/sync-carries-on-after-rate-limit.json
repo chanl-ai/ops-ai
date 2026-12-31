@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "A sync carries on after an app's rate limit",
+  "description": "A sync an app asks to slow down now waits as long as the app says and carries on by itself, up to three times.",
+  "tag": "improved"
+}

@@ -1,8 +1,7 @@
 'use client';
 
-import { Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -17,8 +16,11 @@ const split = (from: string): [Mode, string] => {
   return m ? [m[1] as Mode, m[2]] : ['static', from];
 };
 
-/** Metadata keys and where each value comes from: a field at the source, a fixed value, or a model reading the document at ingest. */
-export function MetadataMappingEditor({ value, onChange, model, required = [], disabled }: { value: MetadataMapping[]; onChange: (v: MetadataMapping[]) => void; model: string; required?: string[]; disabled?: boolean }) {
+/**
+ * Metadata keys and where each value comes from: a field at the source or a fixed value. Only an app's items carry fields, so
+ * `fields` false leaves that choice out. A row already saved with a choice that is not offered still shows it.
+ */
+export function MetadataMappingEditor({ value, onChange, required = [], fields = true, disabled }: { value: MetadataMapping[]; onChange: (v: MetadataMapping[]) => void; required?: string[]; fields?: boolean; disabled?: boolean }) {
   const patch = (i: number, p: MetadataMapping) => onChange(value.map((x, j) => (j === i ? p : x)));
   const missing = required.filter((r) => !value.some((m) => m.key === r));
   return (
@@ -35,7 +37,7 @@ export function MetadataMappingEditor({ value, onChange, model, required = [], d
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(MODE_LABEL) as Mode[]).map((k) => (
+                {(Object.keys(MODE_LABEL) as Mode[]).filter((k) => k === mode || k === 'static' || (k === 'field' && fields)).map((k) => (
                   <SelectItem key={k} value={k}>
                     {MODE_LABEL[k]}
                   </SelectItem>
@@ -50,16 +52,13 @@ export function MetadataMappingEditor({ value, onChange, model, required = [], d
               disabled={disabled}
               onChange={(e) => patch(i, { ...m, from: `${mode}:${e.target.value}` })}
             />
-            {mode === 'ai' && (
-              <Badge variant="outline" className="gap-1 font-normal">
-                <Sparkles className="size-3" /> Model call at ingest · {model}
-              </Badge>
-            )}
             {!disabled && (
               <Button type="button" variant="ghost" size="icon" className="size-8" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={`Remove ${m.key || 'mapping'}`}>
                 <Trash2 className="size-3.5" />
               </Button>
             )}
+            {mode === 'field' && !fields && <p className="w-full text-xs text-warning-text">Items here carry no fields, so this stays empty. Choose a fixed value.</p>}
+            {mode === 'ai' && <p className="w-full text-xs text-warning-text">Nothing is extracted, so this stays empty. Choose a fixed value.</p>}
           </div>
         );
       })}

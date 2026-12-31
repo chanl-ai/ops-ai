@@ -390,7 +390,7 @@ Every file is read as annotated Markdown before any field is asked for (`ops_doc
 
 | File | How it becomes Markdown |
 |---|---|
-| PDF, image | Each page turned upright (Tesseract orientation, confidence 2 or more), then transcribed by the vision model on the `extract-vision` alias: regions as `<!-- region: footer small -->`, struck text as `~~x~~`, handwriting, ticked boxes. A page whose image may not leave (the team's policy, the read's `pageImages`, an alias not cleared for images) or whose call still fails after three tries keeps its text layer, marked `<!-- read: text layer -->` |
+| PDF, image | Each page turned upright (Tesseract orientation, confidence 2 or more), then transcribed by the vision model on the `extract-vision` alias: regions as `<!-- region: footer small -->`, struck text as `~~x~~`, handwriting, boxes as `[x]` or `[ ]`, signature lines as `[signed]` or `[not signed]`, and `[?]` for a mark too faint to call, which backs no value, so the field goes to a person. A page whose image may not leave (the team's policy, the read's `pageImages`, an alias not cleared for images) or whose call still fails after three tries keeps its text layer, marked `<!-- read: text layer -->` |
 | Word, ODT, RTF | pandoc to GitHub Markdown, plus Word headers, footers and text boxes |
 | HTML | pandoc, plus the text of `header`, `footer` and `aside`, which pandoc drops |
 | Spreadsheet | Visible sheets only, each cell as displayed (0.05 in a percent cell is `5.0%`) |

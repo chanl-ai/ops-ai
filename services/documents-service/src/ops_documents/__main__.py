@@ -30,6 +30,7 @@ from ops_identity import ActingForTokens, Auth, ServiceClient, collector_client,
 from ops_service_kit.serve import Listener, Parts, Service
 from ops_service_kit.serve import main as start
 from ops_service_kit.settings import Settings
+from ops_store.audit import AUDIT_SCOPE
 from ops_store.database import Database
 from ops_store.outbox import run_relay
 from ops_store.schema_version import require_current_schema
@@ -80,7 +81,14 @@ def build(settings: Settings, database: Database | None = None) -> FastAPI:
     if settings.kb is not None:
         # A finished reading reaches kb-service, which indexes the knowledge items waiting on it.
         kb = ServiceClient.for_settings(settings, service="documents", audience="kb", scopes=["events:emit"])
-    targets = {name: client for name, client in (("agents", agents), ("kb", kb)) if client is not None}
+    platform: ServiceClient | None = None
+    if settings.platform is not None:
+        # Who read, corrected or confirmed a document reaches platform-service, which keeps the account's audit log.
+        platform = ServiceClient.for_settings(
+            settings, service="documents", audience="platform", scopes=[AUDIT_SCOPE], endpoint="platform_internal"
+        )
+    named = (("agents", agents), ("kb", kb), ("platform", platform))
+    targets = {name: client for name, client in named if client is not None}
     if targets:
         outbox = documents_relay(engine, targets)
         background.append(lambda: run_relay(outbox, key="documents_relay", stop=asyncio.Event()))

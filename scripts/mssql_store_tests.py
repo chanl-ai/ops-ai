@@ -23,8 +23,9 @@ def services() -> dict[str, list[str]]:
 
 
 # A service whose files take too long for one job runs as this many, each with its own SQL Server. As one job,
-# platform-service's took 21 to 31 minutes and agents-service's 16, the longest of the full run (measured 2026-12).
-SHARDS = {"agents-service": 2, "platform-service": 3}
+# platform-service's took 21 to 31 minutes and agents-service's 16, and kb-service's were at 66% when the job's 45
+# minutes ended (measured 2026-12).
+SHARDS = {"agents-service": 2, "kb-service": 3, "platform-service": 3}
 
 
 def units() -> list[dict[str, str]]:

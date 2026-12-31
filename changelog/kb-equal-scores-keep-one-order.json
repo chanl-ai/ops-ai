@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Equal keyword scores keep one order",
+  "description": "Chunks with the same keyword score come back in the same order each time a question is asked.",
+  "tag": "fix"
+}

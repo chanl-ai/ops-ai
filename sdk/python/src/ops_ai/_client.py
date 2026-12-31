@@ -32,6 +32,7 @@ from ._generated.documents.operations import AsyncOperations as AsyncDocumentsOp
 from ._generated.documents.operations import Operations as DocumentsOps
 from ._generated.files.operations import AsyncOperations as AsyncFilesOps
 from ._generated.files.operations import Operations as FilesOps
+from ._generated.kb.operations import OPERATIONS as KB_OPERATIONS
 from ._generated.kb.operations import AsyncOperations as AsyncKbOps
 from ._generated.kb.operations import Operations as KbOps
 from ._generated.platform.operations import AsyncOperations as AsyncPlatformOps
@@ -135,12 +136,14 @@ class Raw:
     """Every public operation, by service and operationId: `ops.raw.agents.agents_list(page=2)`."""
 
     def __init__(self, t: Transport) -> None:
+        self._t = t
         self.platform, self.agents, self.tools = PlatformOps(t), AgentsOps(t), ToolsOps(t)
         self.kb, self.files, self.documents = KbOps(t), FilesOps(t), DocumentsOps(t)
 
 
 class AsyncRaw:
     def __init__(self, t: AsyncTransport) -> None:
+        self._t = t
         self.platform, self.agents, self.tools = AsyncPlatformOps(t), AsyncAgentsOps(t), AsyncToolsOps(t)
         self.kb, self.files, self.documents = AsyncKbOps(t), AsyncFilesOps(t), AsyncDocumentsOps(t)
 
@@ -348,6 +351,56 @@ class AsyncRuns(AsyncResource):
         return await self._raw.agents.runs_set_aside_email(event_id)
 
 
+class Jobs:
+    """Background jobs of every service, as the Jobs page lists them. A retry or cancel is sent once and never tried
+    again on its own: after an error, read the job before asking again."""
+
+    def __init__(self, raw: Raw) -> None:
+        self._raw = raw
+
+    def list(self, **filters: Any) -> Any:
+        """One page, newest first: `state`, `kind`, `team` ("all" for every team), `since`, `search`, `page`,
+        `page_size`. `unreachable` names the services that did not answer, whose jobs are missing."""
+        return self._raw.platform.jobs_list(**filters)
+
+    def counts(self) -> Any:
+        """The acting team's running and stuck jobs, and those that failed in the last 24 hours."""
+        return self._raw.platform.jobs_counts()
+
+    def get(self, job_id: str) -> Any:
+        return self._raw.platform.jobs_get(job_id)
+
+    def retry(self, job_id: str) -> Any:
+        """Tries a failed or stuck job again; answers the job as it is now."""
+        return self._raw.platform.jobs_retry(job_id)
+
+    def cancel(self, job_id: str) -> Any:
+        """Stops a job that has not ended; answers the job as it is now."""
+        return self._raw.platform.jobs_cancel(job_id)
+
+
+class AsyncJobs:
+    """`Jobs`, awaited."""
+
+    def __init__(self, raw: AsyncRaw) -> None:
+        self._raw = raw
+
+    async def list(self, **filters: Any) -> Any:
+        return await self._raw.platform.jobs_list(**filters)
+
+    async def counts(self) -> Any:
+        return await self._raw.platform.jobs_counts()
+
+    async def get(self, job_id: str) -> Any:
+        return await self._raw.platform.jobs_get(job_id)
+
+    async def retry(self, job_id: str) -> Any:
+        return await self._raw.platform.jobs_retry(job_id)
+
+    async def cancel(self, job_id: str) -> Any:
+        return await self._raw.platform.jobs_cancel(job_id)
+
+
 class Tasks(Resource):
     """Human tasks. The API calls them reviews (`reviews_*`); the console and this SDK say task."""
 
@@ -496,6 +549,13 @@ class Knowledge(Resource):
         """Puts one item into a push source. The same name and text again answers `unchanged`."""
         return self._raw.kb.sources_put_item(source_id, {"name": name, "title": title, "text": text, **fields})
 
+    def refresh(self, kb_id: str, *, failed_only: bool = False) -> dict[str, Any]:
+        """Syncs every source of the base (`failed_only`: reads only its failed documents again). `runs` holds the run
+        of each source it synced; `skipped`, each it could not sync now, with the `reason`."""
+        op = KB_OPERATIONS["knowledge_bases_retry_failed" if failed_only else "knowledge_bases_refresh"]
+        answer = self._raw._t.call("kb", op, {"kb_id": kb_id}, {}, {}, None, whole=True)
+        return {"runs": answer["data"], "skipped": answer.get("skipped", [])}
+
     def text(self, item_id: str, *, page: int | None = None) -> Any:
         """What was read from one page of a document's file (the first unless `page` is given), by section, each
         paragraph with its places on the page, and every page's summary."""
@@ -522,6 +582,11 @@ class AsyncKnowledge(AsyncResource):
 
     async def push(self, source_id: str, name: str, *, title: str, text: str, **fields: Any) -> Any:
         return await self._raw.kb.sources_put_item(source_id, {"name": name, "title": title, "text": text, **fields})
+
+    async def refresh(self, kb_id: str, *, failed_only: bool = False) -> dict[str, Any]:
+        op = KB_OPERATIONS["knowledge_bases_retry_failed" if failed_only else "knowledge_bases_refresh"]
+        answer = await self._raw._t.call("kb", op, {"kb_id": kb_id}, {}, {}, None, whole=True)
+        return {"runs": answer["data"], "skipped": answer.get("skipped", [])}
 
     async def text(self, item_id: str, *, page: int | None = None) -> Any:
         return await self._raw.kb.items_get_text(item_id, page=page)
@@ -578,6 +643,7 @@ class OpsAI:
         self.knowledge = Knowledge(self.raw, NOUNS["knowledge"])
         self.files = Files(self.raw, NOUNS["files"])
         self.runs = Runs(self.raw, NOUNS["runs"])
+        self.jobs = Jobs(self.raw)
         self.tasks = Tasks(self.raw, NOUNS["tasks"])
         self.agents = Agents(self.raw)
         self.workflows = Workflows(self.raw, self.runs)
@@ -737,6 +803,7 @@ class AsyncOpsAI:
         self.knowledge = AsyncKnowledge(self.raw, NOUNS["knowledge"])
         self.files = AsyncFiles(self.raw, NOUNS["files"])
         self.runs = AsyncRuns(self.raw, NOUNS["runs"])
+        self.jobs = AsyncJobs(self.raw)
         self.tasks = AsyncTasks(self.raw, NOUNS["tasks"])
         self.agents = AsyncAgents(self.raw)
         self.workflows = AsyncWorkflows(self.raw, self.runs)

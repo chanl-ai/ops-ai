@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Retiring a document is all or nothing", "description": "If retiring a document fails part way, nothing is changed, so its copies are never left out of search with the document already retired.", "tag": "fix"}

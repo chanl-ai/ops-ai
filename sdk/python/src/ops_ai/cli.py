@@ -16,6 +16,7 @@ from ._cli.batches import main as batches_main
 from ._cli.catalog import guardrails_main, threads_main, widgets_main
 from ._cli.chat import main as chat_main
 from ._cli.connectors import main as connectors_main
+from ._cli.jobs import main as jobs_main
 from ._cli.kb import main as kb_main
 from ._cli.login import main as login_main
 from ._cli.logout import main as logout_main
@@ -74,6 +75,7 @@ AREAS: dict[str, tuple[Area, str]] = {
     "egress": (egress_main, "the hosts and ranges tools may reach: list, allow-host, allow-range"),
     "policies": (policies_main, "the team's policies: get, set"),
     "runs": (runs_main, "workflow runs: list, start, show, events, cancel, retry"),
+    "jobs": (jobs_main, "background jobs: list, show, retry, cancel"),
     "tasks": (tasks_main, "Human Tasks: list, types, show, decide, approve"),
     "cases": (cases_main, "cases: list, types, show, note"),
     "files": (files_main, "files: list, show, upload, limits, written, template, watch (watched folders)"),

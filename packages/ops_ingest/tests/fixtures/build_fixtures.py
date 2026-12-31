@@ -12,7 +12,7 @@ import re
 import struct
 import zipfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from docx import Document
 from openpyxl import Workbook
@@ -21,7 +21,7 @@ from pptx import Presentation
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, LETTER
 from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.lib.utils import ImageReader
+from reportlab.lib.utils import ImageReader, simpleSplit  # pyright: ignore[reportUnknownVariableType]
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Flowable, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
@@ -178,6 +178,116 @@ def fees_xlsx() -> None:
     ws.append(["Saver Account", "any balance", 2.5, "review 2027"])
     wb.properties.title = "Account fee schedule"
     wb.save(HERE / "fees.xlsx")
+
+
+# A made-up freight tariff list: one ruled table that runs over two pages, its heading row drawn on page one only.
+TARIFF_HEADINGS = ["Lane", "Weight band", "Fee"]
+TARIFF_PAGE_ONE = [
+    ["Leeds to Rotterdam", "Up to 100 kg", "EUR 84"],
+    ["Leeds to Rotterdam", "101 to 500 kg", "EUR 212"],
+    ["Leeds to Antwerp", "Up to 100 kg", "EUR 91"],
+    ["Leeds to Antwerp", "101 to 500 kg", "EUR 230"],
+]
+TARIFF_PAGE_TWO = [
+    ["Hull to Hamburg", "Up to 100 kg", "EUR 118"],
+    ["Hull to Hamburg", "101 to 500 kg", "EUR 305"],
+    ["Hull to Gdansk", "Up to 100 kg", "EUR 142"],
+]
+TARIFF_COLUMNS = [72, 252, 402, 522]
+TARIFF_ROW_HEIGHT = 22
+
+
+def _ruled_rows(canvas: Canvas, rows: list[list[str]], top: float) -> None:
+    """Rows drawn as a ruled grid at the tariff's column positions, the first row's top edge at `top`."""
+    edges = [top - i * TARIFF_ROW_HEIGHT for i in range(len(rows) + 1)]
+    canvas.grid(TARIFF_COLUMNS, edges)  # pyright: ignore[reportUnknownMemberType]
+    canvas.setFont("Helvetica", 10)
+    for row, edge in zip(rows, edges, strict=False):
+        for text, x in zip(row, TARIFF_COLUMNS, strict=False):
+            canvas.drawString(x + 6, edge - 15, text)
+
+
+# The bottom margin of a page, in points: a table that fills its page stops here.
+PAGE_FOOT = 72
+
+
+def tariff_continued_pdf() -> None:
+    """A table continued on page two without its heading row: it starts under the tariff's conditions, runs down to
+    the foot of page one, and goes on at the top of page two with the same columns and nothing else on that page."""
+    canvas = Canvas(str(HERE / "tariff_continued.pdf"), pagesize=LETTER)
+    _, height = LETTER
+    canvas.setFont("Helvetica", 10)
+    canvas.drawString(72, height - 80, "Fees per consignment from 1 January 2026, by lane and weight band.")
+    y = height - 110
+    for condition in TARIFF_CONDITIONS:
+        for line in cast(list[str], simpleSplit(condition, "Helvetica", 10, 450)):
+            canvas.drawString(72, y, line)
+            y -= 14
+        y -= 10
+    rows = [TARIFF_HEADINGS, *TARIFF_PAGE_ONE]
+    _ruled_rows(canvas, rows, PAGE_FOOT + len(rows) * TARIFF_ROW_HEIGHT)
+    canvas.showPage()
+    _ruled_rows(canvas, TARIFF_PAGE_TWO, height - 72)
+    canvas.showPage()
+    canvas.save()
+
+
+# A made-up clinical guideline set in two columns: each string is one column, wrapped to the column's width.
+GUIDELINE_LEFT = (
+    "Review every adult with asthma at least once a year, and within two working days of any emergency attendance. "
+    "At each review check inhaler technique by asking the patient to demonstrate it, record peak flow against their "
+    "personal best, and ask how many reliever doses they used in the past week. "
+    "Step treatment up when a reliever is needed on three or more days a week."
+)
+GUIDELINE_RIGHT = (
+    "Step treatment down only after three months of stable control, one change at a time. "
+    "Give every patient a written action plan that states when to increase treatment and when to call for help. "
+    "Refer to a specialist clinic when control stays poor after two step changes or after any admission to "
+    "intensive care."
+)
+
+
+def two_column_pdf() -> None:
+    """One page of prose in two columns with a 36 point gutter, the lines of both columns on the same baselines."""
+    canvas = Canvas(str(HERE / "two_column.pdf"), pagesize=LETTER)
+    _, height = LETTER
+    canvas.setFont("Helvetica", 10)
+    for x, text in ((54, GUIDELINE_LEFT), (324, GUIDELINE_RIGHT)):
+        lines = cast(list[str], simpleSplit(text, "Helvetica", 10, 234))
+        for i, line in enumerate(lines):
+            canvas.drawString(x, height - 90 - i * 12, line)
+    canvas.showPage()
+    canvas.save()
+
+
+RUNNING_HEADER = "Northgate Freight tariff 2026"
+# A made-up carrier's tariff conditions, one page each, under the same line at the top of every page.
+TARIFF_CONDITIONS = [
+    "Fees are charged per consignment on the greater of the actual weight and the volumetric weight. "
+    "Volumetric weight is the consignment's volume in cubic metres multiplied by 333 kilograms.",
+    "A fuel surcharge is set on the first working day of each month from the published diesel index. "
+    "The surcharge applies to the lane fee only, never to customs or handling charges.",
+    "Collections booked after 14:00 move on the next working day. "
+    "A failed collection caused by the sender is charged at half the lane fee.",
+    "Claims for loss or damage are made in writing within seven days of delivery. "
+    "Liability is limited to the declared value unless extra cover was bought at booking.",
+]
+
+
+def running_header_pdf() -> None:
+    """Four pages of different body text, each with the same running header drawn at its top."""
+    styles = getSampleStyleSheet()
+
+    def header(canvas: Canvas, doc: object) -> None:
+        del doc
+        canvas.setFont("Helvetica", 9)
+        canvas.drawString(72, LETTER[1] - 40, RUNNING_HEADER)
+
+    story: list[Flowable] = []
+    for text in TARIFF_CONDITIONS:
+        story.extend([Paragraph(text, styles["BodyText"]), PageBreak()])
+    doc = SimpleDocTemplate(str(HERE / "running_header.pdf"), pagesize=LETTER)
+    doc.build(story[:-1], onFirstPage=header, onLaterPages=header)
 
 
 HTML = """<!doctype html>
@@ -407,3 +517,6 @@ if __name__ == "__main__":
     help_html()
     word_form()
     macro_samples()
+    tariff_continued_pdf()
+    two_column_pdf()
+    running_header_pdf()

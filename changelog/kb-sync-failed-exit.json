@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A failed sync fails the command",
+  "description": "opsai kb sync exits non-zero and prints the reason when a sync fails, and refuses --full for a whole knowledge base.",
+  "tag": "fix"
+}

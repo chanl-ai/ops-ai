@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Slow documents no longer hold up syncs",
+  "description": "Documents are indexed in the background once their files are read, so a long one no longer delays other teams' syncs.",
+  "tag": "fix"
+}

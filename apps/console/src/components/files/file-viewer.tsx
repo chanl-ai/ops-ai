@@ -19,6 +19,7 @@ export function FileViewer({
   file,
   boxes,
   selected,
+  lit,
   onSelect,
   page,
   startPage,
@@ -28,6 +29,7 @@ export function FileViewer({
   file: FileDetail;
   boxes?: ViewerBox[];
   selected?: string | null;
+  lit?: string[];
   onSelect?: (key: string) => void;
   /** Shows only this page (1-based), for a viewer with a page stepper. */
   page?: number;
@@ -55,5 +57,5 @@ export function FileViewer({
         <Loader2 className="size-5 animate-spin text-muted-foreground" />
       </div>
     );
-  return <DocumentViewer url={preview.url} mime={file.mime} name={file.name} boxes={boxes} selected={selected} onSelect={onSelect} page={page} startPage={startPage} action={download} className={frame} />;
+  return <DocumentViewer url={preview.url} mime={file.mime} name={file.name} boxes={boxes} selected={selected} lit={lit} onSelect={onSelect} page={page} startPage={startPage} action={download} className={frame} />;
 }

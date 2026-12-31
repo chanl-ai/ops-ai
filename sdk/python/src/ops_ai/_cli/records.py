@@ -140,9 +140,19 @@ def documents_main(argv: list[str]) -> int:
     split.add_argument("--types", help="comma-separated team type ids the split may name (every type when left out)")
     split.add_argument("--revision", type=int, help="move: the split's revision the new partition was made against")
     split.add_argument("--segments", help='move: the whole partition, e.g. \'[{"typeId":"pay_stub","pages":[5,6]}]\'')
+    splits = sub.add_parser("splits", parents=common, help="a file's splits, newest first")
+    splits.add_argument("--file", required=True, help="the file whose splits to list")
+    sub.add_parser(
+        "differences", parents=common, help="values the documents of one split do not agree on, each with its page"
+    ).add_argument("split")
     ns = ap.parse_args(argv)
     try:
         docs = client(ns).raw.documents
+        if ns.verb == "splits":
+            rows = every_page(docs.documents_file_splits, file_id=ns.file)
+            return table(ns, rows, "id", "status", "current", "revision", "pageCount", "askedBy", "askedAt")
+        if ns.verb == "differences":
+            return _differences(ns, docs.documents_split_differences(ns.split))
         if ns.verb == "split":
             return _split(ns, docs)
         if ns.verb == "types":
@@ -155,6 +165,20 @@ def documents_main(argv: list[str]) -> int:
         return emit(ns, docs.documents_get_extraction(ns.extraction))
     except Exception as exc:
         return refuse(exc)
+
+
+def _differences(ns: Any, found: Any) -> int:
+    """Each field on its own line, then one line per document's value: its type, its page and what it says."""
+    lines: list[str] = []
+    for d in found["differences"]:
+        lines.append(f"{d['label']} ({d['field']})")
+        for v in d["values"]:
+            said = "hidden" if d["masked"] else v["value"]
+            lines.append(f"  {v['typeId'] or 'uncategorized'}  page {v['page'] or '-'}  {said}")
+    lines = lines or [f"no differences between the {found['documentsRead']} documents read"]
+    if not found["current"]:
+        lines.append("The file has a newer version than this split.")
+    return emit(ns, found, text="\n".join(lines))
 
 
 def _split(ns: Any, docs: Any) -> int:

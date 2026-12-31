@@ -26,7 +26,7 @@ const opensDocument = (c: Citation) => c.mayOpenDocument === true;
 
 /** `onOpenDocument` gets the cited page and piece too, so the document opens where the passage is. */
 export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { citation: Citation; onOpenDocument: OpenDocument; onOpenTrace?: () => void }) {
-  const location = [citation.section, citation.page ? `p.${citation.page}` : undefined, citation.pieceNumber ? `passage ${citation.pieceNumber}` : undefined, citation.version].filter(Boolean).join(' · ');
+  const location = [citation.section, citation.page ? `p.${citation.page}` : undefined, citation.pieceNumber ? `chunk ${citation.pieceNumber}` : undefined, citation.version].filter(Boolean).join(' · ');
   return (
     <HoverPopover
       className="w-80 space-y-3 p-3"
@@ -60,7 +60,7 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
           </Button>
         ) : opensDocument(citation) ? (
           <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenDocument(citation.documentId, citation.page, citedPiece(citation))}>
-            {citation.pieceNumber ? `Open at passage ${citation.pieceNumber}` : citation.page ? `Open at p.${citation.page}` : 'Open document'}
+            {citation.pieceNumber ? `Open at chunk ${citation.pieceNumber}` : citation.page ? `Open at p.${citation.page}` : 'Open document'}
           </Button>
         ) : null}
         {onOpenTrace && (

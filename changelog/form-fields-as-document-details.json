@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "PDF form values can be document details",
+  "description": "Values typed into a PDF form can be mapped to document details with From a source field. Split the source again after adding a mapping.",
+  "tag": "new"
+}

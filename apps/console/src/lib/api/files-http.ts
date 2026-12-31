@@ -33,11 +33,17 @@ export function createDocumentTypesHttp(get: Get, send: Send, qs: (p: ListParams
     get: (id) => get(one(id)),
     create: (i) => send('POST', base, i),
     addVersion: (id, i) => send('POST', `${one(id)}/versions`, i),
+    versionPrompt: (id, version) => get(`${one(id)}/versions/${version}/prompt`),
+    readingCost: () => get('/documents/reading-cost'),
     addSample: (id, i) => send('POST', `${one(id)}/samples`, i),
     removeSample: (id, sampleId) => send('DELETE', `${one(id)}/samples/${encodeURIComponent(sampleId)}`),
     estimate: (id, version) => get(`${one(id)}/versions/${version}/test-estimate`),
     startTest: (id, version) => send('POST', `${one(id)}/versions/${version}/test-runs`),
     test: (id, testId) => get(`${one(id)}/test-runs/${encodeURIComponent(testId)}`),
+    tryEstimate: (id, files, { readingTier, many }) => get(`${one(id)}/try-estimate?files=${files}&many=${many ?? false}${readingTier ? `&readingTier=${readingTier}` : ''}`),
+    readFiles: (id, limit) => get(`${one(id)}/read-files?limit=${limit}`),
+    startTry: (id, input) => send('POST', `${one(id)}/tries`, input),
+    getTry: (id, tryId) => get(`${one(id)}/tries/${encodeURIComponent(tryId)}`),
   };
 }
 

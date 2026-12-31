@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from ops_contracts.field_values import normalise
 from ops_extract.checks import answer_schema, ground, score
 from ops_extract.shapes import FieldDefinition
@@ -96,10 +98,11 @@ def test_a_real_quote_with_an_invented_value_scores_zero() -> None:
     assert true_date["confidence"] == 0.9 and true_date["value"] == "2026-11-30"
 
 
-def test_a_numeric_date_reads_in_the_types_order() -> None:
+@pytest.mark.parametrize("printed", ["03/04/2026", "03.04.2026"])
+def test_a_numeric_date_reads_in_the_types_order(printed: str) -> None:
     """03/04/2026 is March 4 on a US levy and 3 April on a day-first document (levy demo)."""
-    pages = {1: "Due 03/04/2026"}
-    answer: dict[str, Any] = {"value": "03/04/2026", "quote": "Due 03/04/2026", "page": 1}
+    pages = {1: f"Due {printed}"}
+    answer: dict[str, Any] = {"value": printed, "quote": f"Due {printed}", "page": 1}
     us: dict[str, Any] = score(
         {**DUE, "dateOrder": "MDY"}, answer, pages, set(), file_id="fil_1", schema_below=None, floor=0.8
     )
@@ -111,6 +114,25 @@ def test_a_numeric_date_reads_in_the_types_order() -> None:
     # A field with no order (an Extract from file step with its own fields) reads as a document type with none does.
     unset = score(DUE, answer, pages, set(), file_id="fil_1", schema_below=None, floor=0.8)
     assert unset["value"] == us["value"], unset
+
+
+def dated(order: str, printed: str) -> dict[str, Any]:
+    field: FieldDefinition = {**DUE, "dateOrder": order}
+    answer: dict[str, Any] = {"value": printed, "quote": f"Due {printed}", "page": 1}
+    return score(field, answer, {1: f"Due {printed}"}, set(), file_id="fil_1", schema_below=None, floor=0.8)
+
+
+@pytest.mark.parametrize(("order", "printed"), [("MDY", "17.09.2026"), ("DMY", "09/17/2026")])
+def test_a_numeric_date_that_fits_one_order_only_reads_in_that_one(order: str, printed: str) -> None:
+    got = dated(order, printed)
+    assert (got["value"], got["confidence"], got["needsReview"]) == ("2026-09-17", 0.9, False), got
+
+
+@pytest.mark.parametrize("order", ["MDY", "DMY"])
+@pytest.mark.parametrize("printed", ["31.02.2026", "17.17.2026"])
+def test_a_numeric_date_that_fits_no_order_goes_to_a_person(order: str, printed: str) -> None:
+    got = dated(order, printed)
+    assert (got["value"], got["confidence"], got["needsReview"]) == (None, 0.0, True), got
 
 
 CLEAN_PAGES = {
@@ -146,5 +168,13 @@ def test_a_field_without_cleanup_rules_or_a_value_they_do_not_fit_is_left_as_sai
     plain = clean_score({"key": "n", "type": "text"}, "QUINN CAPTION,", "QUINN CAPTION,")
     time_of_day = clean_score({"key": "t", "type": "text", "clean": ["stripLabel"]}, "10:30 am", "At 10:30 am")
     short = clean_score({"key": "s", "type": "text", "clean": ["lastFour"]}, "330", "SSN XXX-XX-3301")
+    # Its own label comes off any field; another word before a colon is part of the value.
+    named = clean_score(
+        {"key": "account_holder", "type": "text"}, "Account holder: Ada Bell", "Account holder: Ada Bell"
+    )
+    labelled = clean_score({"key": "n", "label": "Name", "type": "text"}, "NAME : Ada Bell", "NAME : Ada Bell")
+    title = clean_score({"key": "title", "type": "text"}, "Savings: a guide", "Savings: a guide")
+    assert [r["value"] for r in (named, labelled, title)] == ["Ada Bell", "Ada Bell", "Savings: a guide"]
+    assert named["cleaned"] == ["stripLabel"] and named["extractedValue"] == "Account holder: Ada Bell", named
     assert (plain["value"], time_of_day["value"], short["value"]) == ("QUINN CAPTION,", "10:30 am", "330")
     assert "cleaned" not in plain and "cleaned" not in time_of_day, (plain, time_of_day)

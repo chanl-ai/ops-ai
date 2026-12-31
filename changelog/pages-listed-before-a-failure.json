@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A failed listing loses no page",
+  "description": "When an app fails partway through a sync's listing, the next sync takes in what the earlier pages named.",
+  "tag": "fix"
+}

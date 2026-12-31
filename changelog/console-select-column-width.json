@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Select boxes keep their space in wide tables",
+  "description": "The select box no longer sits against the name beside it in tables with many columns.",
+  "tag": "fix"
+}

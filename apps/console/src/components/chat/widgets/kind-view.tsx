@@ -715,7 +715,7 @@ function QuoteKind({ node, onOpenFile }: { node: Extract<KindNode, { type: 'quot
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <blockquote className="border-l-2 border-primary pl-3 text-sm">{node.passage}</blockquote>
-        {pct !== undefined && <Progress value={pct} aria-label="How closely the passage matches" />}
+        {pct !== undefined && <Progress value={pct} aria-label="How closely the chunk matches" />}
       </CardContent>
       {node.fileId && onOpenFile && (
         <CardFooter className="justify-end">

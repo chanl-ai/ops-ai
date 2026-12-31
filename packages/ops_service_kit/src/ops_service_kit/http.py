@@ -36,6 +36,11 @@ from .settings import Settings
 log = get_logger("ops_service_kit.http")
 
 
+# tools-service's answer to a fetch whose file it passes on as it arrives (POST /v1/calls/stream): one line of JSON, the
+# call's answer with the item's fields and its `size`, then that many bytes.
+ITEM_STREAM = "application/vnd.ops-ai.item+stream"
+
+
 class In(BaseModel):
     """The base of every request body: an unknown field answers 400 (`MD1`). Not `strict`: FastAPI validates the
     parsed JSON in Python mode, where strict refuses an ISO date string, an enum's value and a UUID string."""

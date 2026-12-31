@@ -132,7 +132,9 @@ def _retryable(op: Operation, headers: Mapping[str, str]) -> bool:
     return op["method"] == "GET" or (IDEMPOTENCY in op["headers"] and bool(headers.get(IDEMPOTENCY)))
 
 
-def _result(response: httpx.Response) -> Any:
+def _result(response: httpx.Response, *, whole: bool = False) -> Any:
+    """The answer's `data`, or the error it holds raised. `whole` keeps the envelope, for a reply with fields beside
+    `data`."""
     request_id = response.headers.get("x-request-id")
     # A file (an audit export, a batch's CSV) comes back as its text, as sent: one JSON line would otherwise
     # parse into an object and a CSV into None. Only these types: other non-JSON answers keep their old reading.
@@ -150,7 +152,7 @@ def _result(response: httpx.Response) -> Any:
         err = (payload or {}).get("error") if isinstance(payload, dict) else None
         raise error_for(response.status_code, err or {}, request_id, response.text[:500])
     if isinstance(payload, dict) and "success" in payload and "data" in payload:
-        return payload["data"]
+        return payload if whole else payload["data"]
     return payload
 
 
@@ -271,6 +273,8 @@ class Transport:
         query: Mapping[str, Any],
         headers: Mapping[str, Any],
         body: Any,
+        *,
+        whole: bool = False,
     ) -> Any:
         if op["stream"]:
             return self.stream(service, op, path, query, headers, body)
@@ -293,7 +297,7 @@ class Transport:
                 time.sleep(_backoff(attempt))
                 attempt += 1
                 continue
-            return _result(response)
+            return _result(response, whole=whole)
 
     def stream(  # noqa: PLR0917 - matches call(); the generated stream routes pass these in order
         self,
@@ -377,6 +381,8 @@ class AsyncTransport:
         query: Mapping[str, Any],
         headers: Mapping[str, Any],
         body: Any,
+        *,
+        whole: bool = False,
     ) -> Any:
         if op["stream"]:
             return self.stream(service, op, path, query, headers, body)
@@ -399,7 +405,7 @@ class AsyncTransport:
                 await asyncio.sleep(_backoff(attempt))
                 attempt += 1
                 continue
-            return _result(response)
+            return _result(response, whole=whole)
 
     async def stream(  # noqa: PLR0917 - matches call(); the generated stream routes pass these in order
         self,

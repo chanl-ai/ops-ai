@@ -1,5 +1,6 @@
 """Audit entries other services record (ops_store.audit), by failure mode: an entry that never reaches the Audit page,
-one delivered twice and shown twice, a token without the scope or without a team writing to the log."""
+one delivered twice and shown twice, one naming its person by email and shown without their name, a token without the
+scope or without a team writing to the log."""
 
 from __future__ import annotations
 
@@ -53,6 +54,18 @@ async def test_a_delivered_entry_shows_on_the_audit_page_once_however_often_it_a
     assert len(rows) == 1, rows
     assert rows[0]["summary"] == "Changed the settings of source Help centre: schedule"
     assert (rows[0]["targetKind"], rows[0]["kind"]) == ("knowledge_source", "edited")
+
+
+async def test_an_entry_that_names_its_person_by_email_shows_their_name(platform: Platform) -> None:
+    admin, h = await as_admin(platform)
+    me = (await platform.public.get("/v1/me", headers=h)).json()["data"]["user"]
+    key = f"aud_{uuid4().hex}"
+    sent = {**_event(key), "actor": me["email"]}
+    service = _token(admin.tenant_id, h["X-Team-Id"], ["audit:create"])
+    r = await platform.internal.post("/v1/audit-events", json=sent, headers=service)
+    assert r.json()["data"]["written"] is True, r.text
+    rows = [e for e in (await audit(platform, h))["data"] if e["id"] == key]
+    assert [(e["actorName"], e["actorEmail"]) for e in rows] == [(me["name"], me["email"])], rows
 
 
 async def test_a_publish_named_by_email_shows_the_person_and_the_record_in_publishes(platform: Platform) -> None:

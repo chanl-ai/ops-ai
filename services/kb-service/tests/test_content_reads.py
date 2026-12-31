@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_identity.fastapi import DEV_TEAM
 
+from .conftest import sync_run
 from .test_bases_and_sources import data
 from .test_ownership import _signed_in  # pyright: ignore[reportPrivateUsage]
 
@@ -39,6 +40,8 @@ ROUTES: dict[str, tuple[str, str]] = {
     "runs": ("GET", "/v1/sources/{source}/runs"),
     "source documents": ("GET", "/v1/sources/{source}/items"),
     "run": ("GET", "/v1/sync-runs/{run}"),
+    "jobs": ("GET", "/v1/jobs"),
+    "job": ("GET", "/v1/jobs/kb:{run}"),
     "source kinds": ("GET", "/v1/knowledge/source-kinds"),
     "lookups": ("GET", "/v1/knowledge/lookups"),
 }
@@ -52,7 +55,7 @@ async def _base_with_a_page(client: httpx.AsyncClient) -> dict[str, str]:
     page = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=PAGE), 201)
     assert page["status"] == "indexed", page
     source = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))["sources"][0]["sourceId"]
-    run = data(await client.post(f"/v1/sources/{source}/sync", json={}))["id"]
+    run = (await sync_run(client, source, json={}))["id"]
     # No draft is needed to show the refusal: the check runs before the draft is looked up.
     return {"kb": kb["id"], "item": page["id"], "source": source, "run": run, "change": "kch_missing"}
 

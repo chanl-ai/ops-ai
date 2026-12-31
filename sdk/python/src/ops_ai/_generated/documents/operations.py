@@ -55,12 +55,30 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "document_types_get_prompt": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/document-types/{type_id}/versions/{version}/prompt",
+        "pathParams": ["type_id", "version"],
+        "query": [],
+        "stream": False,
+    },
     "document_types_get_test": {
         "body": None,
         "headers": [],
         "method": "GET",
         "path": "/v1/document-types/{type_id}/test-runs/{test_id}",
         "pathParams": ["type_id", "test_id"],
+        "query": [],
+        "stream": False,
+    },
+    "document_types_get_try": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/document-types/{type_id}/tries/{try_id}",
+        "pathParams": ["type_id", "try_id"],
         "query": [],
         "stream": False,
     },
@@ -91,6 +109,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "document_types_read_files": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/document-types/{type_id}/read-files",
+        "pathParams": ["type_id"],
+        "query": ["limit"],
+        "stream": False,
+    },
     "document_types_remove_example": {
         "body": None,
         "headers": [],
@@ -115,6 +142,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/document-types/{type_id}/versions/{version}/test-runs",
         "pathParams": ["type_id", "version"],
+        "query": [],
+        "stream": False,
+    },
+    "document_types_start_try": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/document-types/{type_id}/tries",
+        "pathParams": ["type_id"],
         "query": [],
         "stream": False,
     },
@@ -143,6 +179,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/document-types/{type_id}/versions/{version}/test-estimate",
         "pathParams": ["type_id", "version"],
         "query": [],
+        "stream": False,
+    },
+    "document_types_try_estimate": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/document-types/{type_id}/try-estimate",
+        "pathParams": ["type_id"],
+        "query": ["files", "readingTier", "many"],
         "stream": False,
     },
     "documents_add_row": {
@@ -222,6 +267,15 @@ OPERATIONS: dict[str, Operation] = {
         "headers": [],
         "method": "GET",
         "path": "/v1/documents/extractions",
+        "pathParams": [],
+        "query": ["fileId", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "documents_file_splits": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/documents/splits",
         "pathParams": [],
         "query": ["fileId", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
@@ -316,6 +370,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "documents_split_differences": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/documents/splits/{split_id}/differences",
+        "pathParams": ["split_id"],
+        "query": [],
+        "stream": False,
+    },
     "documents_start_split": {
         "body": "json",
         "headers": [],
@@ -340,6 +403,42 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/health",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_cancel": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/jobs/{job_id}/cancel",
+        "pathParams": ["job_id"],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/jobs/{job_id}",
+        "pathParams": ["job_id"],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/jobs",
+        "pathParams": [],
+        "query": ["state", "kind", "team", "since", "search", "page", "pageSize"],
+        "stream": False,
+    },
+    "jobs_retry": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/jobs/{job_id}/retry",
+        "pathParams": ["job_id"],
         "query": [],
         "stream": False,
     },
@@ -504,6 +603,12 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def document_types_read_files(self, type_id: str, *, limit: int | None = None) -> ReadFiles:
+        "Read Files"
+        return self._t.call(
+            SERVICE, OPERATIONS["document_types_read_files"], {"type_id": type_id}, {"limit": limit}, {}, None
+        )  # type: ignore[no-any-return]
+
     def document_types_add_sample(self, type_id: str, body: SampleIn) -> Sample:
         "Add Sample"
         return self._t.call(SERVICE, OPERATIONS["document_types_add_sample"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -533,6 +638,29 @@ class Operations:
             SERVICE, OPERATIONS["document_types_get_test"], {"type_id": type_id, "test_id": test_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    def document_types_start_try(self, type_id: str, body: DocumentTypeTryIn) -> DocumentTypeTry:
+        "Start Try"
+        return self._t.call(SERVICE, OPERATIONS["document_types_start_try"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def document_types_get_try(self, type_id: str, try_id: str) -> DocumentTypeTry:
+        "Get Try"
+        return self._t.call(
+            SERVICE, OPERATIONS["document_types_get_try"], {"type_id": type_id, "try_id": try_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def document_types_try_estimate(
+        self, type_id: str, *, files: int | None = None, reading_tier: str | None = None, many: bool | None = None
+    ) -> TryEstimate:
+        "Try Estimate"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["document_types_try_estimate"],
+            {"type_id": type_id},
+            {"files": files, "readingTier": reading_tier, "many": many},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def document_types_add_version(self, type_id: str, body: DocumentTypeVersionIn) -> DocumentTypeVersion:
         "Add Version"
         return self._t.call(SERVICE, OPERATIONS["document_types_add_version"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -541,6 +669,12 @@ class Operations:
         "Get Version"
         return self._t.call(
             SERVICE, OPERATIONS["document_types_get_version"], {"type_id": type_id, "version": version}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def document_types_get_prompt(self, type_id: str, version: int) -> DocumentTypePrompt:
+        "Get Prompt"
+        return self._t.call(
+            SERVICE, OPERATIONS["document_types_get_prompt"], {"type_id": type_id, "version": version}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     def document_types_test_estimate(self, type_id: str, version: int) -> TestEstimate:
@@ -680,6 +814,35 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def documents_file_splits(
+        self,
+        *,
+        file_id: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultSplit:
+        "File Splits"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["documents_file_splits"],
+            {},
+            {
+                "fileId": file_id,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     def documents_start_split(self, body: SplitIn) -> Split:
         "Start Split"
         return self._t.call(SERVICE, OPERATIONS["documents_start_split"], {}, {}, {}, body)  # type: ignore[no-any-return]
@@ -687,6 +850,10 @@ class Operations:
     def documents_get_split(self, split_id: str) -> Split:
         "Get Split"
         return self._t.call(SERVICE, OPERATIONS["documents_get_split"], {"split_id": split_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def documents_split_differences(self, split_id: str) -> SplitDifferences:
+        "Split Differences"
+        return self._t.call(SERVICE, OPERATIONS["documents_split_differences"], {"split_id": split_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def documents_move_pages(self, split_id: str, body: SplitMoveIn) -> Split:
         "Move Pages"
@@ -702,6 +869,47 @@ class Operations:
             {},
             None,
         )  # type: ignore[no-any-return]
+
+    def jobs_list(
+        self,
+        *,
+        state: list[str] | None = None,
+        kind: list[str] | None = None,
+        team: str | None = None,
+        since: str | None = None,
+        search: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> JobsPage:
+        "List"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["jobs_list"],
+            {},
+            {
+                "state": state,
+                "kind": kind,
+                "team": team,
+                "since": since,
+                "search": search,
+                "page": page,
+                "pageSize": page_size,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def jobs_get(self, job_id: str) -> JobOut:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["jobs_get"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def jobs_cancel(self, job_id: str) -> JobOut:
+        "Cancel"
+        return self._t.call(SERVICE, OPERATIONS["jobs_cancel"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def jobs_retry(self, job_id: str) -> JobOut:
+        "Retry"
+        return self._t.call(SERVICE, OPERATIONS["jobs_retry"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     def resources_copy(self, resource: str, body: InstallInput) -> Installation:
         "Copy"
@@ -858,6 +1066,12 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def document_types_read_files(self, type_id: str, *, limit: int | None = None) -> ReadFiles:
+        "Read Files"
+        return await self._t.call(
+            SERVICE, OPERATIONS["document_types_read_files"], {"type_id": type_id}, {"limit": limit}, {}, None
+        )  # type: ignore[no-any-return]
+
     async def document_types_add_sample(self, type_id: str, body: SampleIn) -> Sample:
         "Add Sample"
         return await self._t.call(SERVICE, OPERATIONS["document_types_add_sample"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -891,6 +1105,29 @@ class AsyncOperations:
             SERVICE, OPERATIONS["document_types_get_test"], {"type_id": type_id, "test_id": test_id}, {}, {}, None
         )  # type: ignore[no-any-return]
 
+    async def document_types_start_try(self, type_id: str, body: DocumentTypeTryIn) -> DocumentTypeTry:
+        "Start Try"
+        return await self._t.call(SERVICE, OPERATIONS["document_types_start_try"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def document_types_get_try(self, type_id: str, try_id: str) -> DocumentTypeTry:
+        "Get Try"
+        return await self._t.call(
+            SERVICE, OPERATIONS["document_types_get_try"], {"type_id": type_id, "try_id": try_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def document_types_try_estimate(
+        self, type_id: str, *, files: int | None = None, reading_tier: str | None = None, many: bool | None = None
+    ) -> TryEstimate:
+        "Try Estimate"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["document_types_try_estimate"],
+            {"type_id": type_id},
+            {"files": files, "readingTier": reading_tier, "many": many},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     async def document_types_add_version(self, type_id: str, body: DocumentTypeVersionIn) -> DocumentTypeVersion:
         "Add Version"
         return await self._t.call(SERVICE, OPERATIONS["document_types_add_version"], {"type_id": type_id}, {}, {}, body)  # type: ignore[no-any-return]
@@ -899,6 +1136,12 @@ class AsyncOperations:
         "Get Version"
         return await self._t.call(
             SERVICE, OPERATIONS["document_types_get_version"], {"type_id": type_id, "version": version}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def document_types_get_prompt(self, type_id: str, version: int) -> DocumentTypePrompt:
+        "Get Prompt"
+        return await self._t.call(
+            SERVICE, OPERATIONS["document_types_get_prompt"], {"type_id": type_id, "version": version}, {}, {}, None
         )  # type: ignore[no-any-return]
 
     async def document_types_test_estimate(self, type_id: str, version: int) -> TestEstimate:
@@ -1042,6 +1285,35 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def documents_file_splits(
+        self,
+        *,
+        file_id: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+    ) -> ListResultSplit:
+        "File Splits"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["documents_file_splits"],
+            {},
+            {
+                "fileId": file_id,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
     async def documents_start_split(self, body: SplitIn) -> Split:
         "Start Split"
         return await self._t.call(SERVICE, OPERATIONS["documents_start_split"], {}, {}, {}, body)  # type: ignore[no-any-return]
@@ -1049,6 +1321,12 @@ class AsyncOperations:
     async def documents_get_split(self, split_id: str) -> Split:
         "Get Split"
         return await self._t.call(SERVICE, OPERATIONS["documents_get_split"], {"split_id": split_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def documents_split_differences(self, split_id: str) -> SplitDifferences:
+        "Split Differences"
+        return await self._t.call(
+            SERVICE, OPERATIONS["documents_split_differences"], {"split_id": split_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
 
     async def documents_move_pages(self, split_id: str, body: SplitMoveIn) -> Split:
         "Move Pages"
@@ -1064,6 +1342,47 @@ class AsyncOperations:
             {},
             None,
         )  # type: ignore[no-any-return]
+
+    async def jobs_list(
+        self,
+        *,
+        state: list[str] | None = None,
+        kind: list[str] | None = None,
+        team: str | None = None,
+        since: str | None = None,
+        search: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> JobsPage:
+        "List"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["jobs_list"],
+            {},
+            {
+                "state": state,
+                "kind": kind,
+                "team": team,
+                "since": since,
+                "search": search,
+                "page": page,
+                "pageSize": page_size,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def jobs_get(self, job_id: str) -> JobOut:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_get"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def jobs_cancel(self, job_id: str) -> JobOut:
+        "Cancel"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_cancel"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def jobs_retry(self, job_id: str) -> JobOut:
+        "Retry"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_retry"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def resources_copy(self, resource: str, body: InstallInput) -> Installation:
         "Copy"

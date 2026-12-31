@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import pytest
 
 from . import test_tool_sources as tool_source
 from .test_bases_and_sources import data
@@ -45,6 +46,29 @@ async def test_review_mode_leaves_the_old_version_searchable_until_approved(clie
     assert found and all("5.9" in t for t in found), found
 
 
+@pytest.mark.parametrize("back_to", ["the text that answers", "a text rejected before"])
+async def test_a_change_closes_when_an_earlier_text_is_sent_again(client: httpx.AsyncClient, back_to: str) -> None:
+    kb_id = await base(client, "Rates", sync={"changes": "review"})
+    src = data(await client.post("/v1/sources", json={"type": "push", "name": "Rate desk", "kbIds": [kb_id]}), 201)
+
+    async def send(rate: str) -> list[str]:
+        """The changes that wait once this rate is sent."""
+        text = f"The thirty-year fixed rate is {rate} percent."
+        item = {"name": "fixed-30", "title": "Thirty-year fixed", "text": text}
+        data(await client.post(f"/v1/sources/{src['id']}/items", json=item))
+        return [c["id"] for c in data(await client.get("/v1/knowledge-changes", params={"view": "open"}))["data"]]
+
+    await send("6.1")
+    first = "6.1"
+    if back_to == "a text rejected before":
+        first = "6.4"
+        ids = await send(first)
+        data(await client.post("/v1/knowledge-changes/decide", json={"ids": ids, "decision": "reject"}))
+    assert len(await send("5.9")) == 1
+    assert await send(first) == []
+    assert ["6.1" in t for t in await texts(client, kb_id, "thirty-year fixed rate")] == [True]
+
+
 async def test_keep_and_flag_keeps_a_removed_item_searchable_and_marked(
     kb: httpx.AsyncClient,  # noqa: F811 - the tool-source fixture
     tools: tool_source.FakeTools,  # noqa: F811
@@ -67,6 +91,7 @@ async def test_keep_and_flag_keeps_a_removed_item_searchable_and_marked(
 async def test_a_new_source_splits_with_the_base_defaults(client: httpx.AsyncClient) -> None:
     kb_id = await base(client, "Rate tables", sourceDefaults={"strategies": ["fixed"], "size": 200, "overlap": 20})
     src = data(await client.post("/v1/sources", json={"type": "push", "name": "Rate sheets", "kbIds": [kb_id]}), 201)
-    assert (src["ingest"]["strategies"], src["ingest"]["size"], src["ingest"]["overlap"]) == (["fixed"], 200, 20)
+    split = src["ingest"]
+    assert (split["strategies"], split["size"], split["overlap"]) == (["fixed", "card"], 200, 20), split
     alone = data(await client.post("/v1/sources", json={"type": "push", "name": "Loose notes"}), 201)
-    assert alone["ingest"]["strategies"] != ["fixed"], alone["ingest"]
+    assert "fixed" not in alone["ingest"]["strategies"], alone["ingest"]

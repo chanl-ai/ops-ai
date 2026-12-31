@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-30",
+  "title": "A website that fails for a day keeps its pages",
+  "description": "When a sitemap, a start page or robots.txt cannot be read, a sync removes nothing and says why.",
+  "tag": "fix"
+}

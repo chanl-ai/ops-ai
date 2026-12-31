@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A held change keeps its web address to itself",
+  "description": "Newer text sent without a web address no longer takes the one a replaced change came with, and a write answers the address in use.",
+  "tag": "fix"
+}

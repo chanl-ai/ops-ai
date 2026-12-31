@@ -143,6 +143,7 @@ Rule: a settings page lists its groups in a sidebar (`SettingsNavLayout`) on the
 right; below 1024 px the groups become a row that scrolls sideways.
 Why: decided 2026-12-22. A person sees every group at once and keeps their place while the settings scroll.
 
-Today: `SettingsNavLayout` is not in the console yet.
+Today: a knowledge base's and a source's Settings tabs use `SettingsNavLayout`
+(`components/shared/setting/settings-nav-layout.tsx`). Other settings pages do not yet.
 
-Check: no check yet. Needed: a UI use case that walks a settings page above and below 1024 px.
+Check: `uc-096` ui step 6a chooses a group at 1440 and 390 px and reads that it is marked and in view.

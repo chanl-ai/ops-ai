@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Test shows what each step cost",
+  "description": "Testing a question now shows the tokens used to read it, rewrite it, re-order chunks and write the answer.",
+  "tag": "improved"
+}

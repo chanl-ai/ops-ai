@@ -1,8 +1,9 @@
 """Word files and decks drawn as pages, by failure mode: a deck's picture slide stays empty although its drawn page
-shows the diagram; a Word paragraph lands on the wrong drawn page, so highlighting it shows the wrong page; the file is
-drawn again on every reading; turning the converter on keeps serving the text-only reading; and a converter that is
-off or fails fails the reading instead of leaving it as text. The converter is faked at its HTTP edge with a real PDF
-of the same pages; the worker itself is run for real by the use case."""
+shows the diagram; a Word paragraph lands on the wrong drawn page, so highlighting it shows the wrong page; one drawn
+on no page is said to be on the page of the one before it; the file is drawn again on every reading; turning the
+converter on keeps serving the text-only reading; and a converter that is off or fails fails the reading instead of
+leaving it as text. The converter is faked at its HTTP edge with a real PDF of the same pages; the worker itself is
+run for real by the use case."""
 
 from __future__ import annotations
 
@@ -55,9 +56,9 @@ def deck() -> bytes:
     return out.getvalue()
 
 
-def note() -> bytes:
+def note(*texts: str) -> bytes:
     doc = Document()
-    for text in NOTE_PAGES:
+    for text in texts or NOTE_PAGES:
         doc.add_paragraph(text)
     out = io.BytesIO()
     doc.save(out)
@@ -117,6 +118,53 @@ async def test_a_word_paragraph_lands_on_the_page_it_is_drawn_on(make: Make) -> 
     on = [[b["text"] for b in p["blocks"]] for p in got["pages"]]
     assert on == [[NOTE_PAGES[0]], [NOTE_PAGES[1]]], on
     assert got["facts"]["paged"] is True and got["facts"]["pageCount"] == 2
+
+
+async def test_a_word_table_lands_on_the_page_it_is_drawn_on(make: Make) -> None:
+    """Cells that wrap are drawn a line of each at a time, so the table's opening words are on its page in another
+    order than the file has them."""
+    doc = Document()
+    doc.add_paragraph("Fees are reviewed each spring.")
+    rows = (("Service", "Cost"), ("Wire transfer to a bank abroad", "18 dollars for each transfer"))
+    table = doc.add_table(rows=len(rows), cols=2)
+    for row, cells in zip(table.rows, rows, strict=True):
+        for cell, text in zip(row.cells, cells, strict=True):
+            cell.text = text
+    doc.add_paragraph("Ask a manager to waive one.")
+    data = io.BytesIO()
+    doc.save(data)
+
+    class Drawn(Converter):
+        async def to_pdf(self, data: bytes, *, name: str) -> bytes:
+            told = "Service   Cost   Wire transfer to   18 dollars for   a bank abroad   each transfer"
+            return drawn("Fees are reviewed each spring.", told, "Ask a manager to waive one.")
+
+    s = make(converter=Drawn())
+    fid = await s.stored(data.getvalue(), name="fees.docx", mime=DOCX)
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+    on = [" ".join(b["text"] for b in p["blocks"]) for p in got["pages"]]
+    assert [("spring" in t, "Wire transfer" in t, "waive" in t) for t in on] == [
+        (True, False, False),
+        (False, True, False),
+        (False, False, True),
+    ], on
+
+
+async def test_a_word_paragraph_drawn_on_no_page_keeps_its_place_and_says_so(make: Make) -> None:
+    """A paragraph whose words are on no drawn page was given the page of the one before it, so its citation named a
+    page it is not on. It stays where it is read, marked as unplaced and with no box, and the reading counts it."""
+    hidden = "Tracked comment: legal still has to approve this wording."
+    s = make(converter=Converter())
+    fid = await s.stored(note(NOTE_PAGES[0], hidden, NOTE_PAGES[1]), name="commented.docx", mime=DOCX)
+    whole = await s.stored(note(), name="decision.docx", mime=DOCX)
+    async with s.client as c:
+        got = await read_all(s, c, fid)
+        all_placed = await read_all(s, c, whole)
+    page = [0.0, 0.0, 1.0, 1.0]
+    on = [[(b["text"], b.get("unplaced"), b["box"]) for b in p["blocks"]] for p in got["pages"]]
+    assert on == [[(NOTE_PAGES[0], False, page), (hidden, True, None)], [(NOTE_PAGES[1], False, page)]], on
+    assert [r["facts"].get("unplacedBlocks") for r in (got, all_placed)] == [1, 0], (got["facts"], all_placed["facts"])
 
 
 async def test_an_old_binary_word_file_is_read_from_its_drawing_instead_of_refused(make: Make) -> None:

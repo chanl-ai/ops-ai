@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Syncing a base reads its apps",
+  "description": "Refresh index now syncs website, SharePoint, Confluence and S3 sources too.",
+  "tag": "fix"
+}

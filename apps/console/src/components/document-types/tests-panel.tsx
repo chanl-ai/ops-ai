@@ -42,6 +42,7 @@ import type {
 } from "@/lib/types/document-types";
 
 import { fieldLabel } from "./samples-panel";
+import { callsText } from "./type-draft";
 
 const accuracy = (n: number | null | undefined) => (n == null ? "—" : pct(n));
 const value = (v: string | number | null) =>
@@ -89,12 +90,12 @@ export function TestsPanel({
           icon={FlaskConical}
           title={`No test of v${version.version} yet`}
           description={
-            type.samples.length
+            type.samples.length + type.hiddenSamples
               ? "Run a test to see how this version reads the samples."
               : "Add a sample on the Samples tab, then run a test."
           }
           action={
-            type.canEdit && type.samples.length
+            type.canEdit && type.samples.length + type.hiddenSamples
               ? { label: "Run test", onClick: () => setOpen(true) }
               : undefined
           }
@@ -190,6 +191,15 @@ function TestResult({
           tone={r.samples.some((s) => s.status !== "done") ? "bad" : "default"}
         />
       </div>
+      {run.hiddenSamples > 0 && (
+        <p
+          className="text-sm text-muted-foreground"
+          data-testid="test-hidden-samples"
+        >
+          {plural(run.hiddenSamples, "sample")} left out of these figures: you
+          can’t open {run.hiddenSamples === 1 ? "its file" : "their files"}.
+        </p>
+      )}
       <Section title="By field" flush>
         <Table>
           <TableHeader>
@@ -347,7 +357,7 @@ function RunTestDialog({
       onOpenChange={onOpenChange}
       size="md"
       title={`Test v${version}`}
-      description="Each sample is one model call, two when the model has to be asked again."
+      description="Reads every sample with this version. It takes more model calls when a value is checked or read again."
       footer={
         <>
           <Button
@@ -387,8 +397,7 @@ function RunTestDialog({
           <KeyValues
             rows={[
               ["Samples", plural(e.samples, "sample")],
-              ["Model calls", plural(e.calls, "call")],
-              ["Calls at most", plural(e.maxCalls, "call")],
+              ["Reads", callsText(e)],
               ["Estimated cost", cost(e.estimatedCost) ?? "Cost unknown"],
               [
                 "Cost at most",

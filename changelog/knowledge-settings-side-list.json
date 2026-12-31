@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Settings groups in a side list",
+  "description": "A base's and a source's Settings list their groups at the side and mark unsaved changes and values to correct. Filters have their own group.",
+  "tag": "improved"
+}

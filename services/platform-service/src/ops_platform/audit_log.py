@@ -17,6 +17,7 @@ from ops_service_kit.errors import Forbidden, Unprocessable
 from ops_service_kit.http import Json, PageJSON
 from ops_service_kit.ids import now_iso
 from ops_service_kit.listing import ListParams
+from ops_service_kit.spreadsheet import csv_cell
 
 from .risk_intake import UNRATED
 from .store.audit import EVERYTHING_BUT, KIND, VIEWS, AuditEntryRow, AuditLog
@@ -118,13 +119,6 @@ EXPORT_COLUMNS = (
     "at", "actorName", "actorEmail", "summary", "action", "targetKind", "targetName", "team", "requestId", "id",
 )  # fmt: skip
 ExportFormat = Literal["csv", "jsonl"]
-
-
-def _cell(value: object) -> str:
-    """A CSV cell that a spreadsheet shows as text: one opening with =, +, -, @, a tab or a return would run as a
-    formula, so it gains a leading quote. Names and summaries hold what people typed."""
-    text = "" if value is None else str(value)
-    return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
 
 
 @dataclass(frozen=True)
@@ -248,7 +242,7 @@ class AuditReader:
         out = io.StringIO()
         writer = csv.writer(out)
         writer.writerow(EXPORT_COLUMNS)
-        writer.writerows([_cell(e[k]) for k in EXPORT_COLUMNS] for e in entries)
+        writer.writerows([csv_cell(e[k]) for k in EXPORT_COLUMNS] for e in entries)
         return AuditExport(name, "text/csv", out.getvalue())
 
     async def require_view(self, actor: Actor) -> None:

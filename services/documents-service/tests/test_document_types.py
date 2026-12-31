@@ -138,10 +138,13 @@ async def test_a_sample_keeps_its_file_and_names_only_the_types_fields(make: Mak
         )
         kept = s.files.files[fid]["referenceCount"]
         gone = await c.delete(f"/v1/document-types/invoice_notice/samples/{ok['id']}", headers=OPS)
+        released = s.files.files[fid]["referenceCount"]
+        again = {"fileId": fid, "expected": {"amount": 1}}
+        data(await c.post("/v1/document-types/invoice_notice/samples", json=again, headers=OPS), 201)
+        deleted = await c.delete("/v1/document-types/invoice_notice", headers=OPS)
     assert wrong.status_code == 400 and ok["fileId"] == fid, wrong.text
-    assert kept == 1 and gone.status_code == 204 and s.files.files[fid]["referenceCount"] == 0, (
-        "Files keeps a sampled file"
-    )
+    assert kept == 1 and gone.status_code == 204 and released == 0, "Files keeps a sampled file"
+    assert deleted.status_code == 204 and s.files.files[fid]["referenceCount"] == 0, "a deleted type frees its files"
 
 
 async def test_a_member_who_cannot_edit_documents_reads_types_but_changes_none(make: Make) -> None:
@@ -269,6 +272,24 @@ async def test_a_numeric_date_reads_month_first_unless_the_type_says_day_first(m
         dmy = data(await extract(c, fid, documentTypeId="invoice_notice", version=2))
     assert made["versions"][0]["dateOrder"] == "MDY", made
     assert (us["fields"]["served"]["value"], dmy["fields"]["served"]["value"]) == ("2026-03-04", "2026-04-03")
+
+
+async def test_a_new_version_keeps_the_options_it_does_not_name(make: Make) -> None:
+    """A version that adds a field and names no option reads dates and records, and sends weak values to review, as
+    the one before it. An empty review level is a choice of its own: it clears the level."""
+    fields = [{"key": "served", "type": "date"}]
+    s = make(DatedModels(), Floor(), Prices())
+    async with s.client as c:
+        first = {**TYPE, "fields": fields, "dateOrder": "DMY", "many": True, "reviewBelow": 0.7}
+        data(await c.post("/v1/document-types", json=first, headers=OPS), 201)
+        path = "/v1/document-types/invoice_notice/versions"
+        more = [*fields, {"key": "court", "type": "text"}]
+        kept = data(await c.post(path, json={"fields": more}, headers=OPS), 201)
+        told = data(await c.post(path, json={"fields": more, "dateOrder": "MDY", "many": False}, headers=OPS), 201)
+        cleared = data(await c.post(path, json={"fields": more, "reviewBelow": None}, headers=OPS), 201)
+    assert (kept["dateOrder"], kept["many"], kept["reviewBelow"]) == ("DMY", True, 0.7), kept
+    assert (told["dateOrder"], told["many"], told["reviewBelow"]) == ("MDY", False, 0.7), told
+    assert cleared["reviewBelow"] is None, cleared
 
 
 async def test_a_correction_reports_the_newest_read_with_nothing_left_to_check_and_an_older_one_none(

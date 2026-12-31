@@ -24,7 +24,7 @@ const CALL_FAILURE: Record<string, string> = {
   CONNECTION_MISSING: NO_ACCOUNT,
   ACCOUNT_NOT_FOUND: NO_ACCOUNT,
   ACCOUNT_NOT_YOURS: 'This account belongs to another person. Use your own or one the team shares.',
-  CONNECTION_OUT_OF_SCOPE: 'The account belongs to another team. The call needs one of this team’s accounts.',
+  CONNECTION_OUT_OF_SCOPE: 'The login belongs to another team. The call needs one of this team’s logins.',
   SECRET_MISSING: 'A secret the call needs is missing. An admin needs to add it.',
   SECRET_UNAVAILABLE: 'The secrets store is not available. An admin needs to set it up.',
   EGRESS_DENIED: HOST_REFUSED,

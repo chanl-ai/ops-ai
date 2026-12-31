@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "A chunk over two pages says how both were read",
+  "description": "A chunk that runs onto a page a model described is now marked for checking, wherever that page falls in it.",
+  "tag": "fix"
+}

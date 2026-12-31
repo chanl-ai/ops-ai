@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-30",
+  "title": "Pages can be searched while a sync still runs",
+  "description": "A sync saves each page as it is read, and one that breaks off keeps the pages it had saved.",
+  "tag": "improved"
+}

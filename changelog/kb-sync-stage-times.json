@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "See which part of a sync took the time",
+  "description": "A sync's details now show how long reading, cleaning, splitting and embedding took.",
+  "tag": "improved"
+}

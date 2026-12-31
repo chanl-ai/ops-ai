@@ -305,3 +305,18 @@ async def test_a_started_task_that_failed_still_shows_it_after_a_later_task_succ
     assert error_at is not None
     later = background.report(await beats.read(), "documents", error_at + background.FAILURE_SHOWN_S + 1)
     assert [(r["lastError"], r["lastErrorAt"]) for r in later if r["key"] == "document_reading"] == [(None, None)]
+
+
+async def test_a_task_started_just_before_the_stop_still_cleans_up_after_itself() -> None:
+    """The stop comes before the event loop reached the new task: what the task holds is given back all the same."""
+    freed: list[str] = []
+
+    async def holding() -> None:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            freed.append("slot")
+
+    async with background.supervisor():
+        await background.start(holding(), key="document_reading", store=MemoryHeartbeats())
+    assert freed == ["slot"]

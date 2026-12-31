@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "See skipped sources and whose sync rule applies",
+  "description": "A refresh names each source it left out and why. Source Settings show which knowledge base set each sync rule.",
+  "tag": "improved"
+}

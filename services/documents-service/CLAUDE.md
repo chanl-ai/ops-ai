@@ -22,6 +22,8 @@ Libraries: `packages/ops_extract` (field checks, the confidence floor, the promp
 | `src/ops_documents/readings.py`, `store/readings.py` | The reading step: stored readings per digest and settings, the background queue (2 per process, one per team while another waits, resumed page by page), `reading.finished`/`reading.failed` to kb-service |
 | `src/ops_documents/extraction.py` | Reading a clean file against a schema, from its reading |
 | `src/ops_documents/splits.py`, `store/splits.py` | Splitting a packet into its documents, each read with its own type; a person's moved pages |
+| `src/ops_documents/tries.py`, `store/tries.py` | Trying a version of a type before it is saved: files read with the draft on a store that keeps no extraction (`OneRead`), the values in the try's own rows |
+| `src/ops_documents/jobs_routes.py`, `store/jobs_page.py` | `/v1/jobs`: readings, extractions and splits as one page of background jobs, read in one `UNION ALL`; try again is asking for a failed reading again |
 | `src/ops_documents/document_types.py`, `templates.py` | Document types and their versions and tests; templates from plugins |
 | `src/ops_documents/files.py`, `agents_client.py`, `tools_client.py` | Bytes from files-service; which workflows read a type (agents-service); plugin templates (tools-service) |
 | `src/ops_documents/errors.py`, `models.py` | Refusals, each mapped to one HTTP answer; request and response shapes |

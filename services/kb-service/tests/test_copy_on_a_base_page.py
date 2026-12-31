@@ -9,6 +9,7 @@ from collections.abc import Generator
 from typing import Any
 
 import httpx
+import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -172,6 +173,7 @@ async def visited(engine: AsyncEngine, tenant: str, statement: str, parameters: 
     return rows_visited(plan["Plan"])
 
 
+@pytest.mark.postgresql_only("reads PostgreSQL's query plan (EXPLAIN, ANALYZE)")
 async def test_a_sources_copies_are_read_without_pairing_every_text_with_every_document(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -194,6 +196,7 @@ async def test_a_sources_copies_are_read_without_pairing_every_text_with_every_d
 SOURCES, BASES, TEXTS, SHARED = 20, 10, 40, 20
 
 
+@pytest.mark.postgresql_only("reads PostgreSQL's query plan (EXPLAIN, ANALYZE)")
 async def test_a_sources_copies_are_read_in_step_with_the_answer_for_an_account_the_statistics_do_not_know(
     engine: AsyncEngine, tenant: str
 ) -> None:
@@ -226,6 +229,7 @@ async def test_a_sources_copies_are_read_in_step_with_the_answer_for_an_account_
     assert sum(read.values()) - read[True] < 2 * SOURCES * BASES * (SOURCES + BASES), read
 
 
+@pytest.mark.postgresql_only("reads PostgreSQL's query plan (EXPLAIN, ANALYZE)")
 async def test_a_base_with_a_condition_reads_only_the_pieces_of_the_documents_it_compares(
     engine: AsyncEngine, tenant: str, client: httpx.AsyncClient
 ) -> None:

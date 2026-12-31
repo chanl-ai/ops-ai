@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "The sync panel only promises a reread on a retry", "description": "A Sync now or scheduled run in progress no longer says it is reading the failed files again; only a retry or full resync does.", "tag": "fix"}

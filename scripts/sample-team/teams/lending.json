@@ -36,6 +36,47 @@
           "text": "# Application documents\n\n## Required documents\nA small business loan application needs the last two years of business tax returns, the last three months of business bank statements, and a personal guarantee signed by every owner of 20% or more.\n\n## Missing documents\nAn application waiting on documents is paused and the applicant is reminded after 7 days. An application still missing documents after 30 days is withdrawn, and the applicant may apply again.\n\n## Renewals\nA line of credit is reviewed for renewal 60 days before it ends.\n"
         }
       ]
+    },
+    {
+      "key": "loan-file",
+      "name": "Alder Street Bakery loan file",
+      "source": "Loan file LA-3107",
+      "description": "One equipment loan application: the applicant's papers, the bank's rate sheet and its credit policy.",
+      "color": "green",
+      "documents": [
+        {
+          "name": "alder-street-accounts-2026.xlsx",
+          "file": "loan-file/alder-street-accounts-2026.xlsx"
+        },
+        {
+          "name": "alder-street-bank-statements-2026-10-to-12.pdf",
+          "file": "loan-file/alder-street-bank-statements-2026-10-to-12.pdf"
+        },
+        {
+          "name": "alder-street-loan-application-LA-3107.pdf",
+          "file": "loan-file/alder-street-loan-application-LA-3107.pdf"
+        },
+        {
+          "name": "alder-street-supplier-quotes.pdf",
+          "file": "loan-file/alder-street-supplier-quotes.pdf"
+        },
+        {
+          "name": "alder-street-tax-return-2024.pdf",
+          "file": "loan-file/alder-street-tax-return-2024.pdf"
+        },
+        {
+          "name": "alder-street-tax-return-2025.pdf",
+          "file": "loan-file/alder-street-tax-return-2025.pdf"
+        },
+        {
+          "name": "rate-sheet-2027-01.pdf",
+          "file": "loan-file/rate-sheet-2027-01.pdf"
+        },
+        {
+          "name": "small-business-credit-policy.md",
+          "file": "../library/small-business-credit-policy.md"
+        }
+      ]
     }
   ]
 }

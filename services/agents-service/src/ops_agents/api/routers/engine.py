@@ -10,7 +10,7 @@ import json
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal, TypeAlias, TypedDict, cast
+from typing import Annotated, Any, Literal, Protocol, TypeAlias, TypedDict, cast
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse, Response
@@ -1612,12 +1612,23 @@ async def visible_run(rt: Runtime, run_id: str, me: Principal | None = None) -> 
     return run
 
 
-def can_retry(me: Principal, run: StoredRun) -> bool:
+class RunState(Protocol):
+    """What the checks below read of a run, stored whole or as a list selects it."""
+
+    @property
+    def status(self) -> str: ...
+    @property
+    def team_id(self) -> str: ...
+    @property
+    def created_by(self) -> str: ...
+
+
+def can_retry(me: Principal, run: RunState) -> bool:
     """Retry for the caller: a Stuck run, by whoever may cancel it."""
     return run.status == "stuck" and can_cancel(me, run)
 
 
-def can_redrive(me: Principal, run: StoredRun) -> bool:
+def can_redrive(me: Principal, run: RunState) -> bool:
     """Redrive for the caller: a Failed or Stuck run, by whoever may cancel the run."""
     if run.status not in REDRIVABLE:
         return False
@@ -1628,7 +1639,7 @@ def can_redrive(me: Principal, run: StoredRun) -> bool:
     return True
 
 
-def can_cancel(me: Principal, run: StoredRun) -> bool:
+def can_cancel(me: Principal, run: RunState) -> bool:
     """runs/cancel for the caller on an unfinished run, by the rule the cancel route applies."""
     if run.status in ("succeeded", "failed", "cancelled"):
         return False
@@ -2115,16 +2126,13 @@ def run_result(
     return {"node": end, "name": name, "outcome": run["outcome"] or "done", "output": output}
 
 
-@runs_router.post("/{run_id}/cancel", name="cancel_engine", tags=["runs"], response_model=Envelope[RunRow])
-async def cancel_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
-    """Cancels a run that has not ended: a queued run never starts, a waiting run's review leaves Reviews, a running
-    pass finishes and journals the step under way and begins no other. Cancelling a cancelled run returns it; a run
-    that succeeded or failed is refused (409).
-    No request transaction: the masking policy (platform-service) is asked after the writes, with none open."""
+async def cancel_run(rt: Runtime, me: Principal, run_id: str) -> StoredRun:
+    """Cancels the run for the caller, for every route that cancels one: a cancelled run is returned as it is, one
+    that succeeded or failed is refused (409 run_finished)."""
     run = await visible_run(rt, run_id, me)
     require_runs_cancel(me, team_id=run.team_id, started_by=run.created_by, what=f"run {run_id}")
     if run.status == "cancelled":
-        return ok(await for_people(rt, run, await ended_view(rt, run)))
+        return run
     cancelled, changed = await runs(rt).cancel(run_id, reason="by_user")
     if not changed or cancelled is None:
         raise Conflict(f"Run {run_id} has already {run.status}.", code="run_finished")
@@ -2132,15 +2140,11 @@ async def cancel_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
     await EventLog(rt.db).append(
         thread_id=run_id, team_id=run.team_id, run_id=run_id, type_="cancelled", node=None, data={"by": me.actor}
     )
-    return ok(await for_people(rt, cancelled, await ended_view(rt, cancelled)))
+    return cancelled
 
 
-@runs_router.post("/{run_id}/retry", name="retry_engine", tags=["runs"], response_model=Envelope[RunRow])
-async def retry_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
-    """Queues a Stuck run again from its last recorded step: recorded steps are not run again and a write
-    with a record at the gateway is never sent again. Who may cancel the run may retry it; a run that is not Stuck is
-    refused (409 run_not_stuck).
-    No request transaction: the masking policy (platform-service) is asked after the write, with none open."""
+async def retry_run(rt: Runtime, me: Principal, run_id: str) -> StoredRun:
+    """Queues the Stuck run again for the caller, for every route that retries one (409 run_not_stuck)."""
     run = await visible_run(rt, run_id, me)
     require_runs_cancel(me, team_id=run.team_id, started_by=run.created_by, what=f"run {run_id}")
     retried, changed = await runs(rt).retry(run_id)
@@ -2149,6 +2153,43 @@ async def retry_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
     await EventLog(rt.db).append(
         thread_id=run_id, team_id=run.team_id, run_id=run_id, type_="retried", node=None, data={"by": me.actor}
     )
+    return retried
+
+
+async def redrive_run(
+    rt: Runtime, me: Principal, run_id: str, *, version: Literal["pinned", "live"] = "pinned"
+) -> StoredRun:
+    """Queues the Failed or Stuck run again from its failed step for the caller, for every route that redrives one
+    (409 run_not_redrivable)."""
+    run = await visible_run(rt, run_id, me)
+    require_runs_cancel(me, team_id=run.team_id, started_by=run.created_by, what=f"run {run_id}")
+    onto = await _repin_to_live(rt, run) if version == "live" else None
+    redriven, changed = await runs(rt).redrive(run_id, onto=onto)
+    if not changed or redriven is None:
+        raise Conflict("Only a failed or stuck run can be retried from its failed step.", code="run_not_redrivable")
+    await EventLog(rt.db).append(
+        thread_id=run_id, team_id=run.team_id, run_id=run_id, type_="redriven", node=None, data={"by": me.actor}
+    )
+    return redriven
+
+
+@runs_router.post("/{run_id}/cancel", name="cancel_engine", tags=["runs"], response_model=Envelope[RunRow])
+async def cancel_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
+    """Cancels a run that has not ended: a queued run never starts, a waiting run's review leaves Reviews, a running
+    pass finishes and journals the step under way and begins no other. Cancelling a cancelled run returns it; a run
+    that succeeded or failed is refused (409).
+    No request transaction: the masking policy (platform-service) is asked after the writes, with none open."""
+    run = await cancel_run(rt, me, run_id)
+    return ok(await for_people(rt, run, await ended_view(rt, run)))
+
+
+@runs_router.post("/{run_id}/retry", name="retry_engine", tags=["runs"], response_model=Envelope[RunRow])
+async def retry_engine_run(rt: Rt, me: Me, run_id: str) -> JSONResponse:
+    """Queues a Stuck run again from its last recorded step: recorded steps are not run again and a write
+    with a record at the gateway is never sent again. Who may cancel the run may retry it; a run that is not Stuck is
+    refused (409 run_not_stuck).
+    No request transaction: the masking policy (platform-service) is asked after the write, with none open."""
+    retried = await retry_run(rt, me, run_id)
     return ok(
         await for_people(rt, retried, run_view(retried) | {"canCancel": can_cancel(me, retried), "canRetry": False})
     )
@@ -2175,15 +2216,7 @@ async def redrive_engine_run(rt: Rt, me: Me, run_id: str, body: RedriveRequest =
     node after one) run again, a write among them reconciled by its key; a workflow with no live version is refused
     (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).
     No request transaction: the masking policy (platform-service) is asked after the write, with none open."""
-    run = await visible_run(rt, run_id, me)
-    require_runs_cancel(me, team_id=run.team_id, started_by=run.created_by, what=f"run {run_id}")
-    onto = await _repin_to_live(rt, run) if body.version == "live" else None
-    redriven, changed = await runs(rt).redrive(run_id, onto=onto)
-    if not changed or redriven is None:
-        raise Conflict("Only a failed or stuck run can be retried from its failed step.", code="run_not_redrivable")
-    await EventLog(rt.db).append(
-        thread_id=run_id, team_id=run.team_id, run_id=run_id, type_="redriven", node=None, data={"by": me.actor}
-    )
+    redriven = await redrive_run(rt, me, run_id, version=body.version)
     view = run_view(redriven) | {"canCancel": can_cancel(me, redriven), "canRetry": False, "canRedrive": False}
     return ok(await for_people(rt, redriven, view))
 

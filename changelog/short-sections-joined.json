@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Short sections are indexed together",
+  "description": "New sources join short sections under the same heading into one chunk, so a price stays with its plan name. Existing sources keep their chunks.",
+  "tag": "improved"
+}

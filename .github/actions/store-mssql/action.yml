@@ -8,7 +8,7 @@ inputs:
     description: "`packages`, or the service"
     required: true
   shard:
-    description: "a part of a service that runs as several jobs, as `1/3`"
+    description: "The part of a service that scripts/mssql_store_tests.py SHARDS splits, as `1/3`"
     required: false
     default: ""
 runs:

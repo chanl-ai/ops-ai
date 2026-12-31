@@ -1,0 +1,1 @@
+{"date": "2026-12-27", "title": "Very long PDFs are read whole", "description": "A PDF of many hundred pages no longer ends with pages marked not read, and reading one uses far less memory.", "tag": "fix"}

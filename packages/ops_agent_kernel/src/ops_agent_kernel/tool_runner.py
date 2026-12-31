@@ -8,9 +8,10 @@ import time
 from dataclasses import replace
 from typing import Any, Literal, cast
 
+from ops_contracts.knowledge_answer import cut_short
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, WORKFLOW_TOOL_PREFIX
 from ops_pii import only_placeholder
-from ops_service_kit.http import Json, JsonList
+from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import input_hash
 
 from . import contract, modes, present, steps, tool_cache
@@ -202,6 +203,11 @@ def tool(state: TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: bo
                 raise contract.LoopPause(outcome.needs_review, outcome.nested)
             rec.duration_ms = int((time.monotonic() - started) * 1000)
             rec.status, rec.not_ended = "ok" if outcome.ok else "error", outcome.not_ended
+            if outcome.refused_as_asked and rec.tool_call_id in state.sent_searches:
+                state.refused_searches.add(rec.tool_call_id)
+            elif rec.tool_call_id in state.sent_searches:
+                named = [str(c) for c in cast(list[Any], arguments.get("collections") or [])]
+                state.searched(named, whole=outcome.ok and not _ran_in_part(outcome.output))
             if outcome.asks_person:
                 state.asks_app, state.asked_at = grant.server, state.step
                 state.asking.add(tool_call_id)
@@ -221,7 +227,7 @@ def tool(state: TurnState, ports: KernelPorts, grant: ToolGrant, *, deferred: bo
             if grant.access != "read":
                 # A failed one too: no failure is trusted to say that nothing changed, and reading again is cheap.
                 state.changed(grant.server, cache)
-            elif cache is not None and outcome.ok and tool_call_id not in state.stale:
+            elif cache is not None and outcome.ok and outcome.keep and tool_call_id not in state.stale:
                 cache.put(grant.server, grant.name, asked, outcome.output, outcome.for_model)
             state.passed_on = state.passed_on or outcome.passes_on
             rec.output = outcome.output
@@ -382,3 +388,9 @@ def _tell(state: TurnState, ports: KernelPorts, rec: ToolCallRecord, so_far: Too
     if state.plan_call in state.records and not state.plan_drawn:
         ports.told(ToolOutput(state.records[state.plan_call]))
         state.plan_drawn = True
+
+
+def _ran_in_part(output: JsonValue) -> bool:
+    """Whether a knowledge search's result says a part of the search did not run for now."""
+    skipped = output.get("skippedLanes") if isinstance(output, dict) else None
+    return isinstance(skipped, list) and cut_short(str(r.get("reason")) for r in skipped if isinstance(r, dict))

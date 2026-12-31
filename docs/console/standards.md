@@ -172,3 +172,9 @@ grep-provable ones in `apps/console/scripts/check-standards.mjs`.
 | 27 Sections | One Section shape, one spacing scale: a bordered card with a heading is `Section` (`components/shared/surface.tsx`), not a hand-built `<section>` | `check-standards.mjs` fails a `<section>` with `rounded-lg border bg-card` outside `components/ui` and `components/shared`; `rules-baseline.json` (sections) may only shrink |
 | 28 Save state | `SaveState` is the only save wording: Saved, Unsaved, Saving…, Not saved. Saving… shows only after 300 ms and stays 600 ms (`lib/save-state-gate.ts`) | `check-standards.mjs` fails "Saving soon" and "Draft vN saved" |
 | 30 Fields | Every field has a `data-testid` named `<screen>-<field>`, and every typed field a placeholder with an example ("e.g. $250,000"), so a person sees what goes in and a browser test finds the field without counting pixels. A password field's placeholder says what to enter, never a sample password. A read-only field needs only the name. A placeholder never replaces the label | `check-standards.mjs` fails an `Input`, `Textarea`, `SidebarInput`, `CommandInput`, `InputGroupInput`, `InputGroupTextarea` or `SelectTrigger` without them. It checks that they are there, not their wording; `rules-baseline.json` (fields) may only shrink. It does not see a field built inside a shared component |
+
+## Unit tests (rule 31)
+
+| Rule | Text | Check |
+|---|---|---|
+| 31 Unit tests | A console change is proved by a use case or a walk, so it adds no unit test. One is for a rule a walk cannot see: money, access, or what is sent to the server | `check-standards.mjs` fails a test file that is not in `scripts/tests-baseline.json` and has no `// Unit test because: ...` line; the list may only shrink |

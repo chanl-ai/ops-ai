@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "A page that could not be stored is tried again", "description": "The next sync fetches a page again when its file could not be stored. A long change says how many parts are not shown.", "tag": "fix"}

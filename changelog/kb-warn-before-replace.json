@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "A warning before an upload replaces a document",
+  "description": "Uploading a file with the name of a document already in the knowledge base now names that document and asks before replacing it.",
+  "tag": "improved"
+}

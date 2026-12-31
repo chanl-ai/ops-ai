@@ -4,6 +4,7 @@ import { DEFAULT_USER_ID, DEMO_PASSWORD, DEMO_TOTP, USERS } from './mock/auth/se
 import { createCasesOnlyHttp, createChatOnlyHttp, createHttpApi, createKnowledgeOnlyHttp, createRegistryOnlyHttp,
   createRegistryPromptVariables, createRegistryToolsDirectory, createRegistryToolsList, createToolsOnlyHttp } from './http';
 import { createMockApi } from './mock';
+import { knowledgeAddress } from '@/lib/push-request';
 import { createMockAuthProvider } from './mock/auth';
 import { createNoNotifications } from './notifications-none';
 import { recordMockReads } from './sample-reads';
@@ -14,6 +15,7 @@ import { createOidcProvider } from '@/lib/auth/providers/oidc';
 import { createPlatformProvider } from '@/lib/auth/providers/platform';
 import { createPlatformAccessHttp } from './platform-access-http';
 import { createPlatformApiKeysHttp, createPlatformOAuthHttp, createPlatformPoliciesHttp, createPlatformSignInProvidersHttp, createPlatformTeamsHttp, createPlatformWorkspaceTeamsHttp } from './platform-http';
+import { createJobsHttp } from './jobs-http';
 import { createDocumentsHttp, createExtractionsHttp, createLayoutsHttp } from './documents-http';
 import { createFilesServiceHttp } from './files-service-http';
 import { createModelsHttp } from './models-http';
@@ -40,6 +42,8 @@ const embedUrl = address(process.env.NEXT_PUBLIC_OPS_EMBED_URL);
 const authProviderName = process.env.NEXT_PUBLIC_AUTH_PROVIDER ?? 'mock';
 /** The agents service's public address (it ends in /v1), as the Channels tab's API snippets name it. */
 export const agentsApiUrl = (registryUrl ?? chatUrl ?? baseUrl ?? 'https://ops.example.com/v1').replace(/\/$/, '');
+/** The knowledge service's public address (it ends in /v1), as a push source's sample request names it. */
+export const knowledgeApiUrl = knowledgeAddress(knowledgeUrl, baseUrl);
 const onPlatform = authProviderName === 'platform' && Boolean(platformUrl);
 const onRealService = Boolean(chatUrl || casesUrl || registryUrl || toolsUrl || knowledgeUrl || (authProviderName === 'platform' && platformUrl));
 
@@ -86,7 +90,7 @@ function createApi(): OpsApi {
   if (!baseUrl && onRealService) api = { ...api, notifications: createNoNotifications() };
   // Signed in through platform-service, the team switcher lists the person's own teams from it.
   if (onPlatform) {
-    api = { ...api, teams: createPlatformTeamsHttp(platformUrl!), workspacePolicies: createPlatformPoliciesHttp(platformUrl!), workspaceTeams: createPlatformWorkspaceTeamsHttp(platformUrl!), signInProviders: createPlatformSignInProvidersHttp(platformUrl!), oauth: createPlatformOAuthHttp(platformUrl!) };
+    api = { ...api, jobs: createJobsHttp(), teams: createPlatformTeamsHttp(platformUrl!), workspacePolicies: createPlatformPoliciesHttp(platformUrl!), workspaceTeams: createPlatformWorkspaceTeamsHttp(platformUrl!), signInProviders: createPlatformSignInProvidersHttp(platformUrl!), oauth: createPlatformOAuthHttp(platformUrl!) };
     // Members, invitations and the audit log are platform-service's; accepting signs the person in there.
     const access = createPlatformAccessHttp(
       platformUrl!,
@@ -151,6 +155,8 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/govern/activity', served: Boolean(registryUrl) },
   // Background processes are agents-service's /v1/background.
   { prefix: '/govern/activity/background', served: Boolean(registryUrl) },
+  // Jobs are platform-service's one list (/v1/jobs).
+  { prefix: '/work/jobs', served: onPlatform },
   { prefix: '/data/tools', served: Boolean(toolsUrl) },
   { prefix: '/settings/egress', served: Boolean(toolsUrl) },
   { prefix: '/settings/security/egress', served: Boolean(toolsUrl) },

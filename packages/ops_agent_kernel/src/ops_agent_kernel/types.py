@@ -309,6 +309,9 @@ class Passage:
     page: int | None = None
     # The piece's number as the document's pieces tab shows it (kb-service derives it); none for an attached file.
     piece_number: int | None = None
+    # The document is verified and within its review date; its review date has passed.
+    verified: bool = False
+    review_overdue: bool = False
 
 
 @dataclass(frozen=True)
@@ -342,11 +345,19 @@ class BaseAnswer:
 
 
 class KnowledgeFound(list[Passage]):
-    """A knowledge search's passages, best first, with each searched base's answer settings by id in search order. A
-    plain list of passages is a search whose bases set no answer rule."""
+    """A knowledge search's passages, best first, with each searched base's answer settings by id in search order.
+    `cut_short` when a part of the search did not run (`ops_contracts.knowledge_answer.cut_short`). A plain list of
+    passages is a whole search whose bases set no answer rule."""
 
-    def __init__(self, passages: list[Passage], answers: dict[str, BaseAnswer] | None = None) -> None:
+    def __init__(
+        self,
+        passages: list[Passage],
+        answers: dict[str, BaseAnswer] | None = None,
+        *,
+        cut_short: bool = False,
+    ) -> None:
         super().__init__(passages)
+        self.cut_short = cut_short
         self.answers: dict[str, BaseAnswer] = dict(answers or {})
 
 
@@ -655,6 +666,9 @@ class TurnResult:
     tool_calls: list[ToolCallRecord]
     citations: list[CitationRef]
     no_answer: bool = False
+    # A knowledge search of the turn did not run, or ran in part: with `no_answer`, it is not yet known whether the
+    # bases hold the answer.
+    search_unfinished: bool = False
     interrupt: Interrupt | None = None
     error: str | None = None
     # Set when the model endpoint refused the call (models-service's rate limit, budget, clearance or alias): its

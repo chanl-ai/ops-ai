@@ -22,17 +22,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_identity import dev_service_signer
 from ops_identity.fastapi import DEV_TEAM
 from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
+from ops_ingest.reading import read
 from ops_kb.agents import StaticAgents
 from ops_kb.files import KnowledgeFiles
-from ops_kb.readings import DocumentsReadings
-from ops_kb.schedule import finish_readings
+from ops_kb.readings import DocumentsReadings, ReadingAnswer, parsed_of
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import ItemRow
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import kb_client, read_waiting, readings_indexed, sync_run
 from .pdfs import RATES, policy_pdf, scanned_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -49,6 +49,18 @@ def documents(tenant: str, team: str = DEV_TEAM, scopes: tuple[str, ...] = ("eve
         scopes=list(scopes), team_id=team,
     )  # fmt: skip
     return {"Authorization": f"Bearer {token}"}
+
+
+async def read_event(
+    client: httpx.AsyncClient, engine: AsyncEngine, tenant: str, event: dict[str, Any], *, wait: bool = True
+) -> int:
+    """documents-service's event, and the jobs it queued run to their end unless `wait` is off; how many documents
+    it queued."""
+    sent = await client.post("/v1/events", json=event, headers=documents(tenant))
+    assert sent.status_code == 202, sent.text
+    if wait:
+        await readings_indexed(engine, tenant)
+    return int(sent.json()["data"]["queued"])
 
 
 async def base_with(client: httpx.AsyncClient, *files: tuple[str, bytes]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -74,7 +86,7 @@ def filled_form() -> bytes:
 @requires_tesseract
 async def test_a_scanned_pdf_is_searchable_and_its_item_says_ocr_read_it(client: httpx.AsyncClient) -> None:
     src, kb = await base_with(client, ("scan.pdf", scanned_pdf()))
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     answer = await ask(client, kb["id"], "What is the late payment fee?")
     assert (run["counts"]["upserted"], item["status"]) == (1, "indexed"), (run, item)
@@ -91,7 +103,7 @@ async def test_a_scan_being_read_does_not_hold_up_the_sync_and_is_indexed_on_its
         src, kb = await base_with(client, ("rates.pdf", RATES))
         fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
         readings.pending[fid] = 1
-        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(client, src["id"])
         waiting = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         event = {
             "name": "reading.finished",
@@ -102,14 +114,13 @@ async def test_a_scan_being_read_does_not_hold_up_the_sync_and_is_indexed_on_its
         other = await client.post(
             "/v1/events", json={**event, "teamId": "team_other"}, headers=documents(tenant, "team_other")
         )
-        done = await client.post("/v1/events", json=event, headers=documents(tenant))
-        again = await client.post("/v1/events", json=event, headers=documents(tenant))
+        done = await read_event(client, engine, tenant, event)
+        again = await read_event(client, engine, tenant, event)
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         answer = await ask(client, kb["id"], "five-year fixed mortgage rate for insured borrowers")
     assert (run["counts"]["reading"], waiting["status"]) == (1, "processing"), (run, waiting)
-    assert other.json()["data"]["items"] == 0, "another team's event settles none of this team's items"
-    assert done.status_code == 202 and done.json()["data"]["items"] == 1, done.text
-    assert again.json()["data"]["items"] == 0 and (item["status"], item["version"]) == ("indexed", "v1"), item
+    assert other.json()["data"]["queued"] == 0, "another team's event settles none of this team's items"
+    assert (done, again) == (1, 0) and (item["status"], item["version"]) == ("indexed", "v1"), item
     assert answer["citations"], answer
 
 
@@ -121,14 +132,14 @@ async def test_an_item_whose_event_never_came_is_indexed_by_the_schedule(
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, _ = await base_with(client, ("rates.pdf", RATES))
         readings.down = True
-        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(client, src["id"])
         readings.down = False
         before = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     assert (run["status"], run["counts"]["reading"], before["status"]) == ("success", 1, "processing"), run
     service = KnowledgeService(
         KnowledgeStore(engine), intake, HybridRetriever(engine), StaticAgents(), readings=readings
     )
-    assert await finish_readings(service) == 1
+    assert await read_waiting(service) == 1
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     assert item["status"] == "indexed", item
@@ -142,7 +153,7 @@ async def waiting_scan(client: httpx.AsyncClient, readings: LocalReadings) -> tu
     src, _ = await base_with(client, ("scan.pdf", RATES))
     fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
     readings.pending[fid] = 1
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     readings.fail_in_background(fid, *OCR_MISSING)
     return src, fid
 
@@ -165,11 +176,11 @@ async def test_a_failed_reading_event_fails_its_item_with_the_reason_and_asks_no
             "teamId": DEV_TEAM,
             "payload": {"fileId": fid},
         }
-        done = await client.post("/v1/events", json=event, headers=documents(tenant))
-        again = await client.post("/v1/events", json=event, headers=documents(tenant))
+        done = await read_event(client, engine, tenant, event)
+        again = await read_event(client, engine, tenant, event)
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         viewed = data(await client.get(f"/v1/items/{item['id']}"))
-    assert done.json()["data"]["items"] == 1 and again.json()["data"]["items"] == 0, (done.text, again.text)
+    assert (done, again) == (1, 0), (done, again)
     assert failed_for_want_of_ocr(item) and viewed["reading"] is None, (item, viewed.get("reading"))
     assert len(readings.asks) == asked, "settling or viewing a failed item must not ask for its reading again"
 
@@ -185,7 +196,7 @@ async def test_the_schedule_fails_an_item_whose_reading_failed_once_and_asks_not
     service = KnowledgeService(
         KnowledgeStore(engine), intake, HybridRetriever(engine), StaticAgents(), readings=readings
     )
-    passes = [await finish_readings(service), await finish_readings(service)]
+    passes = [await read_waiting(service), await read_waiting(service)]
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
     assert passes == [1, 0] and failed_for_want_of_ocr(item), (passes, item)
@@ -208,14 +219,14 @@ async def test_a_full_reindex_splits_the_stored_reading_without_reading_the_file
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, _ = await base_with(client, ("rates.pdf", RATES))
         added = len(reads)  # the folder store reads a file once to name it when it is added
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
-        full = data(await client.post(f"/v1/sources/{src['id']}/sync", json={"full": True}))
+        await sync_run(client, src["id"])
+        full = await sync_run(client, src["id"], json={"full": True})
     assert full["counts"]["upserted"] == 1 and len(reads) - added == 1, (full, reads)
 
 
 async def test_a_filled_forms_typed_value_is_searchable(client: httpx.AsyncClient) -> None:
     src, kb = await base_with(client, ("enrolment.pdf", filled_form()))
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     answer = await ask(client, kb["id"], "policy_number PL-90385217")
     assert answer["citations"] and "PL-90385217" in answer["citations"][0]["snippet"], answer
 
@@ -229,7 +240,7 @@ async def test_a_reading_two_workers_settle_at_once_is_indexed_once(
         src, _ = await base_with(client, ("rates.pdf", RATES))
         fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
         readings.pending[fid] = 1
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
     store = KnowledgeStore(engine)
     service = KnowledgeService(store, intake, HybridRetriever(engine), StaticAgents(), readings=readings)
     listed: list[ItemRow] = []
@@ -254,7 +265,7 @@ async def test_a_reading_two_workers_settle_at_once_is_indexed_once(
     [
         ("file_unavailable", ["could not be fetched from storage"]),
         # A reading the converter turned away three times: the item is all a person sees, and nothing asks again.
-        ("converter_busy", ["busy", "sync"]),
+        ("converter_busy", ["busy", "retry failed"]),
     ],
 )
 async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
@@ -266,7 +277,7 @@ async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
         src, _ = await base_with(client, ("rates.pdf", RATES))
         fid = next(iter(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]))
         readings.pending[fid] = 1
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         readings.fail_in_background(fid, code, "/srv/blobs/team_ops/q3-loan-notes.pdf: no such file")
         event = {
             "name": "reading.failed",
@@ -274,7 +285,7 @@ async def test_a_failed_reading_shows_fixed_words_never_the_readers_path(
             "teamId": DEV_TEAM,
             "payload": {"fileId": fid},
         }
-        await client.post("/v1/events", json=event, headers=documents(tenant))
+        await read_event(client, engine, tenant, event)
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         viewed = data(await client.get(f"/v1/items/{item['id']}"))
     shown = f"{item.get('error')} {viewed}"
@@ -316,8 +327,62 @@ async def test_the_model_spend_of_a_reading_no_run_counted_is_still_on_a_run_the
             await store.update_item(tenant, item.id, {"reading_run": None})
         event = {"name": "reading.finished", "key": f"reading.finished:{fid}", "teamId": DEV_TEAM,
                  "payload": {"fileId": fid}}  # fmt: skip
-        done = await client.post("/v1/events", json=event, headers=documents(tenant))
+        done = await read_event(client, engine, tenant, event)
         runs = data(await client.get(f"/v1/sources/{src['id']}/runs"))["data"]
-    assert done.json()["data"]["items"] == 1 and ai.asked, (done.text, ai.asked)
+    assert done == 1 and ai.asked, (done, ai.asked)
     spent = [r["counts"].get("modelCalls", 0) for r in runs]
     assert sum(spent) == len(ai.asked), f"{len(ai.asked)} model calls were made; the runs record {spent}"
+
+
+# A form's fields: the values typed into a fillable form are source fields, so a metadata mapping can read them.
+
+
+def claim_form() -> bytes:
+    out = io.BytesIO()
+    canvas = Canvas(out, pagesize=LETTER)
+    canvas.drawString(50, 700, "Motor claim form")
+    canvas.drawString(50, 660, "Policy number:")
+    canvas.acroForm.textfield(name="PolicyNumber", value="MC-55820713", x=160, y=656, width=200, height=16)  # pyright: ignore[reportUnknownMemberType]
+    canvas.drawString(50, 630, "Vehicle:")
+    canvas.acroForm.textfield(name="Vehicle", value="Delivery van", x=160, y=626, width=200, height=16)  # pyright: ignore[reportUnknownMemberType]
+    canvas.showPage()
+    canvas.save()
+    return out.getvalue()
+
+
+async def test_a_forms_values_are_offered_as_source_fields(client: httpx.AsyncClient) -> None:
+    body = {
+        "type": "file",
+        "name": "Claim forms",
+        "collection": "Claims",
+        "owner": "james@harborpine.example",
+        "metadataMapping": [{"key": "policy", "from": "field:PolicyNumber"}],
+    }
+    src = data(await client.post("/v1/sources", json=body), 201)
+    kb = data(
+        await client.post(
+            "/v1/knowledge-bases",
+            json={"name": "Claims", "owner": "james@harborpine.example", "sourceIds": [src["id"]]},
+        ),
+        201,
+    )
+    await upload(client, src["id"], "motor-claim.pdf", claim_form())
+    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+
+    async def found(**extra: Any) -> list[str]:
+        asked = {"kbIds": [kb["id"]], "question": "PolicyNumber MC-55820713", **extra}
+        return [p["snippet"] for p in data(await client.post("/v1/knowledge-bases/search", json=asked))["passages"]]
+
+    def policy_is(value: str) -> dict[str, Any]:
+        return {"match": "all", "conditions": [{"key": "policy", "op": "is", "value": value}]}
+
+    assert await found(), "the form's passage is searchable before any condition"
+    mine = await found(filters=policy_is("MC-55820713"))
+    assert mine and "MC-55820713" in mine[0], "the form's policy number is its passage's `policy`"
+    assert await found(filters=policy_is("MC-00000000")) == [], "another policy's condition finds nothing"
+
+    made = read(claim_form(), filename="motor-claim.pdf")
+    answer = ReadingAnswer(status="done", readerVersion=made.reader_version, facts=made.facts, pages=made.pages)
+    assert parsed_of(answer).source.fields["PolicyNumber"] == "MC-55820713"
+    sent = parsed_of(answer, fields={"PolicyNumber": "CALLER"}).source.fields
+    assert (sent["PolicyNumber"], sent["Vehicle"]) == ("CALLER", "Delivery van"), "a field the caller sends wins"

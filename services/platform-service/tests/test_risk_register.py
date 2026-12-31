@@ -199,6 +199,8 @@ def test_the_service_names_the_knowledge_setting_when_the_area_is_on_and_starts_
     service = replace(entry.SERVICE, schema=None)
     monkeypatch.delenv("OPS_RISK_SOURCE", raising=False)
     monkeypatch.delenv(endpoint_env("kb"), raising=False)
+    # The Jobs page also needs the knowledge address when it lists knowledge jobs; without it, only this area asks.
+    monkeypatch.setenv("OPS_JOBS_OWNERS", '["agents"]')
     monkeypatch.setenv("OPS_FLAGS", '["risk_area"]')
     with pytest.raises(SystemExit) as refused:
         prepare(service)

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "What's new opens without a page error",
+  "description": "Each release in What's new now holds its changes as a proper list, so browsers and screen readers read it correctly.",
+  "tag": "fix"
+}

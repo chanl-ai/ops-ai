@@ -106,6 +106,10 @@ OPS_MODELS_PORT ?= $(call port,8730)
 OPS_FAKE_OPENAI_PORT ?= $(call port,8746)
 # The fake bank (services/tools-service/scripts/fake_bank), reached as api.bank.test; each stack runs its own.
 OPS_FAKE_BANK_PORT ?= $(call port,8745)
+# The fake apps (services/tools-service/scripts/fake_apps): SharePoint and Confluence on https on the private address,
+# and their control route on loopback. OPS_FAKEAPPS=off starts none and maps none of their names.
+OPS_FAKE_APPS_PORT ?= $(call port,8747)
+OPS_FAKE_APPS_CONTROL_PORT ?= $(call port,8748)
 OPS_PLATFORM_PORT ?= $(call port,8710)
 OPS_PLATFORM_INTERNAL_PORT ?= $(call port,8711)
 # OPS_INFRA=shared: an offset stack reuses the default stack's postgres, OPA and mail containers, so their ports stay
@@ -146,6 +150,7 @@ endif
 
 export OPS_PORT_OFFSET OPS_COMPOSE_PROJECT OPS_CONSOLE_PORT OPS_EMBED_PORT OPS_CONSOLE_RUNTIME_PORT OPS_AGENTS_PORT OPS_TOOLS_PORT OPS_KB_PORT OPS_FILES_PORT \
   OPS_DOCUMENTS_PORT OPS_RUNNER_PORT OPS_CONVERTER_PORT OPS_API_DOCS_PORT OPS_MODELS_PORT OPS_FAKE_OPENAI_PORT OPS_FAKE_BANK_PORT \
+  OPS_FAKE_APPS_PORT OPS_FAKE_APPS_CONTROL_PORT \
   OPS_PLATFORM_PORT OPS_PLATFORM_INTERNAL_PORT \
   OPS_OPA_PORT OPS_PG_PORT OPS_GREENMAIL_SMTP_PORT OPS_GREENMAIL_IMAP_PORT OPS_MAILPIT_SMTP_PORT OPS_MAILPIT_HTTP_PORT \
   OPS_LOG_DIR OPS_RUN_DIR OPS_DATA_DIR STACK_HOME

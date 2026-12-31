@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.store import KnowledgeStore, knowledge
 from ops_kb.store.document_list import document_page
-from ops_kb.store.knowledge import NewBase, NewSource, kb_chunks, kb_items, kb_runs
+from ops_kb.store.knowledge import NewBase, NewSource, kb_chunks, kb_items, kb_runs, kb_sources
 from ops_service_kit.listing import ListParams
 from ops_store import isolation
 from ops_store.team_scope import acting_as
@@ -130,6 +130,16 @@ async def test_sources_list_only_the_teams_rows_with_ties_ordered_by_id(
     another = (await kb.get("/v1/sources", headers=person(elsewhere, "james@harborpine.example", "builder"))).json()
     assert [r["id"] for r in another["data"]["data"]] == other
 
+    site = source_row(tenant, "team_ops", "Branch pages")
+    site["type"], site["status"] = "text", "paused"
+    with isolation.scope(tenant, "team_ops"):
+        await KnowledgeStore(engine).create_source(site, [])
+    for asked in ({"type": "text"}, {"status": "paused"}):
+        kept = await _page(kb, "/v1/sources", **asked)
+        assert ([r["id"] for r in kept["data"]], kept["pagination"]["total"]) == ([site["id"]], 1), asked
+    both = await _page(kb, "/v1/sources", type=["file", "text"])
+    assert (both["pagination"]["total"], both["facets"]["type"]) == (4, {"file": 3, "text": 1})
+
 
 async def _per_source_list(
     kb: httpx.AsyncClient,  # noqa: F811
@@ -166,12 +176,15 @@ async def test_runs_list_only_the_sources_team_rows_newest_first_with_ties_by_id
     engine: AsyncEngine,
     tenant: str,
 ) -> None:
-    def make(sid: str, _n: str) -> dict[str, Any]:
-        return run_row(sid)
+    def make(sid: str, n: str) -> dict[str, Any]:
+        return {**run_row(sid), "status": "failed" if n == "a" else "success"}
 
     shown, seen = await _per_source_list(kb, engine, tenant, child="runs", table=kb_runs, make=make)
     assert shown == sorted(seen["mine"], reverse=True)
-    assert seen["first"]["facets"]["status"] == {"success": 3}
+    assert seen["first"]["facets"]["status"] == {"success": 2, "failed": 1}
+    source = seen["first"]["data"][0]["sourceId"]
+    failed = await _page(kb, f"/v1/sources/{source}/runs", status="failed")
+    assert ([r["id"] for r in failed["data"]], failed["pagination"]["total"]) == (seen["mine"][:1], 1)
 
 
 async def test_items_list_only_the_sources_team_rows_oldest_first_with_ties_by_id(
@@ -187,6 +200,9 @@ async def test_items_list_only_the_sources_team_rows_oldest_first_with_ties_by_i
         assert shown == sorted(seen["mine"])
         # Stored as reading, shown and counted as processing.
         assert seen["first"]["facets"]["status"] == {"processing": 1, "indexed": 2}
+        [source] = {r["sourceId"] for r in seen["first"]["data"]}
+        reading = await _page(kb, f"/v1/sources/{source}/items", status="processing")
+        assert ([r["title"] for r in reading["data"]], reading["pagination"]["total"]) == (["Policy a"], 1)
     finally:
         # A reading item's file is in no store, and the schedule picks up every tenant's waiting items.
         with isolation.scope(tenant, "team_ops"):
@@ -262,6 +278,10 @@ async def test_bases_list_only_the_teams_rows_with_health_counted_and_ids_answer
     assert [r["name"] for r in (await _page(kb, "/v1/knowledge-bases", search="hards"))["data"]] == ["Hardship"]
     templated = await _page(kb, "/v1/knowledge-bases", templateId="banking/policies")
     assert [r["name"] for r in templated["data"]] == ["Disputes"]
+    # A health chosen narrows the rows and the total, and leaves its own counts whole.
+    chosen = await _page(kb, "/v1/knowledge-bases", health=["degraded", "never"])
+    assert ({r["name"] for r in chosen["data"]}, chosen["pagination"]["total"]) == ({"Hardship", "Rates"}, 2)
+    assert chosen["facets"]["health"] == {"healthy": 1, "never": 1, "degraded": 1}
 
     theirs = (await kb.get("/v1/knowledge-bases", headers=outsider(tenant))).json()["data"]
     assert ([r["id"] for r in theirs["data"]], theirs["pagination"]["total"]) == ([lending["id"]], 1)
@@ -285,6 +305,43 @@ async def test_the_health_facet_counts_a_base_whose_only_document_failed_as_its_
     page = await _page(kb, "/v1/knowledge-bases")
     assert [(r["name"], r["health"]) for r in page["data"]] == [("Teller", "degraded")]
     assert page["facets"]["health"] == {"degraded": 1}
+
+
+async def test_a_base_whose_source_cannot_sync_is_degraded_in_its_row_its_page_and_the_facet(
+    kb: httpx.AsyncClient,  # noqa: F811
+    engine: AsyncEngine,
+    tenant: str,
+) -> None:
+    """fails-when: a base reads "healthy" while a source it reads fails to sync or waits for its connection to be
+    signed in again; the facet and the filter count that base under another word than its row; a source someone
+    paused, which cannot sync until it is resumed, keeps a base degraded; or a source made with no settings, whose
+    config is stored as JSON null, makes the list an error on SQL Server."""
+    broken, signed_out, fine, paused = await _seed_sources(
+        engine, tenant, "team_ops", "Rates", "Notices", "Fees", "Old fees"
+    )
+    src = kb_sources.c
+    with isolation.scope(tenant, "team_ops"):
+        store = KnowledgeStore(engine)
+        async with store.tx() as c:
+            mine = sa.update(kb_sources).where(src.tenant_id == tenant)
+            await c.execute(mine.where(src.id == broken).values(failing_since=AT, failures_in_row=3))
+            await c.execute(mine.where(src.id == signed_out).values(config={"paused": "needs_reconnect"}))
+            await c.execute(mine.where(src.id == fine).values(config=sa.JSON.NULL))
+            await c.execute(mine.where(src.id == paused).values(failing_since=AT, status="paused"))
+        both = base_row(tenant, "team_ops", "Lending desk")
+        await store.create_base(both, [broken, signed_out, fine])
+        await store.create_base(base_row(tenant, "team_ops", "Fee desk"), [fine, paused])
+
+    page = await _page(kb, "/v1/knowledge-bases")
+    assert {r["name"]: r["health"] for r in page["data"]} == {"Lending desk": "degraded", "Fee desk": "healthy"}
+    assert page["facets"]["health"] == {"degraded": 1, "healthy": 1}
+    kept = await _page(kb, "/v1/knowledge-bases", health="degraded")
+    assert [r["name"] for r in kept["data"]] == ["Lending desk"]
+    detail = await _page(kb, f"/v1/knowledge-bases/{both['id']}")
+    assert (detail["health"], detail["healthReasons"]) == (
+        "degraded",
+        ["1 source failed to sync", "1 source needs its connection signed in again"],
+    )
 
 
 # The store's own team predicate, with the row policy widened to every team of the tenant: only the query's
@@ -400,10 +457,16 @@ async def test_documents_list_only_the_bases_team_rows_with_tags_and_shown_statu
             "sourceId": {cards["id"]: 3, rules["id"]: 1},
             "status": {"indexed": 3, "processing": 1},
             "collection": {"Cards": 3, "Compliance": 1},
+            "feed": {"uploaded": 4},
             "docType": {"pdf": 4},
             "freshness": {"no_schedule": 4},
             "sensitivity": {"internal": 4},
             "tags": {"cards": 4, "disputes": 3},
+            "owner": {"Card operations": 4},
+            "state": {"unverified": 4},
+            "staleReason": {},
+            "empty": {"false": 1, "true": 3},
+            "unused": {"false": 4},
         }
         # A tag keeps the rows holding it; its own facet still counts every tag over the other filters.
         tagged = await _page(kb, path, tags="disputes", status="indexed")
@@ -494,6 +557,29 @@ async def test_a_documents_pieces_are_searched_and_paged_on_the_server(
     second = await _page(kb, f"/v1/items/{item}/chunks", search="refund", pageSize=1, page=2)
     assert [c["index"] for c in second["data"]] == [2]
     assert (await kb.get("/v1/items/item_missing/chunks")).status_code == 404
+
+
+async def test_sources_not_in_a_base_leave_out_the_attached_ones_and_count_the_rest(
+    kb: httpx.AsyncClient,  # noqa: F811
+    engine: AsyncEngine,
+    tenant: str,
+) -> None:
+    """Choosing an existing source for a base: the list leaves out what the base already reads, and its total and
+    counts are of what is left. A base the person may not read, or that does not exist, answers 404."""
+    rates, hardship, mortgages = await _seed_sources(engine, tenant, "team_ops", "Rates", "Hardship", "Mortgages")
+    body = {"name": "Lending", "owner": "james@harborpine.example", "sourceIds": [rates, hardship]}
+    made = await kb.post("/v1/knowledge-bases", json=body)
+    assert made.status_code == 201, made.text
+    base = made.json()["data"]["id"]
+
+    left = await _page(kb, "/v1/sources", notInKb=base)
+    assert [r["id"] for r in left["data"]] == [mortgages]
+    assert (left["pagination"]["total"], left["facets"]["type"]) == (1, {"file": 1})
+    assert (await _page(kb, "/v1/sources"))["pagination"]["total"] == 3, "without the filter the list is whole"
+
+    unknown = await kb.get("/v1/sources", params={"notInKb": "kb_nothing"})
+    theirs = await kb.get("/v1/sources", params={"notInKb": base}, headers=outsider(tenant))
+    assert (unknown.status_code, theirs.status_code) == (404, 404), (unknown.text, theirs.text)
 
 
 async def test_copies_are_the_same_when_the_sources_are_too_many_to_name_in_a_statement(

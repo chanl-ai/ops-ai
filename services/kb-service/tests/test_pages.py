@@ -27,6 +27,19 @@ async def test_a_page_is_indexed_found_and_saved_again_as_its_next_version(clien
     assert [d["title"] for d in docs] == ["Cash drawer limits"]
 
 
+async def test_a_page_keeps_its_title_over_a_heading_in_its_text(client: httpx.AsyncClient) -> None:
+    kb = data(await client.post("/v1/knowledge-bases", json=BASE), 201)
+    url = f"/v1/knowledge-bases/{kb['id']}/pages"
+    page = data(
+        await client.post(url, json={"title": "Repayment charges", "text": "# Early\n\nIt is 12 dollars."}), 201
+    )
+    assert page["title"] == "Repayment charges", page
+    same = data(await client.post(url, json={"title": "Vault", "text": "# Vault\n\nOpen at 8."}), 201)
+    answer = data(await client.post(f"/v1/knowledge-bases/{kb['id']}/query", json={"question": "vault open"}))
+    cited = next(p for p in answer["passages"] if p["itemId"] == same["id"])
+    assert (same["title"], cited["section"]) == ("Vault", "Vault"), "a title the text opens with is not repeated"
+
+
 async def test_an_empty_page_is_refused(client: httpx.AsyncClient) -> None:
     kb = data(await client.post("/v1/knowledge-bases", json=BASE), 201)
     empty = await client.post(f"/v1/knowledge-bases/{kb['id']}/pages", json={"title": "Blank", "text": "  "})

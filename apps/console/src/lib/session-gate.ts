@@ -1,6 +1,7 @@
 /**
  * What the shell's gate decides before any page loads, as plain functions so a test can hold them.
  */
+import type { SessionStatus } from '@/hooks/auth-queries';
 
 /**
  * The team requests go out for: the one this tab remembers when the person still holds it, else their own team, else
@@ -23,4 +24,12 @@ export function errorKind(error: unknown): ErrorKind {
   if (status === 403) return 'forbidden';
   if (status === 404) return 'not_found';
   return 'unavailable';
+}
+
+/**
+ * Whether the person's teams may be read by id: only with a session, since a signed-out ask is answered 401 while the
+ * page is on its way to sign-in, and only when there is a team to name.
+ */
+export function readsTeams(status: SessionStatus, wanted: number): boolean {
+  return status === 'signed_in' && wanted > 0;
 }

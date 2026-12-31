@@ -59,10 +59,10 @@ export function useReadConfirmations(reviewId: string | undefined): ReadChecks {
 
 const shown = (v: unknown) => (v === null || v === undefined ? '' : String(v));
 
-const isMoney = (field: ReadField | undefined) => field?.type === 'money';
+const isMoney = (field: Pick<ReadField, 'type'> | undefined) => field?.type === 'money';
 
 /** A field's value as the reviewer reads and types it: money to two decimals, a rate with its percent sign, everything else as it is. */
-function asText(field: ReadField | undefined, v: unknown): string {
+export function asText(field: Pick<ReadField, 'type'> | undefined, v: unknown): string {
   if (isMoney(field) && typeof v === 'number') return v.toFixed(2);
   if (field?.type === 'rate' && typeof v === 'number') return `${v}%`;
   return shown(v);
@@ -107,6 +107,7 @@ const STATUS_WORDS: Record<string, string> = {
   judged: 'Judge chose',
   one_reader: 'One reader',
   not_on_page: 'Not on the page',
+  page_unread: 'Page not read',
 };
 /** Statuses that need no mark of their own: the value was read plainly or a person settled it. */
 const QUIET_STATUS = ['found', 'confirmed', 'corrected'];
@@ -118,6 +119,12 @@ export function markOf(row: ReadRow): { label: string; check: boolean } | null {
   if (row.check) return { label: row.status && !QUIET_STATUS.includes(row.status) ? (STATUS_WORDS[row.status] ?? row.status.replace(/_/g, ' ')) : 'Check', check: true };
   if (row.status === 'judged') return { label: STATUS_WORDS.judged, check: false };
   return null;
+}
+
+/** What stands where a field has no value. `unanswered` is a read no model reply answered; a page nobody could read may still hold the value. */
+export function emptyWords(scored: FieldRead | null | undefined, unanswered: boolean): string {
+  if (scored?.rejected) return `Read but rejected: ${shown(scored.extractedValue)}`;
+  return unanswered || scored?.status === 'page_unread' ? 'Not read' : STATUS_WORDS.not_on_page;
 }
 
 const sideText = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
@@ -248,7 +255,7 @@ function RecordTable({
               <Input value={text} onChange={(e) => onEdit(f.key, e.target.value)} inputMode={isMoney(f) ? 'decimal' : undefined} aria-label={`${f.label} for ${title}`} className={cn('h-8 min-w-36', isMoney(f) && 'tabular-nums')} data-testid={`read-input-${index}-${f.key}`} />
             )
           ) : (
-            <span className="text-sm break-words">{fixed ? asText(f, corrected?.[row.key]) : asRead || <span className="text-muted-foreground">{scored?.rejected ? `Read but rejected: ${shown(scored.extractedValue)}` : read.reason ? 'Not read' : 'Not on the page'}</span>}</span>
+            <span className="text-sm break-words">{fixed ? asText(f, corrected?.[row.key]) : asRead || <span className="text-muted-foreground">{emptyWords(scored, !!read.reason)}</span>}</span>
           )}
           {fixed && (
             <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" data-testid={`read-corrected-${index}-${id}`}>

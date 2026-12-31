@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Say which sources to trust more",
+  "description": "Give a source high or low trust, with exceptions by path or title. When several chunks answer, the more trusted come first.",
+  "tag": "new"
+}

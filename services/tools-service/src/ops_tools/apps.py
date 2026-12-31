@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from ops_access import tool_waits
+from ops_access import reader_of, tool_waits
 from ops_identity import ActingPerson
 from ops_identity.fastapi import Tx
 from ops_plugin_sdk import Plugin
@@ -122,7 +122,13 @@ from .plugins.host import (
     sign_in_values,
     tools_added,
 )
-from .plugins.routes import PluginAccounts, TeamPluginIn, not_offered
+from .plugins.routes import (
+    KnowledgeSourceView,
+    PluginAccounts,
+    TeamPluginIn,
+    knowledge_source_view,
+    not_offered,
+)
 from .plugins.templates import view_of
 from .store.app_cards import VIEWS, AppCards, CardRow
 from .store.connections import (
@@ -212,6 +218,8 @@ class SystemPlugin(Out):
     values: dict[str, JsonValue] = Field(default_factory=dict[str, JsonValue])
     # The sign-in kinds' fields the plugin fixes itself (how its key is sent), so a team is never asked for them.
     fixed: list[str]
+    # The plugin's own names for its sign-in kinds and their fields, by kind id or field name.
+    labels: dict[str, str] = Field(default_factory=dict[str, str])
     # The plugin's tools the team's version has, by operation name.
     tools: list[str] = Field(default_factory=list[str])
     # The version this team runs (with plugin_updates on), and whether the installed one differs from it.
@@ -874,6 +882,7 @@ class Apps:
                             if self.plugin_accounts
                             else {},
                             "fixed": fixed_fields(m),
+                            "labels": dict(m.connection.labels),
                             "tools": [m.operation(t) for t in tools_of(decl)]
                             if decl
                             else [m.operation(t.name) for t in m.tools],
@@ -983,10 +992,16 @@ class Apps:
             cards = [c for c in cards if c["id"] in only]
         if listed:
             # A content pack (templates only) has no tools and no sign-in, so it is no app a person connects: the Apps
-            # list leaves it out, and its templates are reached where templates are.
-            cards = [c for c in cards if not self._is_pack(c)]
+            # list leaves it out, and its templates are reached where templates are. Website reading is part of the
+            # product, so it is no app either.
+            cards = [c for c in cards if not self._is_pack(c) and not self._always_on(c)]
         stated = await self._app_states(who, cards, by_id, person, facts)
         return sorted(stated, key=lambda c: str(c["name"]).lower())
+
+    def _offering_knowledge(self) -> list[str]:
+        """The card ids of the installed apps a knowledge base can read."""
+        installed = self.plugins.plugins.values() if self.plugins is not None else ()
+        return [plugin_app(p.manifest.id) for p in installed if p.manifest.knowledge_sources]
 
     def cards_stamp(self) -> str:
         """What the team's card rows depend on beyond its own writes: the installed plugins' names and categories, the
@@ -994,8 +1009,14 @@ class Apps:
         another set rebuilds every team's rows."""
         plugins = (
             [
-                # Whether it is a pack decides whether the list holds it at all.
-                (pid, p.manifest.title, p.manifest.display.category, not p.manifest.endpoint)
+                # Whether it is a pack or always on decides whether the list holds it at all.
+                (
+                    pid,
+                    p.manifest.title,
+                    p.manifest.display.category,
+                    not p.manifest.endpoint,
+                    self.plugins.always_on(p),
+                )
                 for pid, p in sorted(self.plugins.plugins.items())
             ]
             if self.plugins is not None
@@ -1024,6 +1045,7 @@ class Apps:
             at=datetime.now(UTC),
         )  # fmt: skip
         stamp = self.cards_stamp()
+        among = self._offering_knowledge() if q.filters.get("offers") else None
         tenant, team = who.tenant_id, who.team.id
         now = self.connections.clock()
         # The page reads each card's state for the caller: their own sign-in where each person signs in (_app_states).
@@ -1055,7 +1077,7 @@ class Apps:
                 ]  # fmt: skip
                 await self.app_cards.rebuild(tenant, team, rows, stamp=stamp)
             page, counts = await self.app_cards.page(
-                tenant, team, q, builtins=builtins, person=mine, is_person=is_person
+                tenant, team, q, builtins=builtins, person=mine, is_person=is_person, among=among
             )
             ids = [str(r["id"]) for r in page["data"]]
             if not stale:
@@ -1169,6 +1191,10 @@ class Apps:
                 }
             )
         return stated
+
+    def _always_on(self, card: CardDraft) -> bool:
+        held = self.plugins.plugins.get(str(card.get("pluginId"))) if self.plugins is not None else None
+        return self.plugins is not None and held is not None and self.plugins.always_on(held)
 
     def _is_pack(self, card: CardDraft) -> bool:
         """Whether a plugin card is a template pack: no endpoint and no app it runs on, so it reaches no system and
@@ -2456,9 +2482,43 @@ async def _permissions(apps: Apps, who: Caller, card: AppCard) -> list[ConfigPer
     ]
 
 
+async def off_knowledge_sources(apps: Apps, who: Caller) -> list[Json]:
+    """The knowledge sources of the team's apps that are off, each with its app card's appState, so Add source can
+    name an app that has to be turned on or set up first. None of them can be read until then."""
+    host = apps.plugins
+    if host is None:
+        return []
+    off = [
+        p
+        for p in host.plugins.values()
+        if p.manifest.knowledge_sources and await host.off_reason(who.tenant_id, who.team.id, p) is not None
+    ]
+    if not off:
+        return []
+    states = {c["id"]: c.get("appState") for c in await apps.cards(who)}
+    return [
+        knowledge_source_view(
+            p.manifest, s, None, None, app_state=states.get(plugin_app(p.manifest.id)) or "off"
+        ).model_dump(by_alias=True)
+        for p in off
+        for s in p.manifest.knowledge_sources
+    ]
+
+
 def apps_router(apps: Apps, directory: Directory) -> APIRouter:
     caller = caller_in(directory)
     r = APIRouter(tags=["apps"], responses=ERRORS)
+
+    @r.get(
+        "/v1/knowledge-sources/off",
+        name="off_knowledge_sources",
+        response_model=Envelope[list[KnowledgeSourceView]],
+        dependencies=[Depends(reader_of("connections"))],
+    )
+    async def list_off_knowledge_sources(who: Annotated[Caller, Depends(caller)], _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The knowledge sources of the team's apps that are off, as `GET /v1/knowledge-sources` shapes them, each
+        with its app's appState."""
+        return ok(await off_knowledge_sources(apps, who))
 
     @r.get("/v1/apps", name="list", response_model=Envelope[SystemCardList])
     async def list_apps(  # pyright: ignore[reportUnusedFunction]
@@ -2479,18 +2539,22 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
             list[Literal["true", "false"]] | None,
             Query(alias="hasAccount", description="true keeps the cards with a default account, false those without"),
         ] = None,
+        offers: Annotated[
+            Literal["knowledge"] | None, Query(description="knowledge keeps the apps a knowledge base can read")
+        ] = None,
     ) -> JSONResponse:
         """One page of the team's apps for the Apps grid on the shared list contract, by name ignoring case, then id:
         its plugins and the apps a person added. `search` matches the name and category, `ids` names cards exactly.
         `view` picks a tab (connected: appState connected, test_failed or removed; available: the rest), `appState`,
         `category` and `kind` filter, each repeatable; `facets` counts each, and `viewCounts` each tab, over the
         searched and filtered cards; `accountId` (repeatable) keeps the cards those accounts belong to; `hasAccount`
-        keeps the cards with (true) or without (false) a default account.
+        keeps the cards with (true) or without (false) a default account; `offers=knowledge` keeps the apps a
+        knowledge base can read, on or off.
         `sortBy=connected` puts the connected cards first, then by name. The view and filters are read from the shared
         list query; they are named here for the document.
         `include=builtin` adds the built-in apps, for the approval policy's app picker. A service asking for a person
         (X-Acting-For) reads each card's state as that person's. The page and its count are queried, not sliced."""
-        del view, app_state, category, kind, account_id, has_account
+        del view, app_state, category, kind, account_id, has_account, offers
         person = acting.sub if acting else None
         page, counts = await apps.page(who, q, builtins=include == "builtin", person=person)
         return ok({**page, "viewCounts": counts})

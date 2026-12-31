@@ -66,3 +66,19 @@ def test_rule_fields(field: str, value: str, matching: dict[str, Any], other: di
     rules = [rule("exclude", field, value)]
     assert evaluate_rules(rules, item(**matching)).included is False
     assert evaluate_rules(rules, item(**other)).included is True
+
+
+def test_an_exclude_rule_with_no_title_words_matches_no_document() -> None:
+    """Every title contains the empty string, so such a rule read as a match would take every document of the source
+    out at the next sync."""
+    for value in ("", "   "):
+        decision = evaluate_rules([rule("exclude", "title", value)], item())
+        assert decision.included, decision.excluded_by
+
+
+def test_an_include_rule_with_no_title_words_leaves_every_document_in() -> None:
+    """A blank rule says nothing. Read as an include rule that matches no title, it would leave no document matching
+    any include rule, and the next sync would take every document of the source out."""
+    for value in ("", "   "):
+        decision = evaluate_rules([rule("include", "title", value)], item())
+        assert decision.included, decision.excluded_by

@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "A signed-out page goes straight to sign-in", "description": "Opening a page while signed out no longer makes two requests that can only be refused.", "tag": "fix"}

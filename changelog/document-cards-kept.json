@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Document cards are no longer lost",
+  "description": "Document summaries are kept when the model wraps its answer in a code block. The sync's log counts any it could not write.",
+  "tag": "fix"
+}

@@ -5,6 +5,7 @@ import type {
   DocumentTypeSample,
   DocumentTypeTestResult,
   DocumentTypeTestRun,
+  DocumentTypeTry,
   DocumentTypeVersion,
   DocumentTypeVersionInput,
   ExpectedRecord,
@@ -18,11 +19,23 @@ import { id, list, notFound, respond } from "../runtime";
 import { inTeam, teamOwner } from "../teams";
 import { daysAgo, type FileSeed } from "./seed";
 
-/** files-service tests at most this many samples per run, one model call each (two when a re-ask is needed). */
+/** documents-service tests at most this many samples per run. */
 const MAX_TEST_SAMPLES = 20;
 const ALIAS = "extract-default";
 /** The mock's price for one extraction call, in dollars, so the estimate shows a cost. */
 const PRICE_PER_CALL = 0.0042;
+/** What reading files takes, as documents-service counts it: two readers a file, or one for several records. */
+function callsOf(files: number, version: Pick<DocumentTypeVersionInput, 'readingTier' | 'many'>) {
+  const [least, most] = version.many ? [1, 4] : [2, 8];
+  const readingTier = version.readingTier ?? 'fast';
+  const dollars = (calls: number) => (PRICE_PER_CALL * calls * files).toFixed(4);
+  return {
+    readingTier,
+    calls: files * least,
+    maxCalls: files * most,
+    ...(readingTier === 'accurate' ? { estimatedCost: null } : { estimatedCost: dollars(least), maxCost: dollars(most) }),
+  };
+}
 /** A queued test starts running after this long and finishes after the second; read on each poll, as scans are. */
 const QUEUED_MS = 1500;
 const DONE_MS = 6000;
@@ -269,6 +282,7 @@ export function createDocumentTypesMock(
     },
   ];
   const tests = new Map<string, StoredTest>();
+  const tries = new Map<string, { typeId: string; at: number; input: DocumentTypeVersionInput; files: { id: string; name: string }[] }>();
 
   const view = (t: StoredType): DocumentType => ({
     ...t,
@@ -335,6 +349,49 @@ export function createDocumentTypesMock(
       samples: rows,
       fields: per,
       accuracy: total ? Math.round((hits / total) * 10_000) / 10_000 : null,
+    };
+  };
+
+  /** A try by the clock: one file is read each QUEUED_MS. A sample's file holds its expected values; any other is a first read. */
+  const tried = (tryId: string): DocumentTypeTry => {
+    const x = tries.get(tryId) ?? notFound("Try");
+    const t = find(x.typeId);
+    const files = x.files.map((f, i): DocumentTypeTry["files"][number] => {
+      const base = { fileId: f.id, name: f.name, error: null };
+      if (Date.now() < x.at + QUEUED_MS * (i + 1)) return { ...base, status: "queued", extractionId: null, changedValues: null, records: [] };
+      const sample = t.samples.find((s) => s.fileId === f.id);
+      const held = sample ? [sample.expected].flat() : [{} as ExpectedRecord];
+      const records = held.map((stored, ri) => ({
+        fields: Object.fromEntries(
+          x.input.fields.map((field) => {
+            const before = stored[field.key] ?? null;
+            const value = read(field, before, i, ri);
+            return [field.key, { value, stored: before, changed: sample ? !matches(field, before, value) : null }];
+          }),
+        ),
+      }));
+      const changed = records.flatMap((r) => Object.values(r.fields)).filter((c) => c.changed).length;
+      return { ...base, status: "done", extractionId: sample ? `ext_${sample.id}` : null, changedValues: sample ? changed : null, records };
+    });
+    const done = files.filter((f) => f.status === "done");
+    return {
+      id: tryId,
+      typeId: x.typeId,
+      status: done.length === files.length ? "done" : "running",
+      files,
+      counts: {
+        files: files.length,
+        read: done.length,
+        notRead: 0,
+        firstReads: done.filter((f) => f.changedValues === null).length,
+        changedFiles: done.filter((f) => f.changedValues).length,
+        changedValues: done.reduce((n, f) => n + (f.changedValues ?? 0), 0),
+      },
+      hiddenFiles: 0,
+      valuesHidden: false,
+      askedBy: me,
+      askedAt: new Date(x.at).toISOString(),
+      finishedAt: done.length === files.length ? new Date(x.at + QUEUED_MS * files.length).toISOString() : null,
     };
   };
 
@@ -423,7 +480,8 @@ export function createDocumentTypesMock(
               version: 1,
               fields: input.fields,
               many: !!input.many,
-              dateOrder: 'MDY', pageImages: false, offerAt: 20, checks: [], templates: [],
+              dateOrder: input.dateOrder ?? 'MDY', pageImages: input.readingTier === 'accurate', offerAt: 20, checks: [], templates: [],
+              readingTier: input.readingTier ?? null, instructions: input.instructions?.trim() || null,
               reviewBelow: input.reviewBelow ?? null,
               note: input.note?.trim() || null,
               createdBy: me,
@@ -444,7 +502,9 @@ export function createDocumentTypesMock(
           version: t.versions[0].version + 1,
           fields: input.fields,
           many: !!input.many,
-          dateOrder: 'MDY', pageImages: false, offerAt: 20, checks: [], templates: [],
+          dateOrder: input.dateOrder ?? t.versions[0].dateOrder, pageImages: input.readingTier === 'accurate', offerAt: 20, checks: [], templates: [],
+          readingTier: input.readingTier === undefined ? t.versions[0].readingTier : input.readingTier,
+          instructions: input.instructions === undefined ? t.versions[0].instructions : input.instructions?.trim() || null,
           reviewBelow: input.reviewBelow ?? null,
           note: input.note?.trim() || null,
           createdBy: me,
@@ -453,6 +513,30 @@ export function createDocumentTypesMock(
         t.versions.unshift(v);
         return v;
       }),
+
+    versionPrompt: (typeId, n) =>
+      respond(() => {
+        const v = versionOf(find(typeId), n);
+        const lines = v.fields.map((f) => `${f.key} (${f.type}${f.required ? ", required" : ""})${f.description ? `: ${f.description}` : ""}`);
+        return {
+          typeId,
+          version: n,
+          system: "You read one document and answer with the values asked for. Quote the words each value comes from.",
+          user: [v.instructions, lines.join("\n"), "[The document’s pages go here]"].filter(Boolean).join("\n\n"),
+          answerSchema: { type: "object", properties: Object.fromEntries(v.fields.map((f) => [f.key, { type: "object" }])) },
+          examples: 0,
+          hiddenExamples: 0,
+        };
+      }),
+
+    readingCost: () =>
+      respond(() => ({
+        tiers: [
+          { tier: "fast" as const, perPage: "0.0120", label: "Estimate" as const },
+          { tier: "accurate" as const, perPage: "0.0128", label: "Estimate" as const },
+        ],
+        teamDefault: "fast" as const,
+      })),
 
     addSample: (typeId, input) =>
       respond(() => {
@@ -512,17 +596,13 @@ export function createDocumentTypesMock(
     estimate: (typeId, n) =>
       respond(() => {
         const t = find(typeId);
-        versionOf(t, n);
         const samples = Math.min(t.samples.length, MAX_TEST_SAMPLES);
         return {
           samples,
-          calls: samples,
-          maxCalls: samples * 2,
+          ...callsOf(samples, versionOf(t, n)),
           alias: ALIAS,
           basis: 'default' as const,
           capped: MAX_TEST_SAMPLES,
-          estimatedCost: (PRICE_PER_CALL * samples).toFixed(4),
-          maxCost: (PRICE_PER_CALL * samples * 2).toFixed(4),
         };
       }),
 
@@ -550,6 +630,32 @@ export function createDocumentTypesMock(
         });
         return run;
       }),
+
+    tryEstimate: (typeId, files, version) =>
+      respond(() => {
+        find(typeId);
+        return { ...callsOf(files, version), alias: ALIAS, basis: "default" as const };
+      }),
+
+    readFiles: (typeId, limit) =>
+      respond(() => ({
+        files: find(typeId)
+          .samples.slice(0, limit)
+          .map((s) => ({ fileId: s.fileId, name: s.name, extractionId: `ext_${s.id}`, readAt: s.addedAt })),
+      })),
+
+    startTry: (typeId, { version, fileIds }) =>
+      respond(() => {
+        find(typeId);
+        checkFields(version);
+        if ([...tries.keys()].some((k) => tries.get(k)!.typeId === typeId && tried(k).status === "running"))
+          throw new ApiError("A try of this document type is still running. Wait until it ends.", 409);
+        const tryId = id("try");
+        tries.set(tryId, { typeId, at: Date.now(), input: version, files: fileIds.map((f) => ({ id: f, name: deps.sampleFile(f) })) });
+        return tried(tryId);
+      }),
+
+    getTry: (_typeId, tryId) => respond(() => tried(tryId)),
 
     test: (typeId, testId) =>
       respond(() => {

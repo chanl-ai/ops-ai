@@ -21,8 +21,9 @@ from .store.team_defaults import TeamDefaults
 
 log = get_logger("ops_tools.defaults")
 
-# 2: the Workspace app. 3 to 11: the Files app's document tools.
-DEFAULTS_VERSION = 15
+# 2: the Workspace app. 3 to 15: the Files app's document tools. 16: the knowledge search takes a collection,
+# filters, a limit and verifiedOnly.
+DEFAULTS_VERSION = 16
 
 
 async def ensure_defaults(

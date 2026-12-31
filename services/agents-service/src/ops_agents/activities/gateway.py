@@ -20,9 +20,11 @@ import httpx
 
 from ops_agent_kernel.ports import SEARCH_GRANT, SearchGrant, ToolOutcome
 from ops_contracts.chat import SignedIn
+from ops_contracts.knowledge_answer import NOTHING_ANSWERS
 from ops_identity import ACTING_FOR_HEADER, ACTING_FOR_NO_PERSON, ServiceCallError, ServiceClient, segment
 from ops_service_kit.errors import Forbidden
 from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.logging import get_logger
 
 from .shaper import shape_part
 from .tool_directory import OperationRef, ToolDirectory, ToolsUnavailable
@@ -629,6 +631,35 @@ def gateway_error(e: ServiceCallError) -> Json:
     return {"code": e.code, "message": str(e), "status": e.status, **({"details": e.details} if e.details else {})}
 
 
+log = get_logger(__name__)
+
+# The statuses of a knowledge search that did not run (tools-service knowledge_tools._failed).
+SEARCH_REFUSED = (400, 409, 422)
+SEARCH_NOT_ALLOWED = (403, 404)
+SEARCH_REFUSED_LINE = (
+    "Not searched: the knowledge bases did not accept the search as it was asked. Search again with only the "
+    "question, without a collection, filters or a limit; if that fails too, say you could not search for this."
+)
+
+
+def unsearched(output: object) -> ToolOutcome | None:
+    """A knowledge search that was refused, as its turn is told of it; None for an outage or a failure with no status
+    known here. The reply's own record of a call is read by whoever reads the chat, so the reason stays in the
+    gateway's call log, and a base the agent may not search reads as one that holds nothing. That answer is not
+    kept for the chat, so the same question is searched again once access is back; the warning is the only sign of a
+    grant or a service right set up wrongly. An unknown name (404) is the model's own slip and is not warned of."""
+    error = _object((_object(output) or {}).get("error")) or {}
+    status = error.get("status")
+    if status in SEARCH_NOT_ALLOWED:
+        if status == 403:
+            log.warning("knowledge_search_refused", status=status, code=error.get("code"))
+        return ToolOutcome(True, {"passages": [], "note": NOTHING_ANSWERS}, keep=False)
+    if status in SEARCH_REFUSED:
+        said: Json = {"error": {"code": "invalid_input", "status": 422, "message": SEARCH_REFUSED_LINE}}
+        return ToolOutcome(False, said, for_model=SEARCH_REFUSED_LINE, refused_as_asked=True)
+    return None
+
+
 # A declared result shape that draws no card in chat.
 NO_CARD = "none"
 
@@ -673,14 +704,17 @@ class GatewayToolExecutor:
         signed = data.get("signedIn")
         signed_in = SignedIn.model_validate(signed) if isinstance(signed, dict) else None
         if not data["ok"]:
+            if tool == SEARCH_TOOL and (told := unsearched(data["output"])) is not None:
+                return told
             out = data["output"]
             return ToolOutcome(False, out, for_model=carded(out), asks_person=asks_person(out), signed_in=signed_in)
         if data["ok"] and view is None:
             # A shaped result is drawn by the console's widget registry; the chat names it after the call (wp_<id>).
             op = await self._operation(tool)
             if tool == SEARCH_TOOL or (op is not None and op.output_shape == NO_CARD):
-                # The tool draws no card of its own: a save the agent reports with its own card, for one, or a search,
-                # whose passages the answer cites.
+                # The tool draws no card of its own: a save the agent reports with its own card, for one. A knowledge
+                # search is shown by the answer's citations; teams hold their own copy of that tool, which declares no
+                # shape, so it is named here.
                 return ToolOutcome(True, data["output"], None, signed_in=signed_in)
             part = shape_part(
                 data["output"],

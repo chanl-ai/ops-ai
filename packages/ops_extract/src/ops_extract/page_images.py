@@ -15,9 +15,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 
 import pdfplumber
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from ops_extract.shapes import Box
+from ops_ingest.parsers.spreadsheet import XLSX_MIME, picture_sheets
 from ops_ingest.reading import MAX_RENDER_PIXELS
 from ops_ingest.reading.drawing import draw
 from ops_ingest.reading.images import MAX_IMAGE_PIXELS
@@ -52,18 +53,13 @@ class PageImage:
 
 def render(data: bytes, mime: str, pages: Iterable[int]) -> dict[int, Image.Image]:
     """The asked pages (1-based) drawn in grey; a page the file lacks is left out, as is an image too large to decode.
-    An image file is its own page 1."""
+    An image file is its own page 1. A workbook's pages are the pictures of its sheets that hold nothing else."""
     wanted = sorted(set(pages))
     if mime in IMAGE_MIMES:
-        if 1 not in wanted:
-            return {}
-        # Opening reads only the header, so a frame past the reader's limit is refused before it is decoded; Pillow
-        # refuses one past twice its own limit as it opens it.
-        try:
-            image = Image.open(io.BytesIO(data))
-        except Image.DecompressionBombError:
-            return {}
-        return {} if image.width * image.height > MAX_IMAGE_PIXELS else {1: ImageOps.grayscale(image)}
+        return _grey(1, data) if 1 in wanted else {}
+    if mime == XLSX_MIME:
+        kept = [_grey(p.page, p.data) for p in picture_sheets(data) if p.page in wanted]
+        return {n: image for one in kept for n, image in one.items()}
     out: dict[int, Image.Image] = {}
     with pdfplumber.open(io.BytesIO(data)) as pdf:
         for n in wanted:
@@ -72,6 +68,16 @@ def render(data: bytes, mime: str, pages: Iterable[int]) -> dict[int, Image.Imag
                 drawn = draw(page, _resolution(float(page.width), float(page.height)))
                 out[n] = ImageOps.grayscale(drawn)
     return out
+
+
+def _grey(page: int, data: bytes) -> dict[int, Image.Image]:
+    # Opening reads only the header, so a frame past the reader's limit is refused before it is decoded; Pillow
+    # refuses one past twice its own limit as it opens it.
+    try:
+        image = Image.open(io.BytesIO(data))
+    except (Image.DecompressionBombError, UnidentifiedImageError):
+        return {}
+    return {} if image.width * image.height > MAX_IMAGE_PIXELS else {page: ImageOps.grayscale(image)}
 
 
 def _resolution(width_pt: float, height_pt: float) -> int:

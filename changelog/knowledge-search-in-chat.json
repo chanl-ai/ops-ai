@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Knowledge searches in chat are easier to read",
+  "description": "An agent's knowledge search no longer draws a card of counts, and the note under a withheld answer says the knowledge did not support one.",
+  "tag": "fix"
+}

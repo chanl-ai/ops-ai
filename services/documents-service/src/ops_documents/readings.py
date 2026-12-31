@@ -40,6 +40,7 @@ from ops_documents.picture_reading import (
 )
 from ops_documents.renditions import (
     DRAWN,
+    OWN_CONTENT,
     PAGES_FIRST,
     ConverterBusy,
     Renditions,
@@ -63,11 +64,13 @@ from ops_ingest.reading import (
     ReadingSettings,
     open_file,
     read,
+    version_for,
 )
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_service_kit.settings import Settings
 from ops_store import background, isolation
+from ops_store.background import NoSupervisor
 from ops_store.jobs import DONE, FAILED, Job, LeaseLost
 
 log = get_logger("ops_documents.readings")
@@ -86,6 +89,9 @@ READING_PROCESS = PROCESS
 WORKER_LOST = "worker_lost"
 # A page that takes longer is listed as unread with the reason, and the read goes on with the next page.
 PAGE_TIMEOUT_S = 60.0
+# A PDF is measured whole before its first page is read. It may take a page's limit and this much for each page it
+# has (a dense page takes about 0.2 s); past that the reading fails with the reason.
+MEASURE_PAGE_S = 1.0
 # A reading that failed for an unexpected reason this many times is given up, with the reason.
 MAX_TRIES = 3
 TOO_MANY_TRIES = f"stopped after {MAX_TRIES} tries"
@@ -204,11 +210,13 @@ def next_reading(queued: Sequence[ReadingRow], running_teams: Sequence[str]) -> 
     return 0
 
 
-def markdown_key(settings: ReadingSettings, *, accurate: bool, alias: str = "") -> str:
+def markdown_key(settings: ReadingSettings, *, accurate: bool, alias: str = "", partial: bool = False) -> str:
     """Where a file's Markdown is kept beside its reading: OCR settings, Markdown version and tier, plus the vision
-    alias on accurate (fast carries none; an accurate key kept before the alias joined it has none either)."""
+    alias on accurate (fast carries none; an accurate key kept before the alias joined it has none either). `partial`
+    is an accurate read's Markdown with pages the vision model missed: it is shown, and no later read takes it."""
     key = f"{settings.key}:{md.VERSION}:{'v' if accurate else 't'}"
-    return f"{key}:{alias}" if accurate and alias else key
+    key = f"{key}:{alias}" if accurate and alias else key
+    return f"{key}:partial" if partial else key
 
 
 def answer_of(row: ReadingRow, file_id: str, pages: Sequence[Page] | None = None) -> Json:
@@ -232,6 +240,12 @@ def answer_of(row: ReadingRow, file_id: str, pages: Sequence[Page] | None = None
         if pages is not None:
             out["pages"] = [p.model_dump(mode="json", by_alias=True) for p in pages]
     return out
+
+
+def _version(file: FileInfo) -> str:
+    """The reader version the file's reading is stored under: READER_VERSION, or the later version that changed how
+    its type is read, so a reading an older reader kept of such a file is not served to a new ask."""
+    return version_for(file.name, file.mime, newest=READER_VERSION)
 
 
 def _identity(row: ReadingRow) -> tuple[str, ...]:
@@ -307,6 +321,7 @@ class Readings:
         digest = self._digest(file)
         level = None if pictures is None else stricter(file.sensitivity, pictures)
         drawn = self._draws(file)
+        version = _version(file)
         key, kept = await self._key_kept(who, settings, level, drawn=drawn)
         # A stored reading is found on the kept policy; one about to be made asks the policy again (`fresh`).
         for fresh in (False, True):
@@ -315,9 +330,9 @@ class Readings:
             # Gate: the file's link and its stored reading in one transaction, closed before the bytes are read.
             async with isolation.request_transaction():
                 await self.store.link(file.id, who.team, digest, self.clock())
-                row = await self._carried(await self.store.get(who.team, digest, READER_VERSION, key))
+                row = await self._carried(await self.store.get(who.team, digest, version, key))
                 done = row is not None and row.status == "done"
-                pages = await self.store.pages(who.team, digest, READER_VERSION, key) if done else None
+                pages = await self.store.pages(who.team, digest, version, key) if done else None
             again = pages is not None and lost_reason(pages)
             if row is not None and pages is not None and not again:
                 # A drawing tried again reads the whole file again when it works, so no picture retry is wanted too.
@@ -340,18 +355,18 @@ class Readings:
                 )
             except ReadingError as e:
                 async with isolation.request_transaction():
-                    failed = await self._failed_now(who, file, key, e)
+                    failed = await self._failed_now(who, file, key, e, version=version)
                 return 200, answer_of(failed, file_id)
             if made is not None:
                 async with isolation.request_transaction():
-                    await self._keep(who, file, made, key)
-                    row = await self.store.get(who.team, digest, READER_VERSION, key)
+                    await self._keep(who, file, made, key, version=version)
+                    row = await self.store.get(who.team, digest, version, key)
                 assert row is not None
                 return 200, answer_of(row, file_id, made.pages)
         # The queued row commits before the task that reads it starts, so the task finds it.
         async with isolation.request_transaction():
             row = await self.store.queue(
-                digest, READER_VERSION, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock(),
+                digest, version, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock(),
                 again=again,
             )  # fmt: skip
         if row.status in PENDING:
@@ -378,15 +393,25 @@ class Readings:
         key = await self._key(who, settings, level, drawn=self._draws(file))
         if key is None:
             return await self._without_policy(who, file, settings, level, page=page)
-        row = await self._carried(await self.store.get(who.team, digest, READER_VERSION, key))
+        version = _version(file)
+        # The reading under the file's reader version, or the newest one an older reader finished: a document keeps
+        # showing its text until it is read again (`ask`), and the answer says so (`readAgain`), since a caller that
+        # looks before it asks would otherwise take the older reading for today's.
+        current, older = await self.store.shown(who.team, digest, version, key)
+        current = await self._carried(current)
+        # Today's reading once it is done, or when no older one stands in for it while it waits or after it failed.
+        row = current if current is not None and (current.status == "done" or older is None) else older
         if row is None:
             mode, language = settings.ocr, settings.language
-            return {"fileId": file_id, "digest": digest, "status": "none", "readerVersion": READER_VERSION,
+            return {"fileId": file_id, "digest": digest, "status": "none", "readerVersion": version,
                     "settings": {"ocr": mode, "language": language}, "pagesTotal": None, "pagesDone": 0}  # fmt: skip
-        pages = (
-            await self.store.pages(who.team, digest, READER_VERSION, key, page=page) if row.status == "done" else None
-        )
+        pages = await self.store.pages(who.team, digest, row.version, key, page=page) if row.status == "done" else None
         out = answer_of(row, file_id, pages)
+        if row is not current:
+            again: Json = {"status": "none" if current is None else current.status}
+            if current is not None and current.status == "failed":
+                again["error"] = {"code": current.error_code or "failed", "message": current.error or ""}
+            out["readAgain"] = again
         if pages is not None:
             await self._with_markdown(who.team, digest, settings, out, pages, page=page, withhold=withhold)
         return out
@@ -395,23 +420,26 @@ class Readings:
         self, team: str, digest: str, settings: ReadingSettings, out: Json, pages: Sequence[Page], *, page: int | None,
         withhold: bool,
     ) -> None:  # fmt: skip
-        """Adds the Markdown an extraction kept for these bytes (accurate, then fast) to each page and the tier it was
-        made at, with who read each page. Serve-only: this route never transcribes, so it never calls a model; a file no
-        extraction has read has neither. Withheld, the pages carry no Markdown and the reading says so; the tier stays,
-        as it names readers and no text."""
+        """Adds the Markdown an extraction kept for these bytes (accurate, accurate with pages missed, then fast) to
+        each page and the tier it was made at, with who read each page and how a missed one ended. Serve-only: this
+        route never transcribes, so it never calls a model; a file no extraction has read has neither. Withheld, the
+        pages carry no Markdown and the reading says so; the tier stays, as it names readers and no text."""
         keys = [
             markdown_key(settings, accurate=True, alias=md.ALIAS),
             markdown_key(settings, accurate=True),
+            markdown_key(settings, accurate=True, alias=md.ALIAS, partial=True),
             markdown_key(settings, accurate=False),
         ]
         key = await self.store.first_done(team, digest, READER_VERSION, keys)
         if key is None:
             return
-        units = {p.number: p.text for p in await self.store.pages(team, digest, READER_VERSION, key, page=page)}
-        accurate = key != keys[2]
+        kept = await self.store.pages(team, digest, READER_VERSION, key, page=page)
+        units = {p.number: p.text for p in kept}
+        missed = {p.number: p.unread_reason for p in kept if p.unread_reason}
+        accurate = key != keys[-1]
         ocr = {p.number for p in pages if p.source in ("ocr", "mixed")}
         out["readingTier"] = {
-            "used": "accurate" if accurate else "fast", "pages": md.readers(units, ocr, vision=accurate),
+            "used": "accurate" if accurate else "fast", "pages": md.readers(units, ocr, vision=accurate, missed=missed),
         }  # fmt: skip
         if withhold:
             out["markdownWithheld"] = MARKDOWN_WITHHELD
@@ -427,35 +455,37 @@ class Readings:
         extraction): the knowledge read of the file, made with page pictures on, is looked for first under the key it
         was stored by (its picture setting included) and used as it is, so no second copy of the file is read and kept.
         Any other caller keeps the plain reading, whose OCR words carry the confidences and boxes a layout shows."""
-        digest = self._digest(file)
+        digest, version = self._digest(file), _version(file)
         # Gate and settle: the stored reading in one transaction, the bytes read with none open, then the reading kept.
         async with isolation.request_transaction():
             await self.store.link(file.id, who.team, digest, self.clock())
             key: str | None = settings.key
             if described:
-                key = await self.store.first_done(
-                    who.team, digest, READER_VERSION, [*described_keys(settings), settings.key]
-                )
-            stored = None if key is None else await self.stored_of(who.team, digest, settings, key=key)
+                key = await self.store.first_done(who.team, digest, version, [*described_keys(settings), settings.key])
+            stored = None if key is None else await self.stored_of(who.team, digest, settings, key=key, version=version)
         if stored is not None:
             return stored
         data = await self.files.read(who, file)
         made = await asyncio.to_thread(read, data, filename=file.name, mime_type=file.mime, settings=settings)
         async with isolation.request_transaction():
-            await self._keep(who, file, made)
+            await self._keep(who, file, made, version=version)
         return made
 
     async def stored_of(
-        self, team: str, digest: str, settings: ReadingSettings, *, key: str | None = None
+        self, team: str, digest: str, settings: ReadingSettings, *, key: str | None = None, version: str | None = None
     ) -> Reading | None:
         """The team's finished reading of these bytes under these settings (or under `key`, another reading of them
-        with the same settings), without reading anything."""
+        with the same settings), without reading anything. `version` is the file's reader version (`_version`), from
+        a caller that holds the file; without it, the newest finished reading of the bytes."""
         key = key or settings.key
         async with isolation.request_transaction():
-            row = await self.store.get(team, digest, READER_VERSION, key)
+            if version is None:
+                _, row = await self.store.shown(team, digest, None, key)
+            else:
+                row = await self.store.get(team, digest, version, key)
             if row is None or row.status != "done" or row.facts is None:
                 return None
-            pages = await self.store.pages(team, digest, READER_VERSION, key)
+            pages = await self.store.pages(team, digest, row.version, key)
         return Reading(
             settings=settings,
             facts=FileFacts.model_validate(row.facts),
@@ -463,15 +493,18 @@ class Readings:
             duration_ms=row.duration_ms or 0,
         )
 
-    async def stored_described(self, team: str, digest: str, settings: ReadingSettings) -> Reading | None:
+    async def stored_described(
+        self, team: str, digest: str, settings: ReadingSettings, *, version: str | None = None
+    ) -> Reading | None:
         """A knowledge read of these bytes made with page pictures on: the same pages as the plain reading, with each
         picture page described by a model. It stands in for the plain reading at any sensitivity, since only text is
         reused and no picture goes anywhere, so a file read for knowledge is neither read nor described a second time.
         Read under the key the knowledge read stored it by, its picture setting included. `stored_of` stays plain,
         since a layout route calls it and a statement more fails its budget."""
         async with isolation.request_transaction():
-            key = await self.store.first_done(team, digest, READER_VERSION, described_keys(settings))
-            return None if key is None else await self.stored_of(team, digest, settings, key=key)
+            version = version or READER_VERSION
+            key = await self.store.first_done(team, digest, version, described_keys(settings))
+            return None if key is None else await self.stored_of(team, digest, settings, key=key, version=version)
 
     async def markdown(
         self, who: Who, file: FileInfo, tier: Literal["fast", "accurate"], *, settings: ReadingSettings, pages: Pages,
@@ -494,21 +527,54 @@ class Readings:
             kept = await self.markdown_kept(who, file, before)
         if kept is not None:
             return kept, {}
-        held = await self.described(who.team, self._digest(file), settings) if accurate else {}
+        held = await self.described(who.team, self._digest(file), settings, version=_version(file)) if accurate else {}
         made, missed = await self._converted(
             who, file, pages, pictures if accurate else None, run=run, usage=usage, limited=limited, held=held
         )
-        # A page the vision model failed on holds its text layer only for this read; kept, it would stand in for that
-        # page on every later read of the file.
-        if key and not missed:
-            await self.keep_markdown(who, file, key, made)
+        # A page the vision model failed on holds its text layer only for this read; kept under the read's own key, it
+        # would stand in for that page on every later read of the file. So it is kept apart, for people to look at.
+        if key and (made or not missed):
+            at = markdown_key(settings, accurate=accurate, alias=alias, partial=True) if missed else key
+            await self.keep_markdown(who, file, at, made, missed)
         return made, missed
 
-    async def described(self, team: str, digest: str, settings: ReadingSettings) -> dict[int, str]:
+    async def described(
+        self, team: str, digest: str, settings: ReadingSettings, *, version: str | None = None
+    ) -> dict[int, str]:
         """The pages of the file's stored reading that a model already described (a knowledge read's page pictures),
         by page, so no second model call is paid for a picture that has its description."""
-        stored = await self.stored_described(team, digest, settings)
+        stored = await self.stored_described(team, digest, settings, version=version)
         return {p.number: p.text for p in stored.pages if p.source == "model" and p.text.strip()} if stored else {}
+
+    async def pictures_told(self, who: Who, file: FileInfo, reading: Reading) -> dict[int, str]:
+        """What a model says is on each page of `reading` with next to no text: a knowledge read's description where
+        there is one, else asked for now through the same gates (the team's policy, the file's own sensitivity, the
+        limit per file). A page that is refused, or takes too long, is left out. Nothing is kept with the reading; the
+        replay key names the file's bytes and the page, so a repeat soon after is not paid for again."""
+        digest, mime = self._digest(file), reading.facts.mime_type
+        told = await self.described(who.team, digest, reading.settings, version=_version(file))
+        if self.pictures is None:
+            return told
+        left = [p for p in reading.pages if p.number not in told and wants_picture(p, mime)]
+        left = left[: max(0, self.pictures.per_file - len(told))]
+        if not left or await self.pictures.allowed(who.tenant_id, who.team, fresh=True) is not True:
+            return told
+        data = await self.files.read(who, file)
+        for page in left:
+            try:
+                seen, _ = await asyncio.wait_for(
+                    self.pictures.describe(
+                        page, data=data, mime=mime, used=len(told), sensitivity=file.sensitivity, tenant=who.tenant_id,
+                        run=f"reading:{digest[:24]}", replay_key=f"documents:page:{digest}:{page.number}",
+                        wait_s=self.page_timeout_s,
+                    ),
+                    self.page_timeout_s,
+                )  # fmt: skip
+            except TimeoutError:
+                continue
+            if seen.source == "model":
+                told[page.number] = seen.text
+        return told
 
     async def _converted(
         self, who: Who, file: FileInfo, pages: Pages, pictures: md.UprightPages | None, *, run: str, usage: Any,
@@ -584,8 +650,11 @@ class Readings:
             pages = await self.store.pages(who.team, digest, READER_VERSION, key)
         return {p.number: p.text for p in pages}
 
-    async def keep_markdown(self, who: Who, file: FileInfo, key: str, units: dict[int, str]) -> None:
-        """Keeps the file's Markdown beside its reading, one page per unit, so the next read never converts again."""
+    async def keep_markdown(
+        self, who: Who, file: FileInfo, key: str, units: dict[int, str], missed: dict[int, str] | None = None
+    ) -> None:
+        """Keeps the file's Markdown beside its reading, one page per unit, so the next read never converts again. A
+        page in `missed` carries how the vision model ended on it as its `unread_reason`."""
         facts = FileFacts(filename=file.name, mime_type=file.mime, size_bytes=file.size or 0, page_count=len(units))
         pages = [
             Page(
@@ -593,6 +662,7 @@ class Readings:
                 source="model",
                 text=t,
                 blocks=[Block(id=f"md-{n}", kind="paragraph", text=t, read_by="model")],
+                unread_reason=(missed or {}).get(n),
             )
             for n, t in sorted(units.items())
         ]
@@ -601,7 +671,8 @@ class Readings:
             await self._keep(who, file, made, key)
 
     async def stored(self, who: Who, file_id: str, settings: ReadingSettings) -> Reading | None:
-        return await self.stored_of(who.team, self._digest(await self.files.readable(who, file_id)), settings)
+        file = await self.files.readable(who, file_id)
+        return await self.stored_of(who.team, self._digest(file), settings, version=_version(file))
 
     async def purge(self, who: Who, file_id: str) -> int:
         return await self.store.purge(file_id, who.team)
@@ -663,13 +734,13 @@ class Readings:
     ) -> Json:
         """With the team's policy unread, the reading already made with pictures or without them; nothing is read or
         kept, so an outage of platform-service never makes a second reading."""
-        digest = self._digest(file)
+        digest, version = self._digest(file), _version(file)
         for allowed in (True, False):
             key = reading_key(settings, level, allowed, drawn=self._draws(file))
             async with isolation.request_transaction():
-                row = await self.store.get(who.team, digest, READER_VERSION, key)
+                row = await self.store.get(who.team, digest, version, key)
                 if row is not None and row.status == "done":
-                    pages = await self.store.pages(who.team, digest, READER_VERSION, key, page=page)
+                    pages = await self.store.pages(who.team, digest, version, key, page=page)
                     return answer_of(row, file.id, pages)
         raise PolicyUnreadError(POLICY_UNREAD)
 
@@ -727,10 +798,14 @@ class Readings:
         if claimed:
             await self._later_local(row.model_copy(update={"file_id": file.id, "actor": who.actor}))
 
-    async def _keep(self, who: Who, file: FileInfo, made: Reading, key: str | None = None) -> None:
+    async def _keep(
+        self, who: Who, file: FileInfo, made: Reading, key: str | None = None, *, version: str | None = None
+    ) -> None:
+        """Keeps a reading made now; `version` is the file's reader version, and the Markdown kept beside a reading
+        (`keep_markdown`), which no reader change touches, stays under READER_VERSION."""
         await self.store.put_done(
             self._digest(file),
-            READER_VERSION,
+            version or READER_VERSION,
             key or made.settings.key,
             facts=made.facts.model_dump(mode="json", by_alias=True),
             pages=[p.model_dump(mode="json", by_alias=True) for p in made.pages],
@@ -741,14 +816,14 @@ class Readings:
             at=self.clock(),
         )
 
-    async def _failed_now(self, who: Who, file: FileInfo, key: str, e: ReadingError) -> ReadingRow:
+    async def _failed_now(self, who: Who, file: FileInfo, key: str, e: ReadingError, *, version: str) -> ReadingRow:
         digest = self._digest(file)
         row = await self.store.queue(
-            digest, READER_VERSION, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock(), job=False
+            digest, version, key, file_id=file.id, team=who.team, actor=who.actor, at=self.clock(), job=False
         )
         await self.store.start(row, at=self.clock())
         await self._fail(row, e.code, str(e), name=file.name)
-        found = await self.store.get(who.team, digest, READER_VERSION, key)
+        found = await self.store.get(who.team, digest, version, key)
         assert found is not None
         return found
 
@@ -816,7 +891,20 @@ class Readings:
                 return
             row = self._queued.pop(i)
             self._running[_identity(row)] = row.team
-            await background.start(self._background(row), key=READING_PROCESS)
+            try:
+                await background.start(self._background(row), key=READING_PROCESS)
+            except NoSupervisor:
+                # The process stops, or has not started: nothing here runs what is queued. Each row's reading is
+                # stored as it was, and an ask after its next wait takes it up again.
+                self._dropped(row)
+                return
+
+    def _dropped(self, row: ReadingRow) -> None:
+        """`row` and everything still queued will not run in this process, so none of it counts as pending."""
+        self._running.pop(_identity(row), None)
+        self._redraws.difference_update(_identity(r) for r in (row, *self._queued))
+        self._pending.done(1 + len(self._queued))
+        self._queued.clear()
 
     async def _background(self, row: ReadingRow) -> None:
         """One reading on the supervisor: a failure is raised to it (logged, shown on /health/background) after the
@@ -831,9 +919,7 @@ class Readings:
                 else:
                     await self._retry(row)
         except asyncio.CancelledError:
-            self._running.pop(_identity(row), None)
-            self._pending.done(1 + len(self._queued))
-            self._queued.clear()
+            self._dropped(row)
             raise
         except Exception:
             await self._finished(row)
@@ -863,20 +949,24 @@ class Readings:
         except (FileMissingError, FileNotReadyError) as e:
             await self._fail(row, "file_unavailable", str(e), held=held)
             return
+        except Exception as e:
+            await self._last_try(row, held, e)
+            raise
         settings, wanted, sensitivity = key_parts(row.key)
         started = time.perf_counter()
         stack = ExitStack()
         try:
             if drawn_key(row.key):
                 file, data = await self._as_drawing(who, row, file, data, held=held)
-            reader = await asyncio.to_thread(self._open, stack, data, file, settings)
+            reader = await self._measured(stack, data, file, settings)
             facts, mime = reader.facts, reader.facts.mime_type
             drawn = await self._drawn(who, row, file, data, reader, held=held) if drawn_key(row.key) else None
             seen, total = (data, mime), facts.page_count
             if drawn is not None:
                 pdf, pages_drawn = drawn
                 seen, total = (pdf, "application/pdf"), len(pages_drawn)
-                facts = facts.model_copy(update={"page_count": total, "paged": True})
+                missed = sum(b.unplaced for p in pages_drawn for b in p.blocks)
+                facts = facts.model_copy(update={"page_count": total, "paged": True, "unplaced_blocks": missed})
             await self.store.opened(
                 row, pages_total=total, facts=facts.model_dump(mode="json", by_alias=True), held=held
             )
@@ -901,7 +991,7 @@ class Readings:
                     # The page's thread may still be running on the open file, so the rest is read from a fresh one.
                     stack.close()
                     stack = ExitStack()
-                    reader = await asyncio.to_thread(self._open, stack, data, file, settings)
+                    reader = await self._measured(stack, data, file, settings)
                 wait: str | None = None
                 if self.pictures is not None and wanted and wants_picture(page, seen[1]):
                     # The key says the policy was on when the reading was asked for; it may have been turned off since.
@@ -983,14 +1073,16 @@ class Readings:
                 # while it waits, and any server may take it up.
                 await held.jobs.retry(held.job, e.wait_s(tries), error=CONVERTER_BUSY)
         except Exception as e:
-            if tries >= MAX_TRIES:
-                await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}", held=held)
-            else:
-                # Due again at once with this try used; the pages saved so far are kept.
-                await held.jobs.retry(held.job, 0.0, error=f"{type(e).__name__}: {e}")
+            await self._last_try(row, held, e)
             raise
         finally:
             stack.close()
+
+    async def _last_try(self, row: ReadingRow, held: Held, e: Exception) -> None:
+        """Fails the reading when an unexpected error used its last try. Before that it writes nothing: the error goes
+        on to the job runner, which queues the job again after its wait for the try, the pages saved so far kept."""
+        if held.job.attempts >= MAX_TRIES:
+            await self._fail(row, "too_many_tries", f"{TOO_MANY_TRIES}: {e}", held=held)
 
     async def _drawn(
         self, who: Who, row: ReadingRow, file: FileInfo, data: bytes, reader: FileReader, *, held: Held
@@ -1014,12 +1106,15 @@ class Readings:
     ) -> tuple[FileInfo, bytes]:
         """An OpenDocument, RTF, HTML or spreadsheet file (PAGES_FIRST, not DRAWN) on a drawn key, read as the PDF it
         is drawn into: these have no page layout of their own to map, so the PDF is read as an uploaded PDF is. The
-        file itself when it cannot be drawn, read from its text as before."""
+        file itself when it cannot be drawn, read from its text as before. An OWN_CONTENT file is drawn for the viewer
+        and read as itself."""
         if self.renditions is None or file.mime not in PAGES_FIRST or file.mime in DRAWN:
             return file, data
         pdf = await self._drawing(who, row, file, data, held=held)
         if pdf is None or await asyncio.to_thread(page_texts, pdf) is None:
             await self.store.set_rendition(row, None, held=held)
+            return file, data
+        if file.mime in OWN_CONTENT:
             return file, data
         stem = file.name.rsplit(".", 1)[0] or "document"
         return file.model_copy(update={"mime": "application/pdf", "name": f"{stem}.pdf"}), pdf
@@ -1062,7 +1157,7 @@ class Readings:
             return
         level = stricter(level, file.sensitivity)
         mime = FileFacts.model_validate(row.facts).mime_type
-        if row.rendition_id and self.renditions is not None:
+        if row.rendition_id and self.renditions is not None and mime not in OWN_CONTENT:
             # A drawn file's pages are drawn from its PDF, as the first reading drew them.
             data = await self.renditions.read(who, row.rendition_id)
             if data is None:
@@ -1108,6 +1203,16 @@ class Readings:
             row, status="failed", at=self.clock(), error_code=code, error=reading_words(code), held=held
         )
         log.warning("reading_failed", team=row.team, digest=row.digest[:12], code=code, error=_scrubbed(error, name))
+
+    async def _measured(self, stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings) -> FileReader:
+        """The file open and measured, so a page's limit covers that page only."""
+        reader = await asyncio.to_thread(self._open, stack, data, file, settings)
+        limit = self.page_timeout_s + MEASURE_PAGE_S * reader.facts.page_count
+        try:
+            await asyncio.wait_for(asyncio.to_thread(reader.measure), limit)
+        except TimeoutError as e:
+            raise ReadingError("too_slow", f"measuring the file took over {round(limit)} seconds") from e
+        return reader
 
     @staticmethod
     def _open(stack: ExitStack, data: bytes, file: FileInfo, settings: ReadingSettings) -> FileReader:

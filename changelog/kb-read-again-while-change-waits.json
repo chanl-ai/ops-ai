@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Reader improvements reach every answering document",
+  "description": "A document whose newest file waits for review or was rejected is read again after a reader improvement, like any other.",
+  "tag": "fix"
+}

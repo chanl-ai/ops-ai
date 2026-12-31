@@ -34,7 +34,7 @@ const CODE_WORDS: Record<string, string> = {
   RATE_LIMITED: 'Too many calls',
   CONNECTION_NOT_SET: 'No account set up',
   CONNECTION_MISSING: 'Account no longer exists',
-  CONNECTION_OUT_OF_SCOPE: 'Another team’s account',
+  CONNECTION_OUT_OF_SCOPE: 'Another team’s login',
   CONNECTION_NOT_LINKED: 'Not connected yet',
   SIGN_IN_NOT_FOUND: 'Needs sign-in',
 };

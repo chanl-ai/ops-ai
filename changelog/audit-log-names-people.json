@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Names on every audit log entry",
+  "description": "Audit log entries for knowledge, files and documents show the name of the person, and a search by name finds them.",
+  "tag": "fix"
+}

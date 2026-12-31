@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Extraction reads a deck's tables and charts",
+  "description": "A deck's tables, charts and speaker notes now reach document extraction, which reads decks again when next asked. Knowledge passages do not change.",
+  "tag": "fix"
+}

@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Documents keep their text while read again", "description": "A document being read again, or whose new reading failed, keeps showing the text it had instead of appearing unread.", "tag": "fix"}

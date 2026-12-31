@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from usecase_harness import in_team, ROOT, check, data, finish, kb, put_in_files, service_headers, until
+from usecase_harness import (
+    in_team, ROOT, check, data, finish, kb, put_in_files, service_headers, sync_now, until,
+)  # fmt: skip
 
 FIXTURES = ROOT / "packages" / "ops_ingest" / "tests" / "fixtures"
 OPS = in_team("team_ops")
@@ -129,7 +131,7 @@ def main() -> None:
             )
         )
         data(k.post(f"/v1/sources/{source['id']}/files", json={"fileIds": list(ids.values())}))
-        synced = data(k.post(f"/v1/sources/{source['id']}/sync"))
+        synced = sync_now(k, source['id'])
         items = (
             until(
                 lambda: (

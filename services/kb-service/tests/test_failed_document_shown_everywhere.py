@@ -29,11 +29,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_contracts import readings as readings_contract
 from ops_identity import Auth
 from ops_identity.fastapi import DEV_TEAM
-from ops_ingest.reading import READER_VERSION
 from ops_kb.agents import StaticAgents
 from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles
-from ops_kb.schedule import finish_readings
 from ops_kb.search import HybridRetriever
 from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
@@ -41,13 +39,13 @@ from ops_kb.store.knowledge import ItemRow
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import Serving, kb_client, read_waiting, sync_run
 from .pdfs import DAMAGED_PDF, HARDSHIP, RATES, blank_scan_pdf
 from .readings_fake import LocalReadings, NoWords
 from .test_bases_and_sources import data
 from .test_cleaning import PAGE, html_file, source_in
-from .test_item_text import DIAGRAM, _NoWords, review_pdf  # pyright: ignore[reportPrivateUsage]
-from .test_readings import OCR_MISSING, base_with, documents, waiting_scan
+from .test_item_text import DIAGRAM, PDF_READER, _NoWords, review_pdf  # pyright: ignore[reportPrivateUsage]
+from .test_readings import OCR_MISSING, base_with, read_event, waiting_scan
 from .test_rebuild import finished
 from .test_sync import file_source, upload
 from .test_tool_sources import FakeTools
@@ -60,7 +58,7 @@ async def base_with_a_failed_document(client: httpx.AsyncClient) -> str:
     body = {"name": "Teller", "owner": "maya@harborpine.example", "sourceIds": [src["id"]]}
     kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
     await upload(client, src["id"], "broken.pdf", DAMAGED_PDF)
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     assert run["counts"]["failed"] == 1, run
     return str(kb["id"])
 
@@ -83,9 +81,9 @@ async def test_a_base_whose_only_document_is_a_drawing_is_not_degraded(
         body = {"name": "Plans", "owner": "maya@harborpine.example", "sourceIds": [src["id"]]}
         kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
         await upload(client, src["id"], "floor-plan.pdf", blank_scan_pdf())
-        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(client, src["id"])
         got = data(await client.get(f"/v1/knowledge-bases/{kb['id']}"))
-        again = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        again = await sync_run(client, src["id"])
     assert run["counts"]["failed"] == 0, run
     assert got["health"] == "healthy" and got["stats"]["failures"] == 0, (got["health"], got["stats"])
     # Indexed like any document: a second sync leaves it alone rather than reading it again every time.
@@ -100,7 +98,7 @@ async def test_a_scan_nobody_looked_at_is_not_a_drawing(engine: AsyncEngine, ten
         src = await file_source(client)
         data(await client.patch(f"/v1/sources/{src['id']}", json={"parsing": {"ocr": "off"}}))
         await upload(client, src["id"], "scan.pdf", blank_scan_pdf())
-        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(client, src["id"])
         items = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]
     assert run["counts"]["failed"] == 1, run
     assert items[0]["status"] == "failed" and "no text that could be read" in items[0]["error"], items[0]
@@ -142,10 +140,10 @@ async def test_a_reading_that_fails_later_shows_one_reason_in_the_row_the_header
             "teamId": DEV_TEAM,
             "payload": {"fileId": fid},
         }
-        settled = await client.post("/v1/events", json=event, headers=documents(tenant))
+        settled = await read_event(client, engine, tenant, event)
         table = data(await client.get(f"/v1/knowledge-bases/{kb_id}/documents"))
         kb = data(await client.get(f"/v1/knowledge-bases/{kb_id}"))
-    assert settled.json()["data"]["items"] == 1, settled.text
+    assert settled == 1, settled
     row = table["data"][0]
     assert row["status"] == "failed" and "no text" in row["error"], row
     assert kb["health"] != "never" and any("failed" in r for r in kb["healthReasons"]), kb["healthReasons"]
@@ -164,7 +162,7 @@ async def test_a_document_still_reading_or_skipped_is_counted_but_does_not_degra
         rates, reading = await base_with(client, ("rates.pdf", RATES))
         fid = next(iter(data(await client.get(f"/v1/sources/{rates['id']}"))["config"]["fileIds"]))
         readings.pending[fid] = 1
-        data(await client.post(f"/v1/sources/{rates['id']}/sync"))
+        await sync_run(client, rates["id"])
 
         claims = data(
             await client.post("/v1/knowledge-bases", json={"name": "Claims", "owner": "james@harborpine.example"}), 201
@@ -173,7 +171,7 @@ async def test_a_document_still_reading_or_skipped_is_counted_but_does_not_degra
         copy = await source_in(client, [claims["id"]], "Policy pages", cleaning={"duplicates": "skip"})
         for source, name in ((first, "late.html"), (copy, "late-notice.html")):
             await html_file(client, source["id"], name, PAGE)
-            data(await client.post(f"/v1/sources/{source['id']}/sync"))
+            await sync_run(client, source["id"])
 
         seen: dict[str, Any] = {}
         for label, kb_id in (("reading", reading["id"]), ("skipped", claims["id"])):
@@ -194,8 +192,8 @@ async def test_a_document_still_reading_or_skipped_is_counted_but_does_not_degra
             "teamId": DEV_TEAM,
             "payload": {"fileId": fid},
         }
-        settled = await client.post("/v1/events", json=event, headers=documents(tenant))
-    assert settled.json()["data"]["items"] == 1, settled.text
+        settled = await read_event(client, engine, tenant, event)
+    assert settled == 1, settled
     # Not yet refreshed, so the reading base says never; the rule held here is that nothing but a failure says degraded.
     assert seen["reading"].pop("health") != "degraded", seen
     assert seen["reading"] == {"documents": 1, "failures": 0, "listed": 1, "statuses": ["processing"]}
@@ -208,14 +206,15 @@ async def test_a_document_still_reading_or_skipped_is_counted_but_does_not_degra
     }
 
 
-async def reading_event(client: httpx.AsyncClient, tenant: str, name: str, file_id: str) -> int:
-    """documents-service's reading.failed or reading.finished event for a file; the number of items it settled."""
+async def reading_event(client: httpx.AsyncClient, engine: AsyncEngine, tenant: str, name: str, file_id: str) -> int:
+    """documents-service's reading.failed or reading.finished event for a file, and its job run to the end; the number
+    of documents it queued."""
     event = {"name": name, "key": f"{name}:{file_id}", "teamId": DEV_TEAM, "payload": {"fileId": file_id}}
-    return int(data(await client.post("/v1/events", json=event, headers=documents(tenant)), 202)["items"])
+    return await read_event(client, engine, tenant, event)
 
 
-async def reading_failed(client: httpx.AsyncClient, tenant: str, file_id: str) -> int:
-    return await reading_event(client, tenant, "reading.failed", file_id)
+async def reading_failed(client: httpx.AsyncClient, engine: AsyncEngine, tenant: str, file_id: str) -> int:
+    return await reading_event(client, engine, tenant, "reading.failed", file_id)
 
 
 async def overview(client: httpx.AsyncClient) -> dict[str, Any]:
@@ -247,14 +246,14 @@ async def test_a_reading_that_fails_after_the_sync_is_held_by_the_job_and_the_so
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, fid = await waiting_scan(client, readings)
         waiting = (await overview(client))["attached"][0]["source"]
-        assert await reading_failed(client, tenant, fid) == 1
+        assert await reading_failed(client, engine, tenant, fid) == 1
         failed = await overview(client)
         [run, *_] = await newest_runs(client, src["id"])
         detail = data(await client.get(f"/v1/sources/{src['id']}"))
         listed = data(await client.get("/v1/sources"))["data"]
         # The fix the failed row asks for: a clean copy under the same name, read by the next sync.
         await upload(client, src["id"], "scan.pdf", HARDSHIP)
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         fixed = await overview(client)
     [job, *_] = failed["jobs"]
     row = failed["attached"][0]["source"]
@@ -339,18 +338,18 @@ async def test_a_reading_that_fails_while_a_newer_sync_is_in_flight_is_counted_o
         src, _ = await base_with(client, ("scan.pdf", RATES))
         [fid] = file_ids(data(await client.get(f"/v1/sources/{src['id']}")))
         readings.pending[fid] = 2
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         await upload(client, src["id"], "hardship.pdf", HARDSHIP)
         readings.armed = True
-        sync = asyncio.create_task(client.post(f"/v1/sources/{src['id']}/sync"))
+        sync = asyncio.create_task(sync_run(client, src["id"]))
         try:
             await asyncio.wait_for(readings.second_asked.wait(), 30)
             assert readings.first == fid, "the second sync asks for the scan first, then holds on the other file"
             readings.fail_in_background(fid, *OCR_MISSING)
-            assert await reading_failed(client, tenant, fid) == 1
+            assert await reading_failed(client, engine, tenant, fid) == 1
         finally:
             readings.release.set()
-        data(await asyncio.wait_for(sync, 30))
+        await asyncio.wait_for(sync, 30)
         newer, older = (await newest_runs(client, src["id"]))[:2]
     assert [(r["counts"]["failed"], r["counts"]["reading"]) for r in (newer, older)] == [(1, 0), (0, 1)], (newer, older)
     assert newer["counts"]["upserted"] == 1, newer["counts"]
@@ -385,10 +384,10 @@ async def test_two_readings_of_one_sync_failing_at_once_are_both_counted(
         fids = file_ids(data(await client.get(f"/v1/sources/{src['id']}")))
         for fid in fids:
             readings.pending[fid] = 1
-        synced = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        synced = await sync_run(client, src["id"])
         for fid in fids:
             readings.fail_in_background(fid, *OCR_MISSING)
-        settled = await asyncio.gather(*(reading_failed(client, tenant, fid) for fid in fids))
+        settled = await asyncio.gather(*(reading_failed(client, engine, tenant, fid) for fid in fids))
         [run, *_] = await newest_runs(client, src["id"])
     assert synced["counts"]["reading"] == 2, synced["counts"]
     assert settled == [1, 1], settled
@@ -407,9 +406,9 @@ async def test_a_reading_a_newer_sync_asked_for_again_is_counted_on_the_newer_ru
         src, _ = await base_with(client, ("scan.pdf", RATES))
         [fid] = file_ids(data(await client.get(f"/v1/sources/{src['id']}")))
         readings.pending[fid] = 2
-        synced = [data(await client.post(f"/v1/sources/{src['id']}/sync")) for _ in range(2)]
+        synced = [await sync_run(client, src["id"]) for _ in range(2)]
         readings.fail_in_background(fid, *OCR_MISSING)
-        assert await reading_failed(client, tenant, fid) == 1
+        assert await reading_failed(client, engine, tenant, fid) == 1
         runs = await newest_runs(client, src["id"])
     assert [r["counts"]["reading"] for r in synced] == [1, 1], synced
     assert [(r["counts"]["failed"], r["counts"]["reading"]) for r in runs[:2]] == [(1, 0), (0, 1)], runs[:2]
@@ -427,7 +426,7 @@ async def test_a_reading_that_fails_while_a_settings_rebuild_is_still_running_is
         src, _ = await base_with(client, ("scan.pdf", RATES))
         data(await client.patch(f"/v1/sources/{src['id']}", json={"parsing": {"ocr": "off"}}))
         await upload(client, src["id"], "hardship.pdf", HARDSHIP)
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        await sync_run(client, src["id"])
         readings.armed = True
         # "auto", not "always": both read these text PDFs again, and only "always" needs a tesseract binary to succeed.
         saved = data(await client.patch(f"/v1/sources/{src['id']}", json={"parsing": {"ocr": "auto"}}))
@@ -435,7 +434,7 @@ async def test_a_reading_that_fails_while_a_settings_rebuild_is_still_running_is
             await asyncio.wait_for(readings.second_asked.wait(), 30)
             assert readings.first is not None
             readings.fail_in_background(readings.first, *OCR_MISSING)
-            assert await reading_failed(client, tenant, readings.first) == 1
+            assert await reading_failed(client, engine, tenant, readings.first) == 1
         finally:
             readings.release.set()
         run = await finished(client, saved["rebuild"]["id"])
@@ -457,23 +456,23 @@ async def test_a_reading_that_ends_indexed_after_the_sync_moves_to_upserted_and_
         src, _ = await base_with(client, ("review.pdf", review_pdf()))
         [fid] = file_ids(data(await client.get(f"/v1/sources/{src['id']}")))
         readings.pending[fid] = 1
-        data(await client.post(f"/v1/sources/{src['id']}/sync"))
-        settled = await reading_event(client, tenant, "reading.finished", fid)
+        await sync_run(client, src["id"])
+        settled = await reading_event(client, engine, tenant, "reading.finished", fid)
         [read, *_] = await newest_runs(client, src["id"])
         item = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]
         # documents-service describes page 2 on a retry and says so again, as its own event for that reading.
         readings.described, readings.kept = {2: DIAGRAM}, {}
         key = f"auto:eng:p-{src['sensitivity']}"
-        said = {"fileId": item["fileId"], "readerVersion": READER_VERSION, "settingsKey": key, "redescribed": True}
+        said = {"fileId": item["fileId"], "readerVersion": PDF_READER, "settingsKey": key, "redescribed": True}
         name = readings_contract.FINISHED
         at = readings_contract.event_key(
-            name, digest=item["digest"], reader_version=READER_VERSION, settings_key=key, file_id=item["fileId"],
+            name, digest=item["digest"], reader_version=PDF_READER, settings_key=key, file_id=item["fileId"],
             described=1,
         )  # fmt: skip
         event = {"name": name, "key": at, "teamId": DEV_TEAM, "payload": said}
-        sent = await client.post("/v1/events", json=event, headers=documents(tenant))
+        again = await read_event(client, engine, tenant, event)
         [described, *_] = await newest_runs(client, src["id"])
-    assert settled == 1 and sent.json()["data"]["items"] == 1, (settled, sent.text)
+    assert (settled, again) == (1, 1), (settled, again)
     assert (read["counts"]["upserted"], read["counts"]["reading"]) == (1, 0), read["counts"]
     assert (described["counts"]["upserted"], described["counts"]["reading"]) == (1, 0), described["counts"]
 
@@ -504,9 +503,8 @@ async def tool_client(
         agents=StaticAgents(),
         tools=tools,  # type: ignore[arg-type]
         readings=readings,
-        schedule=False,
     )
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as c:
+    async with Serving(app, base_url="http://kb") as c:
         yield c
 
 
@@ -526,16 +524,16 @@ async def test_a_fetched_item_whose_reading_fails_after_the_sync_is_counted_when
     service = KnowledgeService(
         KnowledgeStore(engine), intake, HybridRetriever(engine), StaticAgents(), readings=readings
     )
-    looked = await finish_readings(service)
+    looked = await read_waiting(service)
     async with tool_client(engine, tenant, intake, readings, tools) as kb:
         [waiting, *_] = await newest_runs(kb, src["id"])
     [fid] = readings.asks
     readings.fail_in_background(fid, *OCR_MISSING)
-    settled = await finish_readings(service)
+    settled = await read_waiting(service)
     async with tool_client(engine, tenant, intake, readings, tools) as kb:
         [run, *_] = await newest_runs(kb, src["id"])
         [item] = data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]
-    assert (synced["counts"]["reading"], looked, waiting["counts"]["reading"]) == (1, 0, 1), (synced, looked, waiting)
+    assert (synced["counts"]["reading"], looked, waiting["counts"]["reading"]) == (1, 1, 1), (synced, looked, waiting)
     assert (settled, item["status"]) == (1, "failed"), (settled, item)
     assert (run["counts"]["failed"], run["counts"]["reading"]) == (1, 0), run["counts"]
 
@@ -549,7 +547,7 @@ async def test_a_reading_that_fails_after_the_sync_is_listed_in_that_run_s_error
     readings = LocalReadings(intake)
     async with kb_client(engine, tenant, files=intake, readings=readings) as client:
         src, fid = await waiting_scan(client, readings)
-        assert await reading_failed(client, tenant, fid) == 1
+        assert await reading_failed(client, engine, tenant, fid) == 1
         [run, *_] = await newest_runs(client, src["id"])
         sheet = data(await client.get(f"/v1/sync-runs/{run['id']}"))
         [item] = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]

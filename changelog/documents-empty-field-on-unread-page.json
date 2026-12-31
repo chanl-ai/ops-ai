@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Empty fields say when a page was not read",
+  "description": "When a page could not be read, an empty field goes to a person and names that page, instead of saying it is not there.",
+  "tag": "fix"
+}

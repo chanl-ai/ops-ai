@@ -24,7 +24,8 @@ VALID, NORMALISED = 1.0, 0.9
 BOOLEAN_WORDS = {"true": True, "yes": True, "checked": True, "false": False, "no": False}
 _NAMED_FORMATS = ("%d %B %Y", "%d %b %Y", "%B %d, %Y", "%b %d, %Y", "%Y/%m/%d")
 # A numeric date's order is the document type's setting (`dateOrder`): 03/04/2026 is March 4 in a US levy and 3 April
-# in a day-first one. A field with no setting reads month first, as a document type with none does.
+# in a day-first one. A field with no setting reads month first, as a document type with none does. A date that only the
+# other order can hold (17.09.2026 in a month-first type) is read in that one.
 DATE_ORDERS = ("MDY", "DMY")
 DEFAULT_DATE_ORDER = "MDY"
 _NUMERIC_FORMATS = {
@@ -96,7 +97,9 @@ def as_date(raw: Any, order: str = DEFAULT_DATE_ORDER) -> tuple[str | None, floa
         return date.fromisoformat(s).isoformat(), VALID
     except ValueError:
         pass
-    for fmt in (*_NAMED_FORMATS, *_NUMERIC_FORMATS.get(order, _NUMERIC_FORMATS[DEFAULT_DATE_ORDER])):
+    first = order if order in DATE_ORDERS else DEFAULT_DATE_ORDER
+    orders = (first, *(o for o in DATE_ORDERS if o != first))
+    for fmt in (*_NAMED_FORMATS, *(f for o in orders for f in _NUMERIC_FORMATS[o])):
         try:
             return datetime.strptime(s, fmt).date().isoformat(), NORMALISED
         except ValueError:

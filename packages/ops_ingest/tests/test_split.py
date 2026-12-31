@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -56,6 +57,58 @@ def test_fixed_windows_respect_size_and_overlap() -> None:
         assert 0 < approx_tokens(" ".join(shared)) <= 20
     assert texts[0][0] == "w0000"
     assert texts[-1][-1] == "w0599"
+
+
+def test_a_fixed_window_across_two_headings_holds_each_headings_words() -> None:
+    """A window that spans two sections has one label, so a heading it does not carry is lost to search: a question
+    in the heading's words finds no passage, though the paragraph under it is indexed."""
+    doc = md(
+        "# Depot handbook\n\n"
+        "## Tyre rotation schedule\n\nSwap the front and rear pairs every 10,000 km.\n\n"
+        "## Brake inspection interval\n\nCheck pads and discs every 20,000 km or once a year."
+    )
+    result = split(doc, settings(strategies=["fixed"], size=200, overlap=20))
+    for heading, body in (
+        ("Tyre rotation schedule", "Swap the front and rear pairs"),
+        ("Brake inspection interval", "Check pads and discs"),
+    ):
+        holding = [c for c in result.chunks if body in c.text]
+        assert holding, f"no passage holds the paragraph under {heading}"
+        assert all(heading in c.indexed_text for c in holding), (heading, [c.indexed_text for c in holding])
+
+
+def test_short_sections_are_joined_with_the_headings_that_give_their_words_a_meaning() -> None:
+    """A price list or a list of questions drawn as many small sections: a piece per section leaves the figures apart
+    from the plans they belong to, and an answer apart from its question."""
+    doc = md(
+        "# Harbor plans\n\n## Compare plans\n\nBasic / Plus / Premier\n\n### Accounts\n\n2 / 5 / 15\n\n"
+        "### Wires a month\n\n1 / 10 / 100\n\n## Questions\n\n### Can I cancel?\n\nYes, with 30 days notice.\n\n"
+        f"## Terms\n\n{sentences(12)}\n\n{sentences(12, 12)}"
+    )
+    steps = ["structure", "context_headers"]
+    result = split(doc, settings(strategies=steps, size=120, overlap=0, join_sections=True))
+    plans = result.chunks[0]
+    assert plans.section_path == ["Harbor plans"]
+    assert plans.text.split("\n") == [
+        *("Compare plans", "Basic / Plus / Premier", "Accounts", "2 / 5 / 15", "Wires a month", "1 / 10 / 100"),
+        *("Questions", "Can I cancel?", "Yes, with 30 days notice."),
+    ]
+    assert plans.indexed_text == f"Harbor plans\n\n{plans.text}"
+    # A section that fills a piece of its own is cut as before, and nothing is joined to it.
+    long = [c for c in result.chunks if c.section_path == ["Harbor plans", "Terms"]]
+    assert len(long) > 1 and [plans, *long] == result.chunks
+    assert max(approx_tokens(c.text) for c in result.chunks) <= 120
+    # When the list does not fit beside what comes before it, the plan names go with their first figures.
+    before = doc.model_copy(update={"sections": [*md(f"# Harbor plans\n\n{sentences(5)}").sections, *doc.sections]})
+    tight = split(before, settings(strategies=steps, size=120, overlap=0, join_sections=True)).chunks
+    assert [c for c in tight if "Basic / Plus / Premier" in c.text] == [c for c in tight if "2 / 5 / 15" in c.text]
+    # A citation names one section, so two that share no heading stay two chunks, however short.
+    sheets = split(
+        md("# Auto loans\n\n5.9%\n\n# Mortgages\n\n6.4%"), settings(strategies=steps, join_sections=True)
+    ).chunks
+    assert [(c.section_path, c.text) for c in sheets] == [(["Auto loans"], "5.9%"), (["Mortgages"], "6.4%")]
+    apart = split(doc, settings(strategies=steps, size=120, overlap=0))
+    assert [c.text for c in apart.chunks[:2]] == ["Basic / Plus / Premier", "2 / 5 / 15"]
 
 
 def test_context_header_once_per_chunk_with_overlap() -> None:
@@ -588,3 +641,100 @@ def test_a_line_repeated_on_every_page_does_not_pull_a_passage_back_a_page(body_
         assert m is not None
         want.append(int(first[1:].split("w")[0]) if first.startswith("P") else int(m.group(1)))
     assert [c.page for c in chunks] == want, [c.text[:60] for c in chunks]
+
+
+SCREEN = ["Live chat", "Dana Reyes", "Gold member", "Can I get a refund?", "Yes, within 90 days.", "97 %"]
+PRICES = ["Basic", "$ 29", "per month", "100 orders included", "Get Basic"]
+
+
+def product_page() -> ParsedDocument:
+    """A page with a drawn screen and a price card, both runs of short lines, among prose, a list and a table."""
+    prose = "Answer every customer from one inbox, with the order beside the chat and nothing to look up elsewhere."
+    lines = [
+        "# One inbox", prose, *SCREEN, "- Chat\n- Mail", "| Plan | Seats |\n| --- | --- |\n| Basic | 3 |",
+        "# Pricing", *PRICES, "# Our team", "Dana Reyes",
+    ]  # fmt: skip
+    return md("\n\n".join(lines))
+
+
+def ai_cleaned(reply: Callable[[str], str], **over: Any) -> tuple[SplitResult, FakeModelClient]:
+    fake = FakeModelClient(respond=reply)
+    on = {"strategies": ["ai_clean", "structure"], "model": "ingest-small", "approval": approved("ai_clean"), **over}
+    return split(product_page(), settings(**on), model=fake), fake
+
+
+def named(first: int, last: int) -> Callable[[str], str]:
+    return lambda _: json.dumps({"groups": [{"group": 1, "lines": "", "made_up": True, "from": first, "to": last}]})
+
+
+def test_ai_cleaning_leaves_out_only_the_named_lines_of_a_drawn_screen() -> None:
+    """Sample data searched as fact answers a refund question with an invented policy; a step that could name prose, a
+    table or a list would take the facts instead."""
+    result, fake = ai_cleaned(named(1, len(SCREEN)))
+    text = "\n".join(c.text for c in result.chunks)
+    assert not any(line in text for line in SCREEN if line != "Dana Reyes") and text.count("Dana Reyes") == 1
+    assert "Answer every customer" in text and "Mail" in text and "Seats" in text
+    assert all(line in text for line in PRICES)
+    assert [p.text for p in result.left_out] == SCREEN and {p.nth for p in result.left_out} == {0}
+    shown = fake.calls[0].prompt.split("<document>")[1]
+    assert re.findall(r"(?m)^(\d+)\. ", shown) == [str(n + 1) for n in range(len(SCREEN) + len(PRICES))], shown
+    wrong, _ = ai_cleaned(named(len(SCREEN) + 1, len(SCREEN) + len(PRICES)))
+    assert "$ 29" in "\n".join(c.text for c in wrong.chunks), "a price stays whatever the model says"
+    unlined, _ = ai_cleaned(lambda _: '{"groups": [{"group": 1, "made_up": true, "from": null, "to": null}]}')
+    assert [p.text for p in unlined.left_out] == SCREEN and unlined.notes == [], "a group without lines goes whole"
+
+
+def test_ai_cleaning_judges_a_long_run_of_short_lines_in_parts() -> None:
+    """One verdict over a page's whole run of 90 lines kept every made-up line on it one time in five."""
+    fake = FakeModelClient(respond=named(1, 2))
+    on = settings(strategies=["ai_clean", "structure"], model="ingest-small", approval=approved("ai_clean"))
+    split(md("\n\n".join(f"Row {n}" for n in range(45))), on, model=fake)
+    groups = fake.calls[0].prompt.split("<document>")[1].split("[group ")[1:]
+    assert [len(re.findall(r"(?m)^\d+\. ", g)) for g in groups] == [15, 15, 15]
+
+
+def test_ai_cleaning_leaves_a_line_out_only_when_two_answers_name_it() -> None:
+    """A small model names a list of facts about one time in five; one such answer must not take them out."""
+    for spans, gone in (([(1, 6), (1, 6)], 6), ([(1, 6), (9, 8), (1, 4)], 4), ([(1, 6), (9, 8), (9, 8)], 0)):
+        answers = [named(*span)("") for span in spans]
+        result, fake = ai_cleaned(lambda _, left=answers: left.pop(0))
+        assert len(result.left_out) == gone and len(fake.calls) == len(spans), (spans, result.left_out)
+
+
+def test_ai_cleaning_keeps_the_text_when_the_reply_cannot_be_trusted_or_none_comes() -> None:
+    whole = "\n".join(c.text for c in split(product_page(), settings(strategies=["structure"])).chunks)
+
+    def fails(error: Exception) -> Callable[[str], str]:
+        def reply(_: str) -> str:
+            raise error
+
+        return reply
+
+    def says(text: str) -> Callable[[str], str]:
+        return lambda _: text
+
+    for reply, said in (
+        (says("Sure! Lines 1 to 6 are a demo."), "was not usable"),
+        (says('{"groups": [{"made_up": true, "from": "1", "to": null}, 7]}'), "without saying which lines"),
+        (says('{"groups": [{"group": 1, "made_up": false, "from": 1, "to": 6}]}'), None),
+        (fails(ModelReplyUnusable("reply_cut_off")), "reply_cut_off"),
+        (fails(ModelBudgetSpent("this run spent its 5.00")), "stopped at a spend ceiling"),
+        (fails(ModelUnavailable("provider_unavailable")), "stopped: the model did not answer"),
+    ):
+        result, _ = ai_cleaned(reply)
+        assert "\n".join(c.text for c in result.chunks) == whole and result.left_out == [], said
+        assert [said in n for n in result.notes] == [True] if said else result.notes == [], (said, result.notes)
+
+    demo = md("# Demo\n\n" + "\n\n".join(SCREEN))
+    on = settings(strategies=["ai_clean", "structure"], model="ingest-small", approval=approved("ai_clean"))
+    most = split(demo, on, model=FakeModelClient(respond=named(1, len(SCREEN))))
+    assert "97 %" in most.chunks[0].text and any("most of the text" in n for n in most.notes), most.notes
+
+
+def test_ai_cleaning_asks_nothing_without_approval_or_a_run_of_short_lines() -> None:
+    waiting, unasked = ai_cleaned(named(1, 6), approval={"status": "pending", "requestedBy": "a"})
+    assert unasked.calls == [] and "97 %" in "\n".join(c.text for c in waiting.chunks)
+    fake = FakeModelClient(respond=named(1, 6))
+    on = settings(strategies=["ai_clean", "structure"], model="ingest-small", approval=approved("ai_clean"))
+    split(md(f"# Fees\n\n{sentences(6)}\n\nA wire costs ten dollars.\n\n# Holds\n\nTwo days."), on, model=fake)
+    assert fake.calls == []

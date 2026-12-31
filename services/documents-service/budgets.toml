@@ -28,6 +28,17 @@ queries = 2
 transactions = 2
 connections = 2
 
+# The splits of one file, read after files-service says the caller may read the file.
+["GET /v1/documents/splits"]
+queries = 3
+
+# The split, its segments, then the finished reads of those segments (none in the seed, whose split has not run), each
+# in its own transaction: files-service is asked between the first two, and the reads belong to the extraction store.
+["GET /v1/documents/splits/{split_id}/differences"]
+queries = 3
+transactions = 3
+connections = 3
+
 ["GET /v1/documents/readings/{file_id}"]
 queries = 1
 
@@ -37,6 +48,15 @@ queries = 0
 
 ["GET /v1/documents/layout/{file_id}"]
 queries = 1
+
+# The counts by kind and status, and the page, each one UNION ALL of the three tables. When the page's unfinished jobs
+# are due is a third statement the seed's page, all finished, does not make. files-service and platform-service are asked
+# for the names after, with no transaction open.
+["GET /v1/jobs"]
+queries = 2
+
+["GET /v1/jobs/{job_id}"]
+not_budgeted = "the budget seed names no job id yet; one job is one statement, and a waiting one's due time a second"
 
 # The shared list contract: the count, then the page.
 ["GET /v1/document-types"]
@@ -56,6 +76,27 @@ queries = 4
 # The type, its examples and the file of each example's read in one transaction, closed before files-service is asked
 # whether the caller may read those files and platform-service whether the team masks them.
 ["GET /v1/document-types/{type_id}/examples"]
+queries = 3
+
+# The type and its version; the corrections a read is given and, when the version names no personal data, the type's
+# versions; the file of each correction's read. One transaction, closed before files-service is asked.
+["GET /v1/document-types/{type_id}/versions/{version}/prompt"]
+queries = 5
+
+# The try, its files, the requests of each file's newest reads and the read chosen of each, in one transaction, closed
+# before files-service is asked.
+["GET /v1/document-types/{type_id}/tries/{try_id}"]
+queries = 4
+
+# The type, what its reads measured and what the tenant's did, in one transaction, closed before models-service
+# prices the alias.
+["GET /v1/document-types/{type_id}/try-estimate"]
+query = { files = "5" }
+queries = 3
+
+# The type, the files it read last and the requests of their newest reads, in one transaction, closed before
+# files-service is asked.
+["GET /v1/document-types/{type_id}/read-files"]
 queries = 3
 
 # Listed: the type, its version and its reads in one transaction, closed before each offered group's layout is read,
@@ -81,7 +122,7 @@ per_page = "0.0128"
 
 # Every row in one transaction, closed before models-service prices the alias.
 ["GET /v1/document-types/{type_id}/versions/{version}/test-estimate"]
-queries = 4
+queries = 5
 
 # The team's copies in one transaction, closed before tools-service is asked for the team's templates.
 ["GET /v1/templates"]

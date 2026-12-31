@@ -109,7 +109,7 @@ images crash under Docker Desktop's emulation; the pinned 2025 image runs on the
 - A migration that adds a tenant-scoped table => create its row policy after the table and drop it before the table on downgrade; the policy names the table, so neither order works the other way round, and `make db-ddl-golden` (reviewed) records it
 - A local variable spelled like a `TEAM_OWNED` table name (`cases`) => rename it (`case_count`); `tests/test_team_reads.py` scans source by name, so do not touch the test
 - A read of a team-owned table in a helper => name the caller's team in the statement the isolation scans see, and pass no empty team list
-- A boolean compared with `.is_(True)` or `.is_(False)` => use `sa.true()` and `sa.false()`; SQL Server refuses `IS 1`
+- A boolean compared with `.is_(True)` or `.is_(False)`, or a boolean column alone as a CASE condition => compare with `sa.true()` and `sa.false()`; SQL Server refuses `IS 1` and `WHEN col THEN`
 - A list keyed on `(tenant_id, id)` => pick the ids under the caller's tenant, or another tenant's row of that id comes back
 - A migration number another branch also took => renumber it, regenerate the golden DDL and run `scripts/check_migration_heads.py` after every develop merge
 - A migration with a data-only downgrade => state it as such; `check_downgrades` refuses an empty one

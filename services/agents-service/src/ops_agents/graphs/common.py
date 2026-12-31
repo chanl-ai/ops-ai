@@ -54,6 +54,7 @@ from ops_service_kit.http import Json, JsonValue
 from ops_store.schedule import InvalidSchedule
 from ops_store.schedule.wall_time import zone
 
+from ..store.outbox import WITHHELD
 from .metering import Meter, metered
 from .models import GraphModels
 from .usage import report_usage
@@ -601,6 +602,8 @@ async def _kernel_turn(
                             **({"pieceNumber": r.passage.piece_number} if r.passage.piece_number else {}),
                             # An attached file opens in Files; every other passage is a knowledge item.
                             **({"fileId": r.passage.document_id} if r.passage.kb_id == ATTACHMENT_KB else {}),
+                            **({"verified": True} if r.passage.verified else {}),
+                            **({"reviewOverdue": True} if r.passage.review_overdue else {}),
                             "snippet": r.passage.text[:CITED_CHARS],
                         }
                         for r in refs
@@ -647,6 +650,10 @@ async def _kernel_turn(
                 if saved:
                     event["documentChanged"] = True
                 emit("turn", node, event)
+                asked = req.search_text or req.user_turn
+                # A question whose search did not finish is not yet one the bases cannot answer.
+                if r.no_answer and not r.search_unfinished and req.kb_ids and asked:
+                    emit(WITHHELD, node, {"kbIds": list(req.kb_ids), "question": asked})
             case _:
                 pass
     assert result is not None, "run_turn always ends with TurnFinished"

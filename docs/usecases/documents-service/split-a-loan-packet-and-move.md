@@ -18,6 +18,7 @@ its model from that stack: the scripted fake must answer the split with the trut
 | S1 | A builder splits a loan packet and gets its documents back with the pages and type each one holds | api | 1, 2 | 1 |
 | S2 | Each document is read with its own type's fields, not another's | api | 2 | 2 |
 | S3 | A builder moves one page between two documents and only the document that gained it is read again | api | 3, 4 | 4 |
+| S4 | A person who opens the file finds its split, and sees which values its documents do not agree on | api | 5, 6 | 6 |
 
 ## Preconditions
 
@@ -35,6 +36,8 @@ its model from that stack: the scripted fake must answer the split with the trut
 | 2 | Read each segment's extraction (`GET /v1/documents/extractions/{id}`) | every segment with a type has one, finished, with the segment's own document type and the `<type>_ref` value the scripted model gives that document (its title line) |
 | 3 | Move one page: the second of two neighbouring documents of one kind gives its page to the first (`PUT /v1/documents/splits/{id}/segments` with the revision from step 1) | 200 |
 | 4 | Wait for the reads and compare extraction ids with step 2 | the first document holds both pages and the second is gone; the first has a new extraction holding the same value as before and every other document keeps the one it had |
+| 5 | Ask for the file's splits (`GET /v1/documents/splits?fileId=`) | one split, `current`, with the layout step 3 saved |
+| 6 | Ask where its documents differ (`GET /v1/documents/splits/{id}/differences`), correct the last pay stub's value, and ask again | nothing at first, since documents of one kind print one title; then the pay stubs' field alone, with the value each one holds |
 
 ## Acceptance layers
 

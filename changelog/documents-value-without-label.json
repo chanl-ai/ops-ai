@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Extracted values leave their label out",
+  "description": "A value read with its field's own label in front, such as \"Name: Ada Bell\", is saved as \"Ada Bell\".",
+  "tag": "improved"
+}

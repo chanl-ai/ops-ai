@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-24",
+  "title": "Modified after reads the file's date",
+  "description": "The rule now compares with when the file was uploaded, not the sync time.",
+  "tag": "fix"
+}

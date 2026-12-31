@@ -1,4 +1,3 @@
-import type { SampleDocument } from '@/lib/types/knowledge-ingest';
 
 /**
  * Full bodies for the documents the demo questions are about. Everything else in the seed is a title with
@@ -15,7 +14,7 @@ export interface SeedSection {
 export interface SeedDocument {
   key: string;
   title: string;
-  format: SampleDocument['format'];
+  format: 'policy' | 'table' | 'article' | 'email' | 'faq';
   /** Precedence compares this (`policy`, `guide`, `faq`, …). */
   docClass: string;
   sections: SeedSection[];
@@ -406,16 +405,3 @@ export const FEATURED: Record<string, string> = {
   src_pricing_crawl_it_95: 'annual_fee',
   src_branch_faq_it_0: 'branch_faq',
 };
-
-/** Documents offered in the split preview, with the source they read as. */
-export const SAMPLES: { key: string; sourceId?: string; sourceName: string; version?: string; effectiveDate?: string }[] = [
-  { key: 'dispute_credit', sourceId: 'src_contracts', sourceName: 'Dispute rights guides' },
-  { key: 'wire_hold', sourceId: 'src_eng_confluence', sourceName: 'Wire fraud playbook' },
-  { key: 'fee_schedule', sourceId: 'src_lending_policies', sourceName: 'Lending policies and fee schedules' },
-  { key: 'deferral_v2', sourceId: 'src_lending_policies', sourceName: 'Lending policies and fee schedules', version: 'v2.0', effectiveDate: '2026-03-01' },
-  { key: 'retention', sourceId: 'src_hr_sharepoint', sourceName: 'AML & KYC procedures' },
-  { key: 'annual_fee', sourceId: 'src_pricing_crawl', sourceName: 'Pricing site' },
-  { key: 'branch_faq', sourceId: 'src_branch_faq', sourceName: 'Branch FAQ' },
-  { key: 'help_dispute', sourceId: 'src_zendesk_draft', sourceName: 'Help centre articles' },
-  { key: 'email_provisional', sourceName: 'Email templates (sample)' },
-];

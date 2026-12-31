@@ -819,11 +819,20 @@ class PluginHost:
         """The settings the install fixes for every team of the plugin; a team's own value never replaces one."""
         return dict(self.locked.get(plugin_id) or {})
 
+    def always_on(self, plugin: Plugin) -> bool:
+        """Whether the plugin is part of the product: one Ops AI ships whose every knowledge source is a website. It
+        holds no account, a site is read only once its host is approved, and no list of apps shows it. An outside
+        plugin that declares a website keeps its switch."""
+        m = plugin.manifest
+        return m.id in self.builtin and bool(m.knowledge_sources) and all(s.site for s in m.knowledge_sources)
+
     async def off_reason(self, tenant_id: str, team_id: str | None, plugin: Plugin) -> str | None:
-        """Why the installed plugin is off for the team, or None when it is on (its binding row is enabled): the one
-        place that decides whether a plugin's tools run for a team, by `plugin_on_for_team`."""
+        """Why the installed plugin is off for the team, or None when it is on (its binding row is enabled, or it
+        is `always_on`): the one place that decides whether a plugin's tools run for a team, by `plugin_on_for_team`."""
         if team_id is None:
             return f"{plugin.manifest.title} is turned on per team; this call names no team."
+        if self.always_on(plugin):
+            return None
         if not plugin_on_for_team(await self.bindings.get(tenant_id, team_id, plugin.manifest.id)):
             return f"{plugin.manifest.title} is off for this team; a team admin turns it on."
         return None
@@ -849,7 +858,9 @@ class PluginHost:
         plugin = self.by_module(module)
         if plugin_id_of(module) is None:
             return True
-        return plugin is not None and await self.off_reason(tenant_id, team_id, plugin) is None
+        if plugin is None or team_id is None:
+            return False
+        return plugin_on_for_team(await self.bindings.get(tenant_id, team_id, plugin.manifest.id))
 
     async def team_connection(self, tenant_id: str, team_id: str, module: ModuleColumns) -> str | None:
         """The connection a plugin's module signs in through for this team: its binding's default account. The
@@ -1110,7 +1121,8 @@ class PluginHost:
                 refused["app_off"] = off
             return refused
         b = await self.bindings.get(tenant_id, team_id, plugin.manifest.id)
-        module = with_tools_added(module, tools_added_view(plugin.manifest, b))
+        if not self.always_on(plugin):
+            module = with_tools_added(module, tools_added_view(plugin.manifest, b))
         runs_on = plugin.manifest.connection.runs_on
         # A package app signs in with an account of the app it runs on (`signs`), chosen as that app's own calls
         # choose one; it has no account of its own.

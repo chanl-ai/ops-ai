@@ -77,14 +77,14 @@ def main() -> None:
             # 2 A rate in a table on page 4, asked in the table's own words (the keyword lane keeps a piece only when half the
             # question's words are in it, and the filler sentence on every page matches a question full of common words).
             dinner = ask(k, kb, "Daily meal allowance for dinner in Lisbon")
-            check("2 the table question reaches page 4 with $52 [known red: only page 1 comes back, bugs-knowledge]", reached(dinner, 4, "$52"), [(p.get("page"), p.get("text", "")[:60]) for p in dinner.get("passages") or []])
+            check("2 the table question reaches page 4 with $52", reached(dinner, 4, "$52"), [(p.get("page"), p.get("text", "")[:60]) for p in dinner.get("passages") or []])
             # 3 A rule on page 30. The meaning lane must have run and returned passages (3); the keyword lane keeps a piece
             # only when half the question's words are in it, so 3a asks in the piece's own nouns to reach page 30.
             hotel = ask(k, kb, "What is the conference lodging cap outside the United States?")
             lanes = hotel.get("lanes")
             check("3 the meaning search ran and returned passages", "meaning" in str(lanes) and bool(hotel.get("passages")), {"lanes": lanes, "passages": len(hotel.get("passages") or [])})
             hotel = ask(k, kb, "Conference lodging nightly cap in euros")
-            check("3a the lodging question reaches page 30 with 265 euros [known red: only page 1 comes back, bugs-knowledge]", reached(hotel, 30, "265"), [(p.get("page"), p.get("text", "")[:60]) for p in hotel.get("passages") or []])
+            check("3a the lodging question reaches page 30 with 265 euros", reached(hotel, 30, "265"), [(p.get("page"), p.get("text", "")[:60]) for p in hotel.get("passages") or []])
             # 4 and 5 One FAQ answer and a scanned page's closing time: both are what the answer says.
             fraud = ask(k, kb, "How do I dispute a charge from a foreign merchant?")
             check("4 the FAQ answer reaches the number to call, 1-800-555-0173", reached(fraud, None, "1-800-555-0173", title="member-support-faq"), [p.get("title") for p in fraud.get("passages") or []])
@@ -110,7 +110,7 @@ def main() -> None:
             settled(k, kb, {"travel-expense-policy.pdf"})
             moved = ask(k, kb, "Conference lodging nightly cap in euros")
             text = " ".join(p.get("text", "") for p in moved.get("passages") or [] if p.get("page") == 30)
-            check("8 after the new version page 30 says 290 euros and not 265, from v2 [known red: only page 1 comes back, bugs-knowledge]", "290" in text and "265" not in text and reached(moved, 30, "290") and any(p.get("version") == "v2" for p in moved["passages"]), [(p.get("page"), p.get("version")) for p in moved.get("passages") or []])
+            check("8 after the new version page 30 says 290 euros and not 265, from v2", "290" in text and "265" not in text and reached(moved, 30, "290") and any(p.get("version") == "v2" for p in moved["passages"]), [(p.get("page"), p.get("version")) for p in moved.get("passages") or []])
             # 9 A chat user may not view knowledge: search is refused, so reading the same text another way is refused too.
             # The chunks route follows search's access check, also inside the same team (it answered 200 there before #480).
             refused = cu.post("/v1/knowledge-bases/search", json={"kbIds": [kb], "question": "lodging cap"})

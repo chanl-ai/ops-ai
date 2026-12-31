@@ -35,6 +35,7 @@ page ^docs/guide/examples/coming-from-other-frameworks\.md$
 page ^docs/guide/examples/skills\.md$
 page ^docs/guide/examples/step-by-step-skills\.md$
 page ^docs/guide/examples/workflows\.md$
+page ^docs/guide/how-search-works\.md$
 page ^docs/guide/how-work-flows\.md$
 page ^docs/guide/human-tasks\.md$
 page ^docs/guide/install-cli\.md$
@@ -50,6 +51,7 @@ page ^docs/guide/integrations/sign-in-certificates\.md$
 page ^docs/guide/integrations/sign-in-keys\.md$
 page ^docs/guide/integrations/sign-in-oauth\.md$
 page ^docs/guide/integrations/website\.md$
+page ^docs/guide/integrations/zendesk\.md$
 page ^docs/guide/knowledge\.md$
 page ^docs/guide/models\.md$
 page ^docs/guide/operate\.md$

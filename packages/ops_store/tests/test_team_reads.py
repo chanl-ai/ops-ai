@@ -4,9 +4,11 @@
 without one shows another team's records, which is how agents, skills and guardrails leaked on staging (2026-10-20).
 
 The scan is of source, like test_service_engines.py: a read is a `select(...)`, `.select_from(...)` or `.join(...)` that
-names the table, or `<table>.select()`. Every other table with a team column is listed in NOT_YET_MARKED, which may
-only shrink: its reads are scoped by explicit team arguments today, checked from outside by
-scripts/team_isolation_probe.py, and each one moves to the marker and the helper in turn.
+names the table, or `<table>.select()`. It does not see a table reached through a module's alias or a tuple of them:
+kb-service's search filter (ops_kb/store/scope.py) reads its tables that way, and its own test,
+test_search_access_rules, runs each of its rules against rows of another team and tenant. Every other table with a team
+column is listed in NOT_YET_MARKED, which may only shrink: its reads are scoped by explicit team arguments today,
+checked from outside by scripts/team_isolation_probe.py, and each one moves to the marker and the helper in turn.
 """
 
 from __future__ import annotations

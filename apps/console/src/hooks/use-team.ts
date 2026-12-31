@@ -6,9 +6,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { ownTeamId, setCurrentTeamId, teamStore } from '@/lib/api/team-context';
 import { wipeSavedQueries } from '@/lib/query-cache';
-import { teamToUse } from '@/lib/session-gate';
+import { readsTeams, teamToUse } from '@/lib/session-gate';
 import type { Team, TeamInput, TeamRef } from '@/lib/types/team';
 
+import { useSession } from './auth-queries';
 import { isTeamKeyed, useSessionQuery } from './team-query';
 
 const TEAMS_KEY = ['teams'] as const;
@@ -20,14 +21,20 @@ const named = (ids: string[]) => {
   return {
     queryKey: [...TEAMS_KEY, 'ids', wanted] as const,
     queryFn: async () => new Map((await api.teams.list({ page: 1, pageSize: wanted.length, ids: wanted })).data.map((t) => [t.id, t])),
-    enabled: wanted.length > 0,
     staleTime: FRESH,
   };
 };
 
+/** `named`, asked only once there is a session; what is already cached is answered either way. */
+function useNamedTeams(ids: string[]) {
+  const { status } = useSession();
+  const query = named(ids);
+  return useSessionQuery({ ...query, enabled: readsTeams(status, query.queryKey[2].length) });
+}
+
 /** The current team and the person's own, the two the gate and every page need, read by id. */
 function useHeldTeams(teamId: string) {
-  return useSessionQuery(named([teamId, ownTeamId() ?? '']));
+  return useNamedTeams([teamId, ownTeamId() ?? '']);
 }
 
 /**
@@ -45,7 +52,7 @@ export function useTeamReady(): boolean {
  * they do not hold is absent, which `teamLabel` shows as another team's.
  */
 export function useTeamsNamed(ids: (string | null | undefined)[]): Map<string, Team> {
-  return useSessionQuery(named(ids.filter((id): id is string => !!id))).data ?? NONE;
+  return useNamedTeams(ids.filter((id): id is string => !!id)).data ?? NONE;
 }
 const NONE = new Map<string, Team>();
 

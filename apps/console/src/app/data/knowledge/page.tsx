@@ -7,6 +7,7 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { Database, Globe, KeyRound, FlaskConical, Plus, RefreshCw, Server, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { ACTION_TOAST_MS, baseCreated, toastAdded, toastSync } from '@/components/knowledge/sync-toast';
 import { DataTableColumnHeader } from '@/components/data-table-column-header';
 import { DataTableRowActions } from '@/components/data-table-row-actions';
 import { DataTableWithViews } from '@/components/data-table-with-views';
@@ -22,7 +23,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useSession } from '@/hooks/auth-queries';
-import { useCreateKb, useDeleteKb, useKnowledgeBases, useRefreshKb } from '@/hooks/knowledge-queries';
+import { useAddFilesTo, useCreateKb, useDeleteKb, useKnowledgeBases, useRefreshKb, useRetryKbFailed } from '@/hooks/knowledge-queries';
 import { useFlagged } from '@/hooks/flag-queries';
 import { useCanBuild } from '@/hooks/me-queries';
 import { useSticky } from '@/hooks/use-sticky';
@@ -102,7 +103,7 @@ function columns(actions: { open: (k: KnowledgeBaseRow, tab?: string) => void; r
       ),
     },
     { id: 'documents', accessorFn: (r) => r.stats.documents, header: ({ column }) => <DataTableColumnHeader column={column} title="Documents" />, cell: ({ row }) => <span className="tabular-nums">{count(row.original.stats.documents)}</span> },
-    { id: 'chunks', accessorFn: (r) => r.stats.chunks, header: ({ column }) => <DataTableColumnHeader column={column} title="Passages" />, cell: ({ row }) => <span className="tabular-nums">{count(row.original.stats.chunks)}</span>, meta: { label: 'Passages' } },
+    { id: 'chunks', accessorFn: (r) => r.stats.chunks, header: ({ column }) => <DataTableColumnHeader column={column} title="Chunks" />, cell: ({ row }) => <span className="tabular-nums">{count(row.original.stats.chunks)}</span>, meta: { label: 'Chunks' } },
     {
       id: 'agents',
       accessorFn: (r) => r.agentNames.length,
@@ -186,9 +187,20 @@ export default function KnowledgeBasesPage() {
   const list = useListParams<KbFilters>('name', undefined, undefined, SORT_COLUMNS);
   const query = useKnowledgeBases(list.params);
   const create = useCreateKb();
+  const retry = useRetryKbFailed();
   const { session } = useSession();
   const refresh = useRefreshKb();
   const remove = useDeleteKb();
+  const addFiles = useAddFilesTo();
+  // The files are already uploaded, so a retry sends only the add; it is offered until the add works.
+  const addAgain = async (kb: { id: string; name: string }, fileIds: string[], names?: Record<string, string>): Promise<void> => {
+    try {
+      const added = await addFiles.mutateAsync({ id: kb.id, fileIds, names });
+      toastAdded({ what: 'files', into: kb.name, added: added.files.length, notAdded: [], run: added.run });
+    } catch (e) {
+      toast.error(`The files were not added to ${kb.name}`, { description: (e as Error).message, duration: ACTION_TOAST_MS, action: { label: 'Try again', onClick: () => void addAgain(kb, fileIds, names) } });
+    }
+  };
   const [createOpen, setCreateOpen] = React.useState(false);
   const canBuild = useCanBuild();
   const access = useFlagged(ACCESS);
@@ -200,7 +212,7 @@ export default function KnowledgeBasesPage() {
     () =>
       columns({
         open,
-        refresh: (k) => refresh.mutate(k.id, { onSuccess: () => toast.success(`Refreshing ${k.name}`), onError: (e) => toast.error(`Couldn’t refresh ${k.name}`, { description: e.message }) }),
+        refresh: (k) => toastSync(refresh.mutateAsync(k.id), `Refreshing ${k.name}…`, `Couldn’t refresh ${k.name}`),
         remove: setDeleting,
         canBuild,
         access,
@@ -237,8 +249,7 @@ export default function KnowledgeBasesPage() {
           searchPlaceholder="Search knowledge bases…"
           initialColumnVisibility={{ chunks: false }}
           filters={[
-            { column: 'health', title: 'Health', options: (Object.keys(HEALTH_LABEL) as KbHealth[]).map((h) => ({ label: HEALTH_LABEL[h], value: h, count: facets.health?.[h] ?? 0 })) },
-            { column: 'access', title: 'Access', options: access.map((a) => ({ label: a.label, value: a.value, count: facets.access?.[a.value] ?? 0 })) },
+            { column: 'health', title: 'Health', options: (['healthy', 'degraded', 'never'] as KbHealth[]).map((h) => ({ label: HEALTH_LABEL[h], value: h, count: facets.health?.[h] ?? 0 })) },
           ]}
           onColumnFiltersChange={list.onColumnFiltersChange}
           renderGridItem={(k) => (
@@ -257,7 +268,7 @@ export default function KnowledgeBasesPage() {
                   <dd className="tabular-nums">{count(k.stats.documents)}</dd>
                 </div>
                 <div>
-                  <dt className="text-muted-foreground">Passages</dt>
+                  <dt className="text-muted-foreground">Chunks</dt>
                   <dd className="tabular-nums">{count(k.stats.chunks)}</dd>
                 </div>
                 <div>
@@ -289,12 +300,12 @@ export default function KnowledgeBasesPage() {
         isPending={create.isPending}
         defaultOwner={session?.user.email ?? ''}
         onSubmit={async (input, fileIds, names) => {
-          const { kb, added } = await create.mutateAsync({ input, fileIds, names });
-          const failed = added?.run.counts.failed ?? 0;
-          toast.success(`Created ${kb.name}`, {
-            description: added ? `${plural(added.files.length, 'file')} added${failed ? `; ${plural(failed, 'file')} could not be read` : ''}.` : 'Add documents or a source on its Sources tab; the first index build starts then.',
-          });
-          router.push(`/data/knowledge/${kb.id}?tab=${added ? 'documents' : 'sources'}`);
+          const made = await create.mutateAsync({ input, fileIds, names });
+          const said = baseCreated(made);
+          // Files that were refused or could not be read are said, never dropped: the base opens on Documents.
+          const failed = said.failed ? { label: 'Try again', onClick: () => toastSync(retry.mutateAsync(made.kb.id), 'Retrying failed documents…', 'Couldn’t retry') } : undefined;
+          toastAdded(said.added, made.addError ? { label: 'Try again', onClick: () => void addAgain(made.kb, fileIds, names) } : failed);
+          router.push(`/data/knowledge/${made.kb.id}?tab=documents`);
         }}
       />
 

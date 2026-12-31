@@ -28,7 +28,13 @@ class _Person(BaseModel):
     name: str
 
 
+class _Team(BaseModel):
+    id: str
+    name: str
+
+
 PEOPLE = TypeAdapter(list[_Person])
+TEAMS = TypeAdapter(list[_Team])
 
 
 def is_person_key(value: str) -> bool:
@@ -41,6 +47,10 @@ class PeopleDirectory(Protocol):
     async def names(self, tenant_id: str, keys: set[str]) -> dict[str, str] | None:
         """The display name of each email or user id in `keys` the workspace knows, keyed by the lower-cased email or
         the id; None when the directory cannot answer."""
+        ...
+
+    async def team_names(self, tenant_id: str, ids: set[str]) -> dict[str, str]:
+        """The name of each team in `ids`, by id; one it cannot name is left out."""
         ...
 
 
@@ -65,6 +75,16 @@ class PlatformPeople:
             return None
         return {key: p.name for p in rows for key in (p.email.lower(), p.id)}
 
+    async def team_names(self, tenant_id: str, ids: set[str]) -> dict[str, str]:
+        try:
+            rows = TEAMS.validate_python(
+                await self.platform.get("/v1/team-names", params={"ids": sorted(ids)}, tenant=tenant_id)
+            )
+        except (ServiceCallError, ServiceUnreachable, ValidationError) as e:
+            log.warning("team_names_unavailable", error=type(e).__name__)
+            return {}
+        return {t.id: t.name for t in rows}
+
 
 class StaticPeople:
     """A fixed directory, for tests: `{email or id: name}`; `down` makes it unable to answer."""
@@ -77,6 +97,9 @@ class StaticPeople:
         if self.down:
             return None
         return {_key(k): self._names[_key(k)] for k in keys if _key(k) in self._names}
+
+    async def team_names(self, tenant_id: str, ids: set[str]) -> dict[str, str]:
+        return {} if self.down else {i: self._names[i] for i in ids if i in self._names}
 
 
 def _key(value: str) -> str:

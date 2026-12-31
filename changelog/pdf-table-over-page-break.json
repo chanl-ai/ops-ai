@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Long PDF tables keep their column headings",
+  "description": "A PDF table that continues on the next page keeps the headings of its first page. The fix applies to PDFs read from now on.",
+  "tag": "fix"
+}

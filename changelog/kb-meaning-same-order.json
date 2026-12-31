@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Equal matches by meaning always come in the same order",
+  "description": "Chunks that are equally close in meaning to a question now come back in the same order every time, in Test and for agents.",
+  "tag": "fix"
+}

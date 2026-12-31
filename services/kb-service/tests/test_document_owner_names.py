@@ -106,7 +106,34 @@ async def test_a_page_of_documents_asks_the_directory_once_and_outside_a_transac
         [
             ("emails", "alex.morgan@harborpine.example"),
             ("emails", "gone@harborpine.example"),
+            ("emails", "james@harborpine.example"),  # who typed the three pages
             ("ids", "usr_builder"),
         ]
-    ], "one request for the whole page, naming every owner on it once"
+    ], "one request for the whole page, naming everyone on it once"
     assert held == [0], "asked with no transaction open"
+
+
+async def test_a_typed_page_names_who_typed_it_and_keeps_the_bases_owner(engine: AsyncEngine, tenant: str) -> None:
+    body = {"title": "Cash drawer limits", "text": "## Drawer limit\n\nA drawer holds at most 5,000 dollars."}
+    people = StaticPeople({**DIRECTORY, "alex.morgan@harborpine.example": "Alex Morgan"})
+    async with kb_client(engine, tenant, people=people) as jordan:
+        kb = data(await jordan.post("/v1/knowledge-bases", json=BASE), 201)
+        async with kb_client(engine, tenant, "alex.morgan@harborpine.example", people=people) as alex:
+            page = data(await alex.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=body), 201)
+            row = data(await alex.get(f"/v1/knowledge-bases/{kb['id']}/documents"))["data"][0]
+            detail = data(await alex.get(f"/v1/items/{page['id']}"))
+        # The same text sent again types nothing new, so it does not change who typed the page.
+        again = data(await jordan.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=body), 201)
+    assert [(x["typedByName"], x["ownerName"]) for x in (page, row, detail, again)] == [
+        ("Alex Morgan", "Jordan Lee")
+    ] * 4
+
+
+async def test_a_typist_who_has_left_reads_former_member(engine: AsyncEngine, tenant: str) -> None:
+    body = {"title": "Vault hours", "text": "## Vault hours\n\nThe vault opens at nine."}
+    async with kb_client(engine, tenant, people=StaticPeople(DIRECTORY)) as c:
+        kb = data(await c.post("/v1/knowledge-bases", json=BASE), 201)
+        async with kb_client(engine, tenant, "gone@harborpine.example") as gone:
+            data(await gone.post(f"/v1/knowledge-bases/{kb['id']}/pages", json=body), 201)
+        rows = data(await c.get(f"/v1/knowledge-bases/{kb['id']}/documents"))["data"]
+    assert [(x["typedBy"], x["typedByName"]) for x in rows] == [("gone@harborpine.example", "Former member")]

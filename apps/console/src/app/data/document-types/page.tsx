@@ -17,10 +17,11 @@ import {
   versionInput,
   type VersionDraft,
   type VersionDraftErrors,
-} from "@/components/document-types/field-editor-dialog";
+} from "@/components/document-types/version-fields-editor";
 import { PageLayout } from "@/components/page-layout";
 import { DialogShell } from "@/components/shared/dialog-shell";
 import { FormField, StopRowClick } from "@/components/shared/form-field";
+import { idColumn } from "@/components/shared/id-column";
 import { LoadingButton } from "@/components/shared/loading-button";
 import { PageSkeleton } from "@/components/shared/page-skeleton";
 import { ListEmpty, QueryError } from "@/components/shared/query-states";
@@ -63,15 +64,7 @@ function columns(
       ),
       enableHiding: false,
     },
-    {
-      id: "id",
-      header: "Id",
-      cell: ({ row }) => (
-        <span className="font-mono text-xs text-muted-foreground">
-          {row.original.id}
-        </span>
-      ),
-    },
+    idColumn((t) => t.id),
     {
       accessorKey: "latestVersion",
       header: ({ column }) => (

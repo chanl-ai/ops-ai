@@ -199,6 +199,11 @@ class TokenEndpoint:
         """Who the bearer token in an Authorization header was issued to; None for a token this endpoint never issued."""
         return self._issued.get(authorization[7:]) if authorization.startswith("Bearer ") else None
 
+    def sign_out(self) -> None:
+        """Every token issued so far stops working, access and refresh, as when an admin revokes an app's sessions."""
+        self._issued.clear()
+        self._refresh.clear()
+
     def app(self) -> Any:
         from starlette.applications import Starlette
         from starlette.routing import Route

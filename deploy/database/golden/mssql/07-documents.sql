@@ -1,6 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- documents-service, stamped at 20261228_1338_documents_exports
+-- documents-service, stamped at 20261227_1140_type_tries
 CREATE TABLE document_types (
 	tenant_id VARCHAR(64) NOT NULL, 
 	id VARCHAR(64) NOT NULL, 
@@ -171,6 +171,8 @@ CREATE INDEX ix_extractions_file ON extractions (tenant_id, file_id);
 GO
 CREATE INDEX ix_extractions_status ON extractions (status);
 GO
+CREATE INDEX ix_extractions_team_asked ON extractions (tenant_id, team, asked_at, id);
+GO
 CREATE INDEX ix_extractions_type_reads ON extractions (tenant_id, team, type_id, status, finished_at);
 GO
 CREATE TABLE documents_outbox (
@@ -238,6 +240,8 @@ CREATE TABLE documents_readings (
 GO
 CREATE INDEX ix_documents_readings_status ON documents_readings (status);
 GO
+CREATE INDEX ix_documents_readings_team_created ON documents_readings (tenant_id, team, created_at);
+GO
 CREATE TABLE documents_reading_pages (
 	tenant_id VARCHAR(64) NOT NULL, 
 	team VARCHAR(64) NOT NULL, 
@@ -287,6 +291,8 @@ GO
 CREATE INDEX ix_file_splits_file ON file_splits (tenant_id, file_id);
 GO
 CREATE INDEX ix_file_splits_status ON file_splits (status);
+GO
+CREATE INDEX ix_file_splits_team_asked ON file_splits (tenant_id, team, asked_at, id);
 GO
 CREATE TABLE split_segments (
 	id VARCHAR(64) NOT NULL, 
@@ -344,6 +350,42 @@ CREATE TABLE documents_template_copies (
 );
 GO
 CREATE UNIQUE INDEX uq_documents_template_copies_live ON documents_template_copies (tenant_id, team, source, template_id) WHERE removed_at IS NULL AND detached_at IS NULL;
+GO
+CREATE TABLE document_type_tries (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	type_id VARCHAR(64) NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	draft VARCHAR(max) NOT NULL, 
+	files INTEGER NOT NULL, 
+	asked_by VARCHAR(320) NOT NULL, 
+	asked_at DATETIMEOFFSET NOT NULL, 
+	finished_at DATETIMEOFFSET NULL, 
+	CONSTRAINT document_type_tries_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_document_type_tries_type ON document_type_tries (tenant_id, type_id);
+GO
+CREATE UNIQUE INDEX uq_document_type_tries_running ON document_type_tries (tenant_id, team, type_id) WHERE status = 'running';
+GO
+CREATE TABLE document_type_try_files (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	try_id VARCHAR(64) NOT NULL, 
+	ordinal INTEGER NOT NULL, 
+	file_id VARCHAR(64) NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	records VARCHAR(max) NULL, 
+	error_code VARCHAR(64) NULL, 
+	error VARCHAR(max) NULL, 
+	CONSTRAINT document_type_try_files_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_document_type_try_files_file ON document_type_try_files (tenant_id, file_id);
+GO
+CREATE INDEX ix_document_type_try_files_try ON document_type_try_files (tenant_id, try_id);
 GO
 CREATE TABLE documents_heartbeats (
 	process VARCHAR(64) NOT NULL, 
@@ -479,10 +521,22 @@ CREATE SECURITY POLICY ops_security.documents_template_copies_isolation
     ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.documents_template_copies AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.document_type_tries_isolation
+    ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.document_type_tries,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.document_type_tries AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.document_type_tries AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.document_type_try_files_isolation
+    ADD FILTER PREDICATE ops_security.documents_team_read(tenant_id, team) ON dbo.document_type_try_files,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.document_type_try_files AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.documents_team_write(tenant_id, team) ON dbo.document_type_try_files AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE TABLE alembic_version_documents (
     version_num VARCHAR(32) NOT NULL, 
     CONSTRAINT alembic_version_documents_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_documents (version_num) VALUES ('20261228_1338_documents_exports');
+INSERT INTO alembic_version_documents (version_num) VALUES ('20261227_1140_type_tries');
 GO

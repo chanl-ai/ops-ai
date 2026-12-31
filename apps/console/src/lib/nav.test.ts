@@ -18,7 +18,7 @@ test('an admin sees every section, each holding every row of its area exactly on
   assert.deepEqual([...listed].sort(), [...offered].sort());
   assert.equal(new Set(listed).size, listed.length);
   // Decided 2026-12-04: Overview first, Chat (drawn as New chat and Chats) after it, then Human Tasks and Cases, My connections last.
-  assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'Library', 'My connections']);
+  assert.deepEqual(NAV[0].items.map((i) => i.title), ['Overview', 'Chat', 'Human Tasks', 'Cases', 'Library', 'Jobs', 'My connections']);
   assert.equal(NAV[0].items.at(-1)?.url, '/work/connections');
   // The name Apps is kept for the team's own apps, so the connected systems read Connected apps.
   assert.deepEqual(NAV[2].items.filter((i) => i.url === '/data/connectors').map((i) => i.title), ['Connected apps']);

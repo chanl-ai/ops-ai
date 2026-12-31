@@ -206,7 +206,11 @@ def ensure_document(kb: Any, source_id: str, doc: dict[str, Any]) -> None:
         return
     for n, version in enumerate(wanted[have:], start=have + 1):
         put = data(kb.post(f"/v1/sources/{source_id}/items", json=item_body(doc, version)))
-        say("MADE", f"document {doc['title']}", f"version {n}, {put['outcome']}, {put['item']['status']}")
+        say(
+            "MADE",
+            f"document {doc['title']}",
+            f"version {n}, {put['outcome']}, {(put['item'] or {}).get('status', 'not indexed yet')}",
+        )
 
 
 def check(spec: dict[str, Any]) -> None:

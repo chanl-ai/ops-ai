@@ -56,6 +56,9 @@ PLUGIN_ENTRY_POINTS = "ops_ai.plugins"
 MAX_EMBEDDING_WIDTH = 1998
 # The keys of an OPS_PRICES entry that code reads, each a price per million tokens.
 PRICE_KEYS = frozenset({"input", "output", "cachedInput", "cacheWrite"})
+# The width of the vector column on SQL Server; equals ops_store.dialect.MSSQL_VECTOR_WIDTH (ops_store's test holds the
+# two together).
+MSSQL_EMBEDDING_WIDTH = 1536
 
 
 @cache
@@ -507,6 +510,14 @@ class Settings(ScopedSettings):
     # for the whole install (there is no per-team switch); rows are turned on per source after the table eval, and
     # `true` here turns them on as the default for every source.
     kb_table_rows_default: bool = False
+    # Whether PostgreSQL fills kb_unit_words, the word table SQL Server's keyword search reads and always has.
+    # PostgreSQL searches with its own full-text index, so there the table is written for a measurement of the two
+    # and nothing reads it.
+    kb_word_table: bool = False
+    # The most documents one bulk action on a knowledge base takes (POST /v1/items/bulk).
+    kb_bulk_max: int = Field(default=200, ge=1, le=1000)
+    # The most knowledge bases one search call spans.
+    kb_bases_per_call: int = Field(default=10, ge=1, le=50)
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.
     # tools-service calls it at runner_url; unset, a code operation fails runner_unavailable. The CPython WASI build is
@@ -570,6 +581,11 @@ class Settings(ScopedSettings):
     # step past it is skipped and the answer says so. Below the shortest wait of a caller of the search (tools-service
     # 5 s, agents-service 10 s), so a slow model never fails the caller's request. Ingest-time embedding is not bound.
     kb_search_wait_s: float = Field(default=4.0, gt=0)
+    # How long Sync now, Refresh, Retry failed and Add documents wait for their sync before answering it `queued`.
+    # Below the SDK and CLI request timeout (30 s).
+    kb_sync_wait_s: float = Field(default=25.0, ge=0)
+    # How many MB one sync of a source brings in, by the sizes the system lists; the next sync brings in the rest.
+    kb_sync_run_mb: int = Field(default=2048, ge=1)
     # The time the query route waits for a chat model to write an answer from the passages; past it the passages come
     # back with the reason. Longer than the search wait because writing takes seconds; only the console's query route
     # (the Playground) waits this long, never the search route that tools-service and agents-service call.
@@ -677,6 +693,13 @@ class Settings(ScopedSettings):
     # + kb_answer_wait_s (4 + 6 + 15 s) with some room for the second base. Past it the Ask fails with 503.
     risk_answer_timeout_s: float = Field(default=35.0, gt=0)
     risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
+    # The services whose background jobs platform-service joins into one list (GET /v1/jobs), by endpoint name, in the
+    # order shown: those that answer /v1/jobs today. Each needs its address (OPS_AGENTS_URL, OPS_KB_URL,
+    # OPS_DOCUMENTS_URL), or platform-service refuses to start.
+    jobs_owners: list[str] = ["agents", "kb", "documents"]
+    # How long each of them has to answer a jobs call; past it a list leaves it out and names it, and one job answers
+    # 503. They are asked at the same time, so this is also the longest the list waits.
+    jobs_owner_timeout_s: float = Field(default=2.0, gt=0)
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.
     platform_sample_teams_dir: Path = _REPO_ROOT / "scripts" / "sample-team" / "teams"
@@ -760,6 +783,11 @@ class Settings(ScopedSettings):
     # The `area:action` scopes each calling service may hold in its tokens to this one (ops_access). A token listing a
     # scope its service is not given here is refused, so no service can mint itself more than this.
     # Every service-to-service call is on a public route, so each caller's needs are listed here.
+    # Scopes a service may hold at one callee only, on top of service_scopes: callee name to caller to scopes.
+    # agents-service reports withheld and rejected answers to kb-service and holds events:emit nowhere else.
+    service_scopes_at: dict[str, dict[str, list[str]]] = Field(
+        default_factory=lambda: {"kb": {"agents": ["events:emit"]}}
+    )
     service_scopes: dict[str, list[str]] = Field(
         default_factory=lambda: {
             "scanner": ["files:decide"],
@@ -884,7 +912,9 @@ class Settings(ScopedSettings):
             # events:emit: it reports a person's correction as a service event, which saves it on the file.
             # tools:view: it reads the document type templates of the plugins on for the caller's team.
             # workflows:view: before a document type is deleted it asks agents-service which workflows read it.
+            # audit:create: its relay writes who read, corrected or confirmed a document to the account's audit log.
             "documents": [
+                "audit:create",
                 "files:view",
                 "files:create",
                 "files:edit",
@@ -1050,6 +1080,15 @@ class Settings(ScopedSettings):
         if "?" in value or "#" in value:
             raise ValueError("must carry no query string or fragment")
         return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _width_fits_the_column(self) -> Settings:
+        if self.database_url.startswith("mssql") and self.embedding_width > MSSQL_EMBEDDING_WIDTH:
+            raise ValueError(
+                f"OPS_EMBEDDING_WIDTH is {self.embedding_width}; on SQL Server a vector has at most "
+                f"{MSSQL_EMBEDDING_WIDTH} dimensions. Ask the embedding model for a narrower vector."
+            )
+        return self
 
     @field_validator("bind_host")
     @classmethod

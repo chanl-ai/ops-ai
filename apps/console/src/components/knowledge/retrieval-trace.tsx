@@ -98,7 +98,7 @@ export function RetrievalTraceView({ trace: t, compact }: { trace: RetrievalTrac
               <EyeOff className="size-3" /> {plural(t.hiddenByPermissions, 'matching document')} hidden by permissions
             </span>
           )}
-          <span>{plural(t.searched, 'passage')} searched</span>
+          <span>{plural(t.searched, 'chunk')} searched</span>
         </div>
       </Block>
 
@@ -128,7 +128,7 @@ export function RetrievalTraceView({ trace: t, compact }: { trace: RetrievalTrac
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Passage</TableHead>
+                <TableHead>Chunk</TableHead>
                 {!compact && <TableHead className="text-right">Keyword</TableHead>}
                 {!compact && <TableHead className="text-right">Semantic</TableHead>}
                 {!compact && <TableHead className="text-right">Fused</TableHead>}

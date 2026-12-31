@@ -226,7 +226,7 @@ async def isolation_suite(
             if team is not None
             else [(t1, None), (t2, None)]
         )
-        async with _past_the_policy(engine, table) as c:
+        async with past_the_policies(engine, table) as c:
             for row_tenant, row_team in rows:
                 values = {**make(row_tenant, row_team), tenant.name: row_tenant}
                 if team is not None:
@@ -238,7 +238,7 @@ async def isolation_suite(
                 for f in await _isolation_checks(engine, table, role=role, ids=(t1, t2, a, b), make=make)
             ]
         finally:
-            async with _past_the_policy(engine, table) as c:
+            async with past_the_policies(engine, table) as c:
                 await c.execute(table.delete().where(tenant.in_([t1, t2])))
     return failures
 
@@ -254,16 +254,16 @@ def _policy_state(table: sa.Table, state: str) -> list[str]:
 
 
 @asynccontextmanager
-async def _past_the_policy(engine: AsyncEngine, table: sa.Table) -> AsyncGenerator[AsyncConnection]:
-    """One transaction that reads and writes `table` past its policy. On PostgreSQL the engine's own user bypasses
-    row-level security; SQL Server applies a policy to every user, its owner too, so the policy is off for this
-    transaction only (a rollback turns it back on as well)."""
+async def past_the_policies(engine: AsyncEngine, *tables: sa.Table) -> AsyncGenerator[AsyncConnection]:
+    """One transaction that reads and writes `tables` past their policies. On PostgreSQL the engine's own user bypasses
+    row-level security; SQL Server applies a policy to every user, its owner too, so the policies are off for this
+    transaction only (a rollback turns them back on as well)."""
     async with engine.begin() as c:
         mssql = c.dialect.name == "mssql"
-        for statement in _policy_state(table, "OFF") if mssql else []:
+        for statement in [s for t in tables for s in _policy_state(t, "OFF")] if mssql else []:
             await c.execute(text(statement))
         yield c
-        for statement in _policy_state(table, "ON") if mssql else []:
+        for statement in [s for t in tables for s in _policy_state(t, "ON")] if mssql else []:
             await c.execute(text(statement))
 
 
@@ -331,7 +331,7 @@ async def _isolation_checks(
 async def _all(
     engine: AsyncEngine, table: sa.Table, tenant: sa.Column[Any], team: sa.Column[Any] | None
 ) -> list[tuple[str, str | None]]:
-    async with _past_the_policy(engine, table) as c:
+    async with past_the_policies(engine, table) as c:
         cols = [tenant] + ([team] if team is not None else [])
         got = (await c.execute(sa.select(*cols).select_from(table))).all()
     return _pairs(got, team is not None)

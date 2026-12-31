@@ -4,6 +4,7 @@ each with its state, and a pass that fails shows there."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from typing import Any
 
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from ops_documents import extraction
 from ops_documents.store import documents_relay
 from ops_documents.store.readings import ReadingRow
+from ops_store.background import NoSupervisor
 from ops_store.outbox import run_relay
 from ops_store.testing import loop_reports_failure
 
@@ -164,3 +166,21 @@ async def test_an_extraction_that_cannot_settle_reports_on_health_and_the_next_o
         done = (await c.get(f"/v1/documents/extractions/{good['id']}", headers=OPS)).json()["data"]
     assert done["status"] == "done", done
     assert FAILED in caplog.text and "the database refused the write" in caplog.text, caplog.text
+
+
+@pytest.mark.lifespan_supervisor
+async def test_a_drain_ends_when_nothing_can_run_what_is_queued(make: Make) -> None:
+    """A page's pictures are due again while the service stops: no supervisor takes the work, and what was queued for
+    it is left for the next start and does not keep the slot."""
+    readings = make(Models(), Floor()).extractor.readings
+    assert readings is not None
+    readings.slots = 1
+    for digest in ("first", "second"):
+        row = ReadingRow(
+            tenant_id="t1", file_digest=digest, reader_version="reading-1", settings_key="auto", settings_full=None,
+            status="done", pages_total=1, pages_done=1, facts=None, error_code=None, error=None, attempts=1,
+            file_id=f"fil_{digest}", team="team_ops", actor="james@harborpine.example", duration_ms=None,
+        )  # fmt: skip
+        with contextlib.suppress(NoSupervisor):
+            await readings._later_local(row)  # pyright: ignore[reportPrivateUsage]
+    await asyncio.wait_for(readings.drain(), 5)

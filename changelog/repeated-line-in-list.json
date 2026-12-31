@@ -1,0 +1,1 @@
+{"date":"2026-12-25","title":"A site line repeated inside lists is removed","description":"A line repeated across a site is now removed when it is an item of a list, and the document view hides it too.","tag":"fix"}

@@ -10,9 +10,9 @@
  * path, `parent_child` indexes small chunks and returns their parent section, `clean` strips HTML and boilerplate
  * before splitting.
  */
-export type IngestStrategy = 'structure' | 'fixed' | 'topic' | 'faq' | 'faq_pairs' | 'context_headers' | 'parent_child' | 'table_rows' | 'clean' | 'card';
+export type IngestStrategy = 'structure' | 'fixed' | 'ai_clean' | 'topic' | 'faq' | 'faq_pairs' | 'context_headers' | 'parent_child' | 'table_rows' | 'clean' | 'card';
 
-export type IngestPresetId = 'documents' | 'policy_manual' | 'help_centre' | 'rate_table' | 'email_templates' | 'custom';
+export type IngestPresetId = 'documents' | 'policy_manual' | 'help_centre' | 'rate_table' | 'custom';
 
 /** How a table column is used by `table_rows`: searched, kept as filterable metadata, or dropped. */
 export type ColumnRole = 'searchable' | 'metadata' | 'ignored';
@@ -51,18 +51,6 @@ export interface IngestSettings {
   approval: IngestApproval;
 }
 
-/** A seeded document the split preview can run on. */
-export interface SampleDocument {
-  id: string;
-  title: string;
-  sourceName: string;
-  format: 'policy' | 'table' | 'article' | 'email' | 'faq';
-  version?: string;
-  effectiveDate?: string;
-  /** Column names when the sample is a table. */
-  columns?: string[];
-}
-
 export interface PreviewChunk {
   index: number;
   kind: 'chunk' | 'row' | 'parent';
@@ -88,23 +76,6 @@ export interface SplitCounts {
   modelCalls: number;
   /** Characters of HTML and boilerplate `clean` removed. */
   removedChars: number;
-}
-
-export interface SplitPreview {
-  sampleId: string;
-  title: string;
-  strategies: IngestStrategy[];
-  chunks: PreviewChunk[];
-  counts: SplitCounts;
-  /** Why a step was skipped or what it changed, in product language. */
-  notes: string[];
-}
-
-export interface SplitPreviewInput {
-  sampleId: string;
-  ingest: IngestSettings;
-  parsing: { ocr: boolean; tables: boolean; vision: boolean };
-  metadataMapping?: { key: string; from: string }[];
 }
 
 export type VersionStatus = 'current' | 'superseded' | 'scheduled';

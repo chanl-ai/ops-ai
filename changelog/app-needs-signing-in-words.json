@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Clearer words for an app that needs signing in",
+  "description": "Connect an app now says an app's account needs signing in, both before its first sign-in and after a login ends.",
+  "tag": "fix"
+}

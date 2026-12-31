@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, field
 from typing import Protocol
+from uuid import uuid4
 
 from ops_service_kit.logging import get_logger
 from ops_service_kit.model_calls import ModelCallError, ModelCalls
@@ -33,6 +34,11 @@ BATCH = 64
 # Units one pass embeds for one tenant before giving the next tenant a turn.
 PASS_LIMIT = 2_000
 EMBED_STEP = "kb:index"
+# Seconds a pass keeps the units of one batch from other passes: longer than the 120 s a call to models-service may
+# take by default.
+CLAIM_S = 150.0
+# Seconds between two looks at whether another pass has stored the units it holds.
+CLAIM_POLL_S = 0.25
 FIND_PENDING = "background process: the knowledge embedder reads each tenant's units that have no vector yet"
 
 
@@ -99,28 +105,47 @@ def unit_text(heading: str | None, text: str) -> str:
     return f"{heading}\n\n{text}" if heading else text
 
 
-async def embed_pending(vectors: PgVectorStore, embedder: Embedder, tenant: str, *, limit: int = PASS_LIMIT) -> int:
-    """Embeds the tenant's units with no vector of the current model, up to `limit`; the number embedded. Raises
-    EmbedFailed when the model refuses, keeping what earlier batches stored."""
+async def embed_pending(
+    vectors: PgVectorStore, embedder: Embedder, tenant: str, *, limit: int = PASS_LIMIT, wait_s: float = 0.0
+) -> int:
+    """Embeds the tenant's units with no vector of the current model that no other pass is embedding, up to `limit`;
+    the number embedded. With `wait_s`, it then waits up to that long for the units other passes hold, and embeds those
+    they give back. Raises EmbedFailed when the model refuses, keeping what earlier batches stored."""
     if not await vectors.ready():
         return 0
-    model = await current_model(vectors, embedder, tenant)
+    owner = uuid4().hex
+    until = asyncio.get_running_loop().time() + wait_s
     done = 0
     while done < limit:
-        units = await vectors.pending(tenant, model=model, width=embedder.width, limit=BATCH)
-        if not units:
+        try:
+            stored = await _embed_batch(vectors, embedder, tenant, owner)
+        except BaseException:
+            await vectors.give_back(tenant, owner=owner)
+            raise
+        done += stored
+        if stored:
+            continue
+        if asyncio.get_running_loop().time() >= until or not await vectors.being_embedded(tenant):
             break
-        # A reply from another model than the one the units were listed for is stored under the model it names; the
-        # next listing then holds every unit that model has not embedded.
-        found, _ = await embedder.embed([unit_text(u["heading"], u["text"]) for u in units], tenant=tenant)
-        model = embedder.model_of_account(tenant)
-        rows = [
-            UnitVector(unit_id=u["id"], chunk_id=u["chunk_id"], item_id=u["item_id"], vector=v)
-            for u, v in zip(units, found, strict=True)
-        ]
-        await vectors.put(tenant, rows, model=model, width=embedder.width)
-        done += len(units)
+        await asyncio.sleep(CLAIM_POLL_S)
     return done
+
+
+async def _embed_batch(vectors: PgVectorStore, embedder: Embedder, tenant: str, owner: str) -> int:
+    """Claims one batch of units, embeds and stores it; how many, 0 when every unit has a vector or is claimed."""
+    model = await current_model(vectors, embedder, tenant)
+    units = await vectors.take(tenant, model=model, width=embedder.width, limit=BATCH, owner=owner, seconds=CLAIM_S)
+    if not units:
+        return 0
+    # A reply from another model than the one the units were listed for is stored under the model it names; the next
+    # listing then holds every unit that model has not embedded.
+    found, _ = await embedder.embed([unit_text(u["heading"], u["text"]) for u in units], tenant=tenant)
+    rows = [
+        UnitVector(unit_id=u["id"], chunk_id=u["chunk_id"], item_id=u["item_id"], vector=v)
+        for u, v in zip(units, found, strict=True)
+    ]
+    await vectors.put(tenant, rows, model=embedder.model_of_account(tenant), width=embedder.width)
+    return len(units)
 
 
 class Backlog:

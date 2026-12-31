@@ -44,38 +44,31 @@ await withUiStack(
       await page.waitForURL(`**/knowledge/${kbId}**`, { timeout: 60_000 });
 
       await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
-      await page.getByTestId('kb-add-apps').click();
-      const add = page.getByTestId('add-source-wizard');
-      await page.waitForTimeout(1000);
-      await add.getByTestId('add-source-kind-text').click({ timeout: 60_000 });
-      await page.waitForTimeout(800);
-      await add.getByTestId('add-source-next').click();
-      await add.getByTestId('add-source-name').fill(`Teller pages ${TAG}`);
-      const fields = (await add.getByTestId('add-source-page-title').count()) + (await add.getByTestId('add-source-page-text').count());
-      await add.getByTestId('add-source-page-title').fill('Night deposit');
-      await add.getByTestId('add-source-page-text').fill('## Night deposit bags\n\nA night deposit bag is opened by two tellers before 9 am.');
-      await page.waitForTimeout(1200);
-      await add.getByTestId('add-source-next').click();
-      await add.getByRole('heading', { name: 'Defaults applied' }).waitFor({ timeout: 30_000 });
-      const noSchedule = (await add.getByRole('heading', { name: 'Schedule' }).count()) === 0;
-      const access = (await add.getByTestId('add-source-access').textContent())?.trim();
-      check('11 Typed text asks for a title and Markdown, its review offers no schedule and says who can read it', fields === 2 && noSchedule && access === 'Everyone on the team that uses this base', { fields, noSchedule, access });
+      await page.getByTestId('kb-add-text').click();
+      const add = page.getByRole('dialog', { name: 'Write a page' });
+      await add.waitFor({ timeout: 60_000 });
+      const fields = (await add.locator('#page-title').count()) + (await add.locator('#page-text').count());
+      await add.locator('#page-title').fill('Night deposit');
+      await add.locator('#page-text').fill('## Night deposit bags\n\nA night deposit bag is opened by two tellers before 9 am.');
+      const noSchedule = (await add.getByText('Schedule', { exact: true }).count()) === 0;
+      const applies = (await add.getByTestId('add-applies').textContent())?.trim();
+      check('11 Write a page asks for a title and Markdown, offers no schedule and says what applies', fields === 2 && noSchedule && /Settings/.test(applies ?? ''), { fields, noSchedule, applies });
 
       await page.waitForTimeout(1200);
-      const creating = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources'), { timeout: 60_000 }));
-      const writing = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/sources\/[^/]+\/items$/.test(r.url()), { timeout: 60_000 }));
-      await add.getByTestId('add-source-create').click();
-      const created = await creating;
+      const writing = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/knowledge-bases/${kbId}/pages`), { timeout: 60_000 }));
+      await add.getByTestId('page-submit').click();
       const written = await writing;
       const put = written ? (await written.json()).data : undefined;
-      const source = created ? (await created.json()).data : undefined;
-      check('12 Create and sync makes the source with team access, then writes the page into it, indexed', created?.status() === 201 && source?.access === 'team' && put?.outcome === 'created' && put?.item?.status === 'indexed', { created: created?.status(), access: source?.access, put });
+      check('12 Add page writes the page into the base’s own pages, indexed', written?.status() === 201 && put?.status === 'indexed', { written: written?.status(), put });
 
       const H = { Authorization: `Bearer ${await tokenFor(JAMES)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' };
       const found = (await (await fetch(`${kb}/v1/knowledge-bases/search`, { method: 'POST', headers: H, body: JSON.stringify({ kbIds: [kbId], question: 'night deposit bag tellers' }) })).json()).data;
       check('13 the base’s search returns the typed page', found?.passages?.some((p) => p.text.includes('two tellers')), found?.passages?.slice(0, 1));
-      const listed = await page.getByRole('row', { name: /Teller pages .*Typed text/ }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
-      check('the base’s Sources tab lists the typed source', listed);
+      const typed = page.getByRole('row', { name: /Night deposit.*Uploaded/ });
+      const listed = await typed.waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      check('the base’s Documents tab lists the typed page as Uploaded', listed);
+      const sourceless = await page.getByRole('tab', { name: 'Sources' }).innerText();
+      check('the Sources tab counts no source for a typed page', /^Sources\s*0$/.test(sourceless.trim()), sourceless);
       await page.waitForTimeout(1200);
       const clipMs = Date.now() - started;
       const state = await context.storageState();
@@ -86,20 +79,18 @@ await withUiStack(
       // Stills of the same screens at both widths, from a second context signed in the same way.
       const still = await browser.newContext({ viewport: { width: 1440, height: 1000 }, storageState: state });
       const shots = await still.newPage();
-      const baseUrl = `${consoleUrl}/knowledge/${kbId}?tab=sources`;
+      const baseUrl = `${consoleUrl}/knowledge/${kbId}?tab=documents`;
       await shootBothWidths(shots, 'knowledge', 'uc-676-base-after-sync', async () => {
         await shots.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await shots.getByRole('row', { name: /Teller pages .*Typed text/ }).waitFor({ timeout: 60_000 });
+        await shots.getByRole('row', { name: /Night deposit/ }).waitFor({ timeout: 60_000 });
       });
       await shootBothWidths(shots, 'knowledge', 'uc-676-add-typed-text', async () => {
         await shots.goto(baseUrl, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await shots.getByTestId('kb-add-source').click({ timeout: 60_000 });
-        await shots.getByTestId('kb-add-apps').click();
-        const wizard = shots.getByTestId('add-source-wizard');
-        await wizard.getByTestId('add-source-kind-text').click({ timeout: 60_000 });
-        await wizard.getByTestId('add-source-next').click();
-        await wizard.getByTestId('add-source-page-title').fill('Cash handling');
-        await wizard.getByTestId('add-source-page-text').fill('## Cash handling\n\nCount every drawer twice.');
+        await shots.getByTestId('kb-add-text').click();
+        const wizard = shots.getByRole('dialog', { name: 'Write a page' });
+        await wizard.locator('#page-title').fill('Cash handling');
+        await wizard.locator('#page-text').fill('## Cash handling\n\nCount every drawer twice.');
       });
       // 18-20: Lena (chat-only) and Ravi (a viewer, the control) each ask in a thread on the agent's own bases
       // (kb_people); a chat user may not choose them. Each width loads the thread fresh, so 1440 checks the streamed

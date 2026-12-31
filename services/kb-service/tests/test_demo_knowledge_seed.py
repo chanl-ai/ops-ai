@@ -26,7 +26,7 @@ from ops_kb.service import KnowledgeService, Who
 from ops_kb.store import KnowledgeStore
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import kb_client, run_end
 from .files_fake import FakeFilesService
 from .readings_fake import LocalReadings
 
@@ -165,14 +165,20 @@ async def test_a_dev_start_seeds_both_bases_under_the_ids_the_agents_name(
     named = {a["id"]: a["default_kb_ids"] for a in agents_seed if a["id"] in ("ag_advisor", "ag_policy")}
     assert named == {"ag_advisor": ["kb_retail_products"], "ag_policy": ["kb_branch_operations"]}
     async with kb_client(engine, tenant, email="j.richardson@harborpine.example", files=KnowledgeFiles(tmp_path)) as c:
-        answer = (
-            # The base is the operations team's, as ag_policy is: a turn searches only its own team's bases.
-            await c.post(
-                "/v1/knowledge-bases/kb_branch_operations/query",
-                json={"question": "fee for an outgoing wire transfer"},
-                headers={"X-Team-Id": "team_ops"},
-            )
-        ).json()["data"]
+        # The base is the operations team's, as ag_policy is: a turn searches only its own team's bases.
+        ops = {"X-Team-Id": "team_ops"}
+        # The seed queues each source's first sync; the worker this client runs reads them.
+        with seeding(tenant):
+            sources = await store.sources(tenant)
+        for source in sources:
+            listed = await c.get(f"/v1/sources/{source.id}/runs", headers=ops)
+            runs: list[dict[str, Any]] = listed.json()["data"]["data"] if listed.status_code == 200 else []
+            for run in runs:
+                await run_end(c, run, ops)
+        question = {"question": "fee for an outgoing wire transfer"}
+        answer = (await c.post("/v1/knowledge-bases/kb_branch_operations/query", json=question, headers=ops)).json()[
+            "data"
+        ]
     assert answer["citations"] and answer["citations"][0]["page"], answer
 
 

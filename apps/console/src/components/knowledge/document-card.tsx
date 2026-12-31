@@ -1,6 +1,7 @@
 'use client';
 
 import { Sparkles } from 'lucide-react';
+import Link from 'next/link';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,8 +11,9 @@ import { cardState } from './document-card-state';
 import { useItemCard } from '@/hooks/knowledge-queries';
 
 /** What the document is, written by a model from the document itself: type, author, date, a summary, and the claims it
- *  makes, each opening the page that states it. Says why when there is no card (steps not approved, nothing written yet). */
-export function DocumentCard({ itemId, onOpen }: { itemId: string; onOpen: (claim: { page: number | null; quote: string }) => void }) {
+ *  makes, each opening the page that states it. Says why when a card was asked for and is not there (steps not approved,
+ *  nothing written yet), with a link where the source's settings change that; a source with cards off shows nothing. */
+export function DocumentCard({ itemId, sourceId, onOpen }: { itemId: string; sourceId: string; onOpen: (claim: { page: number | null; quote: string }) => void }) {
   const card = useItemCard(itemId);
   const state = cardState(card);
   if (state === 'loading') return <Skeleton className="h-24 w-full" data-testid="document-card-loading" />;
@@ -19,9 +21,18 @@ export function DocumentCard({ itemId, onOpen }: { itemId: string; onOpen: (clai
   if (state === 'empty' || !card.data) return null;
   const c = card.data;
   if (c.status === 'none') {
+    if (c.reasonCode === 'off') return null;
     return (
       <p className="rounded-lg border p-3 text-sm text-muted-foreground" data-testid="document-card-none">
         {c.reason}
+        {c.reasonCode === 'not_approved' && (
+          <>
+            {' '}
+            <Link href={`/data/sources/${sourceId}?tab=settings&section=settings-questions`} className="underline underline-offset-4" data-testid="document-card-settings">
+              Open the source&apos;s settings
+            </Link>
+          </>
+        )}
       </p>
     );
   }

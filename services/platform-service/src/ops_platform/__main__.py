@@ -126,9 +126,10 @@ async def _parts(settings: Settings, store: IdentityStore) -> AsyncGenerator[Par
 def endpoints(settings: Settings) -> Sequence[str]:
     # agents-service says what a team still runs before the team is deleted or its workspace closed. Saved AI Risk
     # projects each get a knowledge base in kb-service, made as the person who creates the project, and every drafted
-    # risk and Ask is answered there; with the area on and no address, the platform refuses to start.
+    # risk and Ask is answered there; with the area on and no address, the platform refuses to start. The services
+    # whose jobs are listed at /v1/jobs are asked there as the person.
     risk = settings.risk_source == "stored" and settings.feature_flags.on("risk_area")
-    return ("agents", "kb") if risk else ("agents",)
+    return tuple(dict.fromkeys(["agents", *settings.jobs_owners, *(["kb"] if risk else [])]))
 
 
 SERVICE = Service(

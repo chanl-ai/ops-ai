@@ -22,6 +22,7 @@ from ops_engine.node_types import start_form
 from ops_engine.store import DefinitionRow
 from ops_files_client import FileNotFound, FilesClient, readable_by
 from ops_identity.fastapi import Tx
+from ops_ingest.parsers import UnreadableFileError
 from ops_ingest.parsers.spreadsheet import spreadsheet_rows
 from ops_service_kit.errors import NotFound, ServiceUnavailable, Unprocessable
 from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
@@ -194,7 +195,10 @@ async def start_batch(rt: Rt, me: Me, workflow_id: str, body: BatchIn) -> JSONRe
         data = await files.read(tenant, me.team_id, body.file_id)
     except FileNotFound:
         raise NotFound(f"File {body.file_id}") from None
-    header, rows = spreadsheet_rows(data, filename=info.name)
+    try:
+        header, rows = spreadsheet_rows(data, filename=info.name)
+    except UnreadableFileError as e:
+        raise Unprocessable(f"{e}. Save it again as an Excel or CSV file and upload it.", code=e.code) from None
     if len(rows) > MAX_ROWS:
         raise Unprocessable(
             f"{info.name} has {len(rows)} rows. A batch takes up to {MAX_ROWS}. Split the file and start each part.",

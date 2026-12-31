@@ -61,6 +61,43 @@ function toRows(lines: DiffPart[]): Row[] {
   return rows;
 }
 
+/** Characters of unchanged text kept in front of the first changed word, so a clamped row still shows it. */
+const LEAD = 48;
+
+/** The first changed line of a passage with its changed words marked, for a list row. */
+export function ChangedWords({ before, after }: { before: string; after: string }) {
+  const parts = React.useMemo(() => {
+    const rows = toRows(diffLines(before, after) ?? []);
+    const at = rows.findIndex((r) => r.kind !== 'same' && r.parts.some((p) => p.text.trim()));
+    if (at < 0) return null;
+    const [first, next] = [rows[at], rows[at + 1]];
+    const edited = first.parts.some((p) => p.type === 'del') || (first.kind === 'del' && next?.kind === 'add' && next.parts.some((p) => p.type === 'add'));
+    const line = (r: Row) => r.parts.map((p) => p.text).join('');
+    const words = edited ? diffTokens(line(first).split(/(\s+)/), line(next).split(/(\s+)/)) : null;
+    const all: DiffPart[] = words ?? [{ type: first.kind, text: line(first) }];
+    const lead = all.findIndex((p) => p.type !== 'same');
+    const intro = all.slice(0, lead).map((p) => p.text).join('');
+    return [...(intro ? [{ type: 'same' as const, text: intro.length > LEAD ? `…${intro.slice(-LEAD)}` : intro }] : []), ...all.slice(lead)];
+  }, [before, after]);
+  if (!parts) return <p className="text-sm text-muted-foreground">Open it to see what changed</p>;
+  return (
+    <p className="line-clamp-2 text-sm break-words text-muted-foreground" data-testid="changed-words">
+      {parts.map((p, k) =>
+        p.type === 'same' ? (
+          <React.Fragment key={k}>{p.text}</React.Fragment>
+        ) : p.type === 'del' ? (
+          <del key={k} className="text-destructive-text">{p.text}</del>
+        ) : (
+          <React.Fragment key={k}>
+            {parts[k - 1]?.type === 'del' && ' '}
+            <ins className="text-success-text no-underline">{p.text}</ins>
+          </React.Fragment>
+        ),
+      )}
+    </p>
+  );
+}
+
 /** Unified before/after view of one passage. Adapted from the shared component library's `DiffLinesView`. */
 export function PassageDiff({ before, after, className }: { before: string; after: string; className?: string }) {
   const lines = React.useMemo(() => diffLines(before, after), [before, after]);

@@ -503,8 +503,8 @@ jobs:
     # the pull request carries ci:full: a develop push runs it with its full plan, and an rc or hotfix branch too, so a
     # SQL Server failure first shows on the develop push, before staging deploys it.
     # One job per unit, side by side, each with its own SQL Server: the shared packages and every service in
-    # scripts/mssql-store-tests.json (the plan prints them as mssql_jobs), the two longest split in shards
-    # (scripts/mssql_store_tests.py SHARDS). Run in turn they took 30 minutes.
+    # scripts/mssql-store-tests.json (the plan prints them as mssql_jobs), the three longest split in shards
+    # (scripts/mssql_store_tests.py SHARDS): kb-service's in one job outran the limit below.
     needs: plan
     if: needs.plan.outputs.mssql == 'true' && needs.plan.outputs.heavy == 'true'
     strategy:

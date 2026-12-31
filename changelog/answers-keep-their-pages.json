@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-30",
+  "title": "Answers are no longer hidden for a missing page number",
+  "description": "An answer whose model left out its page numbers now cites the pages it copied from. One that matches none stays hidden and says why.",
+  "tag": "fix"
+}

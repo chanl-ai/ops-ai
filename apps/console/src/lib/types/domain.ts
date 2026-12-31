@@ -680,7 +680,7 @@ export interface FieldRead {
   conflict?: boolean;
   /** Where the field sits in the record (`bill_to.name`, `lines[2].amount`); absent on a read stored before it. */
   path?: string;
-  /** How documents-service marked it: found, not_on_page, judged, disagreed, one_reader, rejected, corrected, confirmed. Open text, so a new status still reaches the screen. */
+  /** How documents-service marked it: found, not_on_page, page_unread, judged, disagreed, one_reader, rejected, corrected, confirmed. Open text, so a new status still reaches the screen. */
   status?: string | null;
   /** Why a person must check it, in the words documents-service gave. */
   reason?: string | null;
@@ -967,7 +967,7 @@ export interface AgentTestTurn {
   /** `status` says how each call went: ok, error, or gated (stopped for a review). */
   toolCalls: { name: string; input: string; output: string; status?: 'ok' | 'error' | 'gated' | 'running'; access?: string }[];
   /** Each citation's knowledge base, page and the words cited. */
-  citations: { source: string; section: string; kbId?: string; kbName?: string; page?: number; quote?: string }[];
+  citations: { n?: number | null; source: string; section: string; documentId?: string | null; version?: string | null; kbId?: string; kbName?: string; page?: number; pieceNumber?: number | null; quote?: string }[];
   /** The knowledge bases the reply could search. */
   knowledgeBases?: { id: string; name: string }[];
   /** The tools the agent holds, and which pause for a review, at which gate, for whom. */

@@ -1,228 +1,116 @@
-"""The keyword lane of the knowledge search (retrieval.py), on PostgreSQL full-text search. Another database has no
-full-text index on the units yet (kb_0016), so there the lane is not ready and each result names it skipped."""
+"""The keyword lane of the knowledge search (retrieval.py), on PostgreSQL full-text search. SQL Server searches the word
+table instead (word_search.py)."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from typing import Protocol, TypedDict
+from collections.abc import Sequence
+from math import comb
+from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy import RowMapping
 
 from ops_store.store import Store
 
 from .knowledge import ROLE
-
-
-class NarrowedScope(Protocol):
-    """What the lanes read of one base's scope (retrieval.Scope)."""
-
-    @property
-    def collections(self) -> Sequence[str]: ...
-
-    @property
-    def source_ids(self) -> Sequence[str]: ...
-
-    @property
-    def tags_include(self) -> Sequence[str]: ...
-
-    @property
-    def tags_exclude(self) -> Sequence[str]: ...
-
-    @property
-    def include_untagged(self) -> bool: ...
-
-    @property
-    def match(self) -> str: ...
-
-    @property
-    def conditions(self) -> Sequence[tuple[str, str, str]]: ...
-
-    def narrows(self) -> bool: ...
-
-
-class Narrowing(Protocol):
-    """What the lanes read of a search (retrieval.Search): each base's scope and the request's collection and
-    conditions. A protocol, so the store never imports the retrieval layer above it."""
-
-    @property
-    def scopes(self) -> Mapping[str, NarrowedScope]: ...
-
-    @property
-    def collection(self) -> str | None: ...
-
-    @property
-    def match(self) -> str: ...
-
-    @property
-    def conditions(self) -> Sequence[tuple[str, str, str]]: ...
-
+from .scope import UNITS, Narrowing, PieceHit, last_copy, passages, piece_of
 
 # The bases' threshold is the least share of the question's terms a unit holds. At the default, half: "mortgage
 # brokers selling travel insurance" shares two of five terms with a rate sheet and is not answered by it. With at least
 # two terms in the question, a passage must also share two, so one common word ("mortgage") never carries a passage on
 # its own. A long prompt (a workflow agent step with its instructions) is scored against a bounded term set, or the
-# answering passage falls under the floor because the extra words drown it.
+# answering passage falls under the floor because the extra words drown it. A passage that shares more of a long
+# question's terms than the bound holds them all for the score's purpose: the share never reads above 1.
 MIN_SHARED_TERMS = 2
 TERM_CAP = 6
+# A unit's score in SQL, the same number `share` gives a returned row. The order is by the terms shared, so of two
+# units at 1 the one holding more of a long question still comes first.
+_SHARE = "LEAST(1.0, CAST(shared AS FLOAT) / LEAST(total, :term_cap))"
+# A unit the lane returns: enough shared terms, and a score at the floor.
+_REACHES = f"shared >= LEAST(:min_shared, total) AND {_SHARE} >= :floor"
 
 
-# Whether the item aliased `{i}` can answer from its live pieces. Its status describes its newest file, so one being
-# read or failed still answers from the version before, unless that version was a skipped copy (`service.SKIPPED_COPY`,
-# the empty marker). A document that `duplicate_of` names is not read: it may be gone, or out of the searched base.
-ANSWERS = "({i}.status = 'indexed' OR ({i}.status IN ('reading', 'failed') AND {i}.duplicate_of IS DISTINCT FROM ''))"
-# The file a passage of item `i` was read from: the item's own once it is indexed, else that of its current version
-# `cv`, because the item then names the newer file. NULL when the version kept no file.
-ANSWERING_FILE = "CASE WHEN cv.file_id = '' THEN NULL WHEN i.status = 'indexed' THEN i.file_id ELSE cv.file_id END"
+def share(shared: int, total: int) -> float:
+    """The keyword score: the share of the question's terms a unit holds, of at most TERM_CAP terms, from 0 to 1."""
+    return min(1.0, float(shared) / float(min(total, TERM_CAP)))
 
 
-def last_copy_sql(kb_ids: list[str], how: Narrowing | None) -> str:
-    """The SQL each lane adds so that a text answers once per base: of the documents with one `content_digest` that a
-    base reads within its scope, only the last one processed answers (`knowledge.copy_order`). Decided at each search,
-    so a copy that stays answers as soon as the other is gone. It filters a lane's hits, ranked and aliased `h` with
-    their `kb_id`, `item_id`, `content_digest` and `settled_at`; its parameters are those of `scope_sql` for the same
-    search."""
-    within, _ = scope_sql(kb_ids, how, "2")
-    # A filter on the hits, kept one by `IS TRUE`: it is asked of every match the lane reads (all of the keyword
-    # lane's, the meaning lane's nearest candidates). Joined into the search instead, the meaning lane reads every
-    # vector and not its HNSW index.
-    return f"""(NOT EXISTS (
-        SELECT 1 FROM kb_items i2
-        JOIN kb_base_sources l2 ON l2.tenant_id = i2.tenant_id AND l2.source_id = i2.source_id AND l2.kb_id = h.kb_id
-        JOIN kb_sources s2 ON s2.tenant_id = i2.tenant_id AND s2.id = i2.source_id
-        JOIN kb_chunks c2 ON c2.tenant_id = i2.tenant_id AND c2.item_id = i2.id AND c2.withdrawn_at IS NULL
-        WHERE i2.tenant_id = :tenant AND i2.content_digest = h.content_digest AND {ANSWERS.format(i="i2")}
-          AND (COALESCE(i2.processed_at, i2.created_at), i2.id) > (h.settled_at, h.item_id)
-          AND {within})) IS TRUE"""  # noqa: S608
+# Combinations of terms one search names at most in `holding`; a longer question names fewer terms at a time.
+MOST_COMBINATIONS = 500
 
 
-def scope_sql(kb_ids: list[str], how: Narrowing | None, n: str = "") -> tuple[str, dict[str, str]]:
-    """The SQL each lane adds to keep a base's pieces within its own scope (`Search.scopes`) and the request's
-    collection, with its parameters. It reads the aliases both lanes use: `l` the base's link to a source, `s` the
-    source, `i` the item and `c` the piece, each with the suffix `n`. Tags are the source's; metadata is the piece's,
-    compared as text."""
-    params: dict[str, str] = {}
-
-    def bind(value: str) -> str:
-        name = f"sc{len(params)}"
-        params[name] = value
-        return f":{name}"
-
-    def listed(values: Sequence[str]) -> str:
-        return ", ".join(bind(v) for v in values)
-
-    tags, meta = f"CAST(s{n}.tags AS jsonb)", f"CAST(c{n}.metadata AS jsonb)"
-    untagged = f"jsonb_array_length({tags}) = 0"
-
-    def held(match: str, asked: Sequence[tuple[str, str, str]]) -> str:
-        each = [_condition(f"({meta} ->> {bind(k)})", op, v, bind, listed) for k, op, v in asked]
-        return "(" + (" OR " if match == "any" else " AND ").join(each) + ")"
-
-    parts: list[str] = []
-    for kb_id in kb_ids:
-        sc = how.scopes.get(kb_id) if how is not None else None
-        rule = [f"l{n}.kb_id = {bind(kb_id)}"]
-        if sc is not None and sc.narrows():
-            if sc.collections:
-                rule.append(f"s{n}.collection IN ({listed(sc.collections)})")
-            if sc.source_ids:
-                rule.append(f"i{n}.source_id IN ({listed(sc.source_ids)})")
-            if sc.tags_exclude:
-                rule.append(f"NOT jsonb_exists_any({tags}, CAST(ARRAY[{listed(sc.tags_exclude)}] AS text[]))")
-            if sc.tags_include:
-                given = f"jsonb_exists_any({tags}, CAST(ARRAY[{listed(sc.tags_include)}] AS text[]))"
-                rule.append(f"({given} OR {untagged})" if sc.include_untagged else given)
-            elif not sc.include_untagged:
-                rule.append(f"NOT {untagged}")
-            if sc.conditions:
-                rule.append(held(sc.match, sc.conditions))
-        parts.append("(" + " AND ".join(rule) + ")")
-    clause = "(" + " OR ".join(parts) + ")" if parts else "TRUE"
-    if how is not None and how.collection:
-        clause += f" AND s{n}.collection = {bind(how.collection)}"
-    if how is not None and how.conditions:
-        clause += f" AND {held(how.match, how.conditions)}"
-    return clause, params
+def fewest_shared(total: int, floor: float) -> int | None:
+    """The fewest of `total` terms a unit must hold for `_REACHES`; None when holding them all does not reach it."""
+    least = range(min(MIN_SHARED_TERMS, total), total + 1)
+    return next((n for n in least if n and share(n, total) >= floor), None)
 
 
-def _condition(field: str, op: str, value: str, bind: Callable[[str], str], listed: Callable[[list[str]], str]) -> str:
-    """One metadata condition, exact and typed as text: a date compares as its ISO text."""
-    if op == "exists":
-        return f"{field} IS NOT NULL"
-    if op == "is_not":
-        return f"COALESCE({field}, '') <> {bind(value)}"
-    if op == "one_of":
-        values = [v.strip() for v in value.split(",") if v.strip()]
-        return f"{field} IN ({listed(values)})" if values else "FALSE"
-    if op in ("before", "after"):
-        # By code point, as `retrieval._holds` orders text: a database's own collation ignores case and accents.
-        return f'{field} COLLATE "C" {"<" if op == "before" else ">"} {bind(value)}'
-    return f"{field} = {bind(value)}"
+def holding(terms: Sequence[str], least: int) -> str:
+    """The text query of the units holding at least `least` of `terms`, each quoted for a tsquery. When that takes
+    more than MOST_COMBINATIONS, one that also matches units holding fewer, never one that misses a unit: whoever holds
+    `least` of the terms holds one fewer of them with any single term left out."""
+    while least > 1 and comb(len(terms), least) > MOST_COMBINATIONS:
+        terms, least = terms[:-1], least - 1
+    if least == 1:
+        return "(" + " | ".join(terms) + ")"
+    starts = range(len(terms) - least + 1)
+    return "(" + " | ".join(f"{terms[n]} & {holding(terms[n + 1 :], least - 1)}" for n in starts) + ")"
 
 
-# Every index unit of a live piece in a source the knowledge base reads (an item's status describes its newest file,
-# so one being read or failed still answers from its live pieces; a skipped one does not), scored against the
-# question's lexemes. A piece is returned by its best unit (its own text, a child, a question).
-_SEARCH = """
-    WITH q AS (
-        SELECT array(SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('english', :question)))) AS terms
-    ),
-    hits AS (
-        SELECT l.kb_id, c.id AS chunk_id, c.item_id, c.version, c.title, c.section, c.page, c.position, c.text,
-               u.kind AS unit_kind, u.text AS unit_text, i.url, i.verified,
-               {answering_file} AS file_id,
-               i.content_digest, COALESCE(i.processed_at, i.created_at) AS settled_at,
-               (SELECT count(*) FROM unnest(q.terms) t WHERE u.tsv @@ to_tsquery('english', quote_literal(t)))
-                   AS shared,
-               cardinality(q.terms) AS total,
-               ts_rank_cd(u.tsv, to_tsquery('english', array_to_string(
-                   array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | '))) AS rank
-        FROM q, kb_units u
-        JOIN kb_chunks c ON c.tenant_id = u.tenant_id AND c.id = u.chunk_id AND c.withdrawn_at IS NULL
-        JOIN kb_items i ON i.tenant_id = c.tenant_id AND i.id = c.item_id AND {answers}
-        LEFT JOIN kb_item_versions cv ON cv.tenant_id = i.tenant_id AND cv.item_id = i.id AND cv.status = 'current'
-        JOIN kb_base_sources l ON l.tenant_id = i.tenant_id AND l.source_id = i.source_id
-        JOIN kb_sources s ON s.tenant_id = i.tenant_id AND s.id = i.source_id
-        WHERE u.tenant_id = :tenant AND l.kb_id IN :kb_ids AND {scope}
-          AND cardinality(q.terms) > 0
-          AND u.tsv @@ to_tsquery('english', array_to_string(
-              array(SELECT quote_literal(t) FROM unnest(q.terms) t), ' | '))
+def least_share(total: int) -> float:
+    """The share MIN_SHARED_TERMS of `total` terms comes to, under which the lane returns no unit."""
+    return min(MIN_SHARED_TERMS, total) / min(total, TERM_CAP) if total else 0.0
+
+
+# The question's terms, quoted for a text query.
+_TERMS = """
+    SELECT DISTINCT quote_literal(term) FROM unnest(tsvector_to_array(to_tsvector('english', :question))) term
+    ORDER BY 1
+"""
+
+
+def _search(tenant: str, kb_ids: list[str], how: Narrowing, every: bool) -> sa.Select[*tuple[Any, ...]]:
+    """Every index unit that holds enough of the question's terms (`:holding`), scored against the question's lexemes. A
+    piece is returned by its best unit (its own text, a child, a question). `every` leaves the floor and the copies'
+    filter out."""
+    q = (
+        sa.text("SELECT array(SELECT DISTINCT unnest(tsvector_to_array(to_tsvector('english', :question)))) AS terms")
+        .columns(sa.column("terms"))
+        .cte("q")
     )
-    SELECT * FROM (
-        SELECT * FROM hits
-        WHERE shared >= LEAST(:min_shared, total)
-          AND CAST(shared AS FLOAT) / LEAST(total, :term_cap) >= :floor
-        ORDER BY CAST(shared AS FLOAT) / LEAST(total, :term_cap) DESC, rank DESC
-    ) h
-    WHERE {last_copy}
-    ORDER BY CAST(shared AS FLOAT) / LEAST(total, :term_cap) DESC, rank DESC
-    LIMIT :limit
-    """
+    # `q.terms` are already stems, as the units' words are, so each is cast to a query as it stands: to_tsquery would
+    # stem it again ("early" is `earli`, then `ear`) or split it at a hyphen, and match no unit. `shared` is the unit's
+    # distinct words less those left once the terms are taken out: one pass over the unit, whatever the question's
+    # length. `OFFSET 0` keeps the count in this step: moved into the filter, the score and the order around it,
+    # PostgreSQL would run it again for each.
+    hits = (
+        passages(tenant, kb_ids, how, UNITS.join(q, sa.true()))
+        .add_columns(
+            sa.literal_column("length(u.tsv) - length(ts_delete(u.tsv, q.terms))", sa.Integer).label("shared"),
+            sa.literal_column("cardinality(q.terms)", sa.Integer).label("total"),
+            UNITS.c.tsv,
+        )
+        .where(sa.text("u.tsv @@ CAST(:holding AS tsquery)"))
+        .offset(sa.literal_column("0"))
+        .cte("hits")
+    )
+    # A hit's rank among those that share as many terms, worked out only for those that reach the floor.
+    rank: sa.ColumnElement[float] = sa.literal_column(
+        "ts_rank_cd(tsv, CAST(array_to_string(array(SELECT quote_literal(t) FROM q, unnest(q.terms) t), ' | ')"
+        " AS tsquery))",
+        sa.Float(),
+    )
+    ranked = sa.select(hits, rank.label("rank"))
+    if not every:
+        ranked = ranked.where(sa.text(_REACHES))
+    best = ("shared DESC", "rank DESC", "chunk_id", "unit_kind")
+    h = ranked.order_by(*map(sa.text, best)).subquery("h")
+    found = sa.select(h) if every else sa.select(h).where(last_copy(h, tenant, kb_ids, how))
+    return found.order_by(*map(sa.text, best)).limit(sa.bindparam("limit", type_=sa.Integer))
+
+
 # Units read per piece asked for: a piece's own text, a child and a question can all match, and each piece is
 # returned once.
 OVERFETCH = 4
-
-
-class PieceHit(TypedDict):
-    """The columns both lanes read for a matching unit: its base, its piece and the item and file it comes from."""
-
-    content_digest: str | None
-
-    kb_id: str
-    chunk_id: str
-    item_id: str
-    version: int
-    title: str
-    section: str
-    page: int | None
-    # The piece's place in the document's reading order, as its pieces tab numbers it.
-    position: int
-    text: str
-    unit_kind: str
-    unit_text: str
-    file_id: str | None
-    url: str | None
-    verified: bool
 
 
 class KeywordHit(PieceHit):
@@ -235,36 +123,15 @@ class KeywordHit(PieceHit):
     lane_score: float
 
 
-def piece_of(r: RowMapping) -> PieceHit:
-    """The piece columns of a result row."""
-    return PieceHit(
-        content_digest=r["content_digest"],
-        kb_id=r["kb_id"],
-        chunk_id=r["chunk_id"],
-        item_id=r["item_id"],
-        version=r["version"],
-        title=r["title"],
-        section=r["section"],
-        page=r["page"],
-        position=r["position"],
-        text=r["text"],
-        unit_kind=r["unit_kind"],
-        unit_text=r["unit_text"],
-        file_id=r["file_id"],
-        url=r["url"],
-        verified=r["verified"],
-    )
-
-
 class KeywordLane(Store):
     """The keyword lane: units holding at least `threshold` of the question's terms, best first, each with its share as
     `lane_score`. As the tenant role, so the team policy keeps another team's chunks out of the search."""
 
     role = ROLE
 
-    def ready(self) -> bool:
-        """Whether this database searches the units' text: PostgreSQL alone carries their tsv column."""
-        return self.engine.dialect.name == "postgresql"
+    async def not_ready(self, tenant: str, kb_ids: list[str], how: Narrowing) -> dict[str, str]:
+        """The bases the lane cannot answer for, each with why: PostgreSQL alone carries the units' tsv column."""
+        return {} if self.engine.dialect.name == "postgresql" else dict.fromkeys(kb_ids, "no_full_text")
 
     async def hits(
         self,
@@ -274,33 +141,38 @@ class KeywordLane(Store):
         *,
         threshold: float,
         limit: int,
-        how: Narrowing | None = None,
+        how: Narrowing,
+        every: bool = False,
     ) -> list[KeywordHit]:
+        """`every` also reads the units under the floor and the copies of a document that answers in their place, in
+        the same bases, scope and teams."""
         if not kb_ids or not question.strip():
             return []
-        scope, scoped = scope_sql(kb_ids, how)
-        sql = _SEARCH.replace("{answers}", ANSWERS.format(i="i")).replace("{scope}", scope)
-        sql = sql.replace("{answering_file}", ANSWERING_FILE).replace("{last_copy}", last_copy_sql(kb_ids, how))
-        search = sa.text(sql).bindparams(sa.bindparam("kb_ids", expanding=True))
         params = {
-            **scoped,
-            "tenant": tenant,
-            "kb_ids": kb_ids,
             "question": question,
             "limit": limit * OVERFETCH,
-            "floor": threshold,
-            "min_shared": MIN_SHARED_TERMS,
-            "term_cap": TERM_CAP,
         }
+        if not every:
+            params |= {"floor": threshold, "min_shared": MIN_SHARED_TERMS, "term_cap": TERM_CAP}
         async with self.tx() as c:
-            rows = (await c.execute(search, params)).mappings().all()
+            terms = (await c.execute(sa.text(_TERMS), {"question": question})).scalars().all()
+            # Counting a unit's terms is the slow part, so the units that cannot reach the floor are left out by the
+            # text query, before any is counted.
+            least = 1 if every else fewest_shared(len(terms), threshold)
+            if not terms or least is None:
+                return []
+            rows = (
+                (await c.execute(_search(tenant, kb_ids, how, every), {**params, "holding": holding(terms, least)}))
+                .mappings()
+                .all()
+            )
         return [
             KeywordHit(
                 **piece_of(r),
                 shared=r["shared"],
                 total=r["total"],
                 rank=r["rank"],
-                lane_score=float(r["shared"]) / float(min(r["total"], TERM_CAP)),
+                lane_score=share(r["shared"], r["total"]),
             )
             for r in rows
         ]

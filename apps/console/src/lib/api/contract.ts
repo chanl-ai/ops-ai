@@ -5,6 +5,7 @@ import type { CasesApi } from './cases-contract';
 import type { ChannelsApi } from './channels-contract';
 import type { SchedulesApi } from './schedules-contract';
 import type { EngineApi } from './engine-contract';
+import type { JobsApi } from './jobs-contract';
 import type { ChatApi } from './chat-contract';
 import type { KnowledgeApi } from './knowledge-contract';
 import type { KnowledgeChangesApi } from './knowledge-changes-contract';
@@ -174,6 +175,8 @@ export interface OpsApi {
   };
   /** The workflow runner: node types, v2 definitions and their runs. */
   engine: EngineApi;
+  /** Background jobs of every service (platform-service's /v1/jobs). */
+  jobs: JobsApi;
   /** Channels > Email: the team's mailboxes. */
   channels: ChannelsApi;
   schedules: SchedulesApi;

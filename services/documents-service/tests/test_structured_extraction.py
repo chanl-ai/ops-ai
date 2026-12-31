@@ -24,6 +24,7 @@ import sqlalchemy as sa
 from fastapi import Header, Request
 from PIL import Image
 from reportlab.lib.pagesizes import LETTER
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -429,6 +430,37 @@ async def test_11_a_flat_read_keeps_its_shape_and_an_absent_optional_field_stays
     assert invoice["value"] == "INV-77" and "rows" not in invoice
 
 
+async def test_11b_an_empty_field_goes_to_a_person_when_a_page_could_not_be_read(make: Make) -> None:
+    need("tesseract")
+    out = io.BytesIO()
+    c = Canvas(out, pagesize=LETTER)
+    c.drawString(72, 700, "Invoice INV-77")
+    c.showPage()
+    # A scanned page: a picture and no text.
+    c.drawImage(ImageReader(Image.new("L", (600, 800), 255)), 0, 0, *LETTER)  # pyright: ignore[reportUnknownMemberType]
+    c.save()
+    fields = [{"key": "invoice", "type": "text"}, {"key": "po", "type": "text"}]
+    said = {"invoice": leaf("INV-77", "Invoice INV-77"), "po": leaf(None, None)}  # type: ignore[arg-type]
+    s = service(make, Models(extract=said, extract_second=said))
+    s.extractor.page_image_policy = None
+    fid = await s.stored(out.getvalue(), name="invoice.pdf", mime=PDF)
+    async with s.client as c:
+        looked = await read(c, fid, fields=fields, pageImages=False)
+        body = await read(c, fid, fields=fields, pageImages=False, ocr=False)
+        r = await c.patch(
+            f"/v1/documents/extractions/{body['id']}/fields/invoice",
+            json={"value": "INV-78", "revision": body["revision"]},
+            headers=OPS,
+        )
+    assert r.status_code == 200, r.text
+    assert (looked["outcome"], looked["fields"]["po"]["status"]) == ("ok", "not_on_page"), "OCR found the page blank"
+    assert (body["outcome"], body["needsReview"]) == ("review", ["po"]), body
+    po = body["fields"]["po"]
+    assert (po["status"], po["reason"]) == ("page_unread", "Page 2 could not be read"), po
+    after = r.json()["data"]
+    assert (after["needsReview"], after["fields"]["po"]["status"]) == (["po"], "page_unread"), after
+
+
 async def test_12_the_tier_is_the_calls_then_the_types_then_the_teams_then_what_page_images_allow(
     make: Make,
 ) -> None:
@@ -446,6 +478,14 @@ async def test_12_the_tier_is_the_calls_then_the_types_then_the_teams_then_what_
             assert r.status_code == 200, r.text
             return r.json()["data"]["readingTier"]
 
+        async def version(**body: Any) -> str | None:
+            r = await c.post("/v1/document-types/rate/versions", json=body, headers=OPS)
+            assert r.status_code == 201, r.text
+            return r.json()["data"]["readingTier"]
+
+        async def team_default() -> str:
+            return (await c.get("/v1/documents/reading-cost", headers=OPS)).json()["data"]["teamDefault"]
+
         team = await tier(fields=rate)
         called = await tier(fields=rate, readingTier="accurate")
         r = await c.post(
@@ -456,14 +496,22 @@ async def test_12_the_tier_is_the_calls_then_the_types_then_the_teams_then_what_
         assert r.status_code == 201, r.text
         by_type = await tier(documentTypeId="rate")
         called_fast = await tier(documentTypeId="rate", readingTier="fast")
+        kept = await version(fields=rate)
+        cleared = await version(fields=rate, readingTier=None)
+        by_team = await tier(documentTypeId="rate")
+        default = await team_default()
+        await version(fields=rate, readingTier="accurate")
         cast(Any, s.extractor).reading_tier_policy = TeamTier(None)
         allowed = await tier(fields=rate)
+        assert await team_default() == "accurate", "a team that chose none reads as its page images allow"
         s.extractor.page_image_policy = Deny()
         # A type's or team's Accurate where page images are not allowed reads Fast and says why.
         fell = await tier(documentTypeId="rate")
     assert (team["asked"], team["used"]) == ("fast", "fast"), team
     assert called["used"] == "accurate" and by_type["used"] == "accurate", (called, by_type)
     assert called_fast["used"] == "fast", called_fast
+    # A version that says nothing keeps the last one's tier; null goes back to the team's.
+    assert (kept, cleared, by_team["used"], default) == ("accurate", None, "fast", "fast"), by_team
     assert allowed["used"] == "accurate", allowed
     assert (fell["asked"], fell["used"]) == ("accurate", "fast") and fell["reason"], fell
     # Who read each page: the vision model on accurate, the text layer or OCR on fast.

@@ -9,10 +9,12 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 from itertools import pairwise
+from typing import Annotated
 
-from pydantic import BaseModel, ValidationError
+from pydantic import AfterValidator, BaseModel, ValidationError
 
 from ops_ingest import ModelBudgetSpent, ModelReplyUnusable, ModelUnavailable
+from ops_ingest.strategies.base import json_object as reply_object
 from ops_kb.ai import AiClient
 from ops_kb.store.knowledge import PieceWrite
 from ops_service_kit.http import JsonList
@@ -34,18 +36,26 @@ Title: {title}
 """
 
 
+def _storable(text: str) -> str:
+    """`text` without what a JSON escape can name and a database refuses: a null, and half of a surrogate pair."""
+    return text.replace("\x00", "").encode("utf-8", "ignore").decode("utf-8")
+
+
+Words = Annotated[str, AfterValidator(_storable)]
+
+
 class _ClaimReply(BaseModel):
-    text: str = ""
-    quote: str = ""
+    text: Words = ""
+    quote: Words = ""
 
 
 class _Reply(BaseModel):
     """The model's reply; a field it leaves out reads as empty."""
 
-    type: str = ""
-    author: str = ""
-    date: str = ""
-    summary: str = ""
+    type: Words = ""
+    author: Words = ""
+    date: Words = ""
+    summary: Words = ""
     claims: list[_ClaimReply] = []
 
 
@@ -68,6 +78,10 @@ class Card:
     claims: list[Claim] = field(default_factory=list[Claim])
 
 
+class CardNotWritten(Exception):
+    """The document has no card from this call; the message is the reason, as the run's log words it."""
+
+
 _MARKS = str.maketrans(
     {"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"', "\u2010": "-", "\u2011": "-", "\u2012": "-"}
     | {"\u2013": "-", "\u2014": "-", "\u2212": "-", "\u00a0": " "}
@@ -82,24 +96,29 @@ def _squash(text: str) -> str:
 
 def write_card(
     client: AiClient, title: str, pieces: list[PieceWrite], *, alias: str, limits: CardLimits | None = None
-) -> Card | None:
-    """The card of a document from its pieces; None when the model has nothing to say or cannot be asked (a ceiling,
-    an outage or an unusable reply end the card, not the document's indexing). The model reads the first pieces, which
-    carry the title block, the opening and the headings, within `limits` (settings.kb_card)."""
+) -> Card:
+    """The card of a document from its pieces; CardNotWritten when the model cannot be asked or its answer holds no
+    card (that ends the card, not the document's indexing). The model reads the first pieces, which carry the title
+    block, the opening and the headings, within `limits` (settings.kb_card). Models put JSON inside a code fence even
+    when asked for JSON only, so the answer is read as the split's AI steps read theirs."""
     limits = limits or CardLimits()
     shown = pieces[: limits.pieces]
     body = "\n\n".join(f"[{p['section']}]\n{p['text']}" if p["section"] != p["title"] else p["text"] for p in shown)
     prompt = CARD_PROMPT.format(limit=limits.claims, title=title, body=body[: limits.chars])
     try:
         reply = client.complete(prompt, alias=alias, max_tokens=limits.max_tokens)
-    except (ModelBudgetSpent, ModelUnavailable, ModelReplyUnusable):
-        return None
+    except ModelBudgetSpent as e:
+        raise CardNotWritten(str(e)) from e
+    except ModelReplyUnusable as e:
+        raise CardNotWritten("the model gave no whole answer (cut off, declined, filtered or empty)") from e
+    except ModelUnavailable as e:
+        raise CardNotWritten("the model could not be asked") from e
     try:
-        read = _Reply.model_validate_json(reply)
-    except ValidationError:
-        return None
+        read = _Reply.model_validate(reply_object(reply))
+    except ValidationError as e:
+        raise CardNotWritten("the model's answer could not be read") from e
     if not read.summary.strip():
-        return None
+        raise CardNotWritten("the model's answer had no summary")
     held = [(p["id"], p["page"], _squash(p["text"])) for p in pieces]
 
     def stated(words: str) -> str:

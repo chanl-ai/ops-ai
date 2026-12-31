@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "A brief database fault no longer stops a sync", "description": "A sync that misses one renewal of its hold on a source carries on. One that loses the hold stops and says to sync again.", "tag": "fix"}

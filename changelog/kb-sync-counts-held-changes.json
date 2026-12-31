@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Sync history counts waiting changes correctly",
+  "description": "A sync no longer lists an uploaded file as updated when its change waits for review or was rejected.",
+  "tag": "fix"
+}

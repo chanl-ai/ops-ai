@@ -9,7 +9,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue, model_validator
+from pydantic import ConfigDict, Field, JsonValue, model_validator
 
 from .pieces import ItemKind
 from .skill_run import SkillRunState
@@ -31,6 +31,8 @@ class Citation(ReplyShape):
     url: str | None = None
     precedence_note: str | None = None
     stale: bool | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     connection_revoked: bool | None = None
     in_force_on: str | None = None
     superseded_today: bool | None = None
@@ -406,7 +408,11 @@ class ChatOverrides(ReplyShape):
 class StepUsage(ServiceShape):
     """What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from
     the model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on
-    a reply from its run starting to finishing, model on a test turn as the alias it ran on."""
+    a reply from its run starting to finishing, model on a test turn as the alias it ran on.
+    `unreported` counts the calls sent that came back with no token count, and is left out when there are none."""
+
+    # A sender leaves out what it does not measure, so only the three counts are listed as required.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=False)
 
     calls: int
     input_tokens: int
@@ -419,6 +425,8 @@ class StepUsage(ServiceShape):
     cost: str | None = None
     seconds: float | None = None
     model: str | None = None
+    # With it, the tokens are a part of what was spent.
+    unreported: int | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class EffectiveSettings(ReplyShape):

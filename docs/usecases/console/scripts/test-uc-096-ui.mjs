@@ -124,33 +124,24 @@ await withUiStack(
         await fetch(`${kb}/v1/knowledge-bases/${id}`, { method: 'DELETE', headers: J });
       });
 
-      // 2. Add files from the base's Sources tab: Add data source, Add source's Files kind, two PDFs, then Create and sync on the review step.
-      await step('2 James adds two PDFs from the Sources tab and syncs them', async () => {
+      // 2. Add files from the base's Sources tab: Add data source, Upload files, two PDFs, then Add, which reads them at once.
+      await step('2 James adds two PDFs from the Sources tab and they are read', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=sources`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        // Add data source → From your apps opens Add source at its first step, where Files is one kind.
         await page.getByTestId('kb-add-source').click({ timeout: 120_000 });
-        await page.getByTestId('kb-add-apps').click();
-        const add = page.getByTestId('add-source-wizard');
-        await add.getByTestId('add-source-kind-file').click({ timeout: 60_000 });
-        await add.getByTestId('add-source-next').click();
-        await add.getByTestId('add-source-name').fill(`Teller PDFs ${TAG}`);
-        await add.locator('input[type="file"]').first().setInputFiles([
+        await page.getByTestId('kb-add-files').click();
+        const add = page.getByRole('dialog', { name: 'Upload files' });
+        await add.getByTestId('add-documents-upload').locator('input[type="file"]').first().setInputFiles([
           { name: 'branch-operations-manual.pdf', mimeType: 'application/pdf', buffer: readFileSync(join(PDFS, 'branch-operations-manual.pdf')) },
           { name: 'scanned-notice.pdf', mimeType: 'application/pdf', buffer: SCAN },
         ]);
-        // Next refuses while a file is still uploading or being scanned, as a person would see; wait until both are stored.
-        const ready = add.getByTestId('add-source-upload-items').locator('[data-phase="ready"]');
-        for (let i = 0; i < 120 && (await ready.count()) < 2; i++) await page.waitForTimeout(500);
-        await add.getByTestId('add-source-next').click();
-        await add.getByRole('heading', { name: 'Defaults applied' }).waitFor({ timeout: 30_000 });
-        const created = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/sources'), { timeout: 120_000 }));
-        await add.getByTestId('add-source-create').click();
+        // Add stays off while a file is still uploading or being scanned, as a person would see; the click waits for it.
+        const created = armed(page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/v1/knowledge-bases/${kbId}/documents`), { timeout: 120_000 }));
+        await add.getByTestId('add-documents-submit').click({ timeout: 120_000 });
         const res = await created;
         const sent = res ? JSON.parse(res.request().postData() ?? '{}') : {};
-        // Create and sync attaches the source to this base and starts its first sync in the background; step 3 checks
-        // what that sync made of each file.
-        const closed = await add.waitFor({ state: 'detached', timeout: 30_000 }).then(() => true, () => false);
-        check('2 James adds two PDFs from the Sources tab and syncs them', res?.status() === 201 && sent.type === 'file' && sent.fileIds?.length === 2 && sent.sync === true && sent.kbIds?.[0] === kbId && closed, { status: res?.status(), fileIds: sent.fileIds?.length, sync: sent.sync, kbIds: sent.kbIds, closed });
+        // Adding puts the files in the base's own documents source and reads them; step 3 checks what became of each.
+        const closed = await add.waitFor({ state: 'hidden', timeout: 30_000 }).then(() => true, () => false);
+        check('2 James adds two PDFs from the Sources tab and they are read', [200, 202].includes(res?.status()) && sent.fileIds?.length === 2 && closed, { status: res?.status(), fileIds: sent.fileIds?.length, closed });
       });
 
       // 3. Watch ingestion on the base: the manual indexed, the scan with its reason (a warning where OCR looked at it, a
@@ -190,11 +181,11 @@ await withUiStack(
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByRole('tab', { name: 'Overview' }).click({ timeout: 60_000 });
         await page.waitForURL('**tab=overview**', { timeout: 30_000 });
-        const label = page.getByText('Passages', { exact: true }).first();
+        const label = page.getByText('Chunks', { exact: true }).first();
         await label.waitFor({ timeout: 60_000 });
         const tile = (await label.locator('xpath=..').innerText()).replace(/\s+/g, ' ').trim();
-        const passages = /^Passages [1-9][\d,]*$/.test(tile);
-        await page.getByRole('link', { name: new RegExp(`Teller PDFs ${TAG}`) }).first().click({ timeout: 30_000 });
+        const passages = /^Chunks [1-9][\d,]*$/.test(tile);
+        await page.getByRole('link', { name: new RegExp(`${NAME} documents`) }).first().click({ timeout: 30_000 });
         await page.waitForURL('**/data/sources/**', { timeout: 60_000 });
         const degraded = await page.getByRole('link', { name: new RegExp(`${NAME}.*${BASE_HEALTH}`) }).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
         check('3b the Overview and the source page tell the same story about the scan', passages && degraded, { tile, degraded, expected: BASE_HEALTH, url: page.url() });
@@ -243,13 +234,13 @@ await withUiStack(
         }
       });
 
-      // 4. Add a page: a titled text written in the console, indexed like a file.
+      // 4. Write a page: a titled text written in the console, indexed like a file.
       clipStart = Date.now();
       await step('4 James writes a page in the console and it indexes', async () => {
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=documents`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('kb-add-source').click({ timeout: 60_000 });
         await page.getByTestId('kb-add-text').click();
-        const dialog = page.getByRole('dialog', { name: 'Add a page' });
+        const dialog = page.getByRole('dialog', { name: 'Write a page' });
         await dialog.getByLabel('Title').fill('Cash drawer limits');
         await dialog.getByLabel('Text').fill('## Drawer limit\n\nA teller drawer holds at most 5,000 dollars in cash at any time.');
         const saved = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/knowledge-bases\/[^/]+\/pages$/.test(r.url()), { timeout: 60_000 }));
@@ -268,11 +259,11 @@ await withUiStack(
         const asked = armed(page.waitForResponse((r) => r.request().method() === 'POST' && /\/query$/.test(r.url()), { timeout: 60_000 }));
         await page.keyboard.press('Enter');
         const res = await asked;
-        const passages = page.getByTestId('search-trace').getByRole('row').filter({ hasText: /Branch Operations Manual · v\d+ · page \d+/ });
+        const passages = page.getByRole('dialog').getByText(/Branch Operations Manual\s*· v\d+ · p\. \d+, \S/);
         const cited = await passages.first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
         const passage = cited ? (await passages.first().innerText()).replace(/\s+/g, ' ') : '';
-        // The first cell is the passage's section, then the document, its version and page.
-        const section = passage.split('Branch Operations Manual')[0].trim();
+        // A result names the document, its version and page, then the section.
+        const section = passage.split(/p\. \d+, /)[1]?.trim();
         check('5 the playground finds the cited passage by page and section', res?.status() === 200 && cited && !!section && unbuilt === 0, { status: res?.status(), passage: passage.slice(0, 200), unbuilt });
         await page.waitForTimeout(800);
         clipMs = Date.now() - clipStart;
@@ -286,8 +277,19 @@ await withUiStack(
         await page.goto(`${consoleUrl}/data/knowledge/${kbId}?tab=settings`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.getByTestId('kb-settings').waitFor({ timeout: 60_000 });
         const preset = [await page.locator('#set-limit').inputValue(), await page.locator('#set-keyword-floor').inputValue()];
+        // The group list, beside the settings and as a row under 1024px: the last group chosen is in view and marked.
+        const groups = page.getByTestId('settings-groups');
+        const chosen = [];
+        for (const width of [1440, 390]) {
+          await page.setViewportSize({ width, height: 900 });
+          await groups.getByRole('link', { name: 'Access' }).click();
+          await page.waitForTimeout(900);
+          chosen.push((await groups.locator('[aria-current=true]').innerText()) === 'Access' && (await page.locator('#settings-access').evaluate((el) => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().top < innerHeight)) && (await groups.isVisible()));
+        }
+        await page.setViewportSize({ width: 1440, height: 900 });
         await page.locator('#set-size').fill('500');
         await page.locator('#set-limit').fill('3');
+        const marked = await groups.getByRole('link', { name: /Chunks.*unsaved/ }).count();
         await page.locator('#set-no-answer').fill('Ask a teller lead about that.');
         // Stale after and Offer as an MCP tool are not shown until freshness and an MCP search tool read them.
         const unread = await page.locator('#set-stale, #set-tool-name, [data-testid="kb-settings-mcp"]').count();
@@ -304,8 +306,8 @@ await withUiStack(
         const answer = (await (await asked)?.json())?.data?.answer;
         check(
           '6a Settings keep a change in each section and the search uses them',
-          JSON.stringify(preset) === JSON.stringify(['5', '0.65']) && res?.status() === 200 && JSON.stringify(kept) === JSON.stringify(['500', '3', 'Ask a teller lead about that.']) && unread === 0 && answer === 'Ask a teller lead about that.',
-          { preset, status: res?.status(), kept, unread, answer },
+          JSON.stringify(preset) === JSON.stringify(['5', '0.65']) && res?.status() === 200 && JSON.stringify(kept) === JSON.stringify(['500', '3', 'Ask a teller lead about that.']) && unread === 0 && chosen.every(Boolean) && marked === 1 && answer === 'Ask a teller lead about that.',
+          { preset, status: res?.status(), kept, unread, chosen, marked, answer },
         );
       });
 

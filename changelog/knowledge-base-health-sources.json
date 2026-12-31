@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "A knowledge base shows when its sources stop syncing",
+  "description": "A knowledge base reads Degraded, with the reason, when a source it reads fails to sync or needs its connection signed in again.",
+  "tag": "fix"
+}

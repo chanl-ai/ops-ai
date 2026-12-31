@@ -110,10 +110,12 @@ from .types import (
     GuardrailFired,
     GuardrailRef,
     Interrupt,
+    KnowledgeFound,
     Passage,
     PastCall,
     PastSource,
     PendingCall,
+    Plan,
     Question,
     Resume,
     Skill,
@@ -727,7 +729,7 @@ def _failed_before(state: TurnState, results: list[KeptResult]) -> bool:
     return any(not str(error).startswith(NOT_TRIED) for error in failed)
 
 
-def _waits_again(state: TurnState) -> planner.Plan | None:
+def _waits_again(state: TurnState) -> Plan | None:
     """The plan of a reply that goes on after one decision and pauses for the next: as it stood at the first, when its
     step waited for that. None when this is the reply's first change to be decided."""
     resume = state.req.resume
@@ -1110,7 +1112,9 @@ async def _retrieve(req: TurnRequest, ports: KernelPorts, state: TurnState) -> l
     if not req.kb_ids or not query:
         return []
     found = await ports.knowledge.search(query, req.kb_ids)
-    state.kb_answers.update(getattr(found, "answers", None) or {})
+    if isinstance(found, KnowledgeFound):
+        state.kb_answers.update(found.answers)
+        state.searched(req.kb_ids, whole=not found.cut_short)
     return list(found)
 
 
@@ -1307,8 +1311,13 @@ CLOSING_PROMPT = (
 KNOWLEDGE_UNAVAILABLE = (
     "The knowledge service is not available right now, so I cannot answer from the knowledge bases. Try again shortly."
 )
-# The unavailable line said by a base's no-answer rule, so a question back to the person or a cited answer is kept.
+KNOWLEDGE_REFUSED = (
+    "I could not search the knowledge bases for this the way it was asked, so I cannot answer from them. Try asking it "
+    "another way."
+)
+# Both lines are said by a base's no-answer rule, so a question back to the person or a cited answer is kept.
 _UNAVAILABLE = BaseAnswer(shape="answer_with_citations", withhold_uncited=True, no_answer_message=KNOWLEDGE_UNAVAILABLE)
+_REFUSED = BaseAnswer(shape="answer_with_citations", withhold_uncited=True, no_answer_message=KNOWLEDGE_REFUSED)
 KNOWLEDGE_WITHDRAWN = (
     "The knowledge this conversation searches is no longer available to this agent, so I cannot answer from it. "
     "Start a new conversation, or ask the agent's owner to grant the knowledge base again."
@@ -1405,8 +1414,9 @@ def _base_withholds(state: TurnState, block: int, asked: bool) -> str | None:
     Every knowledge search is knowledge asked for, whatever it returned. A turn whose only system calls were searches,
     none bringing a passage and one sent to the gateway failing, and whose knowledge block brought none either, says
     the unavailable line when no base withholds, by the same rule as a base's message, since an uncited answer there
-    could pass as coming from the base. A block that brought passages grounds the turn, so a failed search after it
-    leaves the answer to the bases' own rule."""
+    could pass as coming from the base; when every search that failed was refused as asked, it says that line.
+    A block that brought passages grounds the turn, so a failed search after it leaves the answer to the bases' own
+    rule."""
     if state.req.attached or _from_earlier_call(state):
         return None
     systems = _system_calls(state)
@@ -1419,13 +1429,10 @@ def _base_withholds(state: TurnState, block: int, asked: bool) -> str | None:
     rule = next((a for a in state.kb_answers.values() if a.withholds and a.no_answer_message), None)
     if rule is not None:
         return rule.withheld(state.text)
-    failed = (
-        bool(systems)
-        and block == 0
-        and not any(r.tool_call_id in state.passage_calls for r in systems)
-        and any(r.tool_call_id in state.sent_searches and r.status == "error" for r in systems)
-    )
-    return _UNAVAILABLE.withheld(state.text) if failed else None
+    failed = {r.tool_call_id for r in systems if r.tool_call_id in state.sent_searches and r.status == "error"}
+    if not failed or block > 0 or any(r.tool_call_id in state.passage_calls for r in systems):
+        return None
+    return (_REFUSED if failed <= state.refused_searches else _UNAVAILABLE).withheld(state.text)
 
 
 async def _end_check(
@@ -1771,6 +1778,7 @@ async def _answered(
                 run=state.run.model_copy(deep=True) if state.tracks else None,
                 modes=list(state.modes.steps),
                 plan_required=state.plan_required,
+                search_unfinished=bool(state.unfinished),
                 discovery_cap_reached=req.settings.max_builtin_calls if state.builtins_refused is not None else None,
                 **extra,
             )
@@ -1789,6 +1797,7 @@ async def _answered(
 
     if req.knowledge_withdrawn and not req.resume:
         state.text = KNOWLEDGE_WITHDRAWN
+        state.searched(req.kb_ids, whole=False)
         yield TextDelta(KNOWLEDGE_WITHDRAWN)
         yield finish("completed", "final", no_answer=True)
         return
@@ -1885,6 +1894,7 @@ async def _answered(
                     passages = [*req.attached, *await _retrieve(req, ports, state)]
                     state.passages = list(passages)
                 except KnowledgeUnavailableError:
+                    state.searched(req.kb_ids, whole=False)
                     # Asked for knowledge, the turn says it is unavailable; otherwise it goes on without passages
                     # (a tool call or a plain answer needs none).
                     if req.knowledge_asked is not False:

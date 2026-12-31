@@ -33,6 +33,12 @@ class ToolOutcome:
     # The call failed in a way that may pass, so the kernel may send the same lookup again in this reply (tool_rules);
     # the port that knows the failure's code says so. Read as the call ends and kept nowhere.
     may_pass: bool = False
+    # The system answered that it will not run the call as asked. False for any other failure, one whose reason is not
+    # known included, which is told as an outage.
+    refused_as_asked: bool = False
+    # False for an answer that holds for this reply only: the conversation does not keep it, so the same read asked
+    # again is sent again.
+    keep: bool = True
     # The call did not run and a card in the chat asks the person who asked to act first (sign in, choose an account).
     asks_person: bool = False
     # The call passes the conversation to another agent, so a reply that says nothing after it has ended.

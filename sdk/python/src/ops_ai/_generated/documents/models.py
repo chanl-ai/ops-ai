@@ -174,6 +174,7 @@ class FileFacts(TypedDict, closed=True):
     removedChars: NotRequired[int]
     sizeBytes: int
     title: NotRequired[str | None]
+    unplacedBlocks: NotRequired[int]
     warnings: NotRequired[list[str]]
 
 
@@ -214,6 +215,33 @@ class Installed(TypedDict, closed=True):
     version: int | None
 
 
+class JobCounts(TypedDict, closed=True):
+    byKind: dict[str, int]
+    byState: dict[str, int]
+
+
+class JobError(TypedDict, closed=True):
+    code: str
+    message: str
+
+
+class JobPerson(TypedDict, closed=True):
+    id: str
+    name: str
+
+
+class JobProgress(TypedDict, closed=True):
+    done: int
+    total: int | None
+    unit: str
+
+
+class JobSubject(TypedDict, closed=True):
+    id: str
+    kind: str
+    name: str
+
+
 JsonValue: TypeAlias = Any
 
 
@@ -237,6 +265,7 @@ class LayoutPage(TypedDict, closed=True):
     number: int
     source: Literal["text", "ocr", "mixed", "model", "none"]
     turn: NotRequired[int | None]
+    unreadReason: NotRequired[str | None]
     width: float | None
 
 
@@ -264,6 +293,17 @@ class Purged(TypedDict, closed=True):
     extractions: int
     readings: NotRequired[int]
     samples: int
+
+
+class ReadFile(TypedDict, closed=True):
+    extractionId: str
+    fileId: str
+    name: str
+    readAt: str
+
+
+class ReadFiles(TypedDict, closed=True):
+    files: list[ReadFile]
 
 
 class ReadingCell(TypedDict, closed=True):
@@ -416,6 +456,13 @@ class SplitSegment(TypedDict, closed=True):
     typeId: str | None
 
 
+class SplitValue(TypedDict, closed=True):
+    page: int | None
+    segmentId: str
+    typeId: str | None
+    value: JsonValue
+
+
 class TemplateMiss(TypedDict, closed=True):
     missingAnchors: list[str]
     score: float
@@ -474,6 +521,7 @@ class TestEstimate(TypedDict, closed=True):
     estimatedCost: str | None
     maxCalls: int
     maxCost: NotRequired[str | None]
+    readingTier: Literal["fast", "accurate"]
     samples: int
 
 
@@ -516,6 +564,40 @@ class ToFillItem(TypedDict, closed=True):
     pieceIds: NotRequired[list[str] | None]
     table: NotRequired[str | None]
     words: NotRequired[str | None]
+
+
+class TriedField(TypedDict, closed=True):
+    changed: bool | None
+    stored: JsonValue
+    value: JsonValue
+
+
+class TriedRecord(TypedDict, closed=True):
+    fields: dict[str, TriedField]
+
+
+class TryCounts(TypedDict, closed=True):
+    changedFiles: int | None
+    changedValues: int | None
+    files: int
+    firstReads: int | None
+    notRead: int
+    read: int
+
+
+class TryError(TypedDict, closed=True):
+    code: str
+    message: str | None
+
+
+class TryEstimate(TypedDict, closed=True):
+    alias: str
+    basis: NotRequired[Literal["type", "tenant", "default"]]
+    calls: int
+    estimatedCost: str | None
+    maxCalls: int
+    maxCost: NotRequired[str | None]
+    readingTier: Literal["fast", "accurate"]
 
 
 class TypedValue(TypedDict, closed=True):
@@ -577,6 +659,16 @@ class DocumentTypeList(TypedDict, closed=True):
     pagination: Pagination
 
 
+class DocumentTypePrompt(TypedDict, closed=True):
+    answerSchema: dict[str, JsonValue]
+    examples: int
+    hiddenExamples: int
+    system: str
+    typeId: str
+    user: str
+    version: int
+
+
 class DocumentTypeVersion(TypedDict, closed=True):
     checks: list[dict[str, JsonValue]]
     createdAt: str
@@ -599,6 +691,11 @@ class EnvelopeDocumentTypeList(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeDocumentTypePrompt(TypedDict, closed=True):
+    data: DocumentTypePrompt
+    success: Literal[True]
+
+
 class EnvelopeDocumentTypeVersion(TypedDict, closed=True):
     data: DocumentTypeVersion
     success: Literal[True]
@@ -611,6 +708,11 @@ class EnvelopeInstallation(TypedDict, closed=True):
 
 class EnvelopePurged(TypedDict, closed=True):
     data: Purged
+    success: Literal[True]
+
+
+class EnvelopeReadFiles(TypedDict, closed=True):
+    data: ReadFiles
     success: Literal[True]
 
 
@@ -631,6 +733,11 @@ class EnvelopeTestEstimate(TypedDict, closed=True):
 
 class EnvelopeTestRun(TypedDict, closed=True):
     data: TestRun
+    success: Literal[True]
+
+
+class EnvelopeTryEstimate(TypedDict, closed=True):
+    data: TryEstimate
     success: Literal[True]
 
 
@@ -680,6 +787,41 @@ class FieldsFrom(TypedDict, closed=True):
     jsonSchema: dict[str, JsonValue]
 
 
+class JobOut(TypedDict, closed=True):
+    attempt: int
+    canCancel: bool
+    canRetry: bool
+    error: JobError | None
+    finishedAt: str | None
+    id: str
+    kind: Literal[
+        "knowledge_sync",
+        "knowledge_rebuild",
+        "document_reading",
+        "document_extraction",
+        "packet_split",
+        "workflow_run",
+        "event_delivery",
+    ]
+    nextTryAt: str | None
+    progress: JobProgress | None
+    queuedAt: str
+    startedAt: str | None
+    startedBy: JobPerson | None
+    state: Literal["waiting", "running", "done", "failed", "stuck", "cancelled"]
+    stateReason: Literal["person", "worker", "next_try"] | None
+    subject: JobSubject
+    teamId: str | None
+    teamName: str | None
+
+
+class JobsPage(TypedDict, closed=True):
+    counts: JobCounts
+    data: list[JobOut]
+    pagination: Pagination
+    unreachable: list[str]
+
+
 class LayoutBlock(TypedDict, closed=True):
     box: list[float] | None
     cells: NotRequired[list[LayoutCell] | None]
@@ -700,6 +842,11 @@ class ListResultTemplateView(TypedDict, closed=True):
     pagination: Pagination
 
 
+class ReadAgain(TypedDict, closed=True):
+    error: NotRequired[ReadingError | None]
+    status: Literal["none", "queued", "reading", "failed"]
+
+
 class ReadingBlock(TypedDict, closed=True):
     box: NotRequired[list[float] | None]
     caption: NotRequired[str | None]
@@ -714,9 +861,11 @@ class ReadingBlock(TypedDict, closed=True):
     readBy: NotRequired[Literal["text", "ocr", "model"]]
     sheet: NotRequired[str | None]
     text: str
+    unplaced: NotRequired[bool]
 
 
 class ReadingCost(TypedDict, closed=True):
+    teamDefault: Literal["fast", "accurate"]
     tiers: list[TierCost]
 
 
@@ -749,6 +898,7 @@ class ReadingTierUsed(TypedDict, closed=True):
 class Split(TypedDict, closed=True):
     askedAt: str
     askedBy: str
+    current: bool
     error: SplitError | None
     fileId: str
     finishedAt: str | None
@@ -759,9 +909,34 @@ class Split(TypedDict, closed=True):
     status: Literal["queued", "running", "done", "failed"]
 
 
+class SplitDifference(TypedDict, closed=True):
+    field: str
+    label: str
+    masked: bool
+    values: list[SplitValue]
+
+
+class SplitDifferences(TypedDict, closed=True):
+    current: bool
+    differences: list[SplitDifference]
+    documentsRead: int
+    revision: int
+    splitId: str
+
+
 class ToFill(TypedDict, closed=True):
     count: int
     items: list[ToFillItem]
+
+
+class TriedFile(TypedDict, closed=True):
+    changedValues: int | None
+    error: TryError | None
+    extractionId: str | None
+    fileId: str
+    name: str
+    records: list[TriedRecord]
+    status: Literal["queued", "done", "failed", "unreadable"]
 
 
 class UpdateReview(TypedDict, closed=True):
@@ -818,19 +993,38 @@ class DocumentTypeIn(TypedDict, closed=True):
     templates: NotRequired[list[dict[str, Any]]]
 
 
+class DocumentTypeTry(TypedDict, closed=True):
+    askedAt: str
+    askedBy: str
+    counts: TryCounts
+    estimate: NotRequired[TryEstimate | None]
+    files: list[TriedFile]
+    finishedAt: str | None
+    hiddenFiles: int
+    id: str
+    status: Literal["running", "done"]
+    typeId: str
+    valuesHidden: bool
+
+
 class DocumentTypeVersionIn(TypedDict, closed=True):
     checks: NotRequired[list[dict[str, Any]] | None]
-    dateOrder: NotRequired[Literal["MDY", "DMY"]]
+    dateOrder: NotRequired[Literal["MDY", "DMY"] | None]
     fields: NotRequired[list[dict[str, Any]] | None]
     fieldsFrom: NotRequired[FieldsFrom | None]
     instructions: NotRequired[str | None]
-    many: NotRequired[bool]
+    many: NotRequired[bool | None]
     note: NotRequired[str | None]
     offerAt: NotRequired[int | None]
     pageImages: NotRequired[bool | None]
     readingTier: NotRequired[Literal["fast", "accurate"] | None]
     reviewBelow: NotRequired[float | None]
     templates: NotRequired[list[dict[str, Any]] | None]
+
+
+class EnvelopeDocumentTypeTry(TypedDict, closed=True):
+    data: DocumentTypeTry
+    success: Literal[True]
 
 
 class EnvelopeDocumentType(TypedDict, closed=True):
@@ -840,6 +1034,16 @@ class EnvelopeDocumentType(TypedDict, closed=True):
 
 class EnvelopeExport(TypedDict, closed=True):
     data: Export
+    success: Literal[True]
+
+
+class EnvelopeJobOut(TypedDict, closed=True):
+    data: JobOut
+    success: Literal[True]
+
+
+class EnvelopeJobsPage(TypedDict, closed=True):
+    data: JobsPage
     success: Literal[True]
 
 
@@ -860,6 +1064,11 @@ class EnvelopeListResultTemplateView(TypedDict, closed=True):
 
 class EnvelopeReadingCost(TypedDict, closed=True):
     data: ReadingCost
+    success: Literal[True]
+
+
+class EnvelopeSplitDifferences(TypedDict, closed=True):
+    data: SplitDifferences
     success: Literal[True]
 
 
@@ -930,6 +1139,7 @@ class FileReading(TypedDict, closed=True):
     pages: NotRequired[list[ReadingPage] | None]
     pagesDone: int
     pagesTotal: int | None
+    readAgain: NotRequired[ReadAgain | None]
     readerVersion: str
     readingTier: NotRequired[ReadingTierUsed | None]
     renditionId: NotRequired[str | None]
@@ -941,6 +1151,17 @@ class ListResultExtraction(TypedDict, closed=True):
     data: list[Extraction]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
+
+
+class ListResultSplit(TypedDict, closed=True):
+    data: list[Split]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class DocumentTypeTryIn(TypedDict, closed=True):
+    fileIds: list[str]
+    version: DocumentTypeVersionIn
 
 
 class EnvelopeExportChoices(TypedDict, closed=True):
@@ -960,4 +1181,9 @@ class EnvelopeFileReading(TypedDict, closed=True):
 
 class EnvelopeListResultExtraction(TypedDict, closed=True):
     data: ListResultExtraction
+    success: Literal[True]
+
+
+class EnvelopeListResultSplit(TypedDict, closed=True):
+    data: ListResultSplit
     success: Literal[True]

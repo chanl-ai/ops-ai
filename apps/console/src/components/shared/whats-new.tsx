@@ -51,7 +51,7 @@ function ReleaseSection({ release: r }: { release: ChangelogRelease }) {
         {r.version === '' ? 'Coming in the next release' : r.version === 'earlier' ? 'Earlier' : `Version ${r.version}`}
         {r.version !== '' && r.version !== 'earlier' && <span className="font-normal text-muted-foreground"> · {dateOnly(r.date)}</span>}
       </p>
-      {r.changes.map((e) => <EntryRow key={e.id} entry={e} />)}
+      {r.changes.length > 0 && <ol className="flex flex-col gap-4">{r.changes.map((e) => <EntryRow key={e.id} entry={e} />)}</ol>}
       {r.fixes.length > 0 && (
         <div className="flex flex-col gap-4">
           <button

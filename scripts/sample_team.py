@@ -114,6 +114,15 @@ def data(r: httpx.Response) -> Any:
     return body.get("data") if isinstance(body, dict) and "data" in body else body
 
 
+def synced(kb: httpx.Client, source_id: Any) -> Any:
+    """The source's sync run once it has ended: the route answers 200 with it, or 202 `queued` while it still runs."""
+    run = data(kb.post(f"/v1/sources/{source_id}/sync"))
+    while run["status"] in ("queued", "running"):
+        time.sleep(1)
+        run = data(kb.get(f"/v1/sync-runs/{run['id']}"))
+    return run
+
+
 def save_agent(api: httpx.Client, agent_id: Any, fields: dict[str, Any]) -> httpx.Response:
     """Save spec keys on an agent: its spec is read, each key of `fields` replaces its part, and the document goes back
     by PUT naming the copy it read (baseVersion, baseDigest) as the API requires; returns the PUT."""
@@ -390,7 +399,22 @@ def upload(who: Session, name: str, body: bytes, mime: str, purpose: str) -> str
     return str((done.get("file") or done)["id"])
 
 
-def ensure_knowledge(who: Session, bases: list[dict[str, Any]]) -> dict[str, str]:
+DOCUMENT_MIME = {
+    ".md": "text/markdown",
+    ".pdf": "application/pdf",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+}
+
+
+def document_body(doc: dict[str, Any], folder: Path) -> tuple[bytes, str]:
+    """A manifest document's bytes and type: its `text`, which is markdown, or its `file` beside the manifest."""
+    if "text" in doc:
+        return doc["text"].encode(), DOCUMENT_MIME[".md"]
+    path = folder / doc["file"]
+    return path.read_bytes(), DOCUMENT_MIME[path.suffix]
+
+
+def ensure_knowledge(who: Session, bases: list[dict[str, Any]], folder: Path = MANIFEST.parent) -> dict[str, str]:
     kb = who("kb")
     ids: dict[str, str] = {}
     for base in bases:
@@ -429,11 +453,10 @@ def ensure_knowledge(who: Session, bases: list[dict[str, Any]]) -> dict[str, str
             )
         )
         file_ids = [
-            upload(who, doc["name"], doc["text"].encode(), "text/markdown", "knowledge_source")
-            for doc in base["documents"]
+            upload(who, doc["name"], *document_body(doc, folder), "knowledge_source") for doc in base["documents"]
         ]
         data(kb.post(f"/v1/sources/{source['id']}/files", json={"fileIds": file_ids}))
-        run = data(kb.post(f"/v1/sources/{source['id']}/sync"))
+        run = synced(kb, source["id"])
         say(
             "MADE",
             f"knowledge base {base['name']}",
@@ -1437,7 +1460,7 @@ def install_first_team(args: argparse.Namespace, env: dict[str, str]) -> int:
     lead = people.get("lead", admin)
     builder = people.get("builder", lead)
     if spec.get("knowledge"):
-        ensure_knowledge(builder, spec["knowledge"])
+        ensure_knowledge(builder, spec["knowledge"], path.parent)
     ensure_assistant(lead)
     print(f"\n{len(FAILED)} failed", flush=True)
     return len(FAILED)

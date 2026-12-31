@@ -86,7 +86,29 @@ def _parse_date(value: str) -> dt.datetime:
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt.UTC)
 
 
+class RuleError(ValueError):
+    """A rule whose value cannot be applied; the message says what the field needs."""
+
+
+def validate_rule(rule: Rule) -> None:
+    """Refuses a rule no sync could apply: an empty value, a date that is not a date, a size that is not a size.
+    Checked when a rule is saved, so a sync never meets one."""
+    if not rule.value.strip():
+        raise RuleError("a rule needs a value; an empty one matches nothing")
+    try:
+        if rule.field == "modified_after":
+            _parse_date(rule.value)
+        elif rule.field == "size_under":
+            parse_size(rule.value)
+    except ValueError as e:
+        needs = "a date such as 2026-01-31" if rule.field == "modified_after" else "a size such as 500 KB or 10 MB"
+        raise RuleError(f"{rule.value!r} is not {needs}") from e
+
+
 def matches(rule: Rule, item: ItemFacts) -> bool:
+    if not rule.value.strip():
+        # Every title contains the empty string: read as a match, an empty exclude rule would take every item out.
+        return False
     match rule.field:
         case "path":
             return glob_to_regex(rule.value).match(item.path.lstrip("/")) is not None
@@ -113,6 +135,10 @@ def describe(rule: Rule) -> str:
 
 
 def evaluate_rules(rules: list[Rule], item: ItemFacts) -> RuleDecision:
+    # A rule with a blank value says nothing, whichever kind it is: as an exclude rule it must not match every item,
+    # and as an include rule it must not leave every item matching none. A save refuses one (`validate_rule`); this is
+    # for a rule saved before that check.
+    rules = [r for r in rules if r.value.strip()]
     for rule in rules:
         if rule.kind == "exclude" and matches(rule, item):
             return RuleDecision(included=False, rule_id=rule.id, excluded_by=describe(rule))

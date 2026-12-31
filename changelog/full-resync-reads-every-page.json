@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-30",
+  "title": "Full resync reads every page again",
+  "description": "It asks for each page and attachment once, even those the site says did not change, and the next sync finishes what one run leaves.",
+  "tag": "fix"
+}

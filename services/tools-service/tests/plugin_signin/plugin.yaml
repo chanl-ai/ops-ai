@@ -43,3 +43,17 @@ tools:
     title: Who am I
     access: read
     request: { method: GET, path: /api/me }
+  - name: list_articles
+    title: List articles
+    access: read
+    knowledge: list_items
+    input: { since: { type: string, required: false }, cursor: { type: string, required: false } }
+    request: { method: GET, path: /articles }
+  - name: get_article
+    title: Read an article
+    access: read
+    knowledge: get_item
+    input: { id: { type: string } }
+    request: { method: GET, path: "/articles/{id}" }
+knowledge_sources:
+  - { name: articles, title: Help articles, list: list_articles, get: get_article }

@@ -306,12 +306,12 @@ export function AssistantMessage({
       ) : null}
       {written.map((w) => w.id && <DocumentCard key={w.id} item={w} />)}
 
-      {/* A reply with no matching passage is often a full answer (a question back, a plan), so it keeps its
-          formatting; the missing match is a note under it. */}
+      {/* Set when nothing matched and when a base withheld an uncited answer over chunks that did match, so the note
+          claims neither. Such a reply is often a full answer (a question back, a plan) and keeps its formatting. */}
       {message.noAnswer && settled && (
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <SearchX className="size-3.5 shrink-0" />
-          <span>No knowledge passage matched this question.</span>
+          <span>The knowledge searched did not support an answer.</span>
           {noAnswerHint}
         </div>
       )}

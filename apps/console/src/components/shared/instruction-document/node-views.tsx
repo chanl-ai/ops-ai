@@ -7,6 +7,8 @@ import { Ban, Braces, Lock, LockOpen, Play, Plus, Search, TriangleAlert, X, type
 import { Selection } from '@tiptap/pm/state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { NumberBox } from '@/components/shared/number-box';
+import { heldWhole } from '@/components/shared/typed-share';
 import { Input } from '@/components/ui/input';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { PRESET_ICONS } from '@/components/shared/preset-icons';
@@ -312,11 +314,11 @@ export function IfNotView({ node, updateAttributes, deleteNode }: ReactNodeViewP
       {value.action === 'retry' && (
         <>
           <span className="text-muted-foreground">up to</span>
-          <Input type="number" min={0} max={3} className="h-8 w-16" aria-label="Times to try again" disabled={readOnly} value={value.retries ?? 1} onChange={(e) => set({ action: 'retry', retries: Math.max(0, Math.min(3, Number(e.target.value) || 0)) })} />
+          <NumberBox className="h-8 w-16" aria-label="Times to try again" disabled={readOnly} value={value.retries ?? 1} held={(text, from) => heldWhole(text, from, { min: 0, max: 3 })} onChange={(retries) => set({ action: 'retry', retries })} />
           <span className="text-muted-foreground">more times</span>
         </>
       )}
-      {value.action === 'goto' && <Input type="number" min={1} max={30} className="h-8 w-16" aria-label="Step to go to" disabled={readOnly} value={value.step ?? 1} onChange={(e) => set({ action: 'goto', step: Math.max(1, Math.min(30, Number(e.target.value) || 1)) })} />}
+      {value.action === 'goto' && <NumberBox className="h-8 w-16" aria-label="Step to go to" disabled={readOnly} value={value.step ?? 1} held={(text, from) => heldWhole(text, from, { min: 1, max: 30 })} onChange={(step) => set({ action: 'goto', step })} />}
       {value.action === 'exit' && <Input className="h-8 w-40" aria-label="Exit name" placeholder="e.g. failed" disabled={readOnly} value={value.exit ?? ''} onChange={(e) => set({ action: 'exit', exit: e.target.value })} />}
       {!readOnly && (
         <Button type="button" variant="ghost" size="icon" className="size-6" aria-label="Remove the if-not line" onClick={deleteNode}>

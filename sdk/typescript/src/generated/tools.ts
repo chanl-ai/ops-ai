@@ -139,7 +139,8 @@ export interface paths {
          *     `view` picks a tab (connected: appState connected, test_failed or removed; available: the rest), `appState`,
          *     `category` and `kind` filter, each repeatable; `facets` counts each, and `viewCounts` each tab, over the
          *     searched and filtered cards; `accountId` (repeatable) keeps the cards those accounts belong to; `hasAccount`
-         *     keeps the cards with (true) or without (false) a default account.
+         *     keeps the cards with (true) or without (false) a default account; `offers=knowledge` keeps the apps a
+         *     knowledge base can read, on or off.
          *     `sortBy=connected` puts the connected cards first, then by name. The view and filters are read from the shared
          *     list query; they are named here for the document.
          *     `include=builtin` adds the built-in apps, for the approval policy's app picker. A service asking for a person
@@ -778,6 +779,27 @@ export interface paths {
          *     own, so none is held while the platform's policy is read or the Security team is asked.
          */
         post: operations["apps_knowledge_source_hosts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge-sources/off": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Off Knowledge Sources
+         * @description The knowledge sources of the team's apps that are off, as `GET /v1/knowledge-sources` shapes them, each
+         *     with its app's appState.
+         */
+        get: operations["apps_off_knowledge_sources"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4231,8 +4253,15 @@ export interface components {
         };
         /** KnowledgeSourceView */
         KnowledgeSourceView: {
+            /** Appstate */
+            appState?: string | null;
             /** Changestool */
             changesTool?: string | null;
+            /**
+             * Completelistdays
+             * @default 7
+             */
+            completeListDays: number;
             /** Connectionid */
             connectionId: string | null;
             /** Connectionstatus */
@@ -6081,6 +6110,10 @@ export interface components {
             fixed: string[];
             /** Kinds */
             kinds: string[];
+            /** Labels */
+            labels?: {
+                [key: string]: string;
+            };
             /** Platformapp */
             platformApp: boolean;
             /** Scopes */
@@ -7759,6 +7792,8 @@ export interface operations {
                 accountId?: string[] | null;
                 /** @description true keeps the cards with a default account, false those without */
                 hasAccount?: ("true" | "false")[] | null;
+                /** @description knowledge keeps the apps a knowledge base can read */
+                offers?: "knowledge" | null;
                 page?: number;
                 pageSize?: number | null;
                 search?: string | null;
@@ -12049,6 +12084,125 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_list_SourceHost__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not available on this service yet */
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The source could not be reached */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    apps_off_knowledge_sources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_list_KnowledgeSourceView__"];
                 };
             };
             /** @description Invalid request */

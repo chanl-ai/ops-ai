@@ -1,11 +1,15 @@
+import type { UnansweredFilters, UnansweredQuestion, UnansweredQuestionInput } from '@/lib/types/knowledge';
 import type { BulkResult } from '@/lib/types/domain';
 import type {
   AiEstimate,
   HeldPreview,
   HeldPreviewInput,
+  BulkDocumentsInput,
+  BulkDocumentsResult,
   DocumentFilters,
   DocumentRow,
   Item,
+  ItemFlag,
   ItemFilters,
   ItemWithDetail,
   KbFilters,
@@ -23,6 +27,7 @@ import type {
   SourceFilters,
   SourceInput,
   SourceKindOption,
+  PreviewReader,
   SourceKindPreview,
   SourcePatch,
   ScopeOption,
@@ -35,12 +40,14 @@ import type {
   WrittenItem,
   WrittenItemInput,
 } from '@/lib/types/knowledge';
-import type { SampleDocument, SplitPreview, SplitPreviewInput } from '@/lib/types/knowledge-ingest';
 import type { ListParams, ListResult, OptionsPage, OptionsParams } from '@/lib/types/query';
 
 /** Data Hub knowledge: knowledge bases, the sources that feed them, and the items sources produce. */
 export interface KnowledgeApi {
   kbs: {
+    /** The questions the base could not answer and the answers marked wrong; only its own team reads them. */
+    unanswered(id: string, params: ListParams<UnansweredFilters>): Promise<ListResult<UnansweredQuestion>>;
+    changeQuestion(questionId: string, input: UnansweredQuestionInput): Promise<UnansweredQuestion>;
     list(params: ListParams<KbFilters>): Promise<ListResult<KnowledgeBaseRow>>;
     /** The knowledge picker: bases searched and paged on the server, storing their ids; `ids` labels stored ones. */
     options(p: OptionsParams): Promise<OptionsPage>;
@@ -50,19 +57,20 @@ export interface KnowledgeApi {
     remove(id: string): Promise<void>;
     /** Copies settings and source links; the copy starts unindexed. */
     duplicate(id: string): Promise<KnowledgeBase>;
-    refresh(id: string): Promise<KnowledgeBase>;
     cancelJob(id: string): Promise<KnowledgeBase>;
-    retryFailed(id: string): Promise<KnowledgeBase>;
     attachSources(id: string, sourceIds: string[]): Promise<KnowledgeBase>;
     detachSource(id: string, sourceId: string): Promise<KnowledgeBase>;
     setSourceRules(id: string, sourceId: string, rules: Rule[]): Promise<KnowledgeBase>;
-    documents(id: string, params: ListParams<DocumentFilters>): Promise<ListResult<DocumentRow>>;
+    documents(id: string, params: ListParams<DocumentFilters>): Promise<ListResult<DocumentRow> & { bulkMax?: number }>;
+    /** Every row the filters keep, as a CSV file. */
+    exportDocuments(id: string, params: ListParams<DocumentFilters>): Promise<{ url: string; name: string }>;
     /** Searches this knowledge base (and `alsoKbIds`) and returns the answer with its retrieval trace. */
     query(id: string, input: QueryInput): Promise<PlaygroundAnswer>;
     /** A titled text written in the console, indexed in the base's pages source; the same title saves its next version. */
-    addPage(id: string, input: { title: string; text: string }): Promise<DocumentRow>;
+    addPage(id: string, input: { title: string; text: string }): Promise<DocumentRow | WrittenItem>;
     /** Files already in Files (each the team's and scanned clean), added to the base's documents source and synced. */
-    addDocuments(id: string, fileIds: string[], names?: Record<string, string>): Promise<{ sourceId: string; files: { fileId: string; name: string; replaced?: boolean; beside?: string | null }[]; run: SyncRun }>;
+    /** Without `replace`, an add that would replace documents is refused with `would_replace` and adds nothing. */
+    addDocuments(id: string, fileIds: string[], names?: Record<string, string>, replace?: boolean): Promise<{ sourceId: string; files: { fileId: string; name: string; replaced?: boolean; beside?: string | null; alreadyHeld?: boolean | null; retired?: boolean | null }[]; run: SyncRun }>;
     bulkRefresh(ids: string[]): Promise<BulkResult>;
     bulkRemove(ids: string[]): Promise<BulkResult>;
   };
@@ -75,7 +83,7 @@ export interface KnowledgeApi {
     remove(id: string): Promise<void>;
     sync(id: string, opts?: SyncOptions): Promise<SyncRun>;
     /** Adds files already in Files (the team's, scanned clean) to a file source by id; the next sync indexes them. */
-    addFiles(id: string, fileIds: string[], names?: Record<string, string>): Promise<{ fileId: string; name: string; replaced?: boolean }[]>;
+    addFiles(id: string, fileIds: string[], names?: Record<string, string>, replace?: boolean): Promise<{ fileId: string; name: string; replaced?: boolean; alreadyHeld?: boolean | null; retired?: boolean | null }[]>;
     /** Writes one item into a typed text or push source by its name, indexed at once; the same content is unchanged. */
     putItem(id: string, input: WrittenItemInput): Promise<WrittenItem>;
     /** Stops a running sync or rebuild between two items. */
@@ -87,16 +95,12 @@ export interface KnowledgeApi {
     items(id: string, params: ListParams<ItemFilters>): Promise<ListResult<Item>>;
     runs(id: string, params: ListParams<RunFilters>): Promise<ListResult<SyncRun>>;
     run(runId: string): Promise<SyncRun>;
-    /** What a website or app source with this `config` ({plugin, source, values}) would take in, without creating it. */
-    preview(config: Record<string, unknown>): Promise<SourceKindPreview>;
+    /** What a website or app source with this `config` ({plugin, source, values}) would take in, without creating it, judged by the file size limit of who will read it. */
+    preview(config: Record<string, unknown>, reader?: PreviewReader): Promise<SourceKindPreview>;
     /** Add source's pickers: what a plugin source can be pointed at, searched by name or held by a picked parent. */
     scopes(input: ScopesInput): Promise<{ scopes: ScopeOption[]; nextCursor?: string }>;
     /** Required metadata of the chosen knowledge bases, and how many previewed items each would hold for it. */
     previewHeld(input: HeldPreviewInput): Promise<HeldPreview>;
-    /** Seeded documents a split preview can run on; a source's own documents first when `sourceId` is given. */
-    samples(sourceId?: string): Promise<SampleDocument[]>;
-    /** Splits one sample document with the given settings, without saving anything. */
-    previewSplit(input: SplitPreviewInput): Promise<SplitPreview>;
     /** What the source's AI steps would cost, from a split of up to 20 of its items with no model called. */
     aiEstimate(id: string): Promise<AiEstimate>;
     /** The knowledge owner approves the AI steps as now chosen, or takes the approval back. */
@@ -110,7 +114,14 @@ export interface KnowledgeApi {
     reprocess(ids: string[]): Promise<BulkResult>;
     /** Adds an exclude rule for each item's path on its source. */
     exclude(ids: string[]): Promise<BulkResult>;
-    verify(id: string, verified: boolean): Promise<Item>;
+    verify(id: string, verified: boolean, until?: string): Promise<Item>;
+    /** Marks the document outdated: search and answers leave it out until it is verified again. */
+    markOutdated(id: string, note: string): Promise<Item>;
+    retire(id: string): Promise<Item>;
+    restore(id: string): Promise<Item>;
+    bulk(input: BulkDocumentsInput): Promise<BulkDocumentsResult>;
+    flag(id: string, input: { kind: 'outdated' | 'check'; note: string }): Promise<ItemFlag>;
+    settleFlag(flagId: string, status: 'resolved' | 'dismissed'): Promise<ItemFlag>;
     setTags(id: string, tags: string[]): Promise<Item>;
     setOwner(id: string, owner: string): Promise<Item>;
     /** Takes the document out of every base its source feeds; a page a tool source lists is tombstoned. */

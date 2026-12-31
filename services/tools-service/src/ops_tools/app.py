@@ -27,6 +27,7 @@ from ops_service_kit.background import BackgroundHealthOut
 from ops_service_kit.errors import Forbidden, Unprocessable
 from ops_service_kit.flags import Flags
 from ops_service_kit.http import (
+    ITEM_STREAM,
     Envelope,
     In,
     Json,
@@ -62,7 +63,7 @@ from .connections.account_events import connected_key_parts
 from .egress import EgressPolicy, egress_client
 from .environments import RunKind
 from .executor import Executor, HttpExecutor
-from .gateway_calls import API, WRITES, CallRequest, GatewayCalls, Outcome, Refused, team_refusal
+from .gateway_calls import API, WRITES, Allowed, CallRequest, GatewayCalls, Outcome, Refused, team_refusal
 from .held_hosts import install_held_hosts
 from .knowledge_tools import KnowledgeGrant
 from .mcp_server import McpAdapter
@@ -71,6 +72,7 @@ from .modules.directory import Directory, Sees
 from .modules.policy import OwnRequests, WriteApprovals, approves_own_writes
 from .modules.service import ModuleService
 from .opa import POLICY_FILE, OpaClient, PolicyMismatchError, policy_hash, registered_identities
+from .plugins.carrier import Carrier, ItemStream
 from .plugins.executor import PluginExecutor
 from .plugins.host import PluginHost
 from .registry import GrantableRow, Resolved, ToolRegistry
@@ -290,7 +292,11 @@ def as_response(outcome: Outcome) -> JSONResponse:
         body = error_body(outcome.status, outcome.code, "; ".join(outcome.reasons))
         body["error"]["details"] = {"callId": outcome.call_id, "reasons": outcome.reasons, **outcome.details}
         return JSONResponse(body, status_code=outcome.status)
+    return ok(call_answer(outcome))
 
+
+def call_answer(outcome: Allowed) -> Json:
+    """What a call that ran answers."""
     data: Json = {
         "callId": outcome.call_id,
         "decision": "allow",
@@ -303,7 +309,7 @@ def as_response(outcome: Outcome) -> JSONResponse:
     if outcome.signed_in is not None:
         signed = outcome.signed_in
         data["signedIn"] = {"whose": signed["whose"], "login": signed["login"], "app": signed["app"]}
-    return ok(data)
+    return data
 
 
 _TEAM_PATH = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -733,18 +739,10 @@ def create_gateway_app(
         wrote = await runner.file_tools.written.wrote(asked, caller.tenant_id, caller.team_id, person)
         return ok(WrittenTurnIds(turn_ids=wrote).model_dump(by_alias=True))
 
-    @app.post("/v1/calls", tags=["gateway"], response_model=Envelope[CallResult], responses=error_responses())
-    async def call(  # pyright: ignore[reportUnusedFunction]
-        body: CallIn,
-        caller: CurrentService,
-        x_lease_generation: Annotated[int | None, Header()] = None,
-        x_acting_for: Annotated[str | None, Header()] = None,
-    ) -> JSONResponse:
-        """Off the request transaction: the gateway asks OPA, then runs the tool against its system, and records the
-        call in short transactions of its own around that."""
-        # Whom the call acts for comes only from the token platform-service signed for the calling service.
-        acting = await resolved_auth.identity.acting_for(x_acting_for, caller) if x_acting_for else None
-        request = CallRequest(
+    async def asked(body: CallIn, caller: Principal, acting_for: str | None) -> CallRequest:
+        """The call a service sent. Whom it acts for comes only from the token platform-service signed for it."""
+        acting = await resolved_auth.identity.acting_for(acting_for, caller) if acting_for else None
+        return CallRequest(
             tool=body.tool,
             input=body.input,
             key=body.key,
@@ -755,8 +753,48 @@ def create_gateway_app(
             if body.context
             else None,
         )
+
+    @app.post("/v1/calls", tags=["gateway"], response_model=Envelope[CallResult], responses=error_responses())
+    async def call(  # pyright: ignore[reportUnusedFunction]
+        body: CallIn,
+        caller: CurrentService,
+        x_lease_generation: Annotated[int | None, Header()] = None,
+        x_acting_for: Annotated[str | None, Header()] = None,
+    ) -> JSONResponse:
+        """Off the request transaction: the gateway asks OPA, then runs the tool against its system, and records the
+        call in short transactions of its own around that."""
+        request = await asked(body, caller, x_acting_for)
         found = await calls.call(caller, request, generation=x_lease_generation, channel=API, sees=team_view(caller))
         return as_response(found)
+
+    @app.post(
+        "/v1/calls/stream",
+        tags=["gateway"],
+        response_model=Envelope[CallResult],
+        responses={200: {"content": {ITEM_STREAM: {}}}, **error_responses()},
+    )
+    async def stream_call(  # pyright: ignore[reportUnusedFunction]
+        body: CallIn,
+        caller: CurrentService,
+        x_acting_for: Annotated[str | None, Header()] = None,
+    ) -> Response:
+        """Internal (service token): POST /v1/calls for a source's fetch whose file is passed on as it arrives. Only a
+        service that syncs sources (`knowledge:run`). A file comes as one line of JSON, the call's answer with the
+        item's fields and its `size`, then that many bytes; an answer that ends sooner broke off. A fetch that carries
+        no file apart, or fails, answers as POST /v1/calls does. Off the request transaction, as a call."""
+        can(caller, "knowledge", "run", what="a source's file")
+        request = await asked(body, caller, x_acting_for)
+        carrier = Carrier()
+        try:
+            found = await calls.call(caller, request, channel=API, sees=team_view(caller), carrier=carrier)
+            size = carrier.size_of(found.output) if isinstance(found, Allowed) else None
+        except BaseException:
+            await carrier.close()
+            raise
+        if size is None or isinstance(found, Refused):
+            await carrier.close()
+            return as_response(found)
+        return ItemStream(call_answer(found), carrier, size)
 
     @app.post("/v1/calls/decide", tags=["gateway"], response_model=Envelope[DecideResult], responses=error_responses())
     async def decide(  # pyright: ignore[reportUnusedFunction]

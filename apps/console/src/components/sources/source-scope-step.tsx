@@ -5,10 +5,13 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 
 import { DataTableWithViews } from '@/components/data-table-with-views';
-import { SourceValuesForm, valueErrors } from '@/components/sources/source-values-form';
+import { valueErrors } from '@/components/sources/source-values';
+import { SourceValuesForm } from '@/components/sources/source-values-form';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import { useSourcePreview } from '@/hooks/knowledge-queries';
 import { count, plural } from '@/lib/format';
-import type { SourceKindOption, SourceKindPreview } from '@/lib/types/knowledge';
+import type { PreviewReader, SourceKindOption, SourceKindPreview } from '@/lib/types/knowledge';
 import { cn } from '@/lib/utils';
 
 const PREVIEW_DEBOUNCE_MS = 600;
@@ -26,12 +29,13 @@ function useDebounced<T>(value: T, ms: number) {
 /**
  * The live preview of an app source's scope: asked for once the values are valid and have stopped changing for a
  * moment. `enabled` false (another step, or a kind with no preview) asks nothing.
+ * `reader` is who will read the files, when it is not knowledge: a file over its size limit is shown as refused.
  */
-export function useSourceScopePreview(kind: SourceKindOption | null, values: Record<string, unknown>, enabled: boolean) {
+export function useSourceScopePreview(kind: SourceKindOption | null, values: Record<string, unknown>, enabled: boolean, reader?: PreviewReader) {
   const inputs = kind?.type === 'tool' ? (kind.inputs ?? {}) : {};
   const settled = useDebounced(values, PREVIEW_DEBOUNCE_MS);
   const asking = !!kind?.previews && enabled && Object.keys(valueErrors(inputs, values)).length === 0 && Object.keys(valueErrors(inputs, settled)).length === 0;
-  return useSourcePreview({ plugin: kind?.plugin, source: kind?.source, values: settled }, asking);
+  return useSourcePreview({ plugin: kind?.plugin, source: kind?.source, values: settled }, asking, reader);
 }
 
 /**
@@ -64,7 +68,7 @@ export function SourceScopeStep({
   return (
     <>
       <SourceValuesForm idPrefix={idPrefix} inputs={inputs} values={values} onChange={onChange} errors={errors} onNames={onNames} scopeSource={kind.pickers && kind.plugin && kind.source ? { plugin: kind.plugin, source: kind.source } : undefined} />
-      {kind.previews && <PreviewPanel paused={!valid} query={preview} storedNote={storedNote} />}
+      {kind.previews && <PreviewPanel paused={!valid} query={preview} storedNote={storedNote} onTake={(v) => onChange({ ...values, ...v })} />}
     </>
   );
 }
@@ -75,18 +79,58 @@ const PREVIEW_COLUMNS: ColumnDef<PreviewPage>[] = [
   { id: 'outcome', header: 'Outcome', cell: ({ row }) => <span className={cn('text-sm', !row.original.willFetch && 'text-muted-foreground')}>{row.original.outcome}</span> },
 ];
 
-/** The live preview: each page and its outcome with the counts, or why it is paused, loading or failed. */
-export function PreviewPanel({ paused, query, storedNote = 'Nothing is stored until you create the source.' }: { paused: boolean; query: UseQueryResult<SourceKindPreview>; storedNote?: string }) {
+/**
+ * The live preview: each page and its outcome with the counts, or why it is paused, loading or failed. When the app
+ * offers other settings instead (a site that moved), the offer stands in its place and `onTake` puts them in the form.
+ */
+export function PreviewPanel({
+  paused,
+  pausedNote = 'It runs once the fields above are filled in and valid.',
+  query,
+  storedNote = 'Nothing is stored until you create the source.',
+  takeLabel = 'Use this',
+  onTake,
+}: {
+  paused: boolean;
+  pausedNote?: string;
+  query: UseQueryResult<SourceKindPreview>;
+  storedNote?: string;
+  takeLabel?: string;
+  onTake: (values: Record<string, unknown>) => void;
+}) {
   if (paused)
     return (
       <div className="rounded-md border border-dashed p-4 text-sm" data-testid="add-source-preview-paused">
-        <p className="font-medium">Preview paused</p>
-        <p className="text-muted-foreground">The preview runs again when the start address and the rules are valid.</p>
+        <p className="font-medium">Preview</p>
+        <p className="text-muted-foreground">{pausedNote}</p>
       </div>
     );
   if (query.isPending || (query.isFetching && !query.data)) return <p className="rounded-md border p-4 text-sm text-muted-foreground">Checking what the source would fetch…</p>;
-  if (query.isError) return <p className="rounded-md border p-4 text-sm text-destructive-text">The preview could not run: {query.error.message}</p>;
+  if (query.isError)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border p-4 text-sm" data-testid="add-source-preview-error">
+        <div className="min-w-0 flex-1">
+          <p className="font-medium">No preview</p>
+          <p className="text-destructive-text">{query.error.message}</p>
+        </div>
+        <Button type="button" variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
+          Try again
+        </Button>
+      </div>
+    );
   const p = query.data;
+  const offer = p.suggestion;
+  if (offer)
+    return (
+      <Alert data-testid="preview-suggestion">
+        <AlertTitle>{offer.message}</AlertTitle>
+        <AlertDescription>
+          <Button type="button" size="sm" onClick={() => onTake(offer.values)} data-testid="preview-suggestion-use">
+            {takeLabel}
+          </Button>
+        </AlertDescription>
+      </Alert>
+    );
   return (
     <div className="flex flex-col gap-2" data-testid="add-source-preview">
       <p className="text-sm font-medium">

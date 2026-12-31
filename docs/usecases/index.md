@@ -251,7 +251,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-672 | documents-service | A scan, a half scan and a filled form are each read once by documents-service and cited from a knowledge base by the OCR'd page | api, sdk | `documents-service/files-read-once.md` |
 | uc-673 | agents-service | A scanned file attached in chat is read with OCR and reaches the agent whole | api, ui | `agents-service/scanned-chat-attachment.md` |
 | uc-674 | tools-service | An app's page shows one state and its next action | ui | `tools-service/app-page-one-state.md` |
-| uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk | `kb-service/a-website-source-keeps-a-knowledge.md` |
+| uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk, cli | `kb-service/a-website-source-keeps-a-knowledge.md` |
 | uc-676 | kb-service | Push knowledge from another system | api, ui | `kb-service/typed-text-and-pushed-items.md` |
 | uc-677 | kb-service | Turn on rerank and query rewrite | api, ui | `knowledge/rerank-and-rewrite.md` |
 | uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, ui | `knowledge/sharepoint-and-confluence.md` |
@@ -387,9 +387,42 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | `platform-service/a-risk-admin-keeps-a-risk.md` |
 | uc-1011 | kb-service | Add Word forms and macro-enabled Office files | sdk | `kb-service/add-word-forms-and-macro-enabled.md` |
 | uc-1012 | agents-service | Fair run turns | api | `agents-service/fair-run-turns.md` |
-| uc-1320 | documents-service | A masking team never reads a real number from a document | api, ui | `files-and-documents/a-masking-team-never-reads-a-real-number.md` |
+| uc-1307 | kb-service | Try a search with other options before saving them | api, ui | `knowledge/try-a-search-with-other-options.md` |
+| uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | `knowledge/add-data-in-four-ways.md` |
+| uc-1400 | kb-service | See how far a sync is, what failed and try it again | api, ui | `knowledge/sync-progress-and-failures.md` |
+| uc-1304 | kb-service | An app that starts with the stack syncs, changes and loses a page | api | `knowledge/an-app-on-the-stack-syncs-changes-and-loses-a-page.md` |
+| uc-1312 | kb-service | Bring in Confluence and keep it current | api, sdk, ui | `knowledge/bring-in-confluence-and-keep-it-current.md` |
+| uc-1313 | kb-service | Bring in Zendesk and keep it current | api, ui | `knowledge/bring-in-zendesk-and-keep-it-current.md` |
+| uc-kb-1 | kb-service | A sync survives a stopped server | api, ui | `kb-service/a-sync-survives-a-stopped-worker.md` |
+| uc-kb-2 | kb-service | Verify, flag and outdate a document | api, cli, ui | `kb-service/keep-a-document-trusted.md` |
+| uc-kb-3 | kb-service | Retire, restore and export documents | api, cli, ui | `kb-service/clean-up-a-bases-documents.md` |
+| uc-kb-4 | kb-service | One search over several bases | api, sdk, cli, ui | `kb-service/search-several-bases-at-once.md` |
+| uc-kb-5 | kb-service | Fix what a base could not answer | api, sdk, cli, ui | `kb-service/work-a-bases-unanswered-questions.md` |
+| uc-1240 | kb-service | Search says when nothing answers | api | `knowledge/search-says-when-nothing-answers.md` |
+| uc-1241 | kb-service | An agent on all team knowledge bases declines an uncited answer | api | `knowledge/an-agent-on-all-team-knowledge.md` |
+| uc-1242 | kb-service | An agent narrows its knowledge search to one collection | api | `knowledge/an-agent-narrows-its-knowledge-search.md` |
+| uc-1200 | kb-service | Twelve awkward documents keep their text | api | `knowledge/twelve-awkward-documents-keep-their-text.md` |
+| uc-1201 | kb-service | A website page inside one form is indexed with its text | api | `knowledge/a-website-page-inside-one-form.md` |
+| uc-1202 | kb-service | A page with a small article keeps its body text | api | `knowledge/a-page-with-a-small-article.md` |
+| uc-1203 | kb-service | An HTML table with merged cells answers with the right column | api | `knowledge/an-html-table-with-merged-cells.md` |
+| uc-1204 | kb-service | A cleaned page keeps a sentence that starts like boilerplate | api | `knowledge/a-cleaned-page-keeps-a-sentence.md` |
+| uc-1205 | kb-service | A document emptied by cleaning says why | api | `knowledge/a-document-emptied-by-cleaning-says.md` |
+| uc-1206 | kb-service | A numbered procedure answers with its step numbers | api | `knowledge/a-numbered-procedure-answers-with-its.md` |
+| uc-1220 | kb-service | A bad source rule is refused and the source still syncs | api | `knowledge/a-bad-source-rule-is-refused.md` |
+| uc-1221 | kb-service | A base with Table rows on answers a fee question from one row | api | `knowledge/a-base-with-table-rows-on.md` |
+| uc-1222 | kb-service | A fixed-size source answers a question worded like a heading | api | `knowledge/a-fixed-size-source-answers-a.md` |
+| uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | `knowledge/a-source-moved-to-another-collection.md` |
+| uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | `knowledge/a-condition-on-a-mapped-detail.md` |
+| uc-1260 | kb-service | A row on page two of a long PDF table answers under its column heading | api | `knowledge/pdf-table-continued-on-page-two.md` |
+| uc-1261 | kb-service | A percent in a workbook answers as a percent | api | `knowledge/workbook-percent-and-hidden-sheet.md` |
+| uc-1262 | kb-service | A filled PDF form is found by a condition on one of its fields | api | `knowledge/form-field-as-a-search-condition.md` |
+| uc-1263 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | `knowledge/email-with-an-attached-price-list.md` |
+| uc-1310 | knowledge | See a failed job and try it again from one page | api, sdk, cli, ui | `knowledge/see-a-failed-job-and-try-it-again.md` |
 | uc-1014 | agents-service | A person reads more of a chat at once, and on a phone finds its controls in the more menu | ui | `agents-service/chat-gives-the-conversation-the-screen.md` |
 | uc-agents-8 | agents-service | An agent names its owner | api, ui | `agents-service/an-agent-names-its-owner.md` |
+| uc-1401 | kb-service | Choose chunks, and say when nothing answers | api, sdk, cli | `kb-service/set-how-a-search-chooses-chunks.md` |
+| uc-1402 | kb-service | Try settings on one document | api, sdk, ui | `kb-service/try-source-settings-on-one-document.md` |
+| uc-1320 | documents-service | A masking team never reads a real number from a document | api, ui | `files-and-documents/a-masking-team-never-reads-a-real-number.md` |
 | uc-1015 | agents-service | A builder works on an agent's page with its limits and accounts | ui | `agents-service/a-builder-works-on-an-agent.md` |
 | uc-1016 | agents-service | A builder opens every step type and reads only plain words | ui | `agents-service/a-builder-opens-every-step-type.md` |
 | uc-1017 | agents-service | A workflow asks a person a question and goes on with the answer | sdk, cli | `agents-service/a-workflow-asks-a-person-a-question.md` |
@@ -398,3 +431,4 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-1341 | files-service | A box open on a document writes over nothing changed meanwhile | ui | `(no doc)` |
 | uc-1342 | files-service | Start a document from a template | api, sdk, cli, ui | `files-service/start-a-document-from-a-template.md` |
 | uc-1407 | files-service | Make a client's investment proposal as slides | api | `files-service/make-a-client-s-investment-proposal.md` |
+| uc-1403 | documents-service | Try a document type before you save it | ui | `files-and-documents/try-a-document-type-before-saving.md` |

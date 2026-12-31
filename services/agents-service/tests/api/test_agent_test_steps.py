@@ -1,19 +1,27 @@
 """What a test reply says it did, by failure mode: a citation that does not name its knowledge base and page; a
-gated call that reads as a success; a read-only tool listed as pausing, or a pausing write tool missing; a reply that
-searched nothing and called nothing saying nothing about it."""
+citation that does not say which document and version it read, so nothing can open the passage; a gated call that
+reads as a success; a read-only tool listed as pausing, or a pausing write tool missing; a reply that searched
+nothing and called nothing saying nothing about it; a citation that does not carry the number the reply cites it by,
+so a reader counting citations opens another passage."""
 
 from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from httpx import AsyncClient
 
 from ops_agents.api.deps import Runtime
 from ops_agents.domain.evals import EvalCase, EvalCheck, score_case, turn_from_test
+from ops_service_kit.http import Json
+from tests import conftest
 from tests.api.test_agent_page_backed import (  # noqa: F401  # a fixture
     WIRE,  # pyright: ignore[reportUnusedImport]
     stack,  # pyright: ignore[reportUnusedImport]
 )
+from tests.conftest import fixture_knowledge
+
+from ..saves import save_agent
 
 
 async def turn(client: AsyncClient, agent: str, message: str) -> dict[str, Any]:
@@ -29,6 +37,62 @@ async def test_a_citation_names_its_knowledge_base_and_the_words_cited(stack: tu
     cited = t["citations"]
     assert cited and all(c["kbId"] and c["kbName"] and c["quote"] for c in cited), cited
     assert {c["kbId"] for c in cited} <= {k["id"] for k in t["knowledgeBases"]}, (cited, t["knowledgeBases"])
+
+
+async def test_a_citation_names_the_document_and_version_it_read(stack: tuple[AsyncClient, Runtime]) -> None:  # noqa: F811
+    """A citation gave a title and a section only, so a screen could not open the passage the reply stands on."""
+    client, _ = stack
+    question = "What is the daily wire limit?"
+    cited = (await turn(client, "ag_fraud", question))["citations"]
+    assert cited, "the reply cites the passage it answered from"
+    found = await fixture_knowledge().search(question, sorted({c["kbId"] for c in cited}))
+    read = {(p.title, p.section): (p.document_id, p.version) for p in found}
+    for c in cited:
+        assert (c.get("documentId"), c.get("version")) == read[(c["source"], c["section"])], c
+
+
+# Shares two or more words with three of the catalogue's passages in these two bases, so three are numbered.
+THREE_BASES = ["kb_people", "kb_support"]
+THREE_PASSAGES = "What are the daily wire limit, the new payee wire hold and the wire cut-off times?"
+
+
+async def cited_by(client: AsyncClient, monkeypatch: pytest.MonkeyPatch, reply: str) -> list[tuple[int | None, bool]]:
+    """Each citation of a test turn, in the order returned, when the model given the numbered passages writes `reply`:
+    the number it carries, and whether it names the document of the passage the search gave that number."""
+    inner = conftest.scripted
+
+    def written(messages: list[Json], tools: list[Json]) -> Any:
+        return reply if "<knowledge>" in conftest.last_user_text(messages) else inner(messages, tools)
+
+    monkeypatch.setattr(conftest, "scripted", written)
+    saved = await save_agent(client, "ag_fraud", {"collections": THREE_BASES})
+    assert saved.status_code == 200, saved.text
+    t = await turn(client, "ag_fraud", THREE_PASSAGES)
+    assert t["reply"] == reply, t["reply"]
+    found = await fixture_knowledge().search(THREE_PASSAGES, [k["id"] for k in t["knowledgeBases"]])
+    assert len({p.document_id for p in found}) == 3, found
+    numbered = {n: p.document_id for n, p in enumerate(found, start=1)}
+    return [(c.get("n"), c["documentId"] == numbered.get(c.get("n"))) for c in t["citations"]]
+
+
+async def test_a_reply_citing_only_the_second_passage_returns_it_as_number_two(
+    stack: tuple[AsyncClient, Runtime],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The one citation came back with no number, so a screen numbered it 1 and the reply's [2] opened nothing."""
+    client, _ = stack
+    cited = await cited_by(client, monkeypatch, "The second passage answers it [2].")
+    assert cited == [(2, True)], cited
+
+
+async def test_citations_out_of_order_each_keep_the_number_the_reply_cites_them_by(
+    stack: tuple[AsyncClient, Runtime],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Citations come back in first-cited order: without the number, [3] then [1] read as 1 and 2 and swap sources."""
+    client, _ = stack
+    cited = await cited_by(client, monkeypatch, "The third passage says so [3], and the first agrees [1].")
+    assert cited == [(3, True), (1, True)], cited
 
 
 async def test_a_gated_call_says_it_stopped_for_a_review(stack: tuple[AsyncClient, Runtime]) -> None:  # noqa: F811

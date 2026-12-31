@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Lighter check of table rows",
+  "description": "The check that runs every minute for documents split the old way no longer reads every document.",
+  "tag": "improved"
+}
