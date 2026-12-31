@@ -70,6 +70,7 @@ from ..auth import (
     reader_of,
     require_builder,
 )
+from ..chat_threads import may_read_thread
 from ..child_runs import engine_workflows, refusal, team_workflows
 from ..deps import Runtime, runtime
 from ..envelope import ok
@@ -725,9 +726,10 @@ def _meta(thread: StoredThread) -> Json:
 
 @router.get("/{agent_id}/runs", response_model=Envelope[list[AgentRun]])
 async def recent_runs(
-    rt: Rt, _: Reader, __: Tx, agent_id: str, limit: Annotated[int, Query(ge=1, le=50)] = 10
+    rt: Rt, me: Reader, _: Tx, agent_id: str, limit: Annotated[int, Query(ge=1, le=50)] = 10
 ) -> JSONResponse:
-    """The agent's newest threads in the selected team: chats with it and runs of its own `agent:<id>` graph."""
+    """The agent's newest threads in the selected team: chats with it and runs of its own `agent:<id>` graph. The
+    `title` is empty for a chat the caller may not open."""
     await registry(rt).row(agent_id)
     assert rt.graph_store is not None
     own = await rt.graph_store.thread_rows(f"agent:{agent_id}")
@@ -738,7 +740,7 @@ async def recent_runs(
             {
                 "threadId": t.id,
                 "kind": "chat" if t.graph == "agent_wrapper" else "graph",
-                "title": str(_meta(t).get("title") or ""),
+                "title": str(_meta(t).get("title") or "") if may_read_thread(t.model_dump(), me) else "",
                 "status": t.status,
                 **({"version": t.version} if t.version is not None else {}),
                 "startedAt": t.created_at,
