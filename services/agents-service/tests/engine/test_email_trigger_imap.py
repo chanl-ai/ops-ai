@@ -11,8 +11,9 @@ import json
 import os
 import smtplib
 import socket
+import threading
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from email.message import EmailMessage
 from pathlib import Path
 from typing import Any, cast
@@ -52,6 +53,15 @@ def deliver(to: str, n: int) -> None:
         s.send_message(m)
 
 
+async def until(happened: Callable[[], Awaitable[bool]], seconds: float = 10) -> None:
+    """Returns as soon as `happened`; after `seconds` the caller's own assertion says what is missing."""
+    async with asyncio.timeout(seconds + 5):
+        for _ in range(int(seconds / 0.05)):
+            if await happened():
+                return
+            await asyncio.sleep(0.05)
+
+
 class FakeTools:
     """tools-service's /v1/mailboxes, answered from GreenMail; `fail_wait` makes /wait answer as it does for a
     connection that broke off."""
@@ -60,10 +70,31 @@ class FakeTools:
         self.user = user
         self.calls: list[dict[str, Any]] = []
         self.fail_wait = False
+        # Set once the server has answered IDLE: mail from here on is announced, not found by a read.
+        self.idling = threading.Event()
+        self.waits_answered = 0
+
+    async def is_idling(self) -> bool:
+        return self.idling.is_set()
+
+    async def asked_to_wait(self) -> bool:
+        return any(c["path"] == "/v1/mailboxes/wait" for c in self.calls)
+
+    async def answered_a_wait(self) -> bool:
+        return self.waits_answered > 0
 
     def source(self, folder: str) -> ImapMailSource:
+        idling = self.idling
+
+        class Connection(imaplib.IMAP4):
+            def readline(self) -> bytes:
+                line = super().readline()
+                if line.startswith(b"+"):
+                    idling.set()
+                return line
+
         def connect() -> imaplib.IMAP4:
-            c = imaplib.IMAP4("127.0.0.1", IMAP)
+            c = Connection("127.0.0.1", IMAP)
             c.login(self.user, "app-password")
             return c
 
@@ -76,9 +107,9 @@ class FakeTools:
         if request.url.path == "/v1/mailboxes/wait":
             if self.fail_wait:
                 return httpx.Response(422, json={"success": False, "error": {"code": "mailbox_unreachable"}})
-            return httpx.Response(
-                200, json={"success": True, "data": {"changed": await src.wait(body["cursor"], body["seconds"])}}
-            )
+            changed = await src.wait(body["cursor"], body["seconds"])
+            self.waits_answered += 1
+            return httpx.Response(200, json={"success": True, "data": {"changed": changed}})
         data: dict[str, Any]
         if body.get("now"):
             data = {"items": [], "nextLink": None, "deltaLink": await src.cursor_now()}
@@ -112,6 +143,8 @@ async def imap(tmp_path: Path) -> AsyncIterator[tuple[Env, FakeTools, str]]:
         ),
     )
     yield fake_env, tools, address
+    if tools.idling.is_set():
+        deliver(address, 99)  # ends an IDLE still waiting in its thread, which closing the event loop waits for
     await http.aclose()
     await db.dispose()
 
@@ -152,18 +185,19 @@ async def test_the_first_pass_takes_the_cursor_without_reading_mail(imap: tuple[
 async def test_idle_starts_the_run_within_seconds_without_waiting_for_the_poll(
     imap: tuple[Env, FakeTools, str],
 ) -> None:
-    env, _, address = imap
+    env, tools, address = imap
     await publish_on(env, address)
     stop = asyncio.Event()
+
+    async def started() -> bool:
+        return bool(await env.runs())
+
     # The poll comes round every 120 seconds; only IDLE can start the run inside the wait below.
     task = asyncio.create_task(env.listener().run_forever(stop, 120))
     try:
-        await asyncio.sleep(2)  # the first pass took the cursor and the IDLE task is waiting
+        await until(tools.is_idling)  # the first pass took the cursor and the IDLE task is waiting
         deliver(address, 1)
-        for _ in range(40):
-            if await env.runs():
-                break
-            await asyncio.sleep(0.25)
+        await until(started)
         assert len(await env.runs()) == 1
     finally:
         stop.set()
@@ -173,13 +207,13 @@ async def test_idle_starts_the_run_within_seconds_without_waiting_for_the_poll(
 async def test_mail_arriving_after_a_pause_starts_no_run_through_the_waiting_idle(
     imap: tuple[Env, FakeTools, str],
 ) -> None:
-    env, _, address = imap
+    env, tools, address = imap
     await publish_on(env, address)
     stop = asyncio.Event()
     # The poll comes round every 120 seconds, so the next binding pass never drops the IDLE task inside this test.
     task = asyncio.create_task(env.listener().run_forever(stop, 120))
     try:
-        await asyncio.sleep(2)  # the IDLE task is waiting with the mailbox as it was before the pause
+        await until(tools.is_idling)  # the IDLE task is waiting with the mailbox as it was before the pause
         from ops_agents.store.mailboxes import MailboxStore  # noqa: PLC0415
         from ops_agents.store.tenancy import tenant_scope  # noqa: PLC0415
 
@@ -188,7 +222,9 @@ async def test_mail_arriving_after_a_pause_starts_no_run_through_the_waiting_idl
                 f"mbx_{address.split('@', maxsplit=1)[0]}", {"paused": True, "updated_at": "p"}
             )
         deliver(address, 1)
-        await asyncio.sleep(4)
+        await until(tools.answered_a_wait)
+        assert tools.waits_answered == 1
+        await asyncio.sleep(0.5)  # nothing marks a read that does not happen
         assert await env.runs() == []
     finally:
         stop.set()
@@ -200,14 +236,15 @@ async def test_a_failing_idle_falls_back_to_the_poll(imap: tuple[Env, FakeTools,
     tools.fail_wait = True
     await publish_on(env, address)
     stop = asyncio.Event()
+
+    async def started() -> bool:
+        return bool(await env.runs())
+
     task = asyncio.create_task(env.listener().run_forever(stop, 1))
     try:
-        await asyncio.sleep(1.5)
+        await until(tools.asked_to_wait)
         deliver(address, 1)
-        for _ in range(40):
-            if await env.runs():
-                break
-            await asyncio.sleep(0.25)
+        await until(started)
         assert len(await env.runs()) == 1
         assert any(c["path"] == "/v1/mailboxes/wait" for c in tools.calls)
     finally:

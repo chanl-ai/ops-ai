@@ -7,6 +7,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -94,19 +95,28 @@ def test_the_full_run_runs_sql_server_as_ci_does() -> None:
     assert ours["strategy"]["fail-fast"] is False and ours["strategy"]["max-parallel"] >= 1
 
 
+SUITES = {
+    "packages": "The shared packages' tests on SQL Server",
+    "service": "The service's store tests on SQL Server",
+}
+
+
+def suite(kind: str) -> str:
+    return next(s for s in SQL_SERVER if s.get("name") == SUITES[kind])["run"]
+
+
 def sql_server_step(
-    tmp_path: Path, unit: str, lines: list[str], kit: list[str] | None = None
+    tmp_path: Path, unit: str, lines: list[str], identity: list[str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """The action's own step for `unit` with pytest printing `lines`; `kit` is what ops_service_kit's suite prints."""
+    """The action's own step for `unit` with pytest printing `lines`; `identity` is what ops_identity's suite prints."""
     (tmp_path / "pytest.txt").write_text("\n".join([*lines, "2 passed"]) + "\n")
-    (tmp_path / "kit.txt").write_text("\n".join([*(lines if kit is None else kit), "2 passed"]) + "\n")
+    (tmp_path / "identity.txt").write_text("\n".join([*(identity or lines), "2 passed"]) + "\n")
     uv = tmp_path / "bin" / "uv"
     uv.parent.mkdir()
-    pick = f'case "$PWD" in */ops_service_kit) cat "{tmp_path}/kit.txt" ;; *) cat "{tmp_path}/pytest.txt" ;; esac'
+    pick = f'case "$PWD" in */ops_identity) cat "{tmp_path}/identity.txt" ;; *) cat "{tmp_path}/pytest.txt" ;; esac'
     uv.write_text(f'#!/bin/sh\ncase "$*" in *pytest*) {pick} ;; esac\n')
     uv.chmod(0o755)
-    name = "The both-database suites" if unit == "packages" else "The service's store tests on both databases"
-    run = next(s for s in SQL_SERVER if s.get("name") == name)["run"]
+    run = suite("packages" if unit == "packages" else "service")
     env = {
         **os.environ,
         "PATH": f"{uv.parent}:{os.environ['PATH']}",
@@ -141,20 +151,39 @@ def test_a_unit_that_passed_no_sql_server_case_is_red(
 ) -> None:
     done = sql_server_step(tmp_path, unit, [ON_POSTGRESQL, *([other] if other else [])])
     assert (done.returncode == 0) is on_sql_server, done.stdout + done.stderr
-    count = 3 if unit == "packages" else 1
-    found = count if on_sql_server else 0
-    assert f"{unit}: PostgreSQL passed {count}, SQL Server passed {found}" in done.stdout, done.stdout
+    found = (2 if unit == "packages" else 1) if on_sql_server else 0
+    assert f"{unit}: SQL Server passed {found}" in done.stdout, done.stdout
 
 
-@pytest.mark.parametrize(("missing_from_the_others", "green"), [(False, True), (True, False)])
-def test_each_package_with_sql_server_tests_must_pass_one(
-    tmp_path: Path, missing_from_the_others: bool, green: bool
+@pytest.mark.parametrize(("kind", "without_a_database_in_the_id"), [("service", True), ("packages", False)])
+def test_only_the_cases_that_ran_on_postgresql_elsewhere_are_left_out(
+    tmp_path: Path, kind: str, without_a_database_in_the_id: bool
 ) -> None:
-    """ops_service_kit has none, so it alone may count 0; a listed package that counts 0 is not covered by the rest."""
+    """A service's migration proof names no database in its id, so keeping `mssql` alone would lose it unseen."""
+    run = suite(kind)
+    cases = re.findall(r"^cases='(.+)'$", run, re.M)
+    assert len(cases) == 1 and '-k "$cases"' in run, run
+    (tmp_path / "test_x.py").write_text(
+        "import pytest\n"
+        "@pytest.mark.parametrize('on', ['postgresql', 'postgresql-late', 'late-postgresql', 'a-postgresql-b', "
+        "'mssql', 'mssql-late', 'late-mssql', 'a-mssql-b', 'mssql+aioodbc://u@h/db'])\n"
+        "def test_row(on): pass\n"
+        "def test_on_postgresql(): pass\n"
+        "def test_on_sql_server_from_the_baseline(): pass\n"
+    )
+    listing = [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider", "-k", cases[0]]
+    done = subprocess.run(listing, cwd=tmp_path, capture_output=True, text=True, check=True)
+    kept = {line.split("::")[1] for line in done.stdout.splitlines() if "::" in line}
+    on_sql_server = {f"test_row[{x}]" for x in ("mssql", "mssql-late", "late-mssql", "a-mssql-b")}
+    others = {"test_row[mssql+aioodbc://u@h/db]", "test_on_postgresql", "test_on_sql_server_from_the_baseline"}
+    assert kept == on_sql_server | (others if without_a_database_in_the_id else set())
+
+
+def test_each_package_with_sql_server_tests_must_pass_one(tmp_path: Path) -> None:
+    """A package that counts 0 is not covered by the cases of another."""
     ran = "tests/test_x.py::test_y[mssql] PASSED [100%]"
-    lines, kit = ([ON_POSTGRESQL], [ran]) if missing_from_the_others else ([ran], [ON_POSTGRESQL])
-    done = sql_server_step(tmp_path, "packages", lines, kit=kit)
-    assert (done.returncode == 0) is green, done.stdout + done.stderr
+    done = sql_server_step(tmp_path, "packages", [ran], identity=[URL_ONLY])
+    assert done.returncode != 0 and "no case on it: ops_identity" in done.stdout, done.stdout + done.stderr
 
 
 @pytest.mark.parametrize("unit", ["packages", "kb-service"])
@@ -165,13 +194,11 @@ def test_a_unit_that_skipped_a_sql_server_case_is_red(tmp_path: Path, unit: str)
     assert done.returncode != 0, done.stdout + done.stderr
 
 
-def test_every_package_of_the_run_is_listed_but_the_one_excepted() -> None:
-    """A package dropped from the list may pass no SQL Server case unseen; one has none, and is named with why."""
-    data = json.loads((ROOT / "scripts/mssql-store-tests.json").read_text())
-    run = next(s for s in SQL_SERVER if s.get("name") == "The both-database suites")["run"]
-    looped = set(re.findall(r"for p in (.+?); do", run)[0].split())
-    assert list(data["no_sql_server_tests"]) == ["ops_service_kit"] and data["no_sql_server_tests"]["ops_service_kit"]
-    assert set(data["packages"]) == looped - set(data["no_sql_server_tests"])
+def test_every_package_with_a_sql_server_test_is_listed() -> None:
+    """The job runs the listed packages only, so one left out would never be tested on SQL Server, unseen."""
+    listed = json.loads((ROOT / "scripts/mssql-store-tests.json").read_text())["packages"]
+    tests = [p for p in ROOT.glob("packages/*/tests/**/*.py") if "OPS_MSSQL_SERVER" in p.read_text()]
+    assert sorted(listed) == sorted({p.relative_to(ROOT).parts[1] for p in tests})
 
 
 def test_a_job_cancelled_during_setup_starts_no_sql_server_and_a_failed_setup_none() -> None:
@@ -233,12 +260,11 @@ def runs(condition: str, entry: dict) -> bool:
 
 def test_each_sql_server_unit_runs_its_one_suite() -> None:
     """A unit whose conditions match no suite step passes having counted nothing."""
-    suites = {"packages": "The both-database suites", "service": "The service's store tests on both databases"}
     # The conditions' exact text: GitHub binds `!` tighter than `==`, so evaluating them here would mislead.
-    found = {s["name"]: s["if"] for s in SQL_SERVER if s.get("name") in suites.values()}
+    found = {s["name"]: s["if"] for s in SQL_SERVER if s.get("name") in SUITES.values()}
     assert found == {
-        suites["packages"]: "success() && !cancelled() && inputs.unit == 'packages'",
-        suites["service"]: "success() && !cancelled() && inputs.unit != 'packages'",
+        SUITES["packages"]: "success() && !cancelled() && inputs.unit == 'packages'",
+        SUITES["service"]: "success() && !cancelled() && inputs.unit != 'packages'",
     }
 
 

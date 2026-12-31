@@ -188,7 +188,7 @@ echo "usecases=$usecases"
 echo "usecases_own=$own"
 echo "usecase_shards=[$(seq -s, 1 "$of" | sed 's/,$//')]"
 echo "usecase_of=$of"
-# The SQL Server job runs the store, kit and identity suites and, per service, route tests that reach the database too
+# The SQL Server job runs the store and identity suites and, per service, route tests that reach the database too
 # (platform-service's policies and reply pins among them), so where it runs, any service, package or database script
 # change runs it; documents, the console, the SDK and scripts alone do not.
 if [ "$light" = true ]; then mssql=false; elif [ "$full" = true ]; then mssql=true; else mssql=$(flag '^(services/|packages/|deploy/database/)'); fi

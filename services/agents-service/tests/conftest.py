@@ -52,7 +52,7 @@ from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import Ed25519Signer, mint
 from ops_service_kit.http import Json, JsonList
 from ops_service_kit.settings import Settings
-from ops_service_kit.testapps import released_apps
+from ops_service_kit.testapps import released_apps, share_routes
 from ops_service_kit.testdb import isolate_from_stack, refusal, use_worker_database
 from ops_store import hang_watch
 from tests.knowledge_fixture import FixtureKnowledge
@@ -140,6 +140,8 @@ _IMAGE = re.compile(r"\bshow image (\S+)")
 def pytest_configure(config: pytest.Config) -> None:
     use_worker_database()
     hang_watch.register(config)
+    # About 1,400 tests start the app, and resolving its routes is most of a start.
+    share_routes()
     isolate_from_stack()
     for name in STACK_ENV:
         os.environ.pop(name, None)

@@ -6,11 +6,13 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI
@@ -22,8 +24,17 @@ from ops_agents.api.app import create_app
 from ops_agents.api.deps import Runtime
 from ops_agents.api.sweeper import sweep_once
 from ops_agents.api.timers import TimerPoller
+from ops_agents.store import timers as timer_store
 from ops_service_kit.settings import Settings
-from tests.conftest import FakeGraphModels, decide, fixture_knowledge, last_run, scripted_model, sse_events
+from tests.conftest import (
+    FakeGraphModels,
+    decide,
+    fixture_knowledge,
+    last_run,
+    scripted_model,
+    sse_events,
+    stopped_clock,
+)
 
 ROOT = Path(__file__).parents[2]
 SEED = ROOT / "tests" / "fixtures" / "seed"
@@ -111,16 +122,29 @@ async def rig(migrated: str) -> AsyncIterator[Rig]:
         yield Rig(client, app)
 
 
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The clock the timers and the thread leases read, stopped: a timer falls due when the test moves it."""
+    now = stopped_clock(monkeypatch)
+
+    def read(delay_s: float = 0.0) -> sa.BindParameter[datetime]:
+        return sa.literal(datetime.fromtimestamp(now[0] + delay_s, UTC), sa.DateTime(timezone=True))
+
+    monkeypatch.setattr(timer_store, "db_now", read)
+    monkeypatch.setattr(timer_store, "db_after", read)
+    return now
+
+
 def sla(state: dict[str, Any]) -> dict[str, Any]:
     return state["interrupt"]["payload"]["sla"]
 
 
-async def test_breach_warns_then_escalates(rig: Rig) -> None:
+async def test_breach_warns_then_escalates(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_escalate", sla="2s", warnAt="1s", onTimeout="escalate", escalateTo="supervisors")
     assert await rig.poller().poll_once() == []
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
     assert [t.split(":")[-2] for t in await rig.poller().poll_once()] == ["warn"]
-    await asyncio.sleep(1.0)
+    clock[0] += 1.0
     assert [t.split(":")[-2] for t in await rig.poller().poll_once()] == ["breach"]
     s = await rig.state(tid)
     assert sla(s)["group"] == "supervisors" and sla(s)["escalated"] is True
@@ -129,19 +153,19 @@ async def test_breach_warns_then_escalates(rig: Rig) -> None:
     assert "open" not in (await rig.timers(tid)).values()
 
 
-async def test_decision_before_the_sla_cancels_its_timers(rig: Rig) -> None:
+async def test_decision_before_the_sla_cancels_its_timers(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_decided", sla="1s", warnAt="1s", onTimeout="escalate", escalateTo="supervisors")
     await decide(rig.client, tid)
     assert (await last_run(rig.client, tid))["status"] == "done"
     assert set((await rig.timers(tid)).values()) == {"cancelled"}
-    await asyncio.sleep(1.2)
+    clock[0] += 1.2
     assert await rig.poller().poll_once() == []
     assert (await rig.state(tid))["values"]["status"] == "replied"
 
 
-async def test_reassign_moves_the_review_and_restarts_its_clock(rig: Rig) -> None:
+async def test_reassign_moves_the_review_and_restarts_its_clock(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_reassign", sla="1s", onTimeout="reassign", reassignTo="tier2")
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
     assert len(await rig.poller().poll_once()) == 1
     s = await rig.state(tid)
     assert sla(s)["group"] == "tier2" and sla(s)["round"] == 1
@@ -154,6 +178,7 @@ async def test_reassign_moves_the_review_and_restarts_its_clock(rig: Rig) -> Non
 
 
 async def test_reject_on_timeout_closes_the_review(rig: Rig) -> None:
+    # On the database's own clock, which the other tests stop.
     tid = await rig.start("sla_reject", sla="1s", onTimeout="reject")
     await asyncio.sleep(1.1)
     assert len(await rig.poller().poll_once()) == 1
@@ -162,32 +187,32 @@ async def test_reject_on_timeout_closes_the_review(rig: Rig) -> None:
     assert s["values"]["decision"]["timedOut"] is True
 
 
-async def test_max_wait_rejects_after_escalation(rig: Rig) -> None:
+async def test_max_wait_rejects_after_escalation(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start(
         "sla_max_wait", sla="1s", onTimeout="escalate", escalateTo="supervisors", maxWaitDays=2.5 / 86400
     )
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
     assert len(await rig.poller().poll_once()) == 1
     assert sla(await rig.state(tid))["escalated"] is True
-    await asyncio.sleep(1.5)
+    clock[0] += 1.5
     assert [t.split(":")[-2] for t in await rig.poller().poll_once()] == ["maxWait"]
     s = await rig.state(tid)
     assert s["values"]["status"] == "closed"
     assert await rig.events(tid) == ["sla.breach", "sla.escalated", "sla.max_wait"]
 
 
-async def test_two_pollers_fire_a_timer_once(rig: Rig) -> None:
+async def test_two_pollers_fire_a_timer_once(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_two_pollers", sla="1s", onTimeout="escalate", escalateTo="supervisors")
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
     a, b = await asyncio.gather(rig.poller().poll_once(), rig.poller().poll_once())
     assert len(a) + len(b) == 1
     assert sla(await rig.state(tid))["round"] == 1
     assert await rig.events(tid) == ["sla.breach", "sla.escalated"]
 
 
-async def test_timer_waits_while_the_thread_is_running(rig: Rig) -> None:
+async def test_timer_waits_while_the_thread_is_running(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_multitask", sla="1s", onTimeout="escalate", escalateTo="supervisors")
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
     assert rig.rt.leases is not None
     await rig.rt.leases.acquire(tid, "run_reviewer")
     assert await rig.poller().poll_once() == []
@@ -196,9 +221,9 @@ async def test_timer_waits_while_the_thread_is_running(rig: Rig) -> None:
     assert len(await rig.poller().poll_once()) == 1
 
 
-async def test_poller_killed_after_accepting_leaves_the_timer_due(rig: Rig) -> None:
+async def test_poller_killed_after_accepting_leaves_the_timer_due(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_killed", sla="1s", onTimeout="escalate", escalateTo="supervisors")
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
 
     async def die() -> None:
         raise SystemExit("poller killed between taking the timer and resuming the thread")
@@ -207,7 +232,7 @@ async def test_poller_killed_after_accepting_leaves_the_timer_due(rig: Rig) -> N
         await rig.poller(after_accept=die).poll_once()
     assert "open" in (await rig.timers(tid)).values()
     # The dead poller still holds the thread's lease; once it expires, E2's sweeper puts the thread back to waiting.
-    await asyncio.sleep(LEASE_TTL + 0.2)
+    clock[0] += LEASE_TTL + 0.2
     await sweep_once(rig.rt)
     kinds = [r["kind"] for r in (await rig.client.get(f"/v1/threads/{tid}/runs")).json()["data"]]
     assert kinds.count("recovery") == 1, kinds
@@ -216,14 +241,14 @@ async def test_poller_killed_after_accepting_leaves_the_timer_due(rig: Rig) -> N
     assert list((await rig.timers(tid)).values()).count("fired") == 1
 
 
-async def test_customer_reply_restarts_the_clock(rig: Rig) -> None:
+async def test_customer_reply_restarts_the_clock(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_reply", sla="2s", onTimeout="escalate", escalateTo="supervisors")
-    await asyncio.sleep(1.5)
+    clock[0] += 1.5
     r = await rig.client.post(f"/v1/threads/{tid}/events", json={"type": "customer_reply"})
     assert r.status_code == 200, r.text
-    await asyncio.sleep(0.7)  # past the original due time, before the restarted one
+    clock[0] += 0.7  # past the original due time, before the restarted one
     assert await rig.poller().poll_once() == []
-    await asyncio.sleep(1.5)
+    clock[0] += 1.5
     assert len(await rig.poller().poll_once()) == 1
     assert await rig.events(tid) == ["sla.restarted", "sla.breach", "sla.escalated"]
 
@@ -257,10 +282,10 @@ async def timer_runs(rig: Rig, tid: str) -> int:
     return sum(1 for r in runs if r["kind"] == "timer")
 
 
-async def test_same_timer_fired_twice_resumes_once(rig: Rig) -> None:
+async def test_same_timer_fired_twice_resumes_once(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_fire_twice", sla="1s", onTimeout="escalate", escalateTo="supervisors")
     timer_id = await breach_id(rig, tid)
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
     first, second = await fire(rig, tid, timer_id), await fire(rig, tid, timer_id)
     assert first.json()["data"]["status"] == "fired"
     assert second.json()["data"]["status"] == "duplicate"
@@ -268,21 +293,21 @@ async def test_same_timer_fired_twice_resumes_once(rig: Rig) -> None:
     assert sla(await rig.state(tid))["round"] == 1
 
 
-async def test_concurrent_fires_resume_once(rig: Rig) -> None:
+async def test_concurrent_fires_resume_once(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_fire_race", sla="1s", onTimeout="escalate", escalateTo="supervisors")
     timer_id = await breach_id(rig, tid)
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
     results = await asyncio.gather(*(fire(rig, tid, timer_id) for _ in range(3)))
     statuses = sorted(r.json()["data"]["status"] for r in results)
     assert statuses.count("fired") == 1, statuses
     assert await timer_runs(rig, tid) == 1
 
 
-async def test_fire_on_a_cancelled_timer_is_refused(rig: Rig) -> None:
+async def test_fire_on_a_cancelled_timer_is_refused(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_fire_cancelled", sla="1s", onTimeout="escalate", escalateTo="supervisors")
     timer_id = await breach_id(rig, tid)
     await decide(rig.client, tid)
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
     r = await fire(rig, tid, timer_id)
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "timer_cancelled"
@@ -299,10 +324,10 @@ async def test_early_fire_does_nothing(rig: Rig) -> None:
     assert await timer_runs(rig, tid) == 0
 
 
-async def test_timer_due_during_a_run_is_cancelled_when_the_run_decides(rig: Rig) -> None:
+async def test_timer_due_during_a_run_is_cancelled_when_the_run_decides(rig: Rig, clock: list[float]) -> None:
     tid = await rig.start("sla_due_in_run", sla="1s", onTimeout="escalate", escalateTo="supervisors")
     timer_id = await breach_id(rig, tid)
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
     assert rig.rt.leases is not None
     await rig.rt.leases.acquire(tid, "run_reviewer")
     assert (await fire(rig, tid, timer_id)).json()["data"]["status"] == "busy"
@@ -313,11 +338,13 @@ async def test_timer_due_during_a_run_is_cancelled_when_the_run_decides(rig: Rig
     assert await timer_runs(rig, tid) == 0
 
 
-async def test_a_resume_that_keeps_failing_is_set_aside(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_resume_that_keeps_failing_is_set_aside(
+    rig: Rig, clock: list[float], monkeypatch: pytest.MonkeyPatch
+) -> None:
 
     tid = await rig.start("sla_fire_fails", sla="1s", onTimeout="escalate", escalateTo="supervisors")
     timer_id = await breach_id(rig, tid)
-    await asyncio.sleep(1.1)
+    clock[0] += 1.1
 
     async def failing(rt: Runtime, row: dict[str, Any], graph: Any, **kw: Any) -> AsyncIterator[dict[str, Any]]:
         assert rt.leases is not None

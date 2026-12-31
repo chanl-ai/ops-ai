@@ -123,7 +123,9 @@ async def test_a_refused_key_says_an_admin_checks_it(models: Models, status: int
     assert reasons == [("error", "provider_auth_failed")]
 
 
-async def test_a_provider_rate_limit_is_a_429_with_its_wait(models: Models) -> None:
+async def test_a_provider_rate_limit_is_a_429_with_its_wait(models: Models, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Each retry really waits the 20 seconds named here; test_litellm_provider covers the retries.
+    monkeypatch.setenv("OPS_MODELS_LITELLM_RETRIES", "0")
     r, reasons = await _refusal(models, _answers(429, headers={"Retry-After": "20"}))
     assert (r.status_code, r.json()["error"]["code"]) == (429, "provider_rate_limited"), r.text
     assert r.headers.get("retry-after") == "20", "the caller waits the time the provider named"

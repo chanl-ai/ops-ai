@@ -59,9 +59,6 @@ SHARED_PORTS = re.compile(r"^OPS_(PG|OPA|GREENMAIL_.*|MAILPIT_.*)_?PORT$|^OPS_PO
 HEAVY = ("repo", "agents-service", "tools-service", "platform-service")
 # A change to a store or a migration is where SQL Server breaks and PostgreSQL does not (the merge queue found them).
 MSSQL_PATHS = re.compile(r"^services/[^/]+/(.+/)?store/|(^|/)migrations/|^packages/ops_store/|^deploy/database/")
-# What ci.yml's store-mssql job runs on the shared packages (the both-database suites), and `ops_store` itself and the
-# database scripts move every service's store, so those changes run them all.
-MSSQL_PACKAGES = ("packages/ops_store", "packages/ops_service_kit", "packages/ops_identity")
 MSSQL_REMOTE = "deploy/database/mssql_remote.sh"
 
 
@@ -213,9 +210,9 @@ def apply_impacted(jobs: list[Job], changed: list[str], base: str) -> tuple[list
     return kept, f"ci-local: impacted tests only, in {', '.join(members)}" + tail
 
 
-def mssql_files() -> dict[str, list[str]]:
-    """Per service, the store test files ci.yml's store-mssql job runs (scripts/mssql-store-tests.json)."""
-    return json.loads((ROOT / "scripts/mssql-store-tests.json").read_text(encoding="utf-8"))["services"]
+def mssql_tests() -> dict:
+    """What ci.yml's store-mssql job runs: the shared `packages`, and per one of `services` its store test files."""
+    return json.loads((ROOT / "scripts/mssql-store-tests.json").read_text(encoding="utf-8"))
 
 
 def mssql_job(changed: list[str]) -> Job | None:
@@ -227,12 +224,14 @@ def mssql_job(changed: list[str]) -> Job | None:
     hits = [p for p in changed if MSSQL_PATHS.search(p)]
     if not hits:
         return None
-    files = mssql_files()
+    listed = mssql_tests()
+    files = listed["services"]
+    # These move every service's store.
     everything = any(p.startswith(("packages/ops_store/", "deploy/database/")) for p in hits)
     touched = {p.split("/")[1] for p in hits if p.startswith("services/")}
     services = sorted(files) if everything else sorted(s for s in files if s in touched)
     job = Job("store-mssql", "store-mssql", commands=[f"{MSSQL_REMOTE} up"])
-    job.commands += [f"{MSSQL_REMOTE} test {pkg} -q -rs -p no:cacheprovider" for pkg in MSSQL_PACKAGES]
+    job.commands += [f"{MSSQL_REMOTE} test packages/{p} -q -rs -p no:cacheprovider" for p in listed["packages"]]
     job.commands += [f"{MSSQL_REMOTE} test services/{s} -q -p no:cacheprovider {' '.join(files[s])}" for s in services]
     return job
 

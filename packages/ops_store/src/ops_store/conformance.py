@@ -13,6 +13,7 @@ the guarantee prevents: two owners writing, a timer firing twice, a change witho
 from __future__ import annotations
 
 import asyncio
+import os
 import secrets
 import time
 from collections.abc import AsyncGenerator, Awaitable, Callable, Generator, Mapping, Sequence
@@ -58,7 +59,11 @@ def sql_server_database(
     `server` is `host,port` and `password` the administrator's, which a test reads from OPS_MSSQL_SERVER and
     MSSQL_SA_PASSWORD; None where either is unset, and the test skips. With `batches` (a service's schema), the
     database is made as roles.sql makes a deployment's, with its collation and read-committed snapshot, and the
-    batches run in it in order; the first that fails raises and the database is still dropped."""
+    batches run in it in order; the first that fails raises and the database is still dropped.
+
+    On SQL Server 2025 a drop takes about 3 seconds whatever the database holds, most of what a short test costs.
+    With OPS_MSSQL_THROWAWAY_SERVER=1 the database is left behind: only for a server removed with its job (CI's
+    store-mssql), never one that other runs use."""
     if not server or not password:
         yield None
         return
@@ -78,9 +83,10 @@ def sql_server_database(
             _run_batches(master.set(database=name), batches)
         yield master.set(drivername="mssql+aioodbc", database=name).render_as_string(hide_password=False)
     finally:
-        with admin.connect() as c:
-            c.execute(text(f"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE"))
-            c.execute(text(f"DROP DATABASE [{name}]"))
+        if os.environ.get("OPS_MSSQL_THROWAWAY_SERVER") != "1":
+            with admin.connect() as c:
+                c.execute(text(f"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE"))
+                c.execute(text(f"DROP DATABASE [{name}]"))
         admin.dispose()
 
 
