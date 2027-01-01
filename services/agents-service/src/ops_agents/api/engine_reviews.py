@@ -574,6 +574,23 @@ def _calls(payload: ReviewPayload) -> list[ProposedCall]:
     return [CALL(c) for c in _stored_calls(payload)]
 
 
+def _approvers(approvals: Approvals, run_id: str, calls: list[Json]) -> list[str]:
+    """Who approved so far, of the first of `calls` that has an approval: _approve_call records each under its call's
+    own step, whichever choice was taken first."""
+    for step in (str(c["step"]) for c in calls if c.get("step")):
+        if by := approvals.get((run_id, step)):
+            return by
+    return []
+
+
+def _as_proposed(call: object, inputs: Json | None, amount: float | None) -> Json:
+    """The step's own call, which Approve sends as it was proposed: an amount or an input for it is refused by name,
+    as a choice refuses one it does not declare (hitl_facade.option_call)."""
+    from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
+
+    return option_call({"name": "approve", "call": an_object(call, "the step's call")}, inputs, amount, None)
+
+
 def _number(value: object) -> float | None:
     try:
         return float(cast(Any, value)) if value not in (None, "") and not isinstance(value, bool) else None
@@ -1161,8 +1178,7 @@ async def view(
         # Minutes left before the deadline, negative once past it; null once decided.
         "slaMinutes": deadline["minutes"] if decided is None else None,
         "dueAt": deadline["dueAt"],
-        # Who approved the step's call so far, as _approve_call records it under the run and the call's step.
-        "approvals": approvals.get((str(run["id"]), str(call.get("step"))), []) if call.get("step") else [],
+        "approvals": _approvers(approvals, str(run["id"]), own),
         "approvalsNeeded": max((p.approvers for p in policies), default=1),
         "status": "pending",
         "createdAt": run["updated_at"],
@@ -1679,6 +1695,10 @@ async def decide(
     edited, inputs = correction(paused, inputs)
     options = _options(paused)
     call: Json | None = None
+    # What is typed in beside a step's own call: a typed action's inputs are checked against the action below, and the
+    # key fields a person confirmed are about the read.
+    typed_in = {} if paused.get("taskType") else {k: v for k, v in (inputs or {}).items() if k != "confirmed"}
+    as_proposed = False
     if options:
         if decision not in options:
             raise ValidationFailed(f"This review is decided with one of: {', '.join(options)}.")
@@ -1690,13 +1710,13 @@ async def decide(
 
             call = option_call(json_object(chosen), inputs, amount, reason)
         elif proposed := _choice_calls(paused).get(decision):
-            call = dict(an_object(proposed, "the step's call"))
+            call, as_proposed = _as_proposed(proposed, typed_in, amount), True
     else:
         if decision not in DEFAULT_DECISIONS:
             raise ValidationFailed("This review is approved or rejected.")
         resume = {"decision": "approved" if DEFAULT_DECISIONS[decision] == "approve" else "rejected"}
         if resume.get("decision") == "approved" and (proposed := paused.get("call")):
-            call = dict(an_object(proposed, "the step's call"))
+            call, as_proposed = _as_proposed(proposed, typed_in, amount), True
     await _check_required_fields(rt, run, paused, edited, resume)
     if paused.get("taskType"):
         rest = dict(inputs or {})
@@ -1705,7 +1725,7 @@ async def decide(
         if action.get("requires"):
             _check_requirement(str(action["requires"]), paused, confirmed, edited)
             resume["confirmed"] = confirmed
-        if call is None and rest:
+        if rest and (call is None or as_proposed):
             # A typed action's own inputs (a Reject's assignee) travel to the workflow with the decision.
             resume["inputs"] = _action_inputs(action, rest)
     # An approval is checked against the call it sends; a rejection against every write the step holds.

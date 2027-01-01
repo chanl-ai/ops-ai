@@ -302,7 +302,8 @@ async def test_a_decided_review_shows_what_its_choice_sent(
 @pytest.mark.parametrize("listed", ["names", "records"])
 async def test_approving_sends_the_steps_call_when_the_step_lists_its_choices(stack: Stack, listed: str) -> None:  # noqa: F811
     """Approve has no call of its own beside a choice that has one: the decision records its approval for the step's
-    call and carries that call, as on a step without choices. Reject records nothing."""
+    call and carries that call, as on a step without choices. Reject records nothing. The call goes out as proposed,
+    so a value for it is refused; and the first of two approvals is counted."""
     c, rt = stack
     token = mint_step_up("maya@harborpine.example", step_up_signer(rt))
     wire: Json = {
@@ -336,8 +337,13 @@ async def test_approving_sends_the_steps_call_when_the_step_lists_its_choices(st
     assert answer.status_code == 200 and people == {"the_steps": ["maya@harborpine.example"]}, (answer.text, people)
     approval = cast(Json, sent["approval"])
     assert sent["call"] == {**HOLD, "step": "the_steps"} and approval["step"] == "the_steps", sent
+    for name, more in {"amount": {"amount": 20}, "until": {"inputs": {"until": "2027-02-01"}}}.items():
+        answer, people, sent = await decided(f"own_{name}", HOLD, "approve", stepUpToken=token, **more)
+        assert answer.status_code == 400 and name in answer.json()["error"]["message"], answer.text
+        assert (people, sent) == ({}, {}), (people, sent)
     answer, people, sent = await decided("two_people", wire, "approve", stepUpToken=token)
     assert data(answer)["status"] == "in_review" and (len(people["the_steps"]), sent) == (1, {}), (people, sent)
+    assert (data(answer)["approvals"], data(answer)["approvalsNeeded"]) == (["maya@harborpine.example"], 2)
     answer, people, sent = await decided("rejected", HOLD, "reject", stepUpToken=token)
     assert data(answer)["status"] == "rejected" and people == {} and "call" not in sent, (people, sent)
 
