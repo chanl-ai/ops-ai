@@ -82,7 +82,7 @@ no code looks at a role's name, what a role may do is always what its grid says.
 | The six built-in roles, seeded per tenant, and the grid behind them | Built |
 | A page that shows each role's grid and why an action is refused | Built |
 | Example: a workflow start refused for a person without permission, then made by a person who has it | Built ([12-roles-refuse-a-start](../../examples/workflows/12-roles-refuse-a-start/)) |
-| Custom roles built from the grid | Planned |
+| Custom roles built from the grid, without the secrets, egress, Security-team and Owner permissions | Built |
 
 ## Approvals
 

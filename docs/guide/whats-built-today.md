@@ -132,7 +132,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 |---|---|
 | Single sign-on over OIDC and SAML, chosen by verified email domain; password sign-in; step-up | Built |
 | Six built-in roles over a grid of areas and actions, and a page that explains each decision | Built |
-| Custom roles | Planned |
+| Custom roles, made from scratch or as a copy of another role | Built |
 | Teams as the data boundary, enforced in every service's store layer | Built |
 | Teams enforced in the database as well | Partial: files and documents; the other services in progress |
 | Tenants enforced in the database | Partial: agents and platform tables; the other five services planned |
