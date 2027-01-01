@@ -461,19 +461,30 @@ def kind_of(payload: ReviewPayload) -> str:
     return CONNECT_KIND if connect_wait(payload) is not None else APPROVAL_KIND
 
 
+async def _started_by(rt: Runtime, run: Json) -> str:
+    """Who or what began the run's work, as `created_by` holds it: the first run's starter for a run that runs
+    started."""
+    by = str(run.get("created_by") or "")
+    above = await starters_of(_runs(rt), by, cast(str | None, run.get("team_id")))
+    return above[-1].created_by if above else by
+
+
+def _person_in(name: object) -> str:
+    """The person a name holds, also when they asked through an agent; any other name as it is."""
+    return person_of(name) or str(name)
+
+
 async def _connect_view(rt: Runtime, run: Json, payload: ReviewPayload) -> ConnectView | None:
     """A connect wait as the task shows it: the app, and the person whose account it waits for (the run's starter)."""
     wait = connect_wait(payload)
     if wait is None:
         return None
-    above = await starters_of(_runs(rt), str(run.get("created_by") or ""), cast(str | None, run.get("team_id")))
-    person = person_of(above[-1].created_by if above else run.get("created_by"))
     return {
         "app": wait["app"],
         "connectionId": wait["connectionId"],
         "appId": wait["appId"],
         "teamAccount": wait["teamAccount"],
-        "person": person,
+        "person": person_of(await _started_by(rt, run)),
     }
 
 
@@ -1424,14 +1435,15 @@ async def _check_decider(
 ) -> None:
     """Who may decide a run's review: a reviewer or admin of the run's team, whatever the writes it decides (`calls`)
     are, and not who started the run or whom the step names in requestedBy unless they hold Approvals decide in the
-    run's team. Anyone the step names in notDecidedBy is refused whatever their roles, such as whoever saved the
-    version it approves."""
+    run's team. Who started it is the person behind it: by hand, through an agent, or through the runs above it.
+    Anyone the step names in notDecidedBy is refused whatever their roles, such as whoever saved the version it
+    approves."""
     del calls
     # `paused`: the step a decision was recorded on, once the run no longer waits on it.
     if paused is None:
         paused = PAYLOAD(WAITING(run.get("waiting") or {}).get("payload") or {})
     # `entries` iterates as `or []` did: a number in either list still fails the check rather than passing it.
-    barred = {str(x).lower() for x in entries(paused.get("notDecidedBy"))}
+    barred = {_person_in(x).lower() for x in entries(paused.get("notDecidedBy"))}
     if approver.email.lower() in barred:
         raise Forbidden("You are named as not deciding this review; another reviewer must.", code="not_decided_by")
     require_reviews_decide(review_teams(approver), str(run["team_id"]), "this review")
@@ -1439,8 +1451,8 @@ async def _check_decider(
         team = str(run["team_id"])
         can(caller_of(approver), "reviews", "decide", team=team, from_any_team=True, role=str(role), what="this review")
     # Who started the run, and whoever the step names as having asked (an event's requester), under the same policy.
-    asked = [cast(str | None, run["created_by"]), *(str(x) for x in entries(paused.get("requestedBy")))]
-    require_not_own(approver, asked, team=str(run["team_id"]), what="this run's review")
+    asked = [await _started_by(rt, run), *entries(paused.get("requestedBy"))]
+    require_not_own(approver, [_person_in(x) for x in asked], team=str(run["team_id"]), what="this run's review")
 
 
 async def check_decider(rt: Runtime, approver: Principal, review_id: str) -> None:
