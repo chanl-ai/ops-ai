@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { taskCard } from '../../lib/ops-card-mappers.ts';
 import { requiredFieldsBlock } from '../../lib/read-state.ts';
 import type { DocumentRead, Review } from '../../lib/types/domain.ts';
 import { proposalNodes, taskView } from './task-regions.ts';
@@ -96,4 +98,32 @@ test('a waiting call shows every value it sends, whatever the facts and the ques
   const actionFields = [{ label: 'Amount', value: '20,000' }, { label: 'Account', value: 'ACC-1' }];
   const text = JSON.stringify(taskView({ id: 'r7', title: 'Hold', task, actionFields } as unknown as Review).decide);
   for (const value of ['"2,000"', '"20,000"', '"hold"', '"ACC-1"']) assert.ok(text.includes(value), `${value} is not on the task: ${text}`);
+});
+
+/** Every row a person reads before deciding, on the task's page and on its card in chat. */
+const rowsOf = (r: Review) => {
+  const { body } = taskCard(r);
+  const page = taskView(r).decide.flatMap((n) => (n.type === 'entity' ? n.fields : n.type === 'confirm' ? (n.details ?? []) : []));
+  return [page, body.kind === 'facts' ? body.facts.filter((f) => !['Asked', 'Proposed'].includes(f.label)) : []].map((rows) => rows.map((f) => `${f.label}: ${f.value}`));
+};
+
+test('a held call shows each input once, on the page and on the chat card, as the server answers', () => {
+  const replies = JSON.parse(readFileSync(new URL('../../../../../services/agents-service/tests/fixtures/reply-pins-held-call.json', import.meta.url), 'utf8')) as Record<string, Review>;
+  for (const [step, review] of Object.entries(replies)) {
+    const sent = review.actionFields!.map((f) => `${f.label}: ${f.value}`);
+    for (const rows of rowsOf(review)) assert.deepEqual([...rows].sort(), [...sent].sort(), step);
+  }
+});
+
+test('a row is left out only for the very same text, and two inputs of one call are never one row', () => {
+  const task = {
+    type: { id: 'generic_decision', version: 1, name: 'Decision' },
+    regions: [{ region: 'facts', data: { facts: [{ label: 'Version', value: '1.1' }] } }],
+    actions: [],
+    warnings: [],
+  };
+  const actionFields = [{ label: 'Version', value: '1.10' }, { label: 'Account', value: 'CHQ-2219' }, { label: 'Account', value: 'CHQ-2219' }];
+  const [page, card] = rowsOf({ id: 'r8', title: 'Release', task, actionFields } as unknown as Review);
+  assert.deepEqual(page, ['Version: 1.1', 'Version: 1.10', 'Account: CHQ-2219', 'Account: CHQ-2219']);
+  assert.deepEqual(card, ['Version: 1.10', 'Account: CHQ-2219', 'Account: CHQ-2219']);
 });

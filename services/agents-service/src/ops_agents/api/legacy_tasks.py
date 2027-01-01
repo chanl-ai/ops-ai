@@ -20,7 +20,7 @@ from ops_service_kit.narrow import json_list, json_object
 
 from .deps import Runtime
 from .engine_lifecycle import definitions
-from .task_view import TaskReads, typed_task
+from .task_view import Describe, TaskReads, typed_task, worded
 
 if TYPE_CHECKING:
     from .engine_reviews import EngineReview
@@ -45,13 +45,15 @@ async def legacy_task(
     run: Json,
     payload: Json,
     view: EngineReview,
+    describe: Describe,
     *,
     live: Any = NOT_READ,
     reads: TaskReads | None = None,
 ) -> Json | None:
     """The task screen for an untyped review, or None when it is typed or decided by options other than approve and
-    reject. `view` is the review as engine_reviews.view built it, whose words the general types reuse; `live` is the
-    version now serving the run's workflow (None for none) when a list read it once for all its runs."""
+    reject. `view` is the review as engine_reviews.view built it, whose words the general types reuse, and
+    `describe` how it words a call; `live` is the version now serving the run's workflow (None for none) when a
+    list read it once for all its runs."""
     if payload.get("taskType"):
         return None
     options = {
@@ -62,8 +64,16 @@ async def legacy_task(
     if live is NOT_READ:
         live = await definitions(rt).serving(str(run["workflow_id"]))
     reads = reads or TaskReads(rt, [run], [str(payload.get("step_id") or "")])
-    ref, params = await _from_live_version(run, payload, live, reads) or _from_shape(payload, view)
-    return await typed_task(rt, {"taskType": ref, "params": params, "step_id": payload.get("step_id")}, run, reads)
+    bound = await _from_live_version(run, payload, live, reads)
+    ref, params = bound or _from_shape(payload, view)
+    typed: Json = {"taskType": ref, "params": params, "step_id": payload.get("step_id")}
+    return await typed_task(rt, typed, describe, run, reads, say=worded if bound else _as_reviewed)
+
+
+def _as_reviewed(value: JsonValue, name: str) -> str:
+    """A text from the review as it is there, since it is worded already: a date worded again would read as a second
+    value beside the call's own row."""
+    return value if isinstance(value, str) else worded(value, name)
 
 
 async def _from_live_version(

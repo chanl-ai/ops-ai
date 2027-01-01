@@ -47,10 +47,11 @@ test('a step that proposes data, not a sentence, does not show it as the proposa
 });
 
 test('the chat card offers Approve only when it shows every value the call sends', () => {
-  const actionFields = [{ label: 'Amount', value: '20,000.00 CAD' }, { label: 'Note', value: '(empty)' }];
-  const card = taskCard(review({ actionFields }));
+  const actionFields = [{ label: 'Amount', value: '20,000.00 CAD' }, { label: 'Note', value: '(empty)' }, { label: '', value: 'ACC-1' }];
+  const card = taskCard(review({ actionFields, proposal: 'Hold 20,000.00 on account ACC-1' }));
   const shown = card.body.kind === 'facts' ? card.body.facts.map((f) => `${f.label}: ${f.value}`) : [];
-  assert.deepEqual(shown.filter((s) => /^(Amount|Note):/.test(s)), ['Amount: 20,000.00 CAD', 'Note: (empty)']);
+  assert.deepEqual(shown.filter((s) => /^(Amount|Note|\(no name\)):/.test(s)), ['Amount: 20,000.00 CAD', 'Note: (empty)', '(no name): ACC-1']);
+  assert.ok(!shown.some((s) => s.startsWith('Proposed')), 'the rows show the whole call, so no sentence says it again');
   const many = Array.from({ length: 13 }, (_, i) => ({ label: `Line ${i + 1}`, value: 'x' }));
   assert.equal(taskDecision(review({ actionFields: many })), 'open-only');
 });

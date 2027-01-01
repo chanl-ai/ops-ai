@@ -11,7 +11,6 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
 
 from ops_agents.activities.catalog import load_catalog
-from ops_agents.api import task_view
 from ops_agents.api.actors import actors
 from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
 from ops_agents.api.review_text import describe_call
@@ -27,8 +26,10 @@ from ops_engine.store.tables import engine_definitions
 from ops_service_kit.http import Json
 from ops_store.team_scope import acting_as
 from tests.api.test_activity import activity
+from tests.api.test_case_page import _waiting_with, data, typed_case  # pyright: ignore[reportPrivateUsage]
 from tests.api.test_case_routes import started_run
 from tests.api.test_memory import chat
+from tests.api.test_reply_pins import FIXTURES, compare, scrubbed
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.api.test_write_approval_policy import (  # noqa: F401
     dev_platform,  # pyright: ignore[reportUnusedImport]
@@ -124,19 +125,27 @@ async def test_an_unknown_tool_reads_as_words_everywhere(stack: Stack) -> None: 
     assert row["title"] == "Frobnicate widget", row
 
 
-async def test_the_write_preview_carries_the_operations_labels(stack: Stack) -> None:  # noqa: F811
-    """The Human Task page drew a write's input keys made readable in the browser; the region now carries the
-    operation's own labels and values, as the one describer words them."""
-    _, rt = stack
-    call: Json = {"tool": "place_hold", "input": {"accountId": "CHQ-2219", "amount": 2140.55}}
-    payload: Json = {"taskType": {"id": "write_approval"}, "params": {"title": "Hold the funds", "call": call}}
-    with tenant_scope(TENANT), acting_as("team_ops"):
-        task: dict[str, Any] = await task_view.typed_task(rt, payload) or {}
-        expected = await describe_call(rt, call, currency=None, money_key=None)
-    [preview] = [r["data"] for r in task["regions"] if r["region"] == "write_preview"]
-    assert preview["fields"] == expected["fields"] and preview["fields"], preview
-    assert preview["sentence"] == expected["sentence"], preview
-    assert not any("_" in f["label"] or f["label"] in ("accountId", "amount") for f in preview["fields"]), preview
+async def test_a_held_call_is_worded_once_on_its_review(stack: Stack) -> None:  # noqa: F811
+    """The review's rows, its write preview and an untyped review's facts all say the one held call, in the operation's
+    own labels: they read alike, so a screen that joins them shows each input once. The console's tests read these
+    replies (task-regions.test.ts)."""
+    c, _ = stack
+    given: Json = {"accountId": "CHQ-2219", "amount": 3250, "currency": "CAD", "until": "2027-01-17"}
+    call: Json = {"tool": "place_hold", "input": given}
+    typed: Json = {"taskType": {"id": "write_approval"}, "params": {"title": "Hold the funds", "call": call}}
+    steps: dict[str, Json] = {"untyped": {}, "write_approval": typed}
+    replies: dict[str, Any] = {}
+    for name, step in steps.items():
+        payload: Json = {"title": "Hold the funds", "call": call, **step}
+        run = await _waiting_with(stack, await typed_case(stack), f"held_call_{name}", payload)
+        replies[name] = scrubbed(data(await c.get(f"/reviews/{run}", headers=BUILDER)))
+    compare(replies, FIXTURES / "reply-pins-held-call.json")
+    for review in replies.values():
+        regions = {r["region"]: r["data"] for r in review["task"]["regions"]}
+        rows = review["actionFields"]
+        assert len(rows) == len(given) and {"label": "Amount", "value": "3,250.00 CAD"} in rows, rows
+        assert regions["write_preview"]["fields"] == regions.get("facts", {"facts": rows})["facts"] == rows, regions
+        assert not any("_" in f["label"] or f["label"] in given for f in rows), rows
 
 
 async def test_a_task_list_reads_the_directory_once(

@@ -85,8 +85,9 @@ export function taskCard(r: Review): OpsCardSpec {
       kind: 'facts',
       facts: [...rows.map((f) => ({ ...f, warn: isAmount(f) && !!r.stepUp })), ...facts([
         r.amount != null && !rows.some(isAmount) && { label: 'Amount', value: money(r.amount, r.currency), warn: !!r.stepUp },
-        // A workflow step's proposal is the data it carries, not words; only a sentence is shown.
-        r.proposal && !/^\s*[[{]/.test(r.proposal) && { label: 'Proposed', value: r.proposal },
+        // A workflow step's proposal is the data it carries, not words; only a sentence is shown, and not beside
+        // the rows of the call it words.
+        !rows.length && r.proposal && !/^\s*[[{]/.test(r.proposal) && { label: 'Proposed', value: r.proposal },
         r.decidedAt && { label: 'Decided', value: dateTime(r.decidedAt) },
         !r.decidedAt && r.createdAt && { label: 'Asked', value: dateTime(r.createdAt) },
       ])],

@@ -4,6 +4,7 @@ params it resolved then. Nothing here knows a type by id, so a team's copy draws
 from __future__ import annotations
 
 import re
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import cast
 
@@ -19,8 +20,11 @@ from ..store.task_assists import TaskAssistStore, WrittenAssist
 from ..store.task_types import TaskTypeNotFound
 from . import task_assist
 from .deps import Runtime
-from .review_text import describe_call, shown
+from .review_text import CallWords, shown
 from .task_type_seeds import task_type_store
+
+# A call in the words of the review that shows it (engine_reviews.view).
+Describe = Callable[[Json], Awaitable[CallWords]]
 
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$")
 
@@ -86,8 +90,16 @@ class TaskReads:
 
 
 async def typed_task(
-    rt: Runtime, payload: Json, run: Json | None = None, reads: TaskReads | None = None
+    rt: Runtime,
+    payload: Json,
+    describe: Describe,
+    run: Json | None = None,
+    reads: TaskReads | None = None,
+    *,
+    say: tt.Say = worded,
 ) -> Json | None:
+    """The task screen of a payload that names a task type. `describe` words its write preview, `say` the values
+    in its params."""
     given = payload.get("taskType")
     if not given:
         return None
@@ -111,15 +123,15 @@ async def typed_task(
     if run is not None and "cases" in _declared(record) and "cases" not in params:
         # A type that shows cases gets the ones its run and child runs opened, not a value the step had to pass.
         params = {**params, "cases": cast(JsonList, await reads.cases(run))}
-    bound = tt.bind(record, params, worded)
-    # A write's preview in the operation's own words: its fields and sentence from the one describer, which the
-    # Human Task page draws instead of naming the call's input keys itself.
+    bound = tt.bind(record, params, say)
+    # A write's preview in the words its review has for the call: a screen joins the two, and leaves out a row only
+    # when both say exactly the same.
     regions: list[Json] = bound["regions"]
     for region in regions:
         data = cast(Json, region.get("data") or {})
         call = data.get("call")
         if region["region"] == "write_preview" and isinstance(call, dict) and call.get("tool"):
-            told = await describe_call(rt, call, currency=None, money_key=None)
+            told = await describe(call)
             # Each row copied as JSON: the same label and value.
             fields: JsonList = [dict[str, JsonValue](f) for f in told["fields"]]
             region["data"] = {**data, "fields": fields, "sentence": told["sentence"]}

@@ -76,8 +76,8 @@ def card_rows(
     words: ApprovalTemplate, sent: Mapping[str, JsonValue], label_of: Callable[[str], str]
 ) -> list[tuple[str, str]]:
     """The rows of a card in its template's words. A row whose inputs the call left out is not drawn. An input sent
-    empty is said so, by its name in a row of several, so it hides none of the others. An input that only the summary
-    names is a row too, as Human Tasks draws no summary."""
+    empty is said so, by its name in a row of several, so it hides none of the others. An input that no row names is a
+    row of its own, also when the title, the action or the summary names it: a screen may draw none of those."""
     given = {input_name(k) for k in sent}
     rows: list[tuple[str, str]] = []
     for label, template in words.fields:
@@ -87,7 +87,7 @@ def card_rows(
             empty = [n for n in there if not _value(n, sent).strip()]
             named = {n: EMPTY if len(names) == 1 else f"{label_of(n).lower()} {EMPTY}" for n in empty}
             rows.append((label, fill(template, {**sent, **named}).strip()))
-    seen = _named(words.title, words.action, *(value for _, value in words.fields))
+    seen = _named(*(value for _, value in words.fields))
     return rows + [(label_of(k), _value(k, sent).strip() or EMPTY) for k in sent if input_name(k) not in seen]
 
 

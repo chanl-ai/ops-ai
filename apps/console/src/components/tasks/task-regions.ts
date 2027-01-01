@@ -1,4 +1,4 @@
-import { callRows, unshownRows } from '../../lib/call-rows.ts';
+import { callRows, rowsOf, unshownRows } from '../../lib/call-rows.ts';
 import { plural } from '../../lib/format.ts';
 import { asFormRead, needsCheck } from '../../lib/read-rows.ts';
 import type { ActionField, DocumentRead, Review, TaskAction, TypedTask } from '@/lib/types/domain';
@@ -258,7 +258,7 @@ const preview = (title: string, summary: string | null | undefined, fields: Acti
   type: 'confirm',
   title,
   summary: summary ?? undefined,
-  details: (fields ?? []).map((f) => ({ label: f.label, value: f.value })),
+  details: (fields ?? []).map((f) => ({ label: f.label || '(no name)', value: f.value })),
   confirm: { label: title, reply: '' },
   actionsOff: true,
 });
@@ -270,7 +270,8 @@ function withCall(r: Review, nodes: KindNode[]): KindNode[] {
   const apart = r.task && choices.length > 1 ? choices.map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [];
   const decide = [...nodes, ...apart];
   const shown = decide.flatMap((n) => (n.type === 'entity' ? n.fields : n.type === 'confirm' ? (n.details ?? []) : []));
-  const rows = unshownRows([...callRows(r), ...(choices.length === 1 ? choices[0].fields! : [])], shown);
+  const held = callRows(r);
+  const rows = unshownRows([...held, ...unshownRows(rowsOf(choices.length === 1 ? choices[0].fields : []), held)], shown);
   return rows.length ? [...decide, preview('What it changes', undefined, rows)] : decide;
 }
 

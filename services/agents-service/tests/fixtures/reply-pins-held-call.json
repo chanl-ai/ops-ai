@@ -1,0 +1,334 @@
+{
+  "untyped": {
+    "actionFields": [
+      {
+        "label": "Account id",
+        "value": "<CHQ>"
+      },
+      {
+        "label": "Amount",
+        "value": "3,250.00 CAD"
+      },
+      {
+        "label": "Currency",
+        "value": "CAD"
+      },
+      {
+        "label": "Until",
+        "value": "2027-01-17"
+      }
+    ],
+    "actionLabel": "Place hold",
+    "actionTool": "place_hold",
+    "agentSlug": "held_call_untyped",
+    "amount": 3250.0,
+    "approvals": [],
+    "approvalsNeeded": 1,
+    "assignee": null,
+    "calls": null,
+    "canAssign": false,
+    "canDecide": false,
+    "canReassign": false,
+    "canReturn": false,
+    "caseId": "<case>",
+    "confidence": null,
+    "connect": null,
+    "consequence": "Place a hold on funds in an account.",
+    "createdAt": "<timeZ>",
+    "currency": "CAD",
+    "customer": "",
+    "decidingTeam": {
+      "id": "team_ops",
+      "name": null
+    },
+    "dueAt": null,
+    "error": null,
+    "evidence": [
+      {
+        "detail": "Account id CHQ-2219; Amount 3,250.00 CAD; Currency CAD; Until 2027-01-17",
+        "kind": "tool",
+        "label": "Place hold"
+      }
+    ],
+    "finishedBy": null,
+    "id": "<wfrun>",
+    "kind": "approval",
+    "options": null,
+    "optionsError": null,
+    "origin": {
+      "kind": "workflow"
+    },
+    "policy": {
+      "condition": "Every paused step",
+      "fourEyes": false,
+      "id": "held_call_untyped:review",
+      "name": "Human review",
+      "onTimeout": "Stays open, shows overdue",
+      "reviewers": "Reviewers",
+      "sla": "8h (workspace)"
+    },
+    "proposal": "Place hold: account id CHQ-2219, amount 3,250.00 CAD, currency CAD, until 2027-01-17",
+    "question": "Place hold: account id CHQ-2219, amount 3,250.00 CAD, currency CAD, until 2027-01-17?",
+    "reasoning": [],
+    "risk": "medium",
+    "runId": "<wfrun>",
+    "slaMinutes": null,
+    "sourceFile": null,
+    "status": "pending",
+    "stepName": "Review the refund",
+    "stepUp": true,
+    "task": {
+      "actions": [
+        {
+          "consequence": "Place a hold on funds in an account.",
+          "inputs": [],
+          "label": "Make the change",
+          "name": "approve",
+          "port": "approve",
+          "reason": "optional",
+          "requires": null,
+          "tone": "primary"
+        },
+        {
+          "consequence": "Nothing changes.",
+          "inputs": [],
+          "label": "Decline",
+          "name": "reject",
+          "port": "reject",
+          "reason": "required",
+          "requires": null,
+          "tone": "destructive"
+        }
+      ],
+      "regions": [
+        {
+          "collapsed": false,
+          "data": {
+            "title": "Place hold: account id CHQ-2219, amount 3,250.00 CAD, currency CAD, until 2027-01-17?"
+          },
+          "region": "header"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "facts": [
+              {
+                "label": "Account id",
+                "value": "<CHQ>"
+              },
+              {
+                "label": "Amount",
+                "value": "3,250.00 CAD"
+              },
+              {
+                "label": "Currency",
+                "value": "CAD"
+              },
+              {
+                "label": "Until",
+                "value": "2027-01-17"
+              }
+            ]
+          },
+          "region": "facts"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "call": {
+              "input": {
+                "accountId": "<CHQ>",
+                "amount": 3250,
+                "currency": "CAD",
+                "until": "2027-01-17"
+              },
+              "tool": "place_hold"
+            },
+            "fields": [
+              {
+                "label": "Account id",
+                "value": "<CHQ>"
+              },
+              {
+                "label": "Amount",
+                "value": "3,250.00 CAD"
+              },
+              {
+                "label": "Currency",
+                "value": "CAD"
+              },
+              {
+                "label": "Until",
+                "value": "2027-01-17"
+              }
+            ],
+            "sentence": "Place hold: account id CHQ-2219, amount 3,250.00 CAD, currency CAD, until 2027-01-17"
+          },
+          "region": "write_preview"
+        }
+      ],
+      "type": {
+        "id": "write_approval",
+        "name": "Write approval",
+        "version": 1
+      },
+      "warnings": []
+    },
+    "title": "Hold the funds",
+    "viewerApproved": false,
+    "workflowId": "held_call_untyped",
+    "workflowName": "Refund check",
+    "workflowVersion": 1
+  },
+  "write_approval": {
+    "actionFields": [
+      {
+        "label": "Account id",
+        "value": "<CHQ>"
+      },
+      {
+        "label": "Amount",
+        "value": "3,250.00 CAD"
+      },
+      {
+        "label": "Currency",
+        "value": "CAD"
+      },
+      {
+        "label": "Until",
+        "value": "2027-01-17"
+      }
+    ],
+    "actionLabel": "Place hold",
+    "actionTool": "place_hold",
+    "agentSlug": "held_call_write_approval",
+    "amount": 3250.0,
+    "approvals": [],
+    "approvalsNeeded": 1,
+    "assignee": null,
+    "calls": null,
+    "canAssign": false,
+    "canDecide": false,
+    "canReassign": false,
+    "canReturn": false,
+    "caseId": "<case>",
+    "confidence": null,
+    "connect": null,
+    "consequence": "Place a hold on funds in an account.",
+    "createdAt": "<timeZ>",
+    "currency": "CAD",
+    "customer": "",
+    "decidingTeam": {
+      "id": "team_ops",
+      "name": null
+    },
+    "dueAt": null,
+    "error": null,
+    "evidence": [],
+    "finishedBy": null,
+    "id": "<wfrun>",
+    "kind": "approval",
+    "options": null,
+    "optionsError": null,
+    "origin": {
+      "kind": "workflow"
+    },
+    "policy": {
+      "condition": "Every paused step",
+      "fourEyes": false,
+      "id": "held_call_write_approval:review",
+      "name": "Human review",
+      "onTimeout": "Stays open, shows overdue",
+      "reviewers": "Reviewers",
+      "sla": "8h (workspace)"
+    },
+    "proposal": "Place hold: account id CHQ-2219, amount 3,250.00 CAD, currency CAD, until 2027-01-17",
+    "question": "Place hold: account id CHQ-2219, amount 3,250.00 CAD, currency CAD, until 2027-01-17?",
+    "reasoning": [],
+    "risk": "medium",
+    "runId": "<wfrun>",
+    "slaMinutes": null,
+    "sourceFile": null,
+    "status": "pending",
+    "stepName": "Review the refund",
+    "stepUp": true,
+    "task": {
+      "actions": [
+        {
+          "consequence": "The change is made now.",
+          "inputs": [],
+          "label": "Make the change",
+          "name": "approve",
+          "port": "approve",
+          "reason": "optional",
+          "requires": null,
+          "tone": "primary"
+        },
+        {
+          "consequence": "Nothing changes.",
+          "inputs": [],
+          "label": "Decline",
+          "name": "reject",
+          "port": "reject",
+          "reason": "required",
+          "requires": null,
+          "tone": "destructive"
+        }
+      ],
+      "regions": [
+        {
+          "collapsed": false,
+          "data": {
+            "title": "Hold the funds"
+          },
+          "region": "header"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "call": {
+              "input": {
+                "accountId": "<CHQ>",
+                "amount": 3250,
+                "currency": "CAD",
+                "until": "2027-01-17"
+              },
+              "tool": "place_hold"
+            },
+            "fields": [
+              {
+                "label": "Account id",
+                "value": "<CHQ>"
+              },
+              {
+                "label": "Amount",
+                "value": "3,250.00 CAD"
+              },
+              {
+                "label": "Currency",
+                "value": "CAD"
+              },
+              {
+                "label": "Until",
+                "value": "2027-01-17"
+              }
+            ],
+            "sentence": "Place hold: account id CHQ-2219, amount 3,250.00 CAD, currency CAD, until 2027-01-17"
+          },
+          "region": "write_preview"
+        }
+      ],
+      "type": {
+        "id": "write_approval",
+        "name": "Write approval",
+        "version": 1
+      },
+      "warnings": []
+    },
+    "title": "Hold the funds",
+    "viewerApproved": false,
+    "workflowId": "held_call_write_approval",
+    "workflowName": "Refund check",
+    "workflowVersion": 1
+  }
+}

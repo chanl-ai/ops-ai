@@ -78,6 +78,20 @@ async def test_a_reviewer_card_fills_from_a_call_that_spells_its_keys_differentl
 
 
 @pytest.mark.asyncio
+async def test_an_input_only_the_title_names_is_a_row() -> None:
+    card = SimpleNamespace(
+        title="Hold {amount} on account {accountId}",
+        action="Hold {amount}",
+        consequence="The customer cannot withdraw these funds until the hold is released.",
+        summary="{reason}",
+        fields=[("Why", "{reason}")],
+    )
+    said = await describe_call(_rt(card), HOLD, currency="CAD", money_key="amount")
+    rows = [(f["label"], f["value"]) for f in said["fields"]]
+    assert rows == [("Why", "NS-2026-GN-01187"), ("Account id", "CHQ-2219"), ("Amount", "3,250.00 CAD")]
+
+
+@pytest.mark.asyncio
 async def test_a_machine_id_is_a_row_not_a_word_and_the_operations_description_says_what_it_does() -> None:
     op = SimpleNamespace(
         name="apply_tool_access", input_schema={}, description="Grants or refuses the access. Internal."

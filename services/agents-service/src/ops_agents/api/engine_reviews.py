@@ -52,7 +52,7 @@ from .legacy_tasks import NOT_READ, legacy_task
 from .option_inputs import held_calls
 from .platform_policies import PolicyUnread
 from .review_sla import sla_hours
-from .review_text import currency_of, describe_call, question, requester, source_file
+from .review_text import CallWords, currency_of, describe_call, question, requester, source_file
 from .task_type_seeds import task_type_store
 from .task_view import TaskReads, typed_task
 from .team_names import deciding_team
@@ -1075,10 +1075,12 @@ async def view(
     # Each call in words; typed_fields reads the input named amount as the review's amount, so that input is
     # shown as money in the currency of the account that call acts on.
     money_key = "amount" if typed["amount"] is not None else None
-    described = [
-        await describe_call(rt, json_object(c), currency=typed_fields(draft, [c])["currency"], money_key=money_key)
-        for c in calls
-    ]
+
+    async def describe(c: Json) -> CallWords:
+        currency = typed_fields(draft, [CALL(c)])["currency"]
+        return await describe_call(rt, c, currency=currency, money_key=money_key)
+
+    described = [await describe(c) for c in held]
     declared = _listed_options(payload)
     labels = {str(o.get("name")): str(o.get("label") or str(o.get("name")).capitalize()) for o in declared}
     # By the stored call object: an option's call is the one of `held` it is.
@@ -1157,7 +1159,7 @@ async def view(
         "currency": typed["currency"],
         "proposal": typed["proposal"],
     }
-    if task := await typed_task(rt, json_object(payload), run, reads):
+    if task := await typed_task(rt, json_object(payload), describe, run, reads):
         out["task"] = task
         # Each of these keys is already in `out`, so setting them one by one keeps the reply's key order.
         words = _task_words(task, payload)
@@ -1205,7 +1207,9 @@ async def view(
         out["stepUpRef"] = None
     # A review older than typed steps draws through a task type too, from the words built above.
     if "task" not in out and (
-        legacy := await legacy_task(rt, run, json_object(payload), out, live=titles.get("live", NOT_READ), reads=reads)
+        legacy := await legacy_task(
+            rt, run, json_object(payload), out, describe, live=titles.get("live", NOT_READ), reads=reads
+        )
     ):
         out["task"] = legacy
     return out
