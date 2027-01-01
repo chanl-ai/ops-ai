@@ -2,12 +2,17 @@
 # Copyright 2026 chanl-ai
 """A deck's slides, through the routes. By failure mode: a part losing its place or a slide its notes on a save; a slide
 stored that its layout cannot draw; a change of layout dropping a part; a deck saved before parts had places refused or
-rewritten; a deck made from a proposal losing its facts, its look or its sensitivity, or showing somebody else's."""
+rewritten; a deck made from a proposal losing its facts, its look or its sensitivity, or showing somebody else's; a
+slide in a layout of a newer version losing it on a save, or one being sent."""
 
 from __future__ import annotations
 
 from typing import Any
 
+import sqlalchemy as sa
+
+from ops_files.store.files import AsyncEngine, FilesStore, written_units
+from ops_store import isolation
 from tests import test_api
 from tests.test_api import OPS, SECURITY, Client, _data  # pyright: ignore[reportPrivateUsage]
 from tests.test_written import FEES, WRITTEN, create, edit, edited, filed, read, slide, text
@@ -142,3 +147,32 @@ async def test_a_deck_made_from_a_proposal_has_its_facts_and_look_and_is_a_copy(
         letter = await c.post(WRITTEN, json={**ask, "kind": "document"}, headers=OPS)
         assert (letter.status_code, letter.json()["error"]["details"]["field"]) == (422, "fieldsFrom")
         assert (await c.post(WRITTEN, json=ask, headers=SECURITY)).status_code == 404
+
+
+async def test_a_slide_keeps_a_layout_of_a_newer_version_through_saves_and_none_can_be_sent(
+    client: Client, engine: AsyncEngine, tenant: str
+) -> None:
+    async with client() as c:
+        made = await create(c, [placed("message", at("points", POINTS)), placed("section")], kind="deck")
+        doc, (first, second) = made["id"], made["pieces"]
+        t = written_units.c
+        row = sa.and_(t.item_id == doc, t.unit_id == first["id"], t.to_rev == 0)
+        with isolation.scope(tenant, "team_ops"):
+            async with FilesStore(engine).tx() as tx:
+                body = (await tx.execute(sa.select(t.body).where(row))).scalar_one()
+                await tx.execute(sa.update(written_units).where(row).values(body={**body, "layout": "poster"}))
+
+        beside = {"op": "set", "id": second["id"], "notes": "Pause here."}
+        saved = await edited(c, doc, [beside], base=made["revision"])
+        assert (await read(c, doc))["pieces"][0] == {**first, "layout": "poster"}
+        word = {"op": "replaceText", "id": first["elements"][0]["id"], "find": "offer", "with": "price"}
+        saved = await edited(c, doc, [word], base=saved["revision"])
+        now = (await read(c, doc))["pieces"][0]
+        assert (now["layout"], now["elements"][0]["text"]) == ("poster", "The price")
+
+        for sent in (
+            {"op": "insert", "after": first["id"], "piece": placed("poster")},
+            {"op": "set", "id": second["id"], "layout": "poster"},
+        ):
+            refused = await edit(c, doc, [sent], base=saved["revision"])
+            assert refused.status_code == 422, f"what is sent stays checked: {sent['op']}"

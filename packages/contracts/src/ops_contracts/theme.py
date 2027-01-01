@@ -48,11 +48,15 @@ def known(held: Mapping[str, JsonValue]) -> p.ThemeChange:
     try:
         return p.ThemeChange.model_validate(held)
     except ValidationError as error:
-        unknown = {x["loc"][: 2 if x["loc"][0] == "colors" else 1] for x in error.errors()}
+        unknown = {x["loc"][: 2 if x["loc"][:1] == ("colors",) else 1] for x in error.errors()}
     left = {name: value for name, value in held.items() if (name,) not in unknown}
     if isinstance(colours := left.get("colors"), dict):
         left["colors"] = {name: value for name, value in colours.items() if ("colors", name) not in unknown}
-    return p.ThemeChange.model_validate(left)
+    try:
+        return p.ThemeChange.model_validate(left)
+    except ValidationError:
+        # What is left breaks a rule over more than one setting, which names none to leave out.
+        return p.ThemeChange()
 
 
 def answered(whole: Mapping[str, JsonValue]) -> p.ThemeLook:

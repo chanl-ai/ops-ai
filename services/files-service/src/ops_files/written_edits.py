@@ -172,8 +172,11 @@ def check_kind(kind: p.ItemKind, piece: p.Piece, where: str) -> None:
         raise refused(f"{where} ({piece.kind})", f"a {kind} holds these kinds of piece: {held}")
 
 
-def check_slide(slide: p.Slide, where: str) -> None:
-    if found := refusal(slide):
+def check_slide(slide: p.Slide, where: str, *, stored: str | None = None) -> None:
+    """`stored` is the layout the slide already has: one that a newer version stored and this one does not know stays
+    through a change to what stands on the slide."""
+    found = refusal(slide)
+    if found and not (found[0] == "layout" and slide.layout == stored):
         raise refused(where, found[1], field=found[0])
 
 
@@ -294,6 +297,7 @@ def apply(
 ) -> Edited:
     done = Edited(list(pieces), page, dict(facts), None if theme is None else dict(theme))
     failed: list[Unprocessable] = []
+    stored = {x.id: x.layout for x in done.pieces if isinstance(x, p.Slide)}
     for n, op in enumerate(ops):
         # The rest are tried too, so one answer names every operation to fix; nothing of the batch is kept.
         try:
@@ -306,7 +310,7 @@ def apply(
     # Checked as the whole call leaves it, so one call may change a layout and move the parts to fit it.
     for piece in done.pieces:
         if isinstance(piece, p.Slide) and not done.touched.isdisjoint((*_ids(piece), f"{piece.id}/*")):
-            check_slide(piece, f"slide {piece.id}")
+            check_slide(piece, f"slide {piece.id}", stored=stored.get(piece.id))
     return done
 
 

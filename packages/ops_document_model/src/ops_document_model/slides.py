@@ -368,14 +368,17 @@ def _opening(title: str, pieces: Sequence[p.Piece]) -> SlideDraft:
 
 
 def _drawn(slide: p.Slide) -> list[SlideDraft]:
-    """A deck's own slide. One whose parts name no slot is laid out by what it holds, as a section is."""
+    """A deck's own slide. One whose parts name no slot is laid out by what it holds, as a section is, and so is one
+    that a newer version stored in a layout, or with a place or a size, that this version does not have."""
     parts = {part.slot: part for part in slide.elements if part.slot}
-    if parts:
+    if parts and problem(slide.layout, parts) is None:
         return [SlideDraft(slide.layout, parts, slide.notes or "")]
     first = next((part for part in slide.elements if isinstance(part, p.Heading)), None)
     title = first.text if first else ""
     body: list[p.Piece] = [part for part in slide.elements if part is not first]
-    return _of_section(_Section(title, body), body) or [_slide("title", title, {})]
+    out = _of_section(_Section(title, body), body) or [_slide("title", title, {})]
+    notes = "\n\n".join(words for words in (slide.notes, out[0].notes) if words)
+    return [SlideDraft(out[0].layout, out[0].parts, notes[: p.NOTES_MAX]), *out[1:]]
 
 
 def as_pieces(title: str, pieces: Sequence[p.Piece]) -> list[p.Slide]:

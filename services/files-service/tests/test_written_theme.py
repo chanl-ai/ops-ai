@@ -55,11 +55,11 @@ def _current(doc: str) -> sa.ColumnElement[bool]:
     return sa.and_(t.item_id == doc, t.unit_id == "theme", t.to_rev == 0)
 
 
-async def store_newer(engine: AsyncEngine, tenant: str, doc: str) -> None:
-    """Puts NEWER where the document's look is stored, which no route does."""
+async def store_newer(engine: AsyncEngine, tenant: str, doc: str, body: dict[str, Any] = NEWER) -> None:
+    """Puts a look where the document's is stored, which no route does."""
     with isolation.scope(tenant, "team_ops"):
         async with FilesStore(engine).tx() as c:
-            done = await c.execute(sa.update(written_units).where(_current(doc)).values(body=NEWER))
+            done = await c.execute(sa.update(written_units).where(_current(doc)).values(body=body))
             assert done.rowcount == 1, "the document has a look to put it over"
 
 
@@ -181,3 +181,7 @@ async def test_a_look_from_a_newer_version_opens_and_keeps_what_this_one_does_no
         for unknown in ({"sheen": "matte"}, {"headingFont": "Garamond"}):
             sent = await edit(c, doc, [look(**unknown)], base=set_["revision"])
             assert sent.status_code == 422, f"what is sent stays checked: {unknown}"
+
+        # A rule over the whole look, which names no setting to leave out.
+        await store_newer(engine, tenant, doc, {"textSize": None, "textFont": "Arial"})
+        assert (await read(c, doc))["theme"] == DEFAULTS

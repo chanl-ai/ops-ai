@@ -27,6 +27,7 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
 from openpyxl import load_workbook
 from PIL import Image, ImageCms
+from pptx import Presentation
 
 from ops_contracts import pieces as p
 from ops_contracts.theme import DEFAULT_LOOK
@@ -596,6 +597,23 @@ def test_a_look_with_settings_this_version_does_not_know_is_still_drawn() -> Non
         data = asyncio.run(word_process.draw(drawn, seconds=60, memory=1 << 30, file_format=made))
         with zipfile.ZipFile(io.BytesIO(data)) as held:
             assert b"Georgia" in held.read(part), f"{made}: what is known is drawn"
+
+
+def test_a_slide_this_version_has_no_layout_for_is_drawn_by_what_it_holds() -> None:
+    """A newer version stored it: in a layout, or in a place of a layout, that this one does not have."""
+    title = {"kind": "heading", "level": 1, "text": "Prices", "slot": "title"}
+    plans = {"kind": "list", "ordered": False, "items": ["Starter", "Team"], "slot": "plans"}
+    price = {"kind": "figures", "items": [{"value": "$40", "label": "Seat"}, {"value": "$9", "label": "Guest"}]}
+    held = [title, plans, {**price, "slot": "price"}, {"kind": "text", "text": "Billed monthly.", "slot": "term"}]
+    for layout in ("poster", "message"):
+        deck = [{"kind": "slide", "layout": layout, "elements": held, "notes": "Ask for their team size."}]
+        drawn = word.Drawn("Offer", 1, p.PIECES.validate_python(deck), p.PageSettings(), {})
+        file = asyncio.run(word_process.draw(drawn, seconds=60, memory=1 << 30, file_format="pptx"))
+        slides: list[Any] = list(Presentation(io.BytesIO(file)).slides)
+        said = " ".join(s.text_frame.text for one in slides for s in one.shapes if s.has_text_frame)
+        missing = [x for x in ("Prices", "Starter", "Team", "$40", "Guest", "Billed monthly.") if x not in said]
+        assert not missing, (layout, missing, said)
+        assert "Ask for their team size." in slides[0].notes_slide.notes_text_frame.text, layout
 
 
 def test_a_first_page_of_its_own_is_empty_until_typed_and_kept_out_while_off() -> None:
