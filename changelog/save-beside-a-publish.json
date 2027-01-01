@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Saving and publishing at the same moment both finish",
+  "description": "A save, a publish, an approval and a delete of one agent, skill, guardrail or widget take turns when they arrive together.",
+  "tag": "fix"
+}

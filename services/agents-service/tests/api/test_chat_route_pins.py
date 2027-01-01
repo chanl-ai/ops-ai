@@ -131,7 +131,10 @@ async def test_a_turn_finishes_and_is_counted_when_its_reader_leaves(database_ur
             reply: dict[str, Any] = thread["messages"][-1]
             assert (reply["role"], reply["content"]) == ("assistant", ANSWER), thread["messages"]
             assert reply["usage"]["calls"] >= 1, reply
-            # Its lease was let go: the next message on the thread is answered.
+            # Followed to its last frame, as a reloaded page does, its lease is let go: the next message is answered.
+            events = f"/v1/threads/{tid}/runs/{reply['runId']}/events"
+            followed = await asyncio.wait_for(c.get(events, params={"follow": "true"}), 30)
+            assert sse_events(followed.text)[-1]["event"] == "chat.done", followed.text
             again = await c.post(
                 f"/chat/threads/{tid}/messages", json={"content": QUESTION}, headers={"Accept": "text/event-stream"}
             )

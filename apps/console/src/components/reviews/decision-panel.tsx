@@ -16,6 +16,7 @@ import { ConnectWait } from '@/components/reviews/connect-wait';
 import type { TaskView } from '@/components/tasks/task-regions';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { approvalsSoFar } from '@/lib/approvals';
 import { money } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { Review, ReviewPlace } from '@/lib/types/domain';
@@ -56,6 +57,7 @@ export function DecisionPanel({
 }) {
   const open = isOpen(review);
   const canDecide = open && review.canDecide !== false;
+  const approvals = approvalsSoFar(review);
   // Offered only when its route will accept it; the server says so per person (hitl_facade.with_rights), and the mock
   // sends the same flag.
   const canTake = review.canAssign === true && !me.includes(review.assignee ?? '');
@@ -154,9 +156,9 @@ export function DecisionPanel({
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <ReviewStatusBadge status={review.status} />
           <RiskBadge risk={review.risk} named />
-          {(review.approvalsNeeded ?? 1) > 1 && (
+          {approvals && (
             <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap" data-testid="task-approvals">
-              {review.approvals.length} of {review.approvalsNeeded} approvals
+              {approvals} approvals
             </span>
           )}
           {review.decidingTeam && <span data-testid="task-deciding-team">{review.decidingTeam.name ?? review.decidingTeam.id} decides</span>}

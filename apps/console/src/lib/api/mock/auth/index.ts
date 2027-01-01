@@ -21,6 +21,8 @@ export function registerMockUser(u: { email: string; name: string; teamIds: stri
   else registered.push(user);
 }
 const HOUR = 3_600_000;
+/** `crypto.randomUUID` exists only on https pages, and the mock sign-in also runs on plain http. */
+const randomId = (prefix: string) => `${prefix}_${Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')}`;
 
 interface Stored {
   /** `signed_out` is remembered so the demo stays signed out across reloads until someone signs in. */
@@ -151,7 +153,7 @@ export function createMockAuthProvider(opts: { stepUpUrl?: string } = {}): AuthP
     throw err;
   };
   const issueStepUp = (minted?: StepUp): StepUp => ({
-    token: minted?.token ?? `stepup_${Math.random().toString(36).slice(2, 10)}`,
+    token: minted?.token ?? randomId('stepup'),
     expiresAt: minted?.expiresAt ?? new Date(Date.now() + STEP_UP_MS).toISOString(),
   });
   /** The agents service's signed step-up for the same re-authentication: a password, or the IdP's callback code. */
@@ -204,7 +206,7 @@ export function createMockAuthProvider(opts: { stepUpUrl?: string } = {}): AuthP
       if (!u || !passwordOf(u) || passwordOf(u) !== password) refuse(who, 'Sign-in failed: wrong email or password', new AuthError('That email and password do not match. Try again or reset your password.', 'invalid_credentials'));
       if (!u) throw new AuthError('That email and password do not match. Try again or reset your password.', 'invalid_credentials');
       if (read().enrolled[u.id] ?? u.mfaEnrolled) {
-        const challengeId = `mfa_${Math.random().toString(36).slice(2, 8)}`;
+        const challengeId = randomId('mfa');
         write({ ...read(), challenge: { id: challengeId, userId: u.id } });
         return { status: 'mfa_required', challengeId, email: u.email };
       }
@@ -260,7 +262,7 @@ export function createMockAuthProvider(opts: { stepUpUrl?: string } = {}): AuthP
       const u = userByEmail(email);
       // The same answer either way, so the form never reveals which emails have accounts.
       if (!u) return {};
-      const token = `rst_${Math.random().toString(36).slice(2, 10)}`;
+      const token = randomId('rst');
       const s = read();
       write({ ...s, resets: { ...s.resets, [token]: u.id } });
       return { previewUrl: `/reset-password/${token}` };

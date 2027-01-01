@@ -612,7 +612,8 @@ export interface paths {
         put?: never;
         /**
          * Create Job
-         * @description Arm one due tick on the existing timer clock. A repeated key is one run.
+         * @description Arm one due tick on the existing timer clock. A repeated key is one run. Where the database keeps no timers
+         *     (SQL Server), a later `dueAt` is refused and a job for now still runs.
          */
         post: operations["agents_create_job"];
         delete?: never;
@@ -13680,7 +13681,7 @@ export interface components {
         /**
          * ReplyPreview
          * @description The reply a review approves, as it will leave: to the sender, from the team's mailbox, with the cases the
-         *     document opened.
+         *     document opened. Where choices send replies of their own (the review's options), only the cases are filled.
          */
         ReplyPreview: {
             /** Body */

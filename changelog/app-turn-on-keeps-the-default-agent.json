@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Turning an app on keeps your team's default agent",
+  "description": "A paused default agent gets the app's read tools and stays paused. The change is saved and published together, or not at all.",
+  "tag": "fix"
+}

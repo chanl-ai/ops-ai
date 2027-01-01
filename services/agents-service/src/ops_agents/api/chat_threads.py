@@ -691,22 +691,35 @@ async def approvals_of(rt: Runtime, thread_id: str) -> dict[str, list[str]]:
     return await ReviewStore(graph_store(rt).engine).approvals_by_step(thread_id)
 
 
-async def _approved_by_enough(
-    rt: Runtime, approvals: dict[str, list[str]], decisions: dict[str, DecisionOut], events: list[EventOut]
-) -> frozenset[str]:
-    """The undecided steps that have all their approvals. A policy that cannot be read counts as asking for more: the
-    card is words only, and the decision reads the policy itself."""
+async def _approved_so_far(
+    rt: Runtime, thread_id: str, decisions: dict[str, DecisionOut], events: list[EventOut]
+) -> tuple[dict[str, list[str]], frozenset[str]]:
+    """Who approved each step so far, and the undecided steps that have all their approvals. A turn that waits on a
+    helper counts the approvals of the helper's change. A policy that cannot be read counts as asking for more: the card
+    is words only, and the decision reads the policy itself."""
+    from .hitl_facade import (  # noqa: PLC0415 - hitl_facade draws replies through this module
+        counted_step,
+        helpers_of,
+    )
+
+    approvals = await approvals_of(rt, thread_id)
     done: set[str] = set()
     for e in events:
         asked = json_object(e.data) if e.type == "waiting_review" else {}
         call = json_object(json_object(asked.get("payload")).get("call"))
         step = str(call.get("step"))
-        if step not in approvals or str(asked.get("id")) in decisions:
+        if not asked or str(asked.get("id")) in decisions:
+            continue
+        if json_object(asked.get("payload")).get("nested"):
+            helper, theirs = counted_step(await helpers_of(rt, [asked]), {"id": thread_id}, asked)
+            call = json_object(json_object(theirs.get("payload")).get("call"))
+            approvals[step] = (await approvals_of(rt, helper)).get(str(call.get("step")), [])
+        if not approvals.get(step):
             continue
         with suppress(ToolsUnavailable):
             if len(approvals[step]) >= (await policy_of(rt, str(call.get("tool")))).approvers:
                 done.add(step)
-    return frozenset(done)
+    return approvals, frozenset(done)
 
 
 async def messages_of(
@@ -804,8 +817,7 @@ async def _thread_messages(
     me: Principal | None = None,
 ) -> list[MessageDraft]:
     decisions = await decisions_of(rt, thread_id) if runs else {}
-    approvals = await approvals_of(rt, thread_id) if runs else {}
-    enough = await _approved_by_enough(rt, approvals, decisions, events) if approvals else frozenset[str]()
+    approvals, enough = await _approved_so_far(rt, thread_id, decisions, events) if runs else ({}, frozenset[str]())
     titles = await tool_titles(rt) if runs else {}
     drawn = await _helper_steps(rt, events, decisions)
     per_run: dict[str, list[Any]] = {}

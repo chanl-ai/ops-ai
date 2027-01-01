@@ -1,12 +1,11 @@
-"""Wait and reminders on the real worker, on PostgreSQL, by failure mode: a Wait is woken early, or lost when
+"""Wait and reminders on the real worker, on both databases, by failure mode: a Wait is woken early, or lost when
 the worker restarts; a date already past waits anyway, and a value that is not a date waits for ever; a reminder
 never fires, ends the review's wait, or keeps firing after the review is decided; a reminder is missing from
-Activity. The reminder tests never wait on the clock: a reminder is an hour apart and is made due by moving its queued
-work row back, so a slow runner cannot see a second one fall due."""
+Activity. No test waits on the clock: a pause or a reminder is an hour away and is made due by moving its queued work
+row back, so a slow runner cannot see one fall due early."""
 
 from __future__ import annotations
 
-import asyncio
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -25,11 +24,11 @@ from ops_engine.definition import WorkflowDefinition, parse
 from ops_engine.store import DefinitionStore, RunStore
 from ops_engine.store.tables import engine_work
 from ops_service_kit.ids import new_id
-from tests.engine.test_worker import (  # noqa: F401
+from tests.engine.test_review_rounds import engine, url  # noqa: F401  # pyright: ignore[reportUnusedImport]
+from tests.engine.test_worker import (
     CountingTools,  # pyright: ignore[reportUnusedImport]
     M,  # pyright: ignore[reportUnusedImport]
     drain,  # pyright: ignore[reportUnusedImport]
-    engine,  # pyright: ignore[reportUnusedImport]
     worker,  # pyright: ignore[reportUnusedImport]
 )
 from tests.run_rows import write_run
@@ -108,14 +107,15 @@ async def reminded(db: AsyncEngine, tenant: str, run_id: str) -> list[str]:
             return sorted(str(k) for k in (await c.execute(q)).scalars())
 
 
-async def due_now(db: AsyncEngine, tenant: str, run_id: str) -> None:
-    """Makes the run's one queued reminder due, as if its hour had passed; the next is queued an hour after it."""
+async def due_now(db: AsyncEngine, tenant: str, run_id: str, kind: str = "remind") -> None:
+    """Makes the run's one queued reminder (or `timeout`, a pause's end) due, as if its hour had passed; the next
+    reminder is queued an hour after it."""
     w = engine_work
-    mine = sa.and_(w.c.run_id == run_id, w.c.kind == "remind", w.c.status == "queued")
+    mine = sa.and_(w.c.run_id == run_id, w.c.kind == kind, w.c.status == "queued")
     with tenant_scope(tenant):
         async with tenant_tx(db) as c:
             moved = await c.execute(sa.update(w).where(mine).values(available_at=w.c.available_at - 4 * 3600))
-    assert moved.rowcount == 1, f"{moved.rowcount} reminders queued"
+    assert moved.rowcount == 1, f"{moved.rowcount} rows of {kind} queued"
 
 
 async def wakeups(db: AsyncEngine, tenant: str, run_id: str) -> int:
@@ -129,12 +129,12 @@ async def wakeups(db: AsyncEngine, tenant: str, run_id: str) -> int:
 
 async def test_a_wait_holds_no_worker_and_goes_on_once_its_time_has_passed_after_a_restart(engine: AsyncEngine) -> None:  # noqa: F811
     tenant, saver = f"t-{uuid4().hex[:8]}", InMemorySaver()
-    run_id = await start(engine, tenant, flow(f"w_{uuid4().hex[:6]}", wait(seconds=1.5), {"out": "done"}))
+    run_id = await start(engine, tenant, flow(f"w_{uuid4().hex[:6]}", wait(seconds=3600), {"out": "done"}))
     await drain(worker(engine, CountingTools(), saver))
     assert (await run_of(engine, tenant, run_id))["status"] == "waiting"
     await drain(worker(engine, CountingTools(), saver))
     assert (await run_of(engine, tenant, run_id))["status"] == "waiting", "woken before its time"
-    await asyncio.sleep(2)
+    await due_now(engine, tenant, run_id, "timeout")
     await drain(worker(engine, CountingTools(), saver))  # another worker: the first one is gone
     run = await run_of(engine, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("succeeded", "done") and await wakeups(engine, tenant, run_id) == 1, run

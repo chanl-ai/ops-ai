@@ -144,7 +144,7 @@ Every stream, webhook and adapter uses one thread event. Receivers dedupe on `id
 |---|---|---|
 | Shape | `{id, seq, type, threadId, runId, node, at, data}` | Designed shape in `thread_events` and the read routes; `runs/stream` still sends `{event, runId, seq, node?, data?}`; its removal is not scheduled |
 | `seq` | Rises by one per thread | Per thread in the log; per run in the old stream |
-| Types | `started`, `node`, `text`, `tool_call`, `citation`, `widget`, `waiting`, `waiting_review`, `decided`, `finished`, `failed`, `cancelled` | `started`, `node`, `tool_call`, `text`, `waiting`, `waiting_review`, `decided`, `finished`, `failed`, plus custom node events |
+| Types | `started`, `node`, `text`, `tool_call`, `citation`, `widget`, `waiting`, `waiting_review`, `decided`, `finished`, `failed`, `cancelled` | `started`, `node`, `tool_call`, `text`, `waiting`, `waiting_review`, `approved` (one person's answer to a review that still waits: for another person, or to be sent when `unsent` is true), `decided`, `finished`, `failed`, plus custom node events |
 | Storage | An event log written as events happen, read by re-attach and webhooks | `thread_events` (migration 0015), written as events happen on PostgreSQL (one INSERT…SELECT each) and at run end on SQLite; `graph_runs.events` is still written at run end |
 | Transport | SSE (`sse-starlette`), ping every 15 s | Yes |
 

@@ -942,6 +942,18 @@ async def test_a_scheduled_job_calls_tools_for_nobody_also_after_a_person_wrote_
     assert tools.seen == [("lookup_customer", None)], tools.seen
 
 
+async def test_a_job_for_a_later_time_is_refused_where_no_timer_is_kept(desk: Desk) -> None:
+    """This desk's database keeps no timers, as SQL Server's does not yet: a job for tomorrow must not run today. The
+    refusal leaves nothing behind, so the same key still starts a job for now."""
+    c, tools, _ = desk
+    job = {"key": "nightly", "message": READ}
+    later = await c.post(f"/v1/agents/{AGENT}/jobs", json={**job, "dueAt": "2999-01-01T09:00:00Z"}, headers=ADMIN)
+    assert later.status_code == 422 and tools.seen == [], (later.text, tools.seen)
+    assert later.json()["error"]["message"] == "This installation can't start an agent at a later time yet.", later.text
+    now = await c.post(f"/v1/agents/{AGENT}/jobs", json=job, headers=ADMIN)
+    assert now.status_code == 201 and tools.seen == [("lookup_customer", None)], (now.text, tools.seen)
+
+
 async def test_a_scheduled_jobs_write_runs_for_nobody_after_its_review(desk: Desk) -> None:
     """A scheduled job's write that waited for a review runs for no person once approved, not for the reviewer."""
     c, tools, _ = desk

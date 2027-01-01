@@ -53,12 +53,13 @@ PHRASES: Final[Mapping[str, Sequence[str]]] = {
 _QUESTION = re.compile("[?\uff1f\u061f]")
 
 
-def _words(text: str) -> tuple[str, ...]:
-    """The words of `text` in one case. Letters, their marks and digits stay; punctuation and emoji part words."""
+def _words(text: str) -> str:
+    """The words of `text` in one case, a space before each. Letters, their marks and digits stay; punctuation and
+    emoji part words."""
     plain = unicodedata.normalize("NFKC", text).casefold()
     # An emoji's variation selector counts as a mark, and would stand as a word of its own.
     kept = (c if unicodedata.category(c)[0] in "LMN" and not "\ufe00" <= c <= "\ufe0f" else " " for c in plain)
-    return tuple("".join(kept).split())
+    return "".join(f" {word}" for word in "".join(kept).split())
 
 
 # Longest first, so "thanks a lot" is taken whole.
@@ -67,16 +68,14 @@ _KNOWN = sorted({_words(p) for phrases in PHRASES.values() for p in phrases}, ke
 
 def only_greets(message: str, agent: str) -> bool:
     """Whether `message` is nothing but greetings, thanks or goodbyes, said to `agent` by name or not."""
-    left, name = _words(message), _words(agent)
-    if name and left[-len(name) :] == name:
-        left = left[: -len(name)]
+    left = _words(message).removesuffix(_words(agent))
     if not left or _QUESTION.search(message):
         return False
     while left:
-        said = next((p for p in _KNOWN if left[: len(p)] == p), None)
+        said = next((p for p in _KNOWN if f"{left} ".startswith(f"{p} ")), None)
         if said is None:
             return False
-        left = left[len(said) :]
+        left = left.removeprefix(said)
     return True
 
 

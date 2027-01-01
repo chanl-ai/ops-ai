@@ -500,7 +500,7 @@ async def pinned_by(rt: Runtime, skill_id: str) -> list[str]:
     """Agents whose newest or published version pins the skill (the published one serves chat), and published
     workflows whose agent steps carry it (a workflow keeps the agent version it was published with). The acting
     team's agents only, as the skills list counts them."""
-    names = {str(a.spec["name"]) for a in await pinning_agents(rt.db, skill_id)}
+    names = {a.name for a in await pinning_agents(rt.db, skill_id)}
     names.update(await published_pinning(rt.db, skill_id))
     names.update(await workflows_pinning(rt, "skills", "skill_id", skill_id))
     return sorted(names)
@@ -943,7 +943,7 @@ async def detail(rt: Runtime, skill_id: str, *, fresh: bool = False) -> SkillDet
                 SkillUsage,
                 {
                     "agentId": a.id,
-                    "agentName": spec["name"],
+                    "agentName": a.name,
                     "agentTeamId": a.team_id,
                     "agentAvailability": "paused"
                     if a.paused
@@ -1097,7 +1097,7 @@ async def review_body(rt: Runtime, req: PublishRequestRow) -> Json:
         "toolsAdded": body.get("toolsAdded", []),
         "kbsAdded": body.get("kbsAdded", []),
         "guardrails": list(content_of(v.content).get("guardrails") or []) if v else [],
-        "agents": [{"name": a.spec["name"], "pinnedVersion": a.pinned_version} for a in users],
+        "agents": [{"name": a.name, "pinnedVersion": a.pinned_version} for a in users],
         "approvalsNeeded": 1,
         # Absent on a request opened before the text was kept with it.
         **({"textBefore": body["textBefore"], "textAfter": body["textAfter"]} if "textAfter" in body else {}),

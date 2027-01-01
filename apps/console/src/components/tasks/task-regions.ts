@@ -1,4 +1,4 @@
-import { type CallRow, callRows, unshownRows } from '../../lib/call-rows.ts';
+import { type CallRow, callRows, named, rowsOf, sends, shownChoices, unshownRows } from '../../lib/call-rows.ts';
 import { plural } from '../../lib/format.ts';
 import { MASK_WORDS, shownMasked } from '../../lib/masked-values.ts';
 import { asFormRead, needsCheck } from '../../lib/read-rows.ts';
@@ -54,6 +54,7 @@ const attachmentsOf = (v: unknown): EmailNode['attachments'] =>
     }))
     .filter((a) => a.name);
 const emailOf = (e: Omit<EmailNode, 'type'>): EmailNode => ({ type: 'email', ...e });
+const REPLY = 'The reply';
 
 /**
  * The built-in Decision says this of Reject when its step says nothing. Nobody has read where the step's Reject leads,
@@ -92,11 +93,12 @@ function typedView(r: Review, task: TypedTask, details: KindNode[]): TaskView {
       }),
     );
   const message = text(regions.message?.text);
-  const reply = r.reply;
-  if (reply || (message && (evidence.length || received))) {
+  // Replies that choices send are drawn under each choice (withCall), so the step's own text is not the one sent.
+  const reply = named(r) ? undefined : r.reply;
+  if (reply || (!named(r) && message && (evidence.length || received))) {
     (evidence.length ? evidence : decide).push(
       emailOf({
-        label: 'The reply',
+        label: REPLY,
         from: reply?.mailbox || factOf(facts, 'From'),
         to: reply?.to || factOf(facts, 'To') || text(received?.from),
         subject: reply?.subject || (text(received?.subject) ? `Re: ${text(received?.subject)}` : ''),
@@ -268,6 +270,12 @@ function summaryData(summary: string): unknown {
   return undefined;
 }
 
+/** A whole value that is a number, with or without its thousands marks. */
+const NUMBER = /^-?(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/;
+const plain = (v: string) => (NUMBER.test(v) ? v.replace(/,/g, '').replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '') : v);
+/** What a summary row says, to leave it out when a fact says it: the service writes 8100 as 8,100.00. */
+const said = (label: string, value: unknown) => `${label.trim().toLowerCase()}\n${plain(String(value ?? ''))}`;
+
 const isDisagreement = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x) && Array.isArray((x as Data).values);
 
 /**
@@ -300,10 +308,11 @@ function summaryNodes(r: Review, view: TaskView): KindNode[] {
     if (fields.length) nodes.push({ type: 'entity', title: words(key) || 'Disagreements', fields });
   }
   const facts = view.decide.flatMap((n) => (n.type === 'entity' ? n.fields : []));
-  const rows = unshownRows(
-    entries.filter((e) => !apart.includes(e as [string, Data[]])).flatMap(([k, v]) => summaryRows(words(k), k, v)),
-    facts.flatMap((f) => [f, { label: f.label, value: cell(f.label, f.value) }]),
-  );
+  const seen = new Set(facts.flatMap((f) => [said(f.label, f.value), said(f.label, cell(f.label, f.value))]));
+  const rows = entries
+    .filter((e) => !apart.includes(e as [string, Data[]]))
+    .flatMap(([k, v]) => summaryRows(words(k), k, v))
+    .filter((row) => !seen.has(said(row.label, row.value)));
   return rows.length ? [...nodes, { type: 'entity', title: 'Summary', fields: rows }] : nodes;
 }
 
@@ -312,8 +321,11 @@ export function taskView(r: Review): TaskView {
   const { details, technical } = detailsOf(r);
   const view = regionsOf(r, details);
   // A task with no regions of its own (legacy) draws the review's body, which already shows the proposal.
-  return { ...view, decide: view.legacy ? view.decide : withCall(r, [...summaryNodes(r, view), ...view.decide]), technical };
+  return { ...view, decide: view.legacy ? view.decide : withCall(r, [...(isCallLine(r) ? [] : summaryNodes(r, view)), ...view.decide], view.evidence), technical };
 }
+
+/** Whether the proposal is the sentence of the call itself, whose values are rows: a reply's lines are not a plan's steps. */
+const isCallLine = (r: Review) => !!r.actionFields?.length && r.actionFields.every((f) => r.proposal?.includes(f.value));
 
 /** What a choice or the held call does and sends, drawn above the page's own buttons. */
 const preview = (title: string, summary: string | null | undefined, fields: ActionField[] | undefined): KindNode => ({
@@ -325,14 +337,24 @@ const preview = (title: string, summary: string | null | undefined, fields: Acti
   actionsOff: true,
 });
 
-/** The decision's nodes with every value the waiting call sends: the rows none of them shows are added. */
-function withCall(r: Review, nodes: KindNode[]): KindNode[] {
-  const choices = (r.options ?? []).filter((o) => o.fields?.length);
-  // A typed task's choices that send different calls are each shown whole, so it is clear which one sends what.
-  const apart = r.task && choices.length > 1 ? choices.map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [];
+/** What the reply's email shows of its call, as rows. A body with markup is drawn without some of it, so its row stays. */
+const emailRows = (n: EmailNode) => [
+  { label: 'Mailbox', value: n.from },
+  { label: 'To', value: n.to },
+  { label: 'Subject', value: n.subject },
+  ...(n.body?.includes('<') ? [] : [{ label: 'Body', value: n.body }]),
+];
+
+/** The decision's nodes with every value the waiting call sends: the rows none of them, nor the reply's email, shows are added. */
+function withCall(r: Review, nodes: KindNode[], evidence: KindNode[]): KindNode[] {
+  const choices = shownChoices(r).filter(sends);
+  // Each choice is shown whole under its name, so it is clear which one sends what; some tasks have drawn them already.
+  const apart = named(r) && !nodes.some((n) => n.type === 'confirm') ? choices.map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [];
   const decide = [...nodes, ...apart];
-  const shown = decide.flatMap((n) => (n.type === 'entity' ? n.fields : n.type === 'confirm' ? (n.details ?? []) : []));
-  const rows = unshownRows([...callRows(r), ...(choices.length === 1 ? choices[0].fields! : [])], shown);
+  const emails = [...evidence, ...decide].filter((n): n is EmailNode => n.type === 'email' && n.label === REPLY);
+  const shown = [...emails.flatMap(emailRows), ...decide.flatMap((n) => (n.type === 'entity' ? n.fields : n.type === 'confirm' ? (n.details ?? []) : []))];
+  const held = callRows(r);
+  const rows = unshownRows([...held, ...unshownRows(rowsOf(choices.length === 1 ? choices[0].fields : []), held)], shown);
   // Rows that one choice alone sends say which choice it is.
   const only = choices.length === 1 ? ` · ${choices[0].label ?? choices[0].name}` : '';
   return rows.length ? [...decide, preview(`What it changes${only}`, undefined, rows)] : decide;
@@ -346,25 +368,26 @@ function regionsOf(r: Review, details: KindNode[]): TaskView {
       evidence: r.read.fileId ? [{ type: 'viewer', fileId: r.read.fileId, name: r.read.fileName ?? 'the file', boxes: boxesOf(r.read) }] : [],
       decide: [{ type: 'field_check', read: r.read }],
       details,
-      consequence: 'Approve: the workflow continues with these values. Reject: these values are not used.',
+      consequence: named(r) ? '' : 'Approve: the workflow continues with these values. Reject: these values are not used.',
       legacy: false,
     };
   }
-  if (r.reply) {
-    // A case by its subject; the id is engine detail and stays under Details.
-    const cases = r.reply.cases.map((c, i) => ({ label: `Case ${i + 1}`, value: c.caseId ? (c.subject ?? 'Opened') : 'Opening' }));
+  // A case by its subject; the id is engine detail and stays under Details.
+  const caseRows = (r.reply?.cases ?? []).map((c, i) => ({ label: `Case ${i + 1}`, value: c.caseId ? (c.subject ?? 'Opened') : 'Opening' }));
+  const cases: KindNode[] = caseRows.length ? [{ type: 'entity', title: 'Cases this covers', fields: caseRows }] : [];
+  if (r.reply && !named(r)) {
     return {
       question: `Send this reply to ${r.reply.to}?`,
       evidence: [
         emailOf({
-          label: 'The reply',
+          label: REPLY,
           from: r.reply.mailbox ?? '',
           to: r.reply.to,
           subject: r.reply.subject,
           body: r.reply.body,
         }),
       ],
-      decide: cases.length ? [{ type: 'entity', title: 'Cases this covers', fields: cases }] : [],
+      decide: cases,
       details,
       consequence: `Approve: the reply goes to ${r.reply.to} from ${r.reply.mailbox ?? 'the workspace sender'}. Reject: nothing is sent.`,
       legacy: false,
@@ -394,10 +417,10 @@ function regionsOf(r: Review, details: KindNode[]): TaskView {
     question: r.question ?? r.title,
     evidence,
     // Who it is about is already in the page's description line; the decide pane is what each choice does.
-    decide: r.options?.length ? r.options.map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [preview('If you approve', r.actionLabel ? `${r.actionLabel}. ${r.consequence ?? ''}`.trim() : r.consequence, r.actionFields)],
+    decide: r.options?.length ? [...shownChoices(r).map((o) => preview(o.label ?? o.name, o.consequence, o.fields)), ...cases] : [preview('If you approve', r.actionLabel ? `${r.actionLabel}. ${r.consequence ?? ''}`.trim() : r.consequence, r.actionFields)],
     details,
     // The server's consequence is a sentence of its own, often already ending in a full stop.
-    consequence: `Approve: ${(r.consequence ?? 'the step runs with the values shown').replace(/\.+$/, '')}. Reject: it does not run.`,
+    consequence: named(r) ? '' : `Approve: ${(r.consequence ?? 'the step runs with the values shown').replace(/\.+$/, '')}. Reject: it does not run.`,
     legacy: false,
   };
 }

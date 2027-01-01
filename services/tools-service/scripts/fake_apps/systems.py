@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import json
 import secrets
+import ssl
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -136,7 +137,7 @@ class Systems:
 
     def sign_in(self, authorize_url: str) -> dict[str, str]:
         """Plays the admin's browser through the Microsoft sign-in: the code and state it is sent back with."""
-        return browser_sign_in(self.address, self.port, authorize_url)
+        return browser_sign_in(self.address, self.port, authorize_url, str(self.ca_file))
 
     def reset(self) -> None:
         """The content as it started, with nothing failing or slowed; sign-ins stay as they are."""
@@ -355,12 +356,15 @@ class Systems:
         )
 
 
-def browser_sign_in(address: str, port: int, authorize_url: str) -> dict[str, str]:
-    """Plays a person's browser through the fake Microsoft sign-in page: the code and state it is sent back with."""
+def browser_sign_in(address: str, port: int, authorize_url: str, ca_file: str) -> dict[str, str]:
+    """Plays a person's browser through a fake sign-in page: the code and state it is sent back with. The address is an
+    IP, so the TLS handshake names the page's host, and the certificate is checked for that name against `ca_file`."""
     url = urlsplit(authorize_url)
     target = f"https://{address}:{port}{url.path}?{url.query}"
-    with httpx.Client(verify=False, headers={"Host": url.hostname or LOGIN_HOST}, timeout=30) as browser:
-        back = browser.get(target, follow_redirects=False)
+    host = url.hostname or LOGIN_HOST
+    trusted = ssl.create_default_context(cafile=ca_file)
+    with httpx.Client(verify=trusted, headers={"Host": host}, timeout=30) as browser:
+        back = browser.get(target, follow_redirects=False, extensions={"sni_hostname": host})
     sent_back = str(back.headers.get("location") or "")
     return {k: v[0] for k, v in parse_qs(urlsplit(sent_back).query).items()}
 

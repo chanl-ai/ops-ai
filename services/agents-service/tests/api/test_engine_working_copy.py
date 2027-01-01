@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from httpx import AsyncClient
 
+from ops_agents.activities.tool_directory import OperationRef
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, empty_engine, started
 
@@ -180,6 +181,40 @@ async def test_a_reply_step_with_no_tool_gateway_is_refused_naming_the_gateway(c
     error = refused.json()["error"]
     assert refused.status_code == 422 and error["code"] == "tool_not_available", refused.text
     assert "no tool gateway (OPS_GATEWAY_URL is not set)" in error["message"], error["message"]
+
+
+class _Takes:
+    """A gateway's directory whose get_customer takes the inputs named, and no other when `closed`."""
+
+    def __init__(self, *names: str, closed: bool = True) -> None:
+        schema = {"type": "object", "properties": {n: {"type": "string"} for n in names}}
+        self.schema = schema | {"additionalProperties": False} if closed else schema
+
+    async def operations(self) -> list[OperationRef]:
+        return [OperationRef("get_customer", "Look up", "read", self.schema, False, "mod_bank", "Core banking")]
+
+
+async def test_an_input_the_tool_does_not_take_is_named_at_save_and_refused_at_publish(
+    graph_models: FakeGraphModels, database_url: str
+) -> None:
+    settings = Settings(database_url=database_url, seed_dir=SEED)
+    async with empty_engine(database_url) as engine, started(engine, settings, graph_models) as (app, client):
+        view = await _published(client)
+        # The step sends customer_id, which the tool's owner has since renamed.
+        app.state.runtime.gateway, app.state.runtime.tool_directory = True, _Takes("customer", "branch")
+        saved = (await _save(client, basic() | {"name": "Refund check v2"}, view["saveBase"])).json()["data"]
+        said = [c for c in saved["workingCopy"]["checks"] if c["code"] == "unknown_tool_input"]
+        assert [(c["node"], c["field"], c["level"]) for c in said] == [("lookup", "input", "warning")], saved
+        assert "customer_id" in said[0]["message"] and "customer, branch" in said[0]["message"], said
+        preview = (await client.get(f"{WF}/publish-preview")).json()["data"]
+        listed = [(b["node"], b["level"]) for b in preview["blockers"] if b["code"] == "unknown_tool_input"]
+        assert listed == [("lookup", "error")], preview["blockers"]
+        refused = await _publish(client, saved["saveBase"])
+        assert refused.status_code == 422 and refused.json()["error"]["code"] == "unknown_tool_input", refused.text
+        # A tool that does not say it takes nothing else is not judged, and its workflow publishes.
+        app.state.runtime.tool_directory = _Takes("customer", closed=False)
+        made = await _publish(client, saved["saveBase"])
+        assert made.status_code == 201, made.text
 
 
 class _TurnedOff:

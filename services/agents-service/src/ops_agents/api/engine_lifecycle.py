@@ -16,7 +16,7 @@ from typing import Literal, cast
 from pydantic import JsonValue
 
 from ops_engine import default_registry
-from ops_engine.definition import InvalidDefinitionError, parse, validate
+from ops_engine.definition import InvalidDefinitionError, WorkflowDefinition, parse, validate
 from ops_engine.diff import diff
 from ops_engine.node_types import list_columns
 from ops_engine.store import DefinitionRow, DefinitionStore, DefinitionVersion
@@ -33,7 +33,7 @@ from ..store.mailboxes import MailboxStore
 from ..store.schedules import WorkflowSchedules
 from ..store.tenancy import current_team
 from . import ai_steps_gate
-from .account_names import require_team_accounts, step_names
+from .account_names import TOOL_STEP, require_team_accounts, step_names
 from .agent_registry import ReviewView, deleted_record, registry, review_view
 from .auth import Principal, require_builder
 from .deps import Runtime
@@ -42,6 +42,7 @@ from .publish_policy import decide, team_document
 from .review_sla import sla_hours
 from .routers.tool_catalog import directory_tools, held_loading, known_tools
 from .schedule_clock import required_beyond_due
+from .tool_inputs import unknown_tool_inputs
 
 KIND = "engine"
 AGENT_PAUSED = "agent_paused"
@@ -197,6 +198,22 @@ async def _missing_tools(rt: Runtime, definition: Json) -> list[Blocker]:
     return out
 
 
+async def _unknown_inputs(rt: Runtime, d: WorkflowDefinition) -> list[Blocker]:
+    """A tool step that sends an input its tool does not take, which the gateway would refuse on every run. Read again
+    fresh before refusing, for a tool that took a new input a moment ago."""
+    if not any(n.type == TOOL_STEP for n in d.nodes):
+        return []
+    found: list[Json] = []
+    for fresh in (False, True):
+        tools = await directory_tools(rt, fresh=fresh)
+        found = unknown_tool_inputs(d, {str(t["id"]): t["inputSchema"] for t in tools}, "error")
+        if not found:
+            break
+    return [
+        Blocker(c, Unprocessable(str(c["message"]), code=str(c["code"]), details={"node": c["node"]})) for c in found
+    ]
+
+
 async def _agent_problems(rt: Runtime, definition: Json, team_id: str | None) -> list[Blocker]:
     """An agent step whose agent the run could not start, in step order: not published, not in the team the run enters
     (the workflow's own, `team_id`; a workflow no team owns runs across the account), or paused. Another team's agent is
@@ -243,10 +260,11 @@ async def blockers(
     rt: Runtime, me: Principal, row: DefinitionRow, definition: Json, *, digest: str | None = None
 ) -> list[Blocker]:
     """Every reason publishing `definition` as a version of `row`'s workflow is refused: a publish request already
-    open, its error checks, a tool or an agent its steps cannot run, AI steps while the team has them off, an email
-    trigger on a mailbox the publisher may not bind, accounts the team does not have, and with
-    `digest` (the definition as its version would store it) a stored version it equals that is no draft. The publish
-    dialog lists them all and the publish refuses on the first, before any version is made, so the two cannot differ.
+    open, its error checks, a tool or an agent its steps cannot run, an input a tool does not take, AI steps while the
+    team has them off, an email trigger on a mailbox the publisher may not bind, accounts the team does not have, and
+    with `digest` (the definition as its version would store it) a stored version it equals that is no draft. The
+    publish dialog lists them all and the publish refuses on the first, before any version is made, so the two cannot
+    differ.
     Asks platform-service and tools-service, so it runs with no transaction open."""
     out: list[Blocker] = []
     if (request := await pending(rt, row.workflow_id)) is not None:
@@ -285,6 +303,7 @@ async def blockers(
         )
         out += [Blocker(c, failing) for c in checks]
     out += await _missing_tools(rt, definition)
+    out += await _unknown_inputs(rt, d)
     out += await _agent_problems(rt, definition, row.team_id)
     team = current_team() or (row.team_id or "")
     # The owning team's policy, as a version is stored under (`_store_version`): a workflow no team owns runs none.
@@ -410,15 +429,16 @@ async def open_publish(
     )
     body |= decision.record()
     approved = not decision.review_required
-    for old in await registry(rt).requests(KIND, workflow_id):
-        # Left open by a delete of an earlier workflow with this id: nobody can decide it, so it may not block this.
-        if old.status == "pending" and not is_asked(old, await definitions(rt).row(workflow_id, int(old.version))):
-            await registry(rt).withdraw_request(old.id, by, team=team)
-    req = await registry(rt).open_request(
-        KIND, workflow_id, row.version, note=note, by=by, body=body, approved=approved
-    )
-    if approved:
-        await approve(rt, req, by)
+    async with isolation.request_transaction():  # a publish that fails leaves no approved request behind
+        for old in await registry(rt).requests(KIND, workflow_id):
+            # Left open by a delete of an earlier workflow with this id: nobody can decide it, so it may not block this.
+            if old.status == "pending" and not is_asked(old, await definitions(rt).row(workflow_id, int(old.version))):
+                await registry(rt).withdraw_request(old.id, by, team=team)
+        req = await registry(rt).open_request(
+            KIND, workflow_id, row.version, note=note, by=by, body=body, approved=approved
+        )
+        if approved:
+            await approve(rt, req, by)
     return req
 
 

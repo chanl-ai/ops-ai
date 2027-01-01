@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Correct a value you already approved",
+  "description": "While a task waits for a second approver, the first can type another value and approve again. The new answer replaces the earlier one.",
+  "tag": "improved"
+}

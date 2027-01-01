@@ -1001,7 +1001,8 @@ stopped.</p>
 thread. <code>opsai agents run --mode background</code> exits as soon as it prints the ids, so its run is lost. Use background mode from a
 program that keeps running. Runs that carry on without the caller are planned.</p>
 <p><code>ops.agents.schedule(id, message, due_at=...)</code> in Python, or <code>POST /v1/agents/{id}/jobs</code>, arms one run for a due time, and the
-same key runs only once. The Python call&#39;s key is <code>job</code> unless you give one, so pass a new <code>key</code> for each run. An agent
+same key runs only once. The Python call&#39;s key is <code>job</code> unless you give one, so pass a new <code>key</code> for each run. On SQL
+Server a later due time is refused for now, and a run without one starts at once. An agent
 itself has no repeating schedule. To repeat, run it through a workflow
 (<a href="#agents-run-an-agent-on-a-schedule">Run an agent on a schedule</a>).</p>
 <p><a href="https://github.com/chanl-ai/ops-ai/blob/main/docs/guide/examples/agents.md">Agent examples</a> shows each of these in Python, TypeScript and the command line.</p>

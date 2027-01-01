@@ -53,8 +53,9 @@ from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.narrow import json_list
 from ops_store import isolation
 
-from ...store.agent_registry import AgentRow, digest_of, refuse_stale
+from ...store.agent_registry import AgentRow, digest_of
 from ...store.instruction_sections import InstructionSections
+from ...store.versioned import refuse_stale
 from ..agent_governance import exported_governance
 from ..agent_registry import AgentSpec as StoredSpec
 from ..agent_registry import definition_of, registry

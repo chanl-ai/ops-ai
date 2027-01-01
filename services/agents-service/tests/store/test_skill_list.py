@@ -57,7 +57,10 @@ def tenant() -> str:
 
 
 def _spec(name: str, *pins: tuple[str, int]) -> dict[str, Any]:
-    return {"name": name, "role": "r", "model": "m", "skillPins": [{"skillId": s, "version": v} for s, v in pins]}
+    # Complete pins: the published agents stay in the database, and a service that starts on it later serves them.
+    kept = {"name": "n", "slug": "n", "useWhen": "u", "loading": "on_match", "instructions": "i"}
+    held = [{"skillId": s, "version": v, **kept} for s, v in pins]
+    return {"name": name, "role": "r", "model": "m", "skillPins": held}
 
 
 async def _pins(e: AsyncEngine, agent_id: str) -> set[tuple[str, int, str]]:

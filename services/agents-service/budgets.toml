@@ -303,8 +303,9 @@ queries = 0
 status = 422
 
 # Two transactions by design: the reads that name the held writes, then (tools-service asked with none open) the build.
+# With a run that waits at its review: its decisions, approvals, assignees, case and task type, each read once.
 ["GET /v1/overview"]
-queries = 18
+queries = 24
 transactions = 2
 connections = 2
 
@@ -334,7 +335,8 @@ not_budgeted = "needs an installed template copy; the budget seed installs none 
 queries = 5
 
 ["GET /v1/runs/{run_id}"]
-queries = 5
+# The sixth reads the approvals, only for a run that came to a review step.
+queries = 6
 
 # A stream holds no transaction while it is open: each read it makes opens and closes its own, so the count is
 # the reads of one pass with `follow=false`.

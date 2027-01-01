@@ -88,6 +88,9 @@ function flattened(html: string): string {
 const WORD_ITEM = /<p\b[^>]*mso-list:\s*(l\d+)\s+level(\d+)[^>]*>([\s\S]*?)<\/p>\s*/gi;
 const WORD_MARK = /<!(?:--)?\[if !supportLists\](?:--)?>([\s\S]*?)<!(?:--)?\[endif\](?:--)?>/i;
 
+/** What a person reads in a piece of pasted HTML. The page it is read from runs and loads nothing. */
+const wordsOf = (html: string): string => new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '';
+
 /** Word copies a list as paragraphs, with the number typed into each. */
 function fromWord(html: string): string {
   const items = [...html.matchAll(WORD_ITEM)];
@@ -104,7 +107,7 @@ function fromWord(html: string): string {
     const between = html.slice(end, at);
     if (between.trim()) close();
     out += between;
-    const mark = WORD_MARK.exec(body)?.[1].replace(/<[^>]*>|&nbsp;/g, '').trim() ?? '';
+    const mark = wordsOf(WORD_MARK.exec(body)?.[1] ?? '').trim();
     if (open && open.id !== id) close();
     if (!open) {
       open = { id, tag: /^\(?[\da-z]{1,4}[.)]/i.test(mark) ? 'ol' : 'ul' };

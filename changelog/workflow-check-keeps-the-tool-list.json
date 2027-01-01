@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Saving a workflow leaves your chats' tools alone",
+  "description": "A workflow's check reads the tools once, as they are now. The team's chats keep the list they already have.",
+  "tag": "fix"
+}

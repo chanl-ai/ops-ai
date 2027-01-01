@@ -127,6 +127,13 @@ async def off_operations(directory: ToolDirectory) -> list[OperationRef]:
     return list(await listed()) if listed is not None else []
 
 
+def read_apart(directory: ToolDirectory) -> ToolDirectory:
+    """`directory` for a check, which needs the tools as they are now: it asks once itself, and the list kept for the
+    team's turns is neither read nor dropped. A directory that keeps no list is itself."""
+    apart = getattr(directory, "apart", None)
+    return cast(ToolDirectory, apart()) if apart is not None else directory
+
+
 async def loading_tools(directory: ToolDirectory, names: Iterable[str]) -> dict[str, LoadingTool]:
     """Each of `names` that only loads knowledge. No agent is offered one, yet an agent, a skill or a
     workflow may hold one: what is missing from the offer is asked here before it is refused. None for a directory that
@@ -144,6 +151,10 @@ class ToolsOperations:
         self.clock = clock
         # Per tenant and team: a team's appChanges and appChangesByApp change which of its writes wait (tools-service).
         self._cache: dict[tuple[str, str | None], tuple[float, list[OperationRef]]] = {}
+
+    def apart(self) -> ToolsOperations:
+        """The same tools-service with no list kept yet."""
+        return ToolsOperations(self.tools, ttl_s=self.ttl_s, clock=self.clock)
 
     async def operations(self) -> list[OperationRef]:
         """The operations agents may be granted and offered: those the team has added."""

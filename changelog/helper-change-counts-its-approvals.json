@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "A helper's change counts its approvals in the chat",
+  "description": "When two people approve a helper agent's change, the asking chat's card and task say who approved so far.",
+  "tag": "fix"
+}

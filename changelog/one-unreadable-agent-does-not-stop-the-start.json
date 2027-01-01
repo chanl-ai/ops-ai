@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "One unreadable agent no longer stops the service",
+  "description": "When one agent's published version cannot be read at start, that agent is left out and logged, and all other agents are served.",
+  "tag": "fix"
+}

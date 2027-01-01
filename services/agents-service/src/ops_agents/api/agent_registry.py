@@ -11,8 +11,9 @@ the team's publish policy (api/publish_policy.py).
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, NotRequired, Required, TypedDict, cast
 
@@ -33,7 +34,7 @@ from ops_contracts.agent_settings import DOCUMENT_KEY
 from ops_service_kit.errors import Conflict, NotFound, Unprocessable
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.logging import get_logger
-from ops_service_kit.narrow import json_list, json_object
+from ops_service_kit.narrow import an_object, json_list, json_object
 from ops_store import isolation
 
 from ..activities.gateway import TEST
@@ -46,6 +47,7 @@ from ..store.agent_registry import (
     AgentVersionRow,
     PublishRequestRow,
     changes_between,
+    digest_of,
 )
 from ..store.graphs import KIND, GraphStore
 from ..store.tenancy import SERVE_PUBLISHED
@@ -383,6 +385,21 @@ SEED_BY = "seed"
 PLATFORM_CHANGE = "platformChange"
 
 
+# What stored settings of the wrong shape raise when they are read.
+UNREADABLE = (AttributeError, KeyError, TypeError, ValueError)
+
+
+async def _seeds_read(rt: Runtime, agent_id: str, version: int) -> AgentVersionRow | None:
+    """A version as a seed's change reads it; None, logged, when its stored settings are not an object, so the change is
+    skipped and the service starts."""
+    try:
+        return await registry(rt).version(agent_id, version)
+    except UNREADABLE as e:
+        # The kind of error only: its text can quote the agent's settings.
+        log.warning("seed_agent_change_skipped", agent=agent_id, version=version, error=type(e).__name__)
+        return None
+
+
 async def seed_agent_version(
     rt: Runtime,
     agent_id: str,
@@ -392,39 +409,80 @@ async def seed_agent_version(
     by: str = SEED_BY,
 ) -> None:
     """A seed's change to an agent (a pinned guardrail or skill) as a new version from the published spec: published
-    at once in dev, through an `agent_publish` review elsewhere. A draft a person saved is never stepped over: the
-    seed waits, and the person can pin it themselves. `by` is who the change is recorded as made by: the seed, or the
-    platform for a team's Ops Assistant."""
+    at once in dev, through an `agent_publish` review elsewhere. A draft a person saved, before this or beside it, is
+    never stepped over: the seed waits for the next start, and the person can pin it themselves. An agent that cannot
+    be read is logged and left as it is, so it does not stop the service's start. `by` is who the change is recorded
+    as made by: the seed, or the platform for a team's Ops Assistant."""
     reg = registry(rt)
     row = await reg.row(agent_id)
     if row.published_version is None:
         return
-    newest = await reg.version(agent_id, row.version)
+    newest = await _seeds_read(rt, agent_id, row.version)
+    published = await _seeds_read(rt, agent_id, row.published_version)
+    if newest is None or published is None:
+        return
     if row.version != row.published_version and newest.saved_by != by:
         log.info("seed_agent_change_deferred", agent=agent_id, note=note, draft_saved_by=newest.saved_by)
         return
     if any(r.status == "pending" for r in await reg.requests("agent", agent_id)):
         log.info("seed_agent_change_deferred", agent=agent_id, note=note, reason="review open")
         return
-    live = dict((await reg.version(agent_id, row.published_version)).spec)
-    spec = await change(dict(live))
-    n = await reg.save(agent_id, spec, by=by, note=note)
-    # A seed's change follows the team's policy like a person's publish.
+    live = dict(published.spec)
+    try:  # before the save, which would leave a draft nobody can publish
+        spec = await change(dict(live))
+        definition_of(agent_id, row.version, spec)
+    except UNREADABLE as e:
+        # The kind of error only: its text can quote the agent's settings.
+        log.warning("seed_agent_change_skipped", agent=agent_id, version=row.published_version, error=type(e).__name__)
+        return
+    base = (row.version, digest_of(newest.spec))
+    try:
+        await save_platform_change(rt, row, live, spec, base, team_id=row.team_id, by=by, note=note, review_id="seed")
+    except Conflict as e:
+        if e.code != "stale_base":
+            raise
+        log.info("seed_agent_change_deferred", agent=agent_id, note=note, reason="draft saved meanwhile")
+
+
+async def save_platform_change(
+    rt: Runtime,
+    row: AgentRow,
+    live: Json,
+    spec: Json,
+    base: tuple[int, str],
+    *,
+    team_id: str,
+    by: str,
+    note: str,
+    review_id: str,
+) -> bool:
+    """Saves `spec`, a change the platform makes to the published spec `live` (a seed update, an app turned on), and
+    publishes it, or opens its review when the policy of `team_id` asks for one, as for a person's publish. The save
+    goes with what follows it: one that fails leaves no draft, which would hold back the next change. `base` is the
+    version and digest of the newest version when the change was made. True when it was published.
+
+    Raises:
+        Conflict: `stale_base` when a draft was saved after `base` was read; the draft is kept and nothing changes.
+    """
     from .publish_policy import decide  # noqa: PLC0415 - publish_policy imports this module's callers' layer
 
-    decision = await decide(rt, area="agents", team_id=row.team_id, old=live, new=spec)
+    reg = registry(rt)
+    decision = await decide(rt, area="agents", team_id=team_id, old=live, new=spec)
     if not decision.review_required:
-        await reg.publish(agent_id, n, by=by, review_id="seed")
-        if not row.paused:
-            go_live(rt, agent_id, n, spec)
-        return
-    v = await reg.version(agent_id, n)
-    body = {
-        **agent_review_body(agent_id, spec, row, v, live=live, note=note, by=by),
-        **decision.record(),
-        PLATFORM_CHANGE: True,
-    }
-    await reg.open_request("agent", agent_id, n, note=note, by=by, body=body, approved=False)
+        async with publish_and_serve(rt, row.id, spec):
+            n = await reg.save(row.id, spec, by=by, note=note, base=base)
+            await reg.publish(row.id, n, by=by, review_id=review_id)
+        return True
+    async with reg.held(row.id):
+        n = await reg.save(row.id, spec, by=by, note=note, base=base)
+        v = await reg.version(row.id, n)
+        body = {
+            **agent_review_body(row.id, spec, row, v, live=live, note=note, by=by),
+            **decision.record(),
+            PLATFORM_CHANGE: True,
+        }
+        await reg.open_request("agent", row.id, n, note=note, by=by, body=body, approved=False)
+    return False
 
 
 def require_owner_or_admin(me: Principal, *, area: str, team_id: str, created_by: str, what: str) -> None:
@@ -452,6 +510,31 @@ def build_agent(rt: Runtime, agent_id: str, version: int, spec: Json) -> ServedA
     return ServedAgent(definition_of(agent_id, version, spec), graph)
 
 
+async def published_settings(rt: Runtime, agent_id: str, version: int) -> Json:
+    """The settings of an agent's published version, once they can be read as serving them would.
+
+    Raises:
+        Conflict: `agent_unreadable` when they cannot be, whatever is wrong with them.
+    """
+    try:
+        spec = (await registry(rt).version(agent_id, version)).spec
+        definition_of(agent_id, version, spec)
+    except UNREADABLE as e:
+        raise settings_unreadable(agent_id, version, e, which="published", then=", so nothing was changed") from None
+    return spec
+
+
+def settings_unreadable(agent_id: str, version: int, e: Exception, *, which: str, then: str = "") -> Conflict:
+    """The 409 `agent_unreadable` for the agent's `which` version, logged with the kind of error only: its text can
+    quote the agent's settings."""
+    log.warning("agent_settings_unreadable", agent=agent_id, version=version, error=type(e).__name__)
+    return Conflict(
+        f"The settings of this agent's {which} version ({version}) cannot be read{then}. "
+        "Publish a corrected version, or use another agent.",
+        code="agent_unreadable",
+    )
+
+
 def serve(rt: Runtime, built: ServedAgent) -> None:
     """Serves the built version: its definition in the catalogue and its graph under `agent:<id>`."""
     rt.catalog.put_agent(built.definition)
@@ -462,6 +545,27 @@ def serve(rt: Runtime, built: ServedAgent) -> None:
 def go_live(rt: Runtime, agent_id: str, version: int, spec: Json) -> None:
     """Builds and serves `version`."""
     serve(rt, build_agent(rt, agent_id, version, spec))
+
+
+# The version of a build made before its save: a save may rewrite the draft or open the next version.
+UNNUMBERED = 0
+
+
+@asynccontextmanager
+async def publish_and_serve(
+    rt: Runtime, agent_id: str, spec: Json, checked: AgentVersionRow | None = None
+) -> AsyncGenerator[None]:
+    """Saves the writes of its block, which publish `spec`, as one transaction, then serves it unless the agent is
+    paused. The build, which can fail, comes first, so a publish that fails changes nothing; the version is served only
+    once it is committed, so no caller may hold a request transaction of its own. The agent is held for the
+    block, which calls no other service; `checked`, the version `spec` was read from, must still be that text."""
+    built = build_agent(rt, agent_id, UNNUMBERED, spec)
+    async with registry(rt).held(agent_id, checked):
+        yield
+        # The agent's row is locked: a pause either shows here or waits for this commit.
+        row = await registry(rt).row(agent_id)
+    if not row.paused:
+        serve(rt, replace(built, definition=built.definition.model_copy(update={"version": row.published_version})))
 
 
 def take_down(rt: Runtime, agent_id: str) -> None:
@@ -539,9 +643,8 @@ async def follow_seed(rt: Runtime, a: AgentDefinition, row: AgentRow) -> None:
     agent is theirs and the seed leaves it alone."""
     if row.published_version is None:
         return
-    reg = registry(rt)
-    published = await reg.version(a.id, row.published_version)
-    if published.saved_by != SEED_BY:
+    published = await _seeds_read(rt, a.id, row.published_version)
+    if published is None or published.saved_by != SEED_BY:
         return
     want = {k: v for k, v in spec_from_seed(a, rt.settings.model_alias).items() if k in SEED_FIELDS}
     spec = published.spec
@@ -581,7 +684,9 @@ async def load(rt: Runtime, seed: Catalog) -> None:
 async def serve_published(rt: Runtime) -> None:
     """At start: serves exactly every tenant's published, unpaused versions, so an agent that was paused or deleted
     stays that way across a restart. One read past the tenant finds the pointers, then each tenant's specs are read
-    under its own; a failure in one tenant is logged and the others are served."""
+    under its own; a failure in one tenant is logged, its agents stay out until `serve_unread` reads them, and the
+    others are served. An agent whose published version cannot be built is logged and left out whole, and no other
+    version of it takes its place."""
     reg = registry(rt)
     wanted: dict[str, set[tuple[str, int]]] = {}
     for tenant_id, aid, published, paused in await reg.published_pointers():
@@ -597,9 +702,49 @@ async def serve_published(rt: Runtime) -> None:
                 specs = await reg.published_specs(keys)
         except Exception as e:  # one tenant's failure must not stop the others, nor the service's start
             log.warning("serve_published_failed", tenant=tenant_id, error=type(e).__name__)
+            rt.unread_tenants.add(tenant_id)
+            for aid, _ in keys:
+                rt.catalog.forget_agent(aid)
             continue
         for (aid, n), spec in specs.items():
-            go_live(rt, aid, n, spec)
+            _serve_stored(rt, tenant_id, aid, n, spec)
+
+
+def _serve_stored(rt: Runtime, tenant_id: str, agent_id: str, version: int, spec: JsonValue) -> None:
+    """Serves a published version as stored. One that cannot be built is logged and left out, since one agent's failure
+    must not stop the others."""
+    try:
+        go_live(rt, agent_id, version, an_object(spec, "the stored settings"))
+    except Exception as e:
+        # The kind of error only: its text can quote the agent's settings.
+        log.error(
+            "published_agent_not_served", agent=agent_id, version=version, tenant=tenant_id, error=type(e).__name__
+        )
+        rt.catalog.forget_agent(agent_id)
+
+
+async def serve_unread(rt: Runtime) -> None:
+    """Serves the agents of each tenant the start could not read, as they stand now: every agent is read under its lock,
+    so a publish, pause or delete beside this keeps the last word. A tenant that fails again waits for the next call."""
+    reg = registry(rt)
+    for tenant_id in sorted(rt.unread_tenants):
+        try:
+            with isolation.tenant_wide(SERVE_PUBLISHED, tenant_id=tenant_id):
+                for found in await reg.rows():
+                    if rt.catalog.agent(found.id) is not None:
+                        continue  # published or resumed since the start
+                    with suppress(NotFound):  # deleted since the list was read
+                        async with reg.held(found.id) as row:
+                            if row.paused or row.published_version is None:
+                                continue
+                            key = (row.id, int(row.published_version))
+                            for spec in (await reg.published_specs({key})).values():
+                                _serve_stored(rt, tenant_id, *key, spec)
+        except Exception as e:  # one tenant's failure must not stop the others, nor the loop that calls this
+            log.warning("serve_published_failed", tenant=tenant_id, error=type(e).__name__)
+            continue
+        rt.unread_tenants.discard(tenant_id)
+        log.info("unread_tenant_served", tenant=tenant_id)
 
 
 def a_day_ago() -> str:

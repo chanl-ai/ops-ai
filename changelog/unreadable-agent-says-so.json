@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "An agent whose settings cannot be read says so",
+  "description": "Resuming such an agent, or giving it an app's tools, now tells you its published version cannot be read and that nothing was changed.",
+  "tag": "fix"
+}

@@ -116,7 +116,7 @@ package, which agents-service will host.
 |---|---|
 | `GET /runs?view&workflowId&state&queue&parent&search&page&pageSize` | Workflow threads as `RunRow`s with view counts and facets; chat threads excluded; `parent` lists one thread's child cases |
 | `GET /runs/{id}` | One `RunRow` with its node steps for the run sheet, its `parentThreadId`, and `children` with each child's current outcome |
-| `GET /reviews?view&…`, `GET /reviews/{id}` | Paused review steps and recorded decisions as `Review`s. A case review's title is the case subject; `amount` is the proposed call's amount; `options` declares each option's call, editable inputs and whether it asks a step-up; `calls` and `error` carry the case's proposals and the last failed call; `slaMinutes` is null when the step set no SLA. A row paused before declarations existed stores option names; they are resolved against the thread's pinned version (the declaration belongs to the workflow version, not the row), and a name the version no longer declares lists the review with `optionsError` and refuses that decision, never a 500 |
+| `GET /reviews?view&…`, `GET /reviews/{id}` | Paused review steps and recorded decisions as `Review`s. A case review's title is the case subject; `amount` is the proposed call's amount, null while a workflow run's choices that send different amounts wait, or while only one named choice sends a call; `options` declares each option's call, editable inputs and whether it asks a step-up; `calls` and `error` carry the case's proposals and the last failed call; `slaMinutes` is null when the step set no SLA. A row paused before declarations existed stores option names; they are resolved against the thread's pinned version (the declaration belongs to the workflow version, not the row), and a name the version no longer declares lists the review with `optionsError` and refuses that decision, never a 500 |
 | `POST /reviews/{id}/decision` | Records the decision (keyed by the interrupt id), then resumes the thread under a run id derived from it. A failed resume leaves the decision standing and a repeat retries it once. A step with options takes `decision: <option>` and `inputs`, validated against the option's declaration, and is recorded as approved with `option`. A step-up token is needed when the chosen call's policy or the workspace asks for one (`stepUp`); `returned` is refused |
 | `POST /reviews/bulk-decision`, `POST /reviews/assign` | Bulk decide per id; assignment reports every id skipped until `ops_hitl` owns it |
 
@@ -282,7 +282,8 @@ builds a JSON Schema per port from the type (Email received, Open case, End), th
 fields; a tool's response schema, which tools-service keeps from an OpenAPI import, else infers from the example
 response). A closed shape (`additionalProperties: false`) lists every key; an open one lets more arrive.
 `GET /v1/workflows/definitions/{id}/versions/{version}/shapes` serves them per saved version (`api/step_shapes.py`), and
-validate and save warn `unknown_output_field` where a mapping reads a field a step's closed shapes never output.
+validate and save warn `unknown_output_field` where a mapping reads a field a step's closed shapes never output, and
+`unknown_tool_input` where a tool step sends an input its tool does not take, which a publish then refuses.
 `ops_engine/tests/test_output_shapes.py` runs every built type's executor on fake ports and holds what it writes to its
 declared shape; uc-401.
 

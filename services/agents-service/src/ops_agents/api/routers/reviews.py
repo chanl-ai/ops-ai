@@ -14,6 +14,8 @@ leaves the others decided.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from functools import partial
 from typing import Annotated, Any, TypeAlias, TypedDict, cast
 
 from fastapi import APIRouter, Depends, Query
@@ -45,6 +47,8 @@ from ..auth import (
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..helper_change import require_sight
+from ..option_inputs import held_steps
+from ..review_answers import answer_hash, changed_inputs, tell
 from ..review_sla import sla_hours
 from ..run_kind import kind_of
 from ..runs import config, graph_store, pending, resolve
@@ -90,10 +94,15 @@ async def record_approval(
     *,
     call: Json | None = None,
     approval_id: str | None = None,
+    review: str | None = None,
+    option: Json | None = None,
+    held: Sequence[str] = (),
+    reason: str | None = None,
 ) -> ApprovalOut:
     """Records `approver`'s approval of the call the thread waits on; the token is set once as many distinct people as
-    the operation's policy names have approved. `call` is the one a decision chose when the step offers options (a
-    levy review's hold or flag); else the payload's `call`."""
+    the operation's policy names have given the same answer. `call` is the one a decision chose when the step offers
+    options (a levy review's hold or flag), with the `option` itself, the steps of every call the review may send
+    (`held`), the id of the step it decides (`review`) and its `reason`; else the payload's `call`."""
     row, graph = await resolve(rt, thread_id)
     state = await graph.aget_state(config(thread_id))
     waiting = pending(state)
@@ -125,34 +134,69 @@ async def record_approval(
     # Two approvers means two people: approving the same input again does not count as the second. Only approvals
     # of this exact input count: an approval of an earlier draft of the call is not one of these.
     step, tool = cast(str, call["step"]), cast(str, call["tool"])
-    found = await ReviewStore(graph_store(rt).engine).approve(
-        thread_id, step, approver.email, digest, needed=policy.approvers, asked_at=state.created_at
+    reviews, needed = ReviewStore(graph_store(rt).engine), policy.approvers
+    asked = str(waiting[0]["id"]) if waiting else None
+    review = review or asked or step
+    answer = answer_hash({"decision": "approved", "option": option and option.get("name"), "call": call})
+    approvers = await reviews.approve(
+        thread_id,
+        step,
+        approver.email,
+        digest,
+        needed=needed,
+        # The time of another step, once this one was decided, would clear the approvals its call was sent with.
+        asked_at=state.created_at if asked == review else None,
+        review=review,
+        answer=answer,
+        others=held or held_steps(payload),
     )
-    if found is None:
+    if approvers is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")
-    approvers = found
-    needed = policy.approvers
+    told = partial(
+        tell,
+        reviews.engine,
+        thread_id=thread_id,
+        team_id=str(row["team_id"]),
+        run_id=None,
+        review=review,
+        by=approver.email,
+        answer=answer,
+        said={
+            "option": str(option.get("label") or str(option["name"]).capitalize()) if option else None,
+            "changes": changed_inputs((option or payload).get("call"), call),
+            "reason": reason,
+        },
+    )
+    if len(approvers) < needed:
+        await told()
+        return {"approvers": approvers, "needed": needed, "inputHash": digest, "approvalToken": None}
     token = None
-    if len(approvers) >= needed and rt.approvals is not None:
-        # The gateway holds the only key that signs approvals: it decides the call again and refuses one it would
-        # not run (the asker approving their own write, a step that sent another write), with its own status.
-        # The person the interrupt names, else the one the waiting turn acts for: the person the gateway holds the
-        # two-person rule to, read as its own record of the thread is (routers/tool_uses.py).
-        requested, store = hitl_facade.requester_of(row, payload), graph_store(rt)
-        named = not requested.startswith("workflow:")
-        asker = requested if named else await thread_person(store.engine, store, thread_id)
-        ask = ApprovalAsk(
-            thread_id,
-            step,
-            tool,
-            cast(Json, call["input"]),
-            digest,
-            tuple(approvers),
-            asker=asker,
-            environment=await kind_of(store, StoredThread.model_validate(row)),
-            team=str(row["team_id"]),
-        )
-        token = await rt.approvals.approval(ask)
+    try:
+        if rt.approvals is not None:
+            # The gateway holds the only key that signs approvals: it decides the call again and refuses one it would
+            # not run (the asker approving their own write, a step that sent another write), with its own status.
+            # The person the interrupt names, else the one the waiting turn acts for: the person the gateway holds the
+            # two-person rule to, read as its own record of the thread is (routers/tool_uses.py).
+            requested, store = hitl_facade.requester_of(row, payload), graph_store(rt)
+            named = not requested.startswith("workflow:")
+            asker = requested if named else await thread_person(store.engine, store, thread_id)
+            ask = ApprovalAsk(
+                thread_id,
+                step,
+                tool,
+                cast(Json, call["input"]),
+                digest,
+                tuple(approvers),
+                asker=asker,
+                environment=await kind_of(store, StoredThread.model_validate(row)),
+                team=str(row["team_id"]),
+            )
+            token = await rt.approvals.approval(ask)
+    finally:
+        # Nothing is sent without a token, so the review takes another answer again, unless it was decided meanwhile.
+        if token is None and review not in await reviews.decisions_of(thread_id):
+            await reviews.reopen(thread_id, review)
+            await told(unsent=True)
     return {"approvers": approvers, "needed": needed, "inputHash": digest, "approvalToken": token}
 
 

@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Approvers can change an amount the step allows",
+  "description": "A task with Approve and Reject shows the amount field when its step allows a change, and each button says what it does.",
+  "tag": "fix"
+}

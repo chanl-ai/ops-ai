@@ -13,6 +13,7 @@ import { QueryClient } from '@tanstack/react-query';
 import { lineLimits, pasteWithin } from './block-words.ts';
 import { onApply } from './filled-box.ts';
 import { incomingPlugin } from './incoming.ts';
+import { flatLists } from './lists.ts';
 import { keepSaid } from './keep-said.ts';
 import { emptyZone } from './zones.ts';
 import { blocksOf, contentOf } from './pieces.ts';
@@ -675,6 +676,26 @@ test('a pasted table, picture or link from the web brings no HTML and no address
     { kind: 'table', columns: ['Merged\n**twice**', ''], rows: [['<i>a</i>', 'b']] },
     { kind: 'text', text: 'See [site](https://example.com) here' },
   ]);
+});
+
+/** A paragraph as Word copies one list item, its mark in the spans Word puts around it. */
+const wordItem = (list: string, level: number, mark: string, text: string) =>
+  `<p class=MsoListParagraph style='mso-list:${list} level${level} lfo1'><![if !supportLists]><span style='mso-list:Ignore'>${mark}<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp; </span></span><![endif]>${text}</p>`;
+
+test('a list pasted from Word stays numbered or bulleted, with its levels and without the typed marks', () => {
+  // The browser's own parser, as far as this HTML needs it: the text outside the tags, with the spaces Word writes.
+  const parsed = (html: string) => ({ body: { textContent: html.split('<').map((part, i) => (i ? part.slice(part.indexOf('>') + 1) : part)).join('').replaceAll('&nbsp;', '\u00a0') } });
+  const before = globalThis.DOMParser;
+  globalThis.DOMParser = class { parseFromString = parsed; } as never;
+  try {
+    const pasted = [wordItem('l0', 1, '<b>1</b>.', 'Call the client'), wordItem('l0', 2, 'a)', 'Note the time'), wordItem('l1', 1, '·', 'Card'), wordItem('l1', 2, 'o', 'Statement')].join('');
+    assert.equal(
+      flatLists(pasted),
+      '<ol><li data-level="0"><p>Call the client</p></li><li data-level="1"><p>Note the time</p></li></ol><ul><li data-level="0"><p>Card</p></li><li data-level="1"><p>Statement</p></li></ul>',
+    );
+  } finally {
+    globalThis.DOMParser = before;
+  }
 });
 
 test('a reader who may not edit sends nothing and still sees what changes', async () => {

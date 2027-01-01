@@ -14,7 +14,7 @@ from ops_store.dialect import json_fragment
 from ops_store.rows import rows
 from ops_store.team_scope import team_visible
 
-from .agent_registry import publish_requests, registry_agent_versions, registry_agents
+from .agent_registry import StoredSpec, publish_requests, registry_agent_versions, registry_agents
 from .graphs import mine
 from .tenancy import RuntimeStore
 
@@ -25,7 +25,7 @@ class HeldVersion(BaseModel):
     agent_id: str
     slug: str
     version: int
-    spec: dict[str, JsonValue]
+    spec: StoredSpec
 
 
 class AccountVersion(BaseModel):

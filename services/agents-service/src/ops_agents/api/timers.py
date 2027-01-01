@@ -226,7 +226,7 @@ async def arm_job(rt: Runtime, thread_id: str, *, delay: float, key: str) -> Jso
 
 
 async def fire_job_now(rt: Runtime, thread_id: str) -> Json:
-    """Starts the scheduled agent turn when the database has no timer clock (SQLite tests)."""
+    """Starts a job for now where the database keeps no timers; the route refuses one for later there."""
     result = await fire_job(
         rt,
         type(

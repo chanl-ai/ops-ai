@@ -73,9 +73,11 @@ def answer(r: httpx.Response) -> dict[str, Any]:
     return {"status": r.status_code, "body": scrubbed(r.json()) if r.content else None}
 
 
-def compare(seen: dict[str, Any], pins: Path) -> None:
+def compare(seen: dict[str, Any], pins: Path, *, line_per_key: bool = False) -> None:
     if os.environ.get("AGENTS_REPIN"):
-        pins.write_text(json.dumps(seen, indent=2, sort_keys=True) + "\n")
+        lines = (f"{json.dumps(k)}: {json.dumps(seen[k], sort_keys=True)}" for k in sorted(seen))
+        by_line = "{\n" + ",\n".join(lines) + "\n}"
+        pins.write_text((by_line if line_per_key else json.dumps(seen, indent=2, sort_keys=True)) + "\n")
     assert seen == json.loads(pins.read_text()), json.dumps(seen, indent=2, sort_keys=True)
 
 

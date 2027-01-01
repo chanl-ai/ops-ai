@@ -30,30 +30,38 @@ from ops_service_kit.errors import Conflict, NotFound, Unprocessable, Validation
 from ops_service_kit.http import Envelope, In, Json, JsonList, JsonValue, ListResult, Out
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.listing import ListQuery
+from ops_service_kit.logging import get_logger
 from ops_service_kit.names import Name
 from ops_store import isolation
 
 from ...app.skill_content import Problem, blocker_of
-from ...store.agent_registry import AgentRow, digest_of, refuse_stale
+from ...store.agent_registry import AgentRow, digest_of, name_in
 from ...store.graphs import StoredThread
 from ...store.template_copies import TemplateCopies
+from ...store.versioned import refuse_stale
 from ...store.widget_deployments import WidgetDeployments
 from .. import eval_gate, owner_gate, publish_reviews
 from ..account_names import require_team_accounts
 from ..agent_governance import checked_changes, governance_of, governance_view, starting_people
 from ..agent_registry import (
     GUARDRAILS,
+    UNREADABLE,
     AgentView,
+    ServedAgent,
     WorkflowUse,
     a_day_ago,
     agent_review_body,
     agent_view,
-    go_live,
+    build_agent,
+    publish_and_serve,
+    published_settings,
     refuse_new_turns,
     registry,
     rejected_versions,
     require_newest_draft,
     review_view,
+    serve,
+    settings_unreadable,
     take_down,
     tasks_24h,
     version_state,
@@ -96,10 +104,12 @@ from ..schemas import (
 )
 from ..skills import pin_problems as skill_pin_problems
 from ..team_names import team_name
-from ..timers import arm_job
+from ..timers import arm_job, store_of
 from ..workflow_registry import registry as workflow_registry
 from .tool_catalog import ToolRows, held_loading, known_tools
 from .tool_catalog import directory_if_read as _directory
+
+log = get_logger("ops_agents.agents")
 
 # The provisioning service reaches list, read, create, change and delete with a team-scoped token; every other
 # route takes a person or an API key (`Me`).
@@ -367,14 +377,21 @@ async def _view(rt: Runtime, me: Principal, agent_id: str) -> AgentView:
 
 async def _read(rt: Runtime, agent_id: str, directory: ToolRows | None) -> tuple[AgentView, AgentRow]:
     """The agent's reply from this service's rows, without its `governance`, and its row: a read that holds one
-    transaction asks tools-service for `directory` before it and platform-service for the people after."""
+    transaction asks tools-service for `directory` before it and platform-service for the people after.
+
+    Raises:
+        Conflict: `agent_unreadable` when its newest version's settings cannot be read.
+    """
     reg = registry(rt)
     row = await reg.row(agent_id)
-    spec = (await reg.version(agent_id, row.version)).spec
     tasks = (await tasks_24h(rt)).get(agent_id, 0)
-    # The reply is built from the same keys a listed page row carries (`_decorated` reads both).
-    listed = {**row.model_dump(), "spec": spec, "tasks_24h": tasks}
-    view = _decorated(listed, await _offered(rt, directory), (await used_in_all(rt)).get(agent_id, []))
+    offered, uses = await _offered(rt, directory), (await used_in_all(rt)).get(agent_id, [])
+    try:
+        spec = (await reg.version(agent_id, row.version)).spec
+        # The reply is built from the same keys a listed page row carries (`_decorated` reads both).
+        view = _decorated({**row.model_dump(), "spec": spec, "tasks_24h": tasks}, offered, uses)
+    except UNREADABLE as e:
+        raise settings_unreadable(agent_id, row.version, e, which="newest") from None
     # The install's cap, shown while the agent sets none of its own; read only, never part of a save.
     view["tools"]["discoveryCapDefault"] = rt.catalog.max_builtin_calls
     # What a save names with `version` as the copy it was made on; computed as the registry compares it.
@@ -390,6 +407,18 @@ def _decorated(row: Json, offered: set[str] | None, uses: list[WorkflowUse]) -> 
     view["workflowIds"] = sorted({u["workflowId"] for u in uses if not u.get("own")})
     view["templateId"], view["protection"] = row.get("template_id"), row.get("protection")
     return view
+
+
+def _listed(row: Json, offered: set[str] | None, uses: list[WorkflowUse]) -> AgentView:
+    """`_decorated` for one row of a page. An agent whose settings cannot be read is listed by its name or slug with
+    nothing else of them, so the page still shows every other agent; its own page says what is wrong."""
+    try:
+        return _decorated(row, offered, uses)
+    except UNREADABLE as e:
+        # The kind of error only: its text can quote the agent's settings.
+        log.warning("agent_settings_unreadable", agent=row["id"], version=row["version"], error=type(e).__name__)
+        known: Json = {"name": name_in(row["spec"], str(row["slug"])), "role": "", "model": ""}
+        return _decorated({**row, "spec": known}, offered, uses)
 
 
 async def require_known_alias(rt: Runtime, alias: str) -> None:
@@ -426,7 +455,7 @@ async def list_agents(
         used = await used_in_all(rt) if listed["data"] else {}
     views: list[AgentView] = []
     for r in listed["data"]:
-        view = _decorated(r, offered, used.get(str(r["id"]), []))
+        view = _listed(r, offered, used.get(str(r["id"]), []))
         # The people as the row holds them: platform-service is not asked per row.
         view["governance"] = governance_view(me, r, view["toolIds"], directory, None)
         views.append(view)
@@ -675,6 +704,7 @@ async def delete_agent(rt: Rt, me: Cl, _: Tx, agent_id: str) -> Response:
     workflows, embeds = await agent_users(rt, agent_id), await agent_embeds(rt, agent_id)
     if workflows or embeds:
         raise Conflict(_in_use_message(workflows, embeds), code="in_use", details={"usedBy": [*workflows, *embeds]})
+    await registry(rt).hold(agent_id)
     await registry(rt).withdraw_for_delete("agent", agent_id, team=row.team_id, name=row.slug, by=me.actor)
     await registry(rt).delete(agent_id)
     await TemplateCopies(rt.db).removed_record("agent", agent_id)
@@ -915,22 +945,21 @@ async def request_publish(rt: Rt, me: Me, agent_id: str, body: PublishRequestInp
         **decision.record(),
         **await publish_reviews.follows(rt, "agent", agent_id, body.follows),
     }
-    # Asking for the newest draft replaces a request still waiting on an older version (a seed change, a colleague's),
-    # so the version that goes live is the one holding the newest grants.
-    req = await reg.open_request(
-        "agent",
-        agent_id,
-        body.version,
-        note=body.note,
-        by=me.actor,
-        body=review_body,
-        approved=approved,
-        replaces_older=True,
-    )
-    if approved:
-        await reg.publish(agent_id, body.version, by=req.decided_by, review_id=req.id)
-        if not row.paused:
-            go_live(rt, agent_id, body.version, spec)
+    async with publish_and_serve(rt, agent_id, spec, v) if approved else reg.held(agent_id, v):
+        # Asking for the newest draft replaces a request still waiting on an older version (a seed change, a
+        # colleague's), so the version that goes live is the one holding the newest grants.
+        req = await reg.open_request(
+            "agent",
+            agent_id,
+            body.version,
+            note=body.note,
+            by=me.actor,
+            body=review_body,
+            approved=approved,
+            replaces_older=True,
+        )
+        if approved:
+            await reg.publish(agent_id, body.version, by=req.decided_by, review_id=req.id)
     return ok(
         review_view(req, name=narrow.required(spec, "name", str), slug=row.slug, sla_hours=await sla_hours(rt)),
         status=201,
@@ -942,15 +971,20 @@ async def set_paused(rt: Rt, me: Me, agent_id: str, body: PausedInput) -> JSONRe
     """Pausing stops new chats and new agent-graph threads; resuming serves the published version again. A builder or
     admin of the owning team pauses, as for a workflow (engine_lifecycle)."""
     reg = registry(rt)
-    row = await changeable(rt, me, agent_id, "pause" if body.paused else "resume")
-    published = row.published_version
-    if body.paused and published is None:
-        raise Conflict("This agent has never been published, so there is nothing to pause.", code="not_published")
-    await reg.set_paused(agent_id, body.paused)
+    await changeable(rt, me, agent_id, "pause" if body.paused else "resume")
+    built: ServedAgent | None = None
+    async with reg.held(agent_id) as row:  # a publish beside this waits, and then serves its own version
+        published = row.published_version
+        if body.paused and published is None:
+            raise Conflict("This agent has never been published, so there is nothing to pause.", code="not_published")
+        if not body.paused and published is not None:
+            # Built before the resume is saved, so an agent that cannot be built stays paused.
+            built = build_agent(rt, agent_id, published, await published_settings(rt, agent_id, published))
+        await reg.set_paused(agent_id, body.paused)
     if body.paused:
         take_down(rt, agent_id)
-    elif published is not None:
-        go_live(rt, agent_id, int(published), (await reg.version(agent_id, int(published))).spec)
+    elif built is not None:
+        serve(rt, built)
     return ok(await _view(rt, me, agent_id))
 
 
@@ -993,7 +1027,8 @@ async def create_eval_run(
     responses={200: {"model": Envelope[JobArmed], "description": "A run already holds this key"}},
 )
 async def create_job(rt: Rt, me: Me, agent_id: str, body: JobInput) -> JSONResponse:
-    """Arm one due tick on the existing timer clock. A repeated key is one run."""
+    """Arm one due tick on the existing timer clock. A repeated key is one run. Where the database keeps no timers
+    (SQL Server), a later `dueAt` is refused and a job for now still runs."""
     await changeable(rt, me, agent_id, "run")
     await refuse_new_turns(rt, agent_id)
     delay = 0.0
@@ -1007,6 +1042,9 @@ async def create_job(rt: Rt, me: Me, agent_id: str, body: JobInput) -> JSONRespo
         if due.tzinfo is None:
             due = due.replace(tzinfo=UTC)
         delay = (due - datetime.now(UTC)).total_seconds()
+    if delay > 0 and not store_of(rt).enabled:
+        # Before the thread opens, which would hold the key.
+        raise Unprocessable("This installation can't start an agent at a later time yet.", code="no_timers")
     store = graph_store(rt)
     thread_id = new_id("gth")
     row, created = await store.open_thread(

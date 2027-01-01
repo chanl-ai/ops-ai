@@ -123,7 +123,8 @@ def sign_in_again(gw: Any, info: dict[str, Any], app: str, account: str) -> int:
     opened = str((data(started) or {}).get("authorizeUrl") or "")
     # fake_sharepoint_confluence puts the fakes' folder on the path, so the browser step is read after it loaded.
     browser_sign_in: Any = importlib.import_module("fake_apps.systems").browser_sign_in
-    back = browser_sign_in(info["address"], info["port"], opened) if started.status_code == 200 else {}
+    ca_file = info["settings"]["OPS_EGRESS_CA_FILE"]
+    back = browser_sign_in(info["address"], info["port"], opened, ca_file) if started.status_code == 200 else {}
     done = gw.post(
         "/v1/sign-ins/complete", json={"state": back.get("state", ""), "code": back.get("code", "")}, headers=OPS
     )

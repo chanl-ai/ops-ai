@@ -1,6 +1,6 @@
 """The approvals of a held write across the rounds of its review, through the worker on both databases, by failure mode:
-each round is approved on its own; a round found again by a retry keeps its approvals; and the last approver can send
-a decision again that was not queued."""
+each round is approved on its own; a round found again by a retry keeps its approvals; the last approver can send
+a decision again that was not queued; and the run and its case say who approved first."""
 
 from __future__ import annotations
 
@@ -16,12 +16,14 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agents.activities.catalog import load_catalog
-from ops_agents.api import engine_reviews
+from ops_agents.api import engine_reviews, run_story
+from ops_agents.api.case_story import feed
 from ops_agents.api.deps import Runtime
 from ops_agents.api.engine_host import rounds
 from ops_agents.api.engine_resume import enqueue_resume
 from ops_agents.api.tool_access import WritePolicy
 from ops_agents.api.worker import serve
+from ops_agents.store.cases import CaseStore
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.tenancy import tenant_scope
@@ -156,11 +158,28 @@ class Case:
         assert run["status"] == "waiting" and run["waiting"]["node"] == "review", run
         return run["waiting"]
 
+    async def told(self) -> tuple[list[str], list[str]]:
+        """What the run's page and the page of a case it belongs to say happened, oldest first."""
+        with tenant_scope(self.tenant):
+            row = await self.runs.row(self.id)
+            assert row is not None
+            run, steps = row.model_dump(), run_story.steps_view(await self.runs.step_rows(self.id))
+            page = await run_story.story(self.rt, run, steps, scope=None, masking=False)
+            opened = await CaseStore(self.db).open(team_id="team_a", priority="high", by="a@x", subject="Note")
+            case = await feed(self.rt, opened.case, [run], scope=None)
+        return [str(x["text"]) for x in page["lines"]], [str(x["text"]) for x in case["lines"]][::-1]
+
     async def approve(self, waiting: dict[str, Any], person: str) -> list[str] | None:
         call = next(o["call"] for o in waiting["payload"]["options"] if o.get("call"))
         with tenant_scope(self.tenant):
             return await ReviewStore(self.db).approve(
-                self.id, call["step"], person, input_hash(call["input"]), needed=2, team_id="team_a"
+                self.id,
+                call["step"],
+                person,
+                input_hash(call["input"]),
+                needed=2,
+                team_id="team_a",
+                review=engine_reviews.step_id({"id": self.id}, waiting["payload"]),
             )
 
 
@@ -248,9 +267,15 @@ async def test_the_last_approver_can_approve_again_when_the_decision_was_not_que
     queue = engine_reviews.enqueue_resume
     with tenant_scope(case.tenant):
         await engine_reviews.decide(rt, M, case.id, decision="write", reason=None)
+    for page in await case.told():
+        assert f"{M.email} chose Write, another approval needed: Write the note" in page, page
+    with tenant_scope(case.tenant):
         monkeypatch.setattr(engine_reviews, "enqueue_resume", away)
         with pytest.raises(ServiceUnavailable):
             await engine_reviews.decide(rt, other, case.id, decision="write", reason=None)
+    for page in await case.told():
+        assert f"{ANA} chose Write, but it was not sent: Write the note" in page, page
+    with tenant_scope(case.tenant):
         monkeypatch.setattr(engine_reviews, "enqueue_resume", queue)
         review = await engine_reviews.decide(rt, other, case.id, decision="write", reason=None)
     assert review["status"] == "approved", review

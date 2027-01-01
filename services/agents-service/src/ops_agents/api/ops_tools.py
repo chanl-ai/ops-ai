@@ -28,7 +28,7 @@ from ops_agent_kernel.types import ToolGrant
 from ops_contracts.chat import ToolCall
 from ops_engine.compiler import LINK
 from ops_engine.node_types import start_form
-from ops_service_kit.errors import ApiError, Forbidden
+from ops_service_kit.errors import ApiError, Conflict, Forbidden
 from ops_service_kit.http import Json, JsonList
 from ops_service_kit.logging import get_logger
 from ops_store import isolation
@@ -44,7 +44,15 @@ from ..store.publish_log import PLATFORM
 from ..store.team_defaults import TeamDefaults
 from ..store.tenancy import ASSISTANT_CATCH_UP, current_tenant
 from . import hitl_facade
-from .agent_registry import SEED_FIELDS, go_live, live_agent, registry, seed_agent_version, spec_from_seed
+from .agent_registry import (
+    SEED_FIELDS,
+    go_live,
+    live_agent,
+    refuse_new_turns,
+    registry,
+    seed_agent_version,
+    spec_from_seed,
+)
 from .auth import Principal, caller_of, reader_teams
 from .child_runs import ChildRuns, engine_workflows
 from .deps import Runtime
@@ -186,19 +194,47 @@ async def follow_declared(rt: Runtime, aid: str) -> None:
     await seed_agent_version(rt, aid, change, f"Ops Assistant {OPS_ASSISTANT['version']}", by=SYSTEM)
 
 
+async def _serve_as_published(rt: Runtime, aid: str) -> None:
+    """Serves the assistant's published version when it is not live yet; raises as `ensure_ops_assistant` says."""
+    version = (await registry(rt).row(aid)).published_version
+    spec = await registry(rt).published_spec(aid, version) if version is not None else None
+    await refuse_new_turns(rt, aid)  # last, so nothing waits between reading that it is not paused and serving it
+    if rt.catalog.agent(aid) is not None:
+        return
+    try:
+        if version is None or spec is None:
+            raise ValueError("no published version")
+        go_live(rt, aid, version, spec)
+    except Exception as e:  # whatever its stored settings raise, the person is told what to do
+        # The kind of error only: its text can quote the agent's settings.
+        log.error(
+            "published_agent_not_served", agent=aid, version=version, tenant=current_tenant(), error=type(e).__name__
+        )
+        raise Conflict(
+            "This team's assistant cannot be started, so pick an agent; a team admin sets the default in General "
+            "settings.",
+            code="no_default_agent",
+        ) from None
+
+
 async def ensure_ops_assistant(rt: Runtime, team_id: str) -> AgentDefinition:
     """The team's Ops Assistant, made, published and set as the team's default on its first chat when the team has no
     default agent, as the declared one. Its id comes from the team, so two first chats at once make one:
-    the second insert meets the first's row and serves it. Setting the default is recorded like a team admin's
-    (`TeamDefaults.set_agent`, `by`)."""
+    the second insert meets the first's row and serves it. One that was there already is served at its published
+    version only. Setting the default is recorded like a team admin's (`TeamDefaults.set_agent`, `by`).
+
+    Raises:
+        Conflict: `agent_paused` when the assistant is paused, `no_default_agent` when its published version cannot be
+            served.
+    """
     aid = await assistant_id(rt, team_id)
     if (live := await live_agent(rt, aid)) is None:
         spec = _declared(rt, aid)
-        # False when another first chat of the team made it a moment ago; either way it is served below.
-        if not await registry(rt).create_if_absent(spec, by=SYSTEM, team_id=team_id, agent_id=aid):
-            await follow_declared(rt, aid)
-        if await live_agent(rt, aid) is None:
+        if await registry(rt).create_if_absent(spec, by=SYSTEM, team_id=team_id, agent_id=aid):
             go_live(rt, aid, 1, spec)
+        else:
+            await follow_declared(rt, aid)
+            await _serve_as_published(rt, aid)
         live = cast(AgentDefinition, rt.catalog.agent(aid))
     await TeamDefaults(rt.db).set_agent(team_id, aid, by=SYSTEM)
     return live

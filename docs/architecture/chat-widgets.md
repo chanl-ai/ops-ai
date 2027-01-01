@@ -78,7 +78,7 @@ itself; a record card is always drawn from the record.
 | The card | `apps/console/src/components/chat/ops-card.tsx`, `lib/ops-card-mappers.ts` | Type and title, one status, facts or steps formatted by type, at most two buttons plus More, Open to the record's page |
 | Buttons | `components/chat/record-cards.tsx` | The record's route as the signed-in person: a task is decided with `useDecideReview` and the `/reviews` step-up, shown only when the record's `canDecide` holds; a start uses the trigger's start form |
 | Embedded chat | `apps/embed` | The same card with Open and no buttons, since the widget API serves no record routes |
-| Ops Assistant | `ensure_ops_assistant` | A team with no default agent gets one on its first chat, set as default; its id comes from the team, so two first chats make one |
+| Ops Assistant | `ensure_ops_assistant` | A team with no default agent gets one on its first chat, set as default; its id comes from the team, so two first chats make one. One that exists is served at its published version only; while it is paused the chat is refused (409 `agent_paused`) |
 
 ## Scope
 

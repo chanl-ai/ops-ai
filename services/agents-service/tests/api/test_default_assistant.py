@@ -1,8 +1,11 @@
 """Each team's Ops Assistant is a team default agents-service provisions, by failure mode: a new team's
 assistant cannot read its knowledge or files; an assistant made before a newer declaration keeps the old one after a
-restart; and one a person changed is overwritten."""
+restart; one a person changed is overwritten; and one that is not live is served at another version than its
+published one."""
 
 from __future__ import annotations
+
+import pytest
 
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.api.agent_registry import go_live, registry, spec_from_seed
@@ -19,6 +22,7 @@ from ops_agents.store.team_defaults import TeamDefaults
 from ops_agents.store.tenancy import tenant_scope
 from ops_identity import dev_service_signer
 from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
+from ops_service_kit.http import Json
 from tests.api.test_action_roles import VIEWER
 from tests.api.test_team_default_agent import Stack, stack, start  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.engine.test_lifecycle_rights import TENANT
@@ -86,6 +90,30 @@ async def test_an_assistant_a_person_changed_is_left_as_it_is(stack: Stack) -> N
     await catch_up_assistants(rt)
     live = rt.catalog.agent(OLD)
     assert live is not None and live.role == "Our desk helper" and not set(BUILT_IN_READS) & set(live.tools), live
+
+
+@pytest.mark.parametrize("held", ["ready", "paused", "unreadable"])
+async def test_an_assistant_that_is_not_live_is_served_as_published_or_not_at_all(stack: Stack, held: str) -> None:  # noqa: F811
+    c, rt = stack
+    with tenant_scope(TENANT):
+        reg = registry(rt)
+        spec = spec_from_seed(AgentDefinition.model_validate({**OPS_ASSISTANT, "id": AID}), rt.settings.model_alias)
+        assert await reg.create_if_absent(spec, by=SYSTEM, team_id=TEAM, agent_id=AID)
+        changed: Json = {**spec, "role": "Our desk helper"}
+        if held == "unreadable":
+            changed["fragments"] = [{}]
+        n = await reg.save(AID, changed, by="priya@harborpine.example")
+        await reg.publish(AID, n, by="priya@harborpine.example", review_id="test")
+        await reg.set_paused(AID, held == "paused")
+    made = await c.post("/v1/chat/threads", json={"kbIds": []}, headers=VIEWER)
+    live = rt.catalog.agent(AID)
+    if held == "ready":
+        assert made.status_code == 201, made.text
+        assert live is not None and (live.version, live.role) == (2, "Our desk helper"), live
+        return
+    code = "agent_paused" if held == "paused" else "no_default_agent"
+    assert (made.status_code, live) == (409, None), f"chat was started on version {live and live.version}"
+    assert made.json()["error"]["code"] == code, made.text
 
 
 def platform_token(team: str, scopes: list[str]) -> dict[str, str]:

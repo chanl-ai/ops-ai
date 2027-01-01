@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "A wrong tool input is named before publish",
+  "description": "When a workflow step sends an input its tool does not take, saving warns you and publishing tells you which input to fix.",
+  "tag": "fix"
+}

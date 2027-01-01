@@ -112,6 +112,9 @@ class Runtime:
     # The event workflows to provision (seed/event_workflows.json when None), and the (tenant, id) pairs provisioned.
     event_workflows: list[Json] | None = None
     event_workflows_seen: set[tuple[str, str]] = field(default_factory=set[tuple[str, str]])
+    # The tenants whose published agents the start could not read; the sweeper serves them
+    # (agent_registry.serve_unread).
+    unread_tenants: set[str] = field(default_factory=set[str])
 
     def directory(self) -> ToolDirectory:
         return self.tool_directory or CatalogTools(self.catalog)

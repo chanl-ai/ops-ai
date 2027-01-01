@@ -34,12 +34,10 @@ from . import (
 from .agent_registry import (
     PLATFORM_CHANGE,
     ReviewView,
-    ServedAgent,
-    build_agent,
     deleted_record,
+    publish_and_serve,
     registry,
     review_view,
-    serve,
 )
 from .auth import Principal, require_asker, require_not_own, require_reviews_decide, review_teams
 from .deps import Runtime
@@ -50,6 +48,7 @@ from .skills import publish as publish_skill
 from .skills import review_body as skill_review_body
 from .skills import skills
 from .widgets import publish as publish_widget
+from .widgets import widgets
 from .workflow_registry import publish as publish_workflow
 from .workflow_registry import registry as workflow_registry
 
@@ -67,6 +66,8 @@ RECORDS = {
     "widget": registry_widgets,
     "workflow": registry_workflows,
 }
+# Kinds besides agents whose record is versioned, by the registry that holds it.
+REGISTRIES = {"guardrail": guardrails, "skill": skills, "widget": widgets}
 # The owner of a request whose record is gone: no team's, unlike None, a record every team sees. No team id is
 # empty, so it matches none.
 GONE = ""
@@ -358,21 +359,22 @@ async def _approve(rt: Runtime, req: PublishRequestRow, approver: Principal, rea
     """The approval and the publish it runs, saved together or not at all, so a publish that fails leaves the request
     pending. What asks another service or can fail without the database comes first, with no transaction open; the
     agent is served only once its publish is committed."""
-    built: ServedAgent | None = None
     if req.kind == "agent":
         await _require_publishable(rt, req)
         subject, version = str(req.subject_id), int(req.version)
-        built = build_agent(rt, subject, version, (await registry(rt).version(subject, version)).spec)
-    if req.kind == engine_lifecycle.KIND:
-        await engine_lifecycle.require_agents_running(rt, req)
-    async with isolation.request_transaction():
-        # The request's row is locked before the record's, the order a delete takes (`withdraw_for_delete`).
+        asked = await registry(rt).version(subject, version)
+        saving = publish_and_serve(rt, subject, asked.spec, asked)
+    elif req.kind in REGISTRIES:
+        saving = REGISTRIES[req.kind](rt).held(str(req.subject_id))
+    else:
+        if req.kind == engine_lifecycle.KIND:
+            await engine_lifecycle.require_agents_running(rt, req)
+        saving = isolation.request_transaction()
+    async with saving:
+        # A versioned record is held before its request is locked; a workflow's request is locked before the workflow.
+        # A delete takes them in the same order (`withdraw_for_delete`).
         await _record(rt, req, "approved", approver, reason)
         await _publish(rt, req, approver.actor)
-        # Read after the publish has locked the agent's row: a pause either shows here or waits for this commit.
-        paused = built is not None and (await registry(rt).row(str(req.subject_id))).paused
-    if built is not None and not paused:
-        serve(rt, built)
 
 
 async def _require_publishable(rt: Runtime, req: PublishRequestRow) -> None:

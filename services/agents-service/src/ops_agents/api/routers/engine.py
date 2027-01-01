@@ -63,8 +63,9 @@ from ops_service_kit.narrow import a_list, an_object, json_object, required
 from ops_store import isolation
 from ops_store.retry import try_again
 
+from ...activities.tool_directory import read_apart
 from ...store.actor_names import UNNAMED_WORKFLOW
-from ...store.agent_registry import PublishRequestRow, digest_of, refuse_stale
+from ...store.agent_registry import PublishRequestRow, digest_of
 from ...store.definition_list import definitions_page
 from ...store.engine import DatabaseError, EngineTransactions
 from ...store.events import EventLog
@@ -73,6 +74,7 @@ from ...store.schedules import WorkflowSchedules
 from ...store.template_copies import TemplateCopies
 from ...store.tenancy import current_team, current_tenant
 from ...store.trigger_events import TriggerEvents
+from ...store.versioned import refuse_stale
 from .. import ai_steps_gate, engine_lifecycle, run_starts, run_story, step_sample, step_shapes, task_view
 from ..account_names import account_uses_in
 from ..acting_for import person_of
@@ -111,6 +113,7 @@ from ..schemas import (  # pyright: ignore[reportPrivateImportUsage]
     PublishReview,
 )
 from ..sse import event_stream
+from ..tool_inputs import tool_input_warnings
 from ..unattended_sign_in import unattended_sign_in_warnings
 from .tool_catalog import known_tools
 
@@ -270,6 +273,7 @@ _CHECK_SUGGESTION = {
     "unknown_reference": "Point the mapping at a node id in this definition.",
     "join_needs_branches": "Connect at least two steps into this Join.",
     "duplicate_port": "Give each way out its own name.",
+    "unknown_tool_input": "Remove the input, or map it to one the tool takes.",
 }
 
 
@@ -430,9 +434,14 @@ async def _checked(
         return None, [enrich_check({"node": None, "level": "error", "code": "invalid_definition", "message": str(e)})]
     checks = [enrich_check(c) for c in validate(d, REGISTRY)]
     team = team or current_team() or ""
+    return d, checks + [enrich_check(c) for c in await _warnings(rt, team, d)]
+
+
+async def _warnings(rt: Runtime, team: str, d: WorkflowDefinition) -> list[Json]:
+    """What a save of `d` warns of and never refuses, in every answer that lists it."""
     found = advise(d, REGISTRY) + await step_shapes.field_warnings(rt, team, d)
-    warnings = [enrich_check(c) for c in found + await unattended_sign_in_warnings(rt, team, d)]
-    return d, checks + warnings
+    tools = read_apart(rt.directory())
+    return [*found, *await tool_input_warnings(tools, d), *await unattended_sign_in_warnings(rt, tools, team, d)]
 
 
 @router.post(
@@ -513,9 +522,7 @@ async def _store_version(
             refuse_stale(base, e.version, e.digest, saved_by=e.saved_by, saved_at=e.saved_at)
         raise
     version, created = published
-    acting = team or current_team() or ""
-    found = advise(d, REGISTRY) + await step_shapes.field_warnings(rt, acting, d)
-    found += await unattended_sign_in_warnings(rt, acting, d)
+    found = await _warnings(rt, team or current_team() or "", d)
     advice = [{"node": w["node"], "field": w["field"], "message": w["message"]} for w in found]
     warnings = await task_view.step_warnings(rt, d.wire()) + advice
     return {

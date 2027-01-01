@@ -5,14 +5,16 @@ tables, the versions table's column naming the record, its row models and its no
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from typing import ClassVar
+from collections.abc import AsyncGenerator, Callable, Mapping
+from contextlib import asynccontextmanager
+from typing import ClassVar, Protocol
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from ops_service_kit.errors import NotFound
+from ops_service_kit.errors import Conflict, NotFound
 from ops_service_kit.http import Json, Out
+from ops_store import isolation
 from ops_store.dialect import locked
 from ops_store.rows import Select, one
 from ops_store.rows import rows as read_rows
@@ -33,6 +35,31 @@ def changed_fields(old: Json, new: Json, labels: Mapping[str, str]) -> list[str]
     under its own name."""
     names = [*labels, *sorted((old.keys() | new.keys()) - labels.keys())]
     return [f"Changed {labels.get(k, k)}" for k in names if old.get(k) != new.get(k)]
+
+
+def refuse_stale(base: tuple[int, str], version: int, digest: str, *, saved_by: str, saved_at: str) -> None:
+    """Refuses a save built on `base` (the version and digest it read) once the newest version is no longer that one.
+    A draft is rewritten in place under one version number, so the digest is what tells two copies of it apart. The
+    details name who saved the newest copy and when, for a page to say so.
+
+    Raises:
+        Conflict: `stale_base`.
+    """
+    if base != (version, digest):
+        raise Conflict(
+            "The draft was saved after it was read; reload and try again.",
+            code="stale_base",
+            details={"version": version, "savedBy": saved_by, "savedAt": saved_at},
+        )
+
+
+class SavedCopy(Protocol):
+    """A version as it was read: its number and the digest of its text."""
+
+    @property
+    def version(self) -> int: ...
+    @property
+    def digest(self) -> str: ...
 
 
 class VersionedRegistry[H: Out, V: Out](RuntimeStore):
@@ -73,6 +100,37 @@ class VersionedRegistry[H: Out, V: Out](RuntimeStore):
         if r is None:
             raise NotFound(f"{self.noun} {record_id}")
         return r
+
+    async def hold(self, record_id: str, checked: SavedCopy | None = None) -> H:
+        """The record's row, locked until the caller's transaction ends. Every write that publishes, sends for review,
+        approves or deletes a record takes it before the record's requests and versions, and a save before its
+        versions, so two at once take turns and neither waits for what the other holds.
+
+        `checked` is the version the caller read and made its checks on: what goes live or to a reviewer is that text.
+
+        Raises:
+            NotFound: when the acting team has no such record, or the version is gone.
+            Conflict: `stale_base` when the version was saved again after it was read.
+        """
+        v = self.history
+        async with self.tx() as c:
+            row = await self.row(record_id, c, lock=True)
+            if checked is not None:
+                q = sa.select(v.c.digest, v.c.saved_by, v.c.saved_at).where(
+                    v.c[self.subject] == record_id, v.c.version == checked.version, *self._scoped(v)
+                )
+                now = (await c.execute(q)).one_or_none()
+                if now is None:
+                    raise NotFound(f"{self.noun} {record_id} version {checked.version}")
+                n = checked.version
+                refuse_stale((n, checked.digest), n, now.digest, saved_by=now.saved_by, saved_at=now.saved_at)
+        return row
+
+    @asynccontextmanager
+    async def held(self, record_id: str, checked: SavedCopy | None = None) -> AsyncGenerator[H]:
+        """One transaction that starts with `hold`, for the writes of its block."""
+        async with isolation.request_transaction():
+            yield await self.hold(record_id, checked)
 
     def _versions_of(self, record_id: str) -> Select:
         v = self.history

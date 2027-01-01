@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "A long status on a chat card is readable",
+  "description": "A status that names a person, such as who approved a task, stands on its own line under the title and wraps on a phone.",
+  "tag": "fix"
+}

@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Publishing takes the version that was checked",
+  "description": "When a draft is saved again while you publish it or send it for review, you are asked to reload and look first.",
+  "tag": "fix"
+}

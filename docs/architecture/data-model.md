@@ -400,7 +400,7 @@ erDiagram
 |---|---|---|
 | `reviews` | One open review: who produced it, how to resume it, the options and the approval policy | planned |
 | `review_decisions` | Each decision on a review. Exists in agents-service today and moves, keyed to the review | partial (moving) |
-| `review_approvals` | The approval minted for an exact input. Moves, keyed to the review | partial (moving) |
+| `review_approvals` | Each person's approval of a call's exact input, and their answer to the review it belongs to. Moves, keyed to the review | partial (moving) |
 | `timers` | SLA timers that fire each outcome once. Moves with reviews | partial (moving) |
 | `cases` | A case in agents-service. `fields` (JSON, nullable) keeps what an Open case or Add to case step read or worked out, by name (migration 0062); `type_id` and `type_version` name the case type version it was opened with (migration 0069) | built |
 | `work_items` | One entry in the shared work list for agents and workflows | planned |

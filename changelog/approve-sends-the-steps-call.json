@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Approve sends a step's call beside other choices",
+  "description": "When a workflow's review step lists its choices, Approve sends the call the step itself names, and the run goes on with it.",
+  "tag": "fix"
+}

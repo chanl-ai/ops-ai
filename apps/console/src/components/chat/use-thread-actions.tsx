@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { StepUpCancelled, useStepUpGate } from '@/components/auth/reauth-dialog';
 import { ASK_TOOL } from '@/components/chat/question-card';
+import { waitsForSameAnswer } from '@/components/reviews/decision-toast';
 import { type useChatThread, useDecideFromChat, useMessageFeedback, useSendMessage, useWidgetAction } from '@/hooks/chat-queries';
 import type { MessageFeedback, WidgetAction } from '@/lib/types/chat';
 
@@ -66,7 +67,7 @@ export function useThreadActions(threadId: string | undefined, thread: ReturnTyp
         const fresh = (await thread.refetch()).data?.messages.find((m) => m.id === messageId)?.widgets?.find((x) => x.id === widgetId);
         const second = fresh?.kind === 'approval' && fresh.state === 'awaiting_second';
         toast.success(action.type === 'reject' ? `Rejected ${target.reviewId}` : second ? `Your approval is recorded on ${target.reviewId}` : `Approved ${target.reviewId}`, {
-          description: second ? 'A second reviewer must also approve it.' : 'The decision is on the review and in the audit trail.',
+          description: second ? waitsForSameAnswer() : 'The decision is on the review and in the audit trail.',
         });
         return;
       }

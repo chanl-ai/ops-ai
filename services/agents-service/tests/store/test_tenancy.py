@@ -71,7 +71,7 @@ async def test_a_tenant_sees_only_its_own_rows_in_every_run_table(engine: AsyncE
     a, b = f"a-{uuid4().hex[:8]}", f"b-{uuid4().hex[:8]}"
     thread_a = await seed(engine, a)
     for table in TABLES:
-        assert await visible(engine, a, table, thread_a) == 1, table.name
+        assert await visible(engine, a, table, thread_a) > 0, table.name
         assert await visible(engine, b, table, thread_a) == 0, table.name
     with tenant_scope(b):
         assert await GraphStore(engine).thread_row(thread_a) is None

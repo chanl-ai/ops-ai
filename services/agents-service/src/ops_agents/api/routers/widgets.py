@@ -190,8 +190,6 @@ async def save_widget(rt: Rt, me: Me, _: Tx, widget_id: str, body: WidgetInput) 
     row = await _mine(rt, me, widget_id, "save")
     if row.retired_reason:
         raise Conflict("The widget is retired; it takes no new versions.", code="widget_retired")
-    if any(r.status == "pending" for r in await agent_registry(rt).requests("widget", widget_id)):
-        raise Conflict("The newest version is in review; decide the review first.", code="review_open")
     await widgets(rt).save_draft(widget_id, check_content(body.model_dump(by_alias=True)), by=me.email)
     return ok(await view(rt, widget_id))
 
@@ -219,23 +217,24 @@ async def request_widget_publish(rt: Rt, me: Me, widget_id: str, body: ReviewInp
     live = await reg.version(widget_id, row.published_version) if row.published_version else None
     decision = await decide(rt, area="widgets", team_id=row.team_id, old=live.content if live else None, new=v.content)
     approved = not decision.review_required
-    req = await agent_registry(rt).open_request(
-        "widget",
-        widget_id,
-        n,
-        note=body.note,
-        by=me.actor,
-        body={
-            "widgetId": widget_id,
-            "widgetName": v.content["name"],
-            "savedBy": v.saved_by,
-            **decision.record(),
-            "changes": v.changes,
-        },
-        approved=approved,
-    )
-    if approved:
-        await publish(rt, req, AUTO_APPROVED_BY)
+    async with reg.held(widget_id, v):  # a publish that fails leaves no approved request behind
+        req = await agent_registry(rt).open_request(
+            "widget",
+            widget_id,
+            n,
+            note=body.note,
+            by=me.actor,
+            body={
+                "widgetId": widget_id,
+                "widgetName": v.content["name"],
+                "savedBy": v.saved_by,
+                **decision.record(),
+                "changes": v.changes,
+            },
+            approved=approved,
+        )
+        if approved:
+            await publish(rt, req, AUTO_APPROVED_BY)
     return ok(await view(rt, widget_id), 201)
 
 

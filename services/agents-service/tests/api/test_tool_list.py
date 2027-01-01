@@ -8,7 +8,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from ops_agents.activities.tool_directory import OperationRef
+import httpx
+
+from ops_agents.activities.tool_directory import OperationRef, ToolsOperations
+from ops_agents.store.tenancy import current_team, current_tenant
+from ops_identity import ServiceClient, dev_service_signer
+from ops_store import isolation
 
 from ..saves import save_agent
 from .test_agent_limits import _app, _data  # pyright: ignore[reportPrivateUsage]
@@ -181,3 +186,35 @@ async def test_a_schedule_on_an_each_person_app_is_warned_at_save_naming_the_app
         by_hand = _unattended("ops.trigger.request") | {"id": "refunds_by_hand"}
         asked = _data(await c.post("/v1/workflows/definitions", json={"definition": by_hand}), 201)
         assert not [w for w in asked["warnings"] if "each person" in w["message"]], asked["warnings"]
+
+
+async def test_a_workflows_check_asks_for_the_tools_now_and_leaves_the_kept_list(tmp_path: Path) -> None:
+    """The editor checks at each save, several times a minute. Each check must see a tool as it is now, and must not
+    make the next chat turn of the team ask tools-service again."""
+    asked: list[tuple[str, str | None]] = []
+
+    def tools(_: httpx.Request) -> httpx.Response:
+        asked.append((current_tenant(), current_team()))
+        row: dict[str, Any] = {
+            "description": "",
+            "inputSchema": {},
+            "requiresApproval": False,
+            "moduleName": "Core banking",
+        }
+        rows = [row | {"name": n, "access": "read"} for n in ("pay_refund", "crm_read_case")]
+        return httpx.Response(200, json={"success": True, "data": rows})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(tools), base_url="http://tools")
+    directory = ToolsOperations(ServiceClient(client, dev_service_signer(), "agents", "tools", tenant=current_tenant))
+    async with _app(tmp_path) as (c, app):
+        app.state.runtime.tool_directory, app.state.runtime.app_states = directory, Apps()
+        scheduled = {"definition": _unattended("ops.trigger.schedule")}
+        _data(await c.post("/v1/workflows/definitions/validate", json=scheduled))
+        assert len(asked) == 1, "one check asks once"
+        with isolation.scope(*asked[0]):
+            await directory.operations()
+            assert len(asked) == 2, "a run after a check reads the tools as they are then"
+            _data(await c.post("/v1/workflows/definitions/validate", json=scheduled))
+            assert len(asked) == 3, "the next check asks again"
+            await directory.operations()
+        assert len(asked) == 3, "the check dropped the list the team's chats read"

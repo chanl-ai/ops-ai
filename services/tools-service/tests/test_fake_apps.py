@@ -6,14 +6,20 @@ from __future__ import annotations
 
 import importlib
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
+import httpx
+import pytest
+import uvicorn
 from starlette.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 systems: Any = importlib.import_module("fake_apps.systems")
 sample: Any = importlib.import_module("fake_apps.sample")
+served: Any = importlib.import_module("fake_apps.__main__")
 
 TOKEN = "issued-by-the-fake-sign-in"
 
@@ -139,3 +145,32 @@ def test_each_control_action_changes_what_the_app_answers_next() -> None:
     assert apps.wiki("/rest/api/content/1202").status_code == 200
     assert sample.FEE_BEFORE in apps.wiki(fees, expand="body.export_view").json()["body"]["export_view"]["value"]
     assert sample.KING_STREET in apps.wiki_titles("STORE")
+
+
+def test_the_sign_in_browser_talks_only_to_the_server_whose_certificate_it_was_given(tmp_path: Path) -> None:
+    folders = [tmp_path / "apps", tmp_path / "other"]
+    for folder in folders:
+        folder.mkdir()
+    (cert, key), (other, _) = (served.certificate(folder) for folder in folders)
+    running = systems.systems(SignIn(), address="127.0.0.1", ca_file=cert)
+    server = uvicorn.Server(
+        uvicorn.Config(
+            running.app(), host="127.0.0.1", port=0, ssl_certfile=str(cert), ssl_keyfile=str(key), log_level="error"
+        )
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        until = time.monotonic() + 20
+        while not server.started and time.monotonic() < until:
+            time.sleep(0.02)
+        running.port = server.servers[0].sockets[0].getsockname()[1]
+        back = "https%3A%2F%2Fconsole.harborpine.test%2Fback%3Fcode%3Dc1%26state%3Ds1"
+        asked = f"https://{systems.LOGIN_HOST}/contoso/oauth2/v2.0/authorize?redirect_uri={back}"
+        assert running.sign_in(asked) == {"code": "c1", "state": "s1"}
+        running.ca_file = other
+        with pytest.raises(httpx.ConnectError, match="CERTIFICATE_VERIFY_FAILED"):
+            running.sign_in(asked)
+    finally:
+        server.should_exit = True
+        thread.join(timeout=20)

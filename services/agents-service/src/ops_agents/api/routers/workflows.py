@@ -527,14 +527,15 @@ async def request_publish(rt: Rt, me: Me, workflow_id: str, body: PublishInput) 
         "graph": graph,
         **decision.record(),
     }
-    req = await agent_registry(rt).open_request(
-        "workflow", workflow_id, to_version, note=body.note, by=me.actor, body=info, approved=approved
-    )
-    if approved:
-        version = await publish(
-            rt, workflow_id, compiled.definition, graph, note=body.note, by=str(req.decided_by), review_id=req.id
+    async with isolation.request_transaction():  # a publish that fails leaves no approved request behind
+        req = await agent_registry(rt).open_request(
+            "workflow", workflow_id, to_version, note=body.note, by=me.actor, body=info, approved=approved
         )
-        req = req.model_copy(update={"version": version, "body": {**info, "toVersion": version}})
+        if approved:
+            version = await publish(
+                rt, workflow_id, compiled.definition, graph, note=body.note, by=str(req.decided_by), review_id=req.id
+            )
+            req = req.model_copy(update={"version": version, "body": {**info, "toVersion": version}})
     return ok(review_view(req, name=row.name, slug="", sla_hours=await sla_hours(rt)), status=201)
 
 

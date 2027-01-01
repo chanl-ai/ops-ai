@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "A failed publish changes nothing",
+  "description": "Where publishing needs no review, a publish that fails now leaves the version before it live, and you can publish again.",
+  "tag": "fix"
+}

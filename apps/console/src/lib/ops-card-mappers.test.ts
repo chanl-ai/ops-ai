@@ -26,6 +26,20 @@ test('an open task names the team that decides it, a decided one who decided it,
   assert.match(amount?.value ?? '', /412\.50/);
 });
 
+test('a task two people approve counts its approvals, and the first of them is asked nothing more', () => {
+  const two = { status: 'in_review', approvalsNeeded: 2, approvals: ['maya@harborpine.example'] } as Partial<Review>;
+  const seen = (over: Partial<Review>) => {
+    const r = review({ ...two, ...over });
+    const card = taskCard(r);
+    const count = card.body.kind === 'facts' ? card.body.facts.find((f) => f.label === 'Approvals')?.value : undefined;
+    return [card.status?.text, count, taskDecision(r)];
+  };
+  assert.deepEqual(seen({ viewerApproved: true }), ['Waiting for a second approver', '1 of 2', 'open-only']);
+  assert.deepEqual(seen({ viewerApproved: false }), ['Waiting for you', '1 of 2', 'buttons']);
+  assert.deepEqual(seen({ viewerApproved: false, canDecide: false }), ['Waiting for Dispute reviewers', '1 of 2', 'open-only']);
+  assert.deepEqual(seen({ status: 'approved', decidedBy: 'Ravi Menon' }), ['Approved by Ravi Menon', undefined, 'decided']);
+});
+
 test('cards never show raw JSON or engine keys', () => {
   const c = caseCard({ id: 'case_1', subject: 'Charged twice', status: 'waiting_on_customer', priority: 'high', customerName: 'Marcus Bell', assignee: null, resolutionDueAt: '2026-10-25T10:00:00Z', resolutionLeftS: 3600 } as unknown as CaseRecordDetail);
   const r = runCard({ id: 'wfrun_1', workflowId: 'card_dispute_intake', status: 'waiting', story: { lines: [{ text: 'Read the dispute email.' }] } } as unknown as EngineRunDetail);
@@ -49,9 +63,13 @@ test('a step that proposes data, not a sentence, does not show it as the proposa
 
 test('the chat card offers Approve only when it shows every value the call sends', () => {
   const actionFields = [{ label: 'Amount', value: '20,000.00 CAD' }, { label: 'Note', value: '(empty)' }, { label: '', value: 'ACC-1' }];
-  const card = taskCard(review({ actionFields }));
+  const card = taskCard(review({ actionFields, proposal: 'Hold 20,000.00 on account ACC-1' }));
   const shown = card.body.kind === 'facts' ? card.body.facts.map((f) => `${f.label}: ${f.value}`) : [];
   assert.deepEqual(shown.filter((s) => /^(Amount|Note|\(no name\)):/.test(s)), ['Amount: 20,000.00 CAD', 'Note: (empty)', '(no name): ACC-1']);
+  assert.ok(!shown.some((s) => s.startsWith('Proposed')), 'the rows show the whole call, so no sentence says it again');
+  const read = { editable: false, records: [], schema: [] } as unknown as Review['read'];
+  const checked = taskCard(review({ actionFields, read, proposal: 'Read 1 record from notice.pdf; 2 fields to check' }));
+  assert.ok(checked.body.kind === 'facts' && checked.body.facts.some((f) => f.value.endsWith('2 fields to check')), JSON.stringify(checked.body));
   const many = Array.from({ length: 13 }, (_, i) => ({ label: `Line ${i + 1}`, value: 'x' }));
   assert.equal(taskDecision(review({ actionFields: many })), 'open-only');
 });

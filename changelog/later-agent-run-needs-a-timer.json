@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "An agent run for later never starts early",
+  "description": "On SQL Server, asking an agent to run at a later time is now refused with a clear message. A run for now still starts.",
+  "tag": "fix"
+}

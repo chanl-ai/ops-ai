@@ -28,11 +28,11 @@ from ops_store.schema import TEAM_OWNED, TENANT_SCOPED, team_owned_via
 from ops_store.search import contains
 from ops_store.team_scope import any_team, team_visible
 
-from .agent_registry import digest_of, refuse_stale
+from .agent_registry import digest_of, refuse_in_review
 from .base import metadata
 from .publish_log import move_live
 from .tenancy import OWNER, current_tenant
-from .versioned import VersionedRegistry, change_list, changed_fields
+from .versioned import VersionedRegistry, change_list, changed_fields, refuse_stale
 
 registry_skills = sa.Table(
     "registry_skills",
@@ -341,7 +341,8 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
         newest version is no longer that one, so another builder's save to the same draft is never written over.
 
         Raises:
-            Conflict: `stale_base` when `base` is given and another save landed after it was read.
+            Conflict: `stale_base` when `base` is given and another save landed after it was read; `review_open` while
+                the newest version waits for a reviewer.
         """
         at = now_iso()
         async with self.tx() as c:
@@ -350,6 +351,7 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
             newest = await self.newest(c, skill_id, n)
             if base is not None:
                 refuse_stale(base, n, newest.digest, saved_by=newest.saved_by, saved_at=newest.saved_at)
+            await refuse_in_review(c, "skill", skill_id)
             values = {
                 "content": content,
                 "digest": digest_of(content),
@@ -386,11 +388,6 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
     async def publish(self, skill_id: str, version: int, *, by: str, review_id: str) -> None:
         at = now_iso()
         async with self.tx() as c:
-            await c.execute(
-                registry_skill_versions.update()
-                .where(registry_skill_versions.c.skill_id == skill_id, registry_skill_versions.c.version == version)
-                .values(published_at=at, published_by=by, review_id=review_id)
-            )
             content = (
                 await c.execute(
                     sa.select(registry_skill_versions.c.content).where(
@@ -412,6 +409,12 @@ class SkillRegistry(VersionedRegistry[SkillRow, SkillVersionRow]):
                 published_loading=str(dict(content).get("loading") or "on_match"),
                 updated_at=at,
                 updated_by=by,
+            )
+            # After the skill's row, which `move_live` locks: the order a save takes the two in.
+            await c.execute(
+                registry_skill_versions.update()
+                .where(registry_skill_versions.c.skill_id == skill_id, registry_skill_versions.c.version == version)
+                .values(published_at=at, published_by=by, review_id=review_id)
             )
 
     async def deprecate(self, skill_id: str, reason: str, *, by: str) -> None:

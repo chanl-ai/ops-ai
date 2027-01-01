@@ -109,6 +109,7 @@ services/files-service/src/ops_files/written_export_routes.py role-name service-
 * conflict already_checking 0 state
 * conflict admin_holds_every_cell 0 state
 * conflict agent_paused 0 state
+* conflict agent_unreadable 0 state
 * conflict alias_exists 0 state
 * conflict alias_in_use 0 state
 * conflict alias_shared 0 state

@@ -38,6 +38,13 @@ const STEP_ICON: Record<CardStepState, React.ReactNode> = {
  */
 export function OpsCard({ spec, buttons = [], outcome, children, className }: { spec: OpsCardSpec; buttons?: CardButton[]; outcome?: string; children?: React.ReactNode; className?: string }) {
   const Icon = ICON[spec.record.type];
+  // Beside the title a status takes its whole width, so one that names a person by email goes on its own line and wraps.
+  const long = (spec.status?.text.length ?? 0) > 24;
+  const status = spec.status && (
+    <Badge variant="outline" className={cn(long ? 'max-w-full justify-start [overflow-wrap:anywhere] whitespace-normal' : 'whitespace-nowrap', TONE[spec.status.tone])} data-testid="ops-card-status">
+      {spec.status.text}
+    </Badge>
+  );
   return (
     <Card className={className} data-testid="ops-card" data-record={spec.record.type} data-state={outcome ? 'acted' : 'open'}>
       <CardHeader>
@@ -47,13 +54,7 @@ export function OpsCard({ spec, buttons = [], outcome, children, className }: { 
         </div>
         <CardTitle>{spec.title}</CardTitle>
         {spec.subtitle && <CardDescription>{spec.subtitle}</CardDescription>}
-        {spec.status && (
-          <CardAction>
-            <Badge variant="outline" className={cn('whitespace-nowrap', TONE[spec.status.tone])} data-testid="ops-card-status">
-              {spec.status.text}
-            </Badge>
-          </CardAction>
-        )}
+        {status && (long ? status : <CardAction>{status}</CardAction>)}
       </CardHeader>
       {(spec.body.kind !== 'none' || children) && (
         <CardContent className="flex flex-col gap-2">

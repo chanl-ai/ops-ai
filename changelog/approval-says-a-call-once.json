@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "An approval shows the call it sends",
+  "description": "Human Tasks and the task card in chat show the values the approved call sends, in the same words, each amount with its currency.",
+  "tag": "fix"
+}

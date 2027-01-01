@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "The chat card counts the approvals of a task",
+  "description": "A task two people approve shows \"1 of 2\" on its chat card, and tells the first approver it waits for a second one.",
+  "tag": "fix"
+}

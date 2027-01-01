@@ -1,4 +1,4 @@
-"""A review step's deadline on the real worker, on PostgreSQL: a step set to expire leaves on its timeout port
+"""A review step's deadline on the real worker, on both databases: a step set to expire leaves on its timeout port
 once its deadline passes, and a person who decides first wins. By failure mode: nothing ever expires the step; a
 timeout queued for a review the person already decided resumes the run a second time. No test waits for the clock:
 the deadline is a day away, and a test that needs it past moves the queued timeout."""
@@ -6,7 +6,6 @@ the deadline is a day away, and a test that needs it past moves the queued timeo
 from __future__ import annotations
 
 import time
-from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -14,7 +13,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from langgraph.checkpoint.memory import InMemorySaver
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_agents.api import engine_reviews
 from ops_agents.store.engine import EngineTransactions
@@ -23,6 +22,7 @@ from ops_engine.definition import parse
 from ops_engine.store import DefinitionStore, RunStore
 from ops_engine.store.tables import engine_work
 from ops_service_kit.ids import new_id
+from tests.engine.test_review_rounds import engine, url  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.engine.test_worker import CountingTools, M, drain, worker
 from tests.run_rows import write_run
 
@@ -55,15 +55,8 @@ FLOW = parse(
 )
 
 
-@pytest.fixture
-async def engine(database_url: str) -> AsyncIterator[AsyncEngine]:
-    e = create_async_engine(database_url)
-    yield e
-    await e.dispose()
-
-
-async def start(engine: AsyncEngine, tenant: str) -> str:
-    tx = EngineTransactions(engine)
+async def start(db: AsyncEngine, tenant: str) -> str:
+    tx = EngineTransactions(db)
     with tenant_scope(tenant):
         version, _ = await DefinitionStore(tx).publish(
             FLOW.id, name="Deadline", definition=FLOW.wire(), digest=FLOW.digest(), now="now", by="a@x", stage="live"
@@ -86,23 +79,23 @@ async def start(engine: AsyncEngine, tenant: str) -> str:
         return run_id
 
 
-async def ended(engine: AsyncEngine, tenant: str, run_id: str) -> dict[str, Any]:
+async def ended(db: AsyncEngine, tenant: str, run_id: str) -> dict[str, Any]:
     with tenant_scope(tenant):
-        return await RunStore(EngineTransactions(engine)).get(run_id) or {}
+        return await RunStore(EngineTransactions(db)).get(run_id) or {}
 
 
-async def deadline_passes(engine: AsyncEngine, tenant: str, run_id: str) -> None:
+async def deadline_passes(db: AsyncEngine, tenant: str, run_id: str) -> None:
     """Makes the review's queued timeout due now, as the clock does when its deadline passes."""
     w = engine_work
     queued = sa.and_(w.c.run_id == run_id, w.c.kind == "timeout", w.c.status == "queued")
     with tenant_scope(tenant):
-        async with EngineTransactions(engine).tenant_tx() as c:
+        async with EngineTransactions(db).tenant_tx() as c:
             (due_at,) = (await c.execute(sa.select(w.c.available_at).where(queued))).scalars().all()
             assert due_at - time.time() == pytest.approx(SLA_HOURS * 3600, abs=600), "it is due at the deadline"
             await c.execute(w.update().where(queued).values(available_at=0))
 
 
-async def test_a_review_past_its_deadline_leaves_on_timeout(engine: AsyncEngine) -> None:
+async def test_a_review_past_its_deadline_leaves_on_timeout(engine: AsyncEngine) -> None:  # noqa: F811
     tenant, saver = f"t-{uuid4().hex[:8]}", InMemorySaver()
     run_id = await start(engine, tenant)
     w = worker(engine, CountingTools(), saver)
@@ -116,7 +109,7 @@ async def test_a_review_past_its_deadline_leaves_on_timeout(engine: AsyncEngine)
     assert (run["status"], run["outcome"]) == ("succeeded", "expired")
 
 
-async def test_a_person_who_decides_first_wins_over_the_deadline(engine: AsyncEngine) -> None:
+async def test_a_person_who_decides_first_wins_over_the_deadline(engine: AsyncEngine) -> None:  # noqa: F811
     tenant, saver = f"t-{uuid4().hex[:8]}", InMemorySaver()
     run_id = await start(engine, tenant)
     w = worker(engine, CountingTools(), saver)

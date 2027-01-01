@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "The task quick view says why a choice waits",
+  "description": "A choice that needs something first, such as confirmed key fields or a second approver, now says so on its button in the quick view.",
+  "tag": "fix"
+}

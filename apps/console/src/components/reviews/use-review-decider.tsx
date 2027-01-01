@@ -5,9 +5,10 @@ import * as React from 'react';
 import { toast } from 'sonner';
 
 import { StepUpCancelled, useStepUpGate } from '@/components/auth/reauth-dialog';
-import { closedTaskToast, decisionToast } from '@/components/reviews/decision-toast';
+import { closedTaskToast, decisionToast, waitsForSameAnswer } from '@/components/reviews/decision-toast';
 import { hasCorrections, type ReadConfirmed, type ReadEdits } from '@/components/reviews/document-read';
 import { useDecideReview } from '@/hooks/queries';
+import { answerOf, approveWaits, type SentAnswer, type Typed } from '@/lib/approvals';
 import { correctedRecords } from '@/lib/read-state';
 import type { PublishBlocker } from '@/lib/types/references';
 import type { ConditionInput } from '@/lib/types/model-validation';
@@ -44,6 +45,14 @@ export function useReviewDecider({
   const [pendingOption, setPendingOption] = React.useState<string | null>(null);
   const [publishBlocked, setPublishBlocked] = React.useState<{ reviewId: string; problems: PublishBlocker[] } | null>(null);
 
+  const [sent, setSent] = React.useState<SentAnswer | null>(null);
+
+  // A corrected read goes with an approval as the whole records list; the case opens on what was approved.
+  const corrections = (r: Review) => (r.read?.editable && hasCorrections(r.read, edits) ? { edited: correctedRecords(r.read, edits) } : undefined);
+  /** Whether approving `r` with what is `typed` waits for another person; the reader may still send other values. */
+  const waits = (r: Review, me: string[], typed?: Typed, takesInputs = false) =>
+    approveWaits(r, me, { takesValues: takesInputs || !!r.read?.editable, sent, now: answerOf(r, typed, corrections(r)) });
+
   // A task with nothing left to decide leaves the screen: the list is read again, since a refused write refreshes none.
   const closeTask = (said: { title: string; description: string }) => {
     toast(said.title, { description: said.description });
@@ -58,12 +67,12 @@ export function useReviewDecider({
     setPendingDecision(decision);
     setPublishBlocked(null);
     const target = active;
-    // Approve sends a corrected read as the whole records list; the case opens on what was approved.
-    const read = target.read;
-    const inputs = decision === 'approved' && read?.editable && hasCorrections(read, edits) ? { edited: correctedRecords(read, edits) } : undefined;
+    const inputs = decision === 'approved' ? corrections(target) : undefined;
+    const answer = answerOf(target, undefined, corrections(target));
     const decided = (updated: Review) => {
     if (updated.status === 'in_review' && decision === 'approved') {
-      toast(`${updated.id} needs a second reviewer`, { description: `Your approval is recorded. Someone else in ${updated.policy.reviewers} must also approve.` });
+      setSent({ reviewId: target.id, answer });
+      toast(`${updated.id} waits for another person`, { description: waitsForSameAnswer(updated.policy.reviewers) });
       return;
     }
     if (updated.kind === 'model_validation' && updated.modelValidation) {
@@ -121,13 +130,13 @@ export function useReviewDecider({
     if (!active) return;
     const target = active;
     setPendingOption(option.name);
-    // A typed task's approve sends a corrected read the way the decision form does, as the whole records list, and the
-    // key fields the person confirmed, which the server counts before it lets an approve through.
-    const read = target.read;
+    // A typed task's approve sends a corrected read the way the decision form does, and the key fields the person
+    // confirmed, which the server counts before it lets an approve through.
+    const answer = answerOf(target, input, corrections(target));
     const approving = option.name === 'approve';
     const inputs = {
       ...input.inputs,
-      ...(approving && read?.editable && hasCorrections(read, edits) ? { edited: correctedRecords(read, edits) } : {}),
+      ...(approving ? corrections(target) : {}),
       ...(approving && confirmed && Object.keys(confirmed).length ? { confirmed } : {}),
     };
     stepUp
@@ -135,7 +144,8 @@ export function useReviewDecider({
       .then(
         (updated) => {
           if (updated.status === 'in_review') {
-            toast(`${updated.id} needs a second reviewer`, { description: `Your decision is recorded. Someone else in ${updated.policy.reviewers} must also approve.` });
+            setSent(approving ? { reviewId: target.id, answer } : null);
+            toast(`${updated.id} waits for another person`, { description: waitsForSameAnswer(updated.policy.reviewers) });
             return;
           }
           toast.success(`${option.label ?? `${option.name.charAt(0).toUpperCase()}${option.name.slice(1)}`} · ${updated.title}`, { description: 'The run has resumed with your decision; its outcome is on the case.', action: action?.(updated) });
@@ -151,5 +161,5 @@ export function useReviewDecider({
   };
 
   // The gate's dialog renders once on the page that holds it; bulk decisions there reuse the same gate.
-  return { onDecide, onOption, pendingDecision, pendingOption, stepUp, publishBlocked };
+  return { onDecide, onOption, waits, pendingDecision, pendingOption, stepUp, publishBlocked };
 }

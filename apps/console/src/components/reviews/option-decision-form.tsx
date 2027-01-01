@@ -55,6 +55,7 @@ export function OptionDecisionForm({
   onDecide,
   layout = 'sheet',
   blocked,
+  waits,
   suggested,
   parts,
 }: {
@@ -63,6 +64,8 @@ export function OptionDecisionForm({
   reviewId: string;
   /** Why an option waits ("confirm 2 key fields first"), by its name; its button says so and stays off. */
   blocked?: Record<string, string | undefined>;
+  /** Why an option waits with what is typed now, for a reason that other values lift. */
+  waits?: (option: ReviewOption, typed: { inputs: Record<string, unknown>; reason: string }) => string | undefined;
   /** `sheet` sticks to the bottom of a side sheet; `footer` is one row of a page grid: the focused option's consequence
    * and the buttons, with an option's inputs opening a row above only once that option is chosen. `panel` is the Human
    * Tasks decision panel: every option as a choice with its consequence, the chosen one's inputs and a reason,
@@ -90,7 +93,7 @@ export function OptionDecisionForm({
     setValues((prev) => ({ ...prev, [id]: v }));
     setErrors((prev) => (prev[id] ? Object.fromEntries(Object.entries(prev).filter(([k]) => k !== id)) : prev));
   };
-  const submit = (option: ReviewOption) => {
+  const read = (option: ReviewOption) => {
     const inputs: Record<string, unknown> = {};
     const found: Record<string, string> = {};
     for (const input of option.inputs ?? []) {
@@ -100,10 +103,15 @@ export function OptionDecisionForm({
       if (bad) found[id] = bad;
       else if (value !== undefined) inputs[input.name] = value;
     }
+    return { found, typed: { inputs, reason: reason.trim() } };
+  };
+  const submit = (option: ReviewOption) => {
+    const { found, typed } = read(option);
     setErrors(found);
     if (Object.keys(found).length) return;
-    onDecide(option, { inputs, reason: reason.trim() });
+    onDecide(option, typed);
   };
+  const held = (option: ReviewOption) => waits?.(option, read(option).typed) ?? blocked?.[option.name];
   const withInputs = options.filter((o) => o.inputs?.length);
   const inputRows = (list: ReviewOption[]) =>
     list.map((option) => (
@@ -198,7 +206,7 @@ export function OptionDecisionForm({
                   )}
                 </span>
                 {o.consequence && <span className="text-xs leading-relaxed text-muted-foreground">{o.consequence}</span>}
-                {blocked?.[o.name] && <span className="text-xs text-warning-text">{blocked[o.name]}</span>}
+                {held(o) && <span className="text-xs text-warning-text">{held(o)}</span>}
               </span>
             </Label>
           ))}
@@ -212,10 +220,10 @@ export function OptionDecisionForm({
     // The button says where the choice is while nothing is picked, and why it waits when a pick is held back.
     const names = options.map((o) => o.label ?? label(o.name));
     const pickLabel = `Pick ${names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}` : names[0]} above`;
-    const why = chosen ? blocked?.[chosen.name] : 'Choose one of the options above, then press the button.';
+    const why = chosen ? held(chosen) : 'Choose one of the options above, then press the button.';
     const decide = (
       <div className="flex flex-col gap-1.5">
-        <LoadingButton type="button" className="w-full" isLoading={!!chosen && pending === chosen.name} disabled={!chosen || !!pending || !!blocked?.[chosen.name]} onClick={send} data-testid="decide" aria-describedby={why ? `decide-why-${reviewId}` : undefined}>
+        <LoadingButton type="button" className="w-full" isLoading={!!chosen && pending === chosen.name} disabled={!chosen || !!pending || !!held(chosen)} onClick={send} data-testid="decide" aria-describedby={why ? `decide-why-${reviewId}` : undefined}>
           {chosen ? (chosen.label ?? label(chosen.name)) : pickLabel}
         </LoadingButton>
         {why && (
@@ -260,7 +268,7 @@ export function OptionDecisionForm({
                 variant={(option.tone ? option.tone === 'primary' : i === 0) ? 'default' : 'outline'}
                 className={option.tone === 'destructive' ? 'text-destructive-text' : undefined}
                 isLoading={pending === option.name}
-                disabled={!!pending || !!blocked?.[option.name]}
+                disabled={!!pending || !!held(option)}
                 onMouseEnter={() => setFocused(option.name)}
                 onFocus={() => setFocused(option.name)}
                 onClick={() => (asks(option) && armed !== option.name ? setArmed(option.name) : send(option))}
@@ -269,7 +277,7 @@ export function OptionDecisionForm({
               >
                 {suggested === option.name && <Sparkles className="size-3.5" aria-label="Suggested by AI" />}
                 {option.label ?? label(option.name)}
-                {blocked?.[option.name] ? ` · ${blocked[option.name]}` : ''}
+                {held(option) ? ` · ${held(option)}` : ''}
                 {option.stepUp && <span className="text-[10px] opacity-70"> · confirm it's you</span>}
               </LoadingButton>
             ))}
@@ -290,8 +298,9 @@ export function OptionDecisionForm({
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {options.map((option, i) => (
-          <LoadingButton key={option.name} size="sm" variant={i === 0 ? 'default' : 'outline'} isLoading={pending === option.name} disabled={!!pending} onClick={() => submit(option)} data-testid={`decide-${option.name}`} title={option.stepUp ? 'Asks you to confirm it is you' : undefined}>
+          <LoadingButton key={option.name} size="sm" variant={i === 0 ? 'default' : 'outline'} isLoading={pending === option.name} disabled={!!pending || !!held(option)} onClick={() => submit(option)} data-testid={`decide-${option.name}`} title={option.stepUp ? 'Asks you to confirm it is you' : undefined}>
             {option.label ?? label(option.name)}
+            {held(option) ? ` · ${held(option)}` : ''}
             {option.stepUp && <span className="text-[10px] opacity-70"> · confirm it's you</span>}
           </LoadingButton>
         ))}

@@ -422,6 +422,11 @@ class Catalog(_Model):
             self._retired[agent_id] = live
         self.agents[:] = [a for a in self.agents if a.id != agent_id]
 
+    def forget_agent(self, agent_id: str) -> None:
+        """Takes the agent out of service for a reply under way too, which then finds no definition to go on with."""
+        self.drop_agent(agent_id)
+        self._retired.pop(agent_id, None)
+
     def tool(self, name: str) -> ToolDefinition | None:
         return next((t for t in self.tools if t.name == name), None)
 

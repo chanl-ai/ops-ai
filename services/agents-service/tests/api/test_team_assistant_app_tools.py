@@ -1,7 +1,8 @@
 """The Turn on window's "Give the team's assistant this app's read tools", by failure mode: the assistant gets the
 app's write tools (other than those its skills name) or another app's tools; the app's skills are not pinned; a second
-turn-on makes another version for nothing; someone who may not edit the team's agents changes the assistant; and a
-draft someone is editing is stepped over."""
+turn-on makes another version for nothing; someone who may not edit the team's agents changes the assistant; a
+draft someone is editing is stepped over; and a default agent that is paused is replaced or brought back by it.
+"""
 
 from __future__ import annotations
 
@@ -15,7 +16,9 @@ import pytest
 from ops_agents.activities.tool_directory import OperationRef
 from ops_agents.api.agent_registry import registry
 from ops_agents.api.ops_tools import ops_assistant_id
+from ops_agents.store.team_defaults import TeamDefaults
 from ops_agents.store.tenancy import LOCAL_TENANT, tenant_scope
+from tests.api.test_team_default_agent import URL as DEFAULT_AGENT
 from tests.api.test_team_default_agent import Stack, stack, start  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.engine.test_lifecycle_rights import ADMIN, TENANT, VIEWER
 
@@ -84,6 +87,23 @@ async def test_a_draft_someone_is_editing_is_not_stepped_over(stack: Stack) -> N
     data = (await give(c, ADMIN)).json()["data"]
     live = rt.catalog.agent(AID)
     assert data["state"] == "waiting" and live is not None and "salesforce_query" not in live.tools, data
+
+
+async def test_a_paused_default_agent_gets_the_tools_and_stays_the_default_and_paused(stack: Stack) -> None:  # noqa: F811
+    c, rt = stack
+    rt.tool_directory = Directory()
+    assert (await c.put(DEFAULT_AGENT, json={"agentId": "ag_branch"}, headers=ADMIN)).status_code == 200
+    paused = await c.post("/v1/agents/ag_branch/paused", json={"paused": True}, headers=ADMIN)
+    assert paused.status_code == 200, paused.text
+    data = (await give(c, ADMIN)).json()["data"]
+    default = (await c.get(DEFAULT_AGENT, headers=ADMIN)).json()["data"]["agentId"]
+    assert (data["agentId"], data["state"], default) == ("ag_branch", "given", "ag_branch"), data
+    agent = (await c.get("/v1/agents/ag_branch", headers=ADMIN)).json()["data"]
+    assert agent["paused"] and "salesforce_query" in agent["toolIds"], agent
+    assert rt.catalog.agent("ag_branch") is None and rt.catalog.agent(AID) is None
+    with tenant_scope(TENANT):
+        await TeamDefaults(rt.db).set_agent("team_ops", "ag_deleted", by="test")
+    assert (await give(c, ADMIN)).json()["data"]["agentId"] == AID, "a deleted default makes way"
 
 
 def skill(tid: str, name: str, tools: list[str], source: str = "plugin:opsai.salesforce") -> dict[str, Any]:
@@ -164,6 +184,52 @@ async def test_a_plugin_release_that_changes_a_skill_reaches_the_assistant_on_th
     [pinned] = live.skills
     assert pinned.version == 2 and "one query" in pinned.instructions, pinned
     assert (await give(c, ADMIN)).json()["data"]["state"] == "already"
+
+
+async def test_a_turn_on_that_waited_pins_the_skills_new_text_the_next_time(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Someone saves a draft of the assistant after the skill took its app's new text, and discards it later."""
+    from ops_agents.api.routers import team_assistant  # noqa: PLC0415 - the step interleaved is beside it
+    from ops_agents.api.skills import skills  # noqa: PLC0415
+
+    c, rt = stack
+    rt.tool_directory = Directory()
+    templates = ChangingTemplates()
+    rt.tool_reviews = SimpleNamespace(tools=templates)  # type: ignore[assignment]
+    await start(c, ADMIN)
+    await give(c, ADMIN)
+    templates.instructions = "Read the client in one query with its related records."
+    change = team_assistant.save_platform_change
+
+    async def a_draft_comes_first(*a: Any, **named: Any) -> bool:
+        row = await registry(rt).row(AID)
+        spec = (await registry(rt).version(AID, row.version)).spec
+        await registry(rt).save(AID, {**spec, "role": "Our desk helper"}, by="jane@harborpine.example")
+        return await change(*a, **named)
+
+    with monkeypatch.context() as meanwhile:
+        meanwhile.setattr(team_assistant, "save_platform_change", a_draft_comes_first)
+        assert (await give(c, ADMIN)).json()["data"]["state"] == "waiting"
+    with tenant_scope(TENANT):
+        await registry(rt).discard_draft(AID, by="jane@harborpine.example")
+    given = (await give(c, ADMIN)).json()["data"]
+    assert (given["state"], given["skills"]) == ("given", ["Salesforce clients"])
+    live = rt.catalog.agent(AID)
+    assert live is not None and [s.version for s in live.skills] == [2]
+    # The team's own later version, deprecated since, takes no attaches: the turn-on keeps the pin it has.
+    with tenant_scope(TENANT):
+        [sid] = [r.id for r in await skills(rt).rows() if r.published_version is not None]
+        newest = (await skills(rt).versions(sid))[0]
+        own = {**newest.content, "description": "Our own words"}
+        n = await skills(rt).save_draft(sid, own, by="jane@harborpine.example", note="Ours")
+        await skills(rt).publish(sid, n, by="jane@harborpine.example", review_id="rev_ours")
+        await skills(rt).deprecate(sid, "Replaced", by="jane@harborpine.example")
+    again = await give(c, ADMIN)
+    assert again.status_code == 200 and again.json()["data"]["state"] == "already", again.text
+    live = rt.catalog.agent(AID)
+    assert live is not None and [s.version for s in live.skills] == [2]
 
 
 async def test_a_skill_draft_saved_while_the_plugin_update_is_built_is_never_written_over(

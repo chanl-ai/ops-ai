@@ -37,6 +37,11 @@ def _data(res: httpx.Response) -> dict[str, Any]:
     return cast(dict[str, Any], found) if isinstance(found, dict) else {}
 
 
+def _through_the_page(info: dict[str, Any], authorize_url: str) -> dict[str, str]:
+    ca_file = info["settings"]["OPS_EGRESS_CA_FILE"]
+    return browser_sign_in(info["address"], info["port"], authorize_url, ca_file)
+
+
 def allow(gw: httpx.Client, info: dict[str, Any], security: Headers) -> list[int]:
     """Security lists each of the fakes' names and their private range; the status of each request."""
     done = [gw.post("/v1/egress/hosts", json={"value": h, "note": NOTE}, headers=security) for h in info["hosts"]]
@@ -63,7 +68,7 @@ def sharepoint(gw: httpx.Client, info: dict[str, Any], admin: Headers) -> dict[s
     account = str(_data(on).get("connectionId") or "con_missing")
     started = gw.post(f"/v1/apps/{SHAREPOINT_APP}/accounts/{account}/sign-in", json={"account": "team"}, headers=admin)
     opened = urlsplit(str(_data(started).get("authorizeUrl") or ""))
-    back = browser_sign_in(info["address"], info["port"], opened.geturl()) if started.status_code == 200 else {}
+    back = _through_the_page(info, opened.geturl()) if started.status_code == 200 else {}
     done = gw.post(
         "/v1/sign-ins/complete", json={"state": back.get("state", ""), "code": back.get("code", "")}, headers=admin
     )
@@ -97,7 +102,7 @@ def zendesk(gw: httpx.Client, info: dict[str, Any], admin: Headers) -> dict[str,
     account = str(_data(on).get("connectionId") or "con_missing")
     started = gw.post(f"/v1/apps/{ZENDESK_APP}/accounts/{account}/sign-in", json={"account": "team"}, headers=admin)
     opened = urlsplit(str(_data(started).get("authorizeUrl") or ""))
-    back = browser_sign_in(info["address"], info["port"], opened.geturl()) if started.status_code == 200 else {}
+    back = _through_the_page(info, opened.geturl()) if started.status_code == 200 else {}
     done = gw.post(
         "/v1/sign-ins/complete", json={"state": back.get("state", ""), "code": back.get("code", "")}, headers=admin
     )
