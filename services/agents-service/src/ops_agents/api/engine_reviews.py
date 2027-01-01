@@ -547,6 +547,23 @@ def _stored_calls(payload: ReviewPayload) -> list[Json]:
     return [c for c in found if isinstance(c, dict)]
 
 
+def _own_calls(payload: ReviewPayload, decided: Json | None) -> list[Json]:
+    """The calls a review's own line, rows, amount and preview are of: every call a decision may send (compiler's
+    review_open: a choice's own, and the step's for an Approve that names none), and once a choice is taken only the
+    one it sent, if any. One that declines keeps those it declined."""
+    sends: Json = dict.fromkeys(_options(payload))
+    sends.update({str(o.get("name")): o.get("call") for o in _listed_options(payload)})
+    if "approve" in sends and not sends["approve"]:
+        sends["approve"] = payload.get("call")
+    may = [c for c in sends.values() if isinstance(c, dict)] if sends else _stored_calls(payload)
+    option = DECISION((decided or {}).get("resume") or {}).get("option")
+    if decided is None or not option:
+        return may
+    if isinstance(sent := sends.get(str(option)), dict):
+        return [sent]
+    return [] if _decided_status(decided) == "approved" else may
+
+
 def _calls(payload: ReviewPayload) -> list[ProposedCall]:
     return [CALL(c) for c in _stored_calls(payload)]
 
@@ -1015,10 +1032,10 @@ def as_decided(payload: ReviewPayload, resume: Decision) -> ReviewPayload:
     if not isinstance(sent, dict):
         return payload
     out = payload.copy()
-    if isinstance(payload.get("call"), dict):
+    chosen = resume.get("option")
+    if not chosen and isinstance(payload.get("call"), dict):
         out["call"] = sent
         return out
-    chosen = resume.get("option")
     out["options"] = [
         o | {"call": sent} if isinstance(o, dict) and o.get("name") == chosen else o
         for o in entries(payload.get("options"))
@@ -1049,8 +1066,9 @@ async def view(
     payload = _payload(run, decided)
     options = _options(payload)
     held = _stored_calls(payload)
-    calls = [CALL(c) for c in held]
-    policies = [await policy_of(rt, str(c.get("tool"))) for c in calls if c.get("tool")]
+    policies = [await policy_of(rt, str(c.get("tool"))) for c in held if c.get("tool")]
+    own = _own_calls(payload, decided)
+    calls = [CALL(c) for c in own]
     two = any(p.approvers > 1 for p in policies)
     step_up = any(p.step_up for p in policies)
     draft = payload.get("draft")
@@ -1072,19 +1090,19 @@ async def view(
         deadline["minutes"] = None
         deadline["dueAt"] = None
     typed = typed_fields(draft, calls)
-    # Each call in words; typed_fields reads the input named amount as the review's amount, so that input is
-    # shown as money in the currency of the account that call acts on.
-    money_key = "amount" if typed["amount"] is not None else None
 
     async def describe(c: Json) -> CallWords:
-        currency = typed_fields(draft, [CALL(c)])["currency"]
-        return await describe_call(rt, c, currency=currency, money_key=money_key)
+        """A call in words: its input named amount is money, in its own currency or its account's."""
+        said_of = typed_fields(draft, [CALL(c)])
+        money_key = "amount" if said_of["amount"] is not None else None
+        return await describe_call(rt, c, currency=said_of["currency"], money_key=money_key)
 
     described = [await describe(c) for c in held]
     declared = _listed_options(payload)
     labels = {str(o.get("name")): str(o.get("label") or str(o.get("name")).capitalize()) for o in declared}
     # By the stored call object: an option's call is the one of `held` it is.
     said = {id(c): d for c, d in zip(held, described, strict=True)}
+    told = [said[id(c)] for c in own]
     inputs_of = {str(o.get("name")): list(entries(o.get("inputs"))) for o in declared}
 
     def option_view(name: str) -> OptionView:
@@ -1120,7 +1138,7 @@ async def view(
         "confidence": None,
         "actionTool": str(call.get("tool") or ""),
         # What approving runs in words; a step that sends no call is named by the step itself.
-        "actionLabel": described[0]["label"] if described else titles["steps"].get(str(payload.get("node"))),
+        "actionLabel": told[0]["label"] if told else titles["steps"].get(str(payload.get("node"))),
         "policy": {
             "id": f"{run['workflow_id']}:{payload.get('node', 'review')}",
             "name": "Human review",
@@ -1145,7 +1163,7 @@ async def view(
                 "label": d["label"],
                 "detail": "; ".join(f"{f['label']} {f['value']}" for f in d["fields"]),
             }
-            for d in described
+            for d in told
         ],
         "stepUp": step_up,
         "options": [option_view(o) for o in options] or None,
@@ -1159,7 +1177,7 @@ async def view(
         "currency": typed["currency"],
         "proposal": typed["proposal"],
     }
-    if task := await typed_task(rt, json_object(payload), describe, run, reads):
+    if task := await typed_task(rt, json_object(payload), describe, run, reads, holds=own if held else None):
         out["task"] = task
         # Each of these keys is already in `out`, so setting them one by one keeps the reply's key order.
         words = _task_words(task, payload)
@@ -1171,16 +1189,16 @@ async def view(
             out["customer"] = words["customer"]
         # A typed task's actions say what each choice does; listed under Details they read as things already done.
         out["evidence"] = []
-    if described:
-        out["proposal"] = described[0]["sentence"]
+    if told:
+        out["proposal"] = told[0]["sentence"]
         # What approving the step's own call does and sends, for a step without options.
-        out["consequence"] = described[0]["consequence"]
-        out["actionFields"] = described[0]["fields"]
+        out["consequence"] = told[0]["consequence"]
+        out["actionFields"] = told[0]["fields"]
     out["sourceFile"] = source_file(draft, run.get("input"))
     # Asked once the system sheet has named the step ("Let Dispute email use Core banking?").
     out["question"] = question(
         options=[labels.get(o, o.capitalize()) for o in options],
-        first=described[0] if described else None,
+        first=told[0] if told else None,
         customer=typed["customer"],
         title=out["title"],
     )
@@ -1208,7 +1226,7 @@ async def view(
     # A review older than typed steps draws through a task type too, from the words built above.
     if "task" not in out and (
         legacy := await legacy_task(
-            rt, run, json_object(payload), out, describe, live=titles.get("live", NOT_READ), reads=reads
+            rt, run, json_object(payload), out, describe, holds=own, live=titles.get("live", NOT_READ), reads=reads
         )
     ):
         out["task"] = legacy

@@ -52,6 +52,9 @@ test('the chat card offers Approve only when it shows every value the call sends
   const shown = card.body.kind === 'facts' ? card.body.facts.map((f) => `${f.label}: ${f.value}`) : [];
   assert.deepEqual(shown.filter((s) => /^(Amount|Note|\(no name\)):/.test(s)), ['Amount: 20,000.00 CAD', 'Note: (empty)', '(no name): ACC-1']);
   assert.ok(!shown.some((s) => s.startsWith('Proposed')), 'the rows show the whole call, so no sentence says it again');
+  const read = { editable: false, records: [], schema: [] } as unknown as Review['read'];
+  const checked = taskCard(review({ actionFields, read, proposal: 'Read 1 record from notice.pdf; 2 fields to check' }));
+  assert.ok(checked.body.kind === 'facts' && checked.body.facts.some((f) => f.value.endsWith('2 fields to check')), JSON.stringify(checked.body));
   const many = Array.from({ length: 13 }, (_, i) => ({ label: `Line ${i + 1}`, value: 'x' }));
   assert.equal(taskDecision(review({ actionFields: many })), 'open-only');
 });

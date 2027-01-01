@@ -71,7 +71,9 @@ export function taskCard(r: Review): OpsCardSpec {
     : decision === 'buttons'
       ? { text: 'Waiting for you', tone: 'warning' }
       : { text: `Waiting for ${r.policy?.reviewers ?? 'a reviewer'}`, tone: 'neutral' };
-  const all = callRows(r);
+  // Choices that send different calls are named, since the values of one are not what another sends.
+  const several = r.status !== 'approved' && !!r.actionFields && (r.options ?? []).filter((o) => o.fields?.length).length > 1;
+  const all = several ? [] : callRows(r);
   const rows = fits(all) ? all : [];
   // The call's own amount stands in for the review's, so one amount is read: the one that is sent.
   const isAmount = (f: CallRow) => f.label.toLowerCase() === 'amount';
@@ -84,10 +86,11 @@ export function taskCard(r: Review): OpsCardSpec {
     body: {
       kind: 'facts',
       facts: [...rows.map((f) => ({ ...f, warn: isAmount(f) && !!r.stepUp })), ...facts([
-        r.amount != null && !rows.some(isAmount) && { label: 'Amount', value: money(r.amount, r.currency), warn: !!r.stepUp },
+        several && { label: 'Choices', value: (r.options ?? []).map((o) => o.label ?? o.name).join(', ') },
+        r.amount != null && !several && !rows.some(isAmount) && { label: 'Amount', value: money(r.amount, r.currency), warn: !!r.stepUp },
         // A workflow step's proposal is the data it carries, not words; only a sentence is shown, and not beside
-        // the rows of the call it words.
-        !rows.length && r.proposal && !/^\s*[[{]/.test(r.proposal) && { label: 'Proposed', value: r.proposal },
+        // the rows of the call it words. A read's says how many fields are left to check, which no row does.
+        ((!rows.length && !several) || r.read) && r.proposal && !/^\s*[[{]/.test(r.proposal) && { label: 'Proposed', value: r.proposal },
         r.decidedAt && { label: 'Decided', value: dateTime(r.decidedAt) },
         !r.decidedAt && r.createdAt && { label: 'Asked', value: dateTime(r.createdAt) },
       ])],

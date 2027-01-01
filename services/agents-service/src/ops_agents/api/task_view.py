@@ -96,10 +96,13 @@ async def typed_task(
     run: Json | None = None,
     reads: TaskReads | None = None,
     *,
+    holds: list[Json] | None = None,
     say: tt.Say = worded,
 ) -> Json | None:
     """The task screen of a payload that names a task type. `describe` words its write preview, `say` the values
-    in its params."""
+    in its params. `holds` is every call the decision may send: the preview is of that one call, whatever call
+    the params name, and there is none when it sends none or one of several, which its choices show. Without
+    `holds` the preview is of the call the params name, as for a task another program posted."""
     given = payload.get("taskType")
     if not given:
         return None
@@ -123,9 +126,9 @@ async def typed_task(
     if run is not None and "cases" in _declared(record) and "cases" not in params:
         # A type that shows cases gets the ones its run and child runs opened, not a value the step had to pass.
         params = {**params, "cases": cast(JsonList, await reads.cases(run))}
-    bound = tt.bind(record, params, say)
-    # A write's preview in the words its review has for the call: a screen joins the two, and leaves out a row only
-    # when both say exactly the same.
+    drawn = params if holds is None else tt.with_call(record, params, holds[0] if len(holds) == 1 else None)
+    bound = tt.bind(record, drawn, say)
+    # A write's preview in the words its review has for the call.
     regions: list[Json] = bound["regions"]
     for region in regions:
         data = cast(Json, region.get("data") or {})

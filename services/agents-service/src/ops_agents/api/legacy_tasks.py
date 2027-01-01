@@ -47,13 +47,14 @@ async def legacy_task(
     view: EngineReview,
     describe: Describe,
     *,
+    holds: list[Json],
     live: Any = NOT_READ,
     reads: TaskReads | None = None,
 ) -> Json | None:
     """The task screen for an untyped review, or None when it is typed or decided by options other than approve and
     reject. `view` is the review as engine_reviews.view built it, whose words the general types reuse, and
-    `describe` how it words a call; `live` is the version now serving the run's workflow (None for none) when a
-    list read it once for all its runs."""
+    `describe` how it words a call; `holds` is every call its decision may send; `live` is the version now serving
+    the run's workflow (None for none) when a list read it once for all its runs."""
     if payload.get("taskType"):
         return None
     options = {
@@ -65,9 +66,11 @@ async def legacy_task(
         live = await definitions(rt).serving(str(run["workflow_id"]))
     reads = reads or TaskReads(rt, [run], [str(payload.get("step_id") or "")])
     bound = await _from_live_version(run, payload, live, reads)
-    ref, params = bound or _from_shape(payload, view)
+    ref, params = bound or _from_shape(payload, view, holds)
     typed: Json = {"taskType": ref, "params": params, "step_id": payload.get("step_id")}
-    return await typed_task(rt, typed, describe, run, reads, say=worded if bound else _as_reviewed)
+    # The live version's call is not this review's: only a call the review holds is previewed.
+    say = worded if bound else _as_reviewed
+    return await typed_task(rt, typed, describe, run, reads, holds=holds, say=say)
 
 
 def _as_reviewed(value: JsonValue, name: str) -> str:
@@ -91,11 +94,13 @@ async def _from_live_version(
     return ref, cast(Json, params)
 
 
-def _from_shape(payload: Json, view: EngineReview) -> tuple[Json, Json]:
+def _from_shape(payload: Json, view: EngineReview, holds: list[Json]) -> tuple[Json, Json]:
     title = str(view.get("question") or view.get("title") or "")
     facts: JsonList = cast(JsonList, view.get("actionFields") or []) or [
         {"label": e.get("label"), "value": e.get("detail")} for e in cast(list[Json], view.get("evidence") or [])
     ]
+    if len(holds) > 1:
+        facts = []  # each choice shows its own call (the review's options)
     decided: Json = {"onApprove": said} if (said := view.get("consequence")) else {}
     if isinstance(read := view.get("read"), dict):
         # A read check by its read (engine_reviews.document_read), wherever the workflow put it in the summary; the

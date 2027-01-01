@@ -52,6 +52,7 @@ const attachmentsOf = (v: unknown): EmailNode['attachments'] =>
     }))
     .filter((a) => a.name);
 const emailOf = (e: Omit<EmailNode, 'type'>): EmailNode => ({ type: 'email', ...e });
+const REPLY = 'The reply';
 
 /**
  * A typed task as the page's regions: the server bound each region from the task's params, so this only
@@ -87,7 +88,7 @@ function typedView(r: Review, task: TypedTask, details: KindNode[]): TaskView {
   if (reply || (message && (evidence.length || received))) {
     (evidence.length ? evidence : decide).push(
       emailOf({
-        label: 'The reply',
+        label: REPLY,
         from: reply?.mailbox || factOf(facts, 'From'),
         to: reply?.to || factOf(facts, 'To') || text(received?.from),
         subject: reply?.subject || (text(received?.subject) ? `Re: ${text(received?.subject)}` : ''),
@@ -250,7 +251,7 @@ export function taskView(r: Review): TaskView {
   const { details, technical } = detailsOf(r);
   const view = regionsOf(r, details);
   // A task with no regions of its own (legacy) draws the review's body, which already shows the proposal.
-  return { ...view, decide: view.legacy ? view.decide : withCall(r, [...proposalNodes(r.proposal), ...view.decide]), technical };
+  return { ...view, decide: view.legacy ? view.decide : withCall(r, [...proposalNodes(r.proposal), ...view.decide], view.evidence), technical };
 }
 
 /** What a choice or the held call does and sends, drawn above the page's own buttons. */
@@ -263,13 +264,23 @@ const preview = (title: string, summary: string | null | undefined, fields: Acti
   actionsOff: true,
 });
 
-/** The decision's nodes with every value the waiting call sends: the rows none of them shows are added. */
-function withCall(r: Review, nodes: KindNode[]): KindNode[] {
-  const choices = (r.options ?? []).filter((o) => o.fields?.length);
+/** What the reply's email shows of its call, as rows. A body with markup is drawn without some of it, so its row stays. */
+const emailRows = (n: EmailNode) => [
+  { label: 'Mailbox', value: n.from },
+  { label: 'To', value: n.to },
+  { label: 'Subject', value: n.subject },
+  ...(n.body?.includes('<') ? [] : [{ label: 'Body', value: n.body }]),
+];
+
+/** The decision's nodes with every value the waiting call sends: the rows none of them, nor the reply's email, shows are added. */
+function withCall(r: Review, nodes: KindNode[], evidence: KindNode[]): KindNode[] {
+  // Once approved, only the choice taken was sent.
+  const choices = (r.options ?? []).filter((o) => o.fields?.length && (r.status !== 'approved' || !r.option || o.name === r.option));
   // A typed task's choices that send different calls are each shown whole, so it is clear which one sends what.
   const apart = r.task && choices.length > 1 ? choices.map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [];
   const decide = [...nodes, ...apart];
-  const shown = decide.flatMap((n) => (n.type === 'entity' ? n.fields : n.type === 'confirm' ? (n.details ?? []) : []));
+  const emails = [...evidence, ...decide].filter((n): n is EmailNode => n.type === 'email' && n.label === REPLY);
+  const shown = [...emails.flatMap(emailRows), ...decide.flatMap((n) => (n.type === 'entity' ? n.fields : n.type === 'confirm' ? (n.details ?? []) : []))];
   const held = callRows(r);
   const rows = unshownRows([...held, ...unshownRows(rowsOf(choices.length === 1 ? choices[0].fields : []), held)], shown);
   return rows.length ? [...decide, preview('What it changes', undefined, rows)] : decide;
@@ -294,7 +305,7 @@ function regionsOf(r: Review, details: KindNode[]): TaskView {
       question: `Send this reply to ${r.reply.to}?`,
       evidence: [
         emailOf({
-          label: 'The reply',
+          label: REPLY,
           from: r.reply.mailbox ?? '',
           to: r.reply.to,
           subject: r.reply.subject,

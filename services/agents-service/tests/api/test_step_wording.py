@@ -4,6 +4,7 @@ catalogue does not know shown by its name."""
 
 from __future__ import annotations
 
+import json
 from typing import Any, cast
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy import event
 
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api.actors import actors
+from ops_agents.api.auth import step_up_signer
 from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
 from ops_agents.api.review_text import describe_call
 from ops_agents.store.activity import Activity
@@ -21,12 +23,13 @@ from ops_agents.store.events import EventLog
 from ops_agents.store.tenancy import tenant_scope, tenant_tx
 from ops_contracts.chat import ApprovalWidget, WidgetEvent
 from ops_engine.journal import StepRow
-from ops_engine.store import RunStore, SqlJournal
+from ops_engine.store import DefinitionStore, RunStore, SqlJournal
 from ops_engine.store.tables import engine_definitions
+from ops_policy import mint_step_up
 from ops_service_kit.http import Json
 from ops_store.team_scope import acting_as
 from tests.api.test_activity import activity
-from tests.api.test_case_page import _waiting_with, data, typed_case  # pyright: ignore[reportPrivateUsage]
+from tests.api.test_case_page import REVIEWER, _waiting_with, data, typed_case  # pyright: ignore[reportPrivateUsage]
 from tests.api.test_case_routes import started_run
 from tests.api.test_memory import chat
 from tests.api.test_reply_pins import FIXTURES, compare, scrubbed
@@ -37,6 +40,7 @@ from tests.api.test_write_approval_policy import (  # noqa: F401
     person,  # pyright: ignore[reportUnusedImport]
 )
 from tests.conftest import SEED
+from tests.engine.review_flows import flow
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT
 from tests.store.test_cases import store  # noqa: F401  # pyright: ignore[reportUnusedImport]
 
@@ -133,19 +137,140 @@ async def test_a_held_call_is_worded_once_on_its_review(stack: Stack) -> None:  
     given: Json = {"accountId": "CHQ-2219", "amount": 3250, "currency": "CAD", "until": "2027-01-17"}
     call: Json = {"tool": "place_hold", "input": given}
     typed: Json = {"taskType": {"id": "write_approval"}, "params": {"title": "Hold the funds", "call": call}}
-    steps: dict[str, Json] = {"untyped": {}, "write_approval": typed}
+    other: Json = {"tool": "place_hold", "input": {"accountId": "CHQ-2219", "amount": 500, "currency": "EUR"}}
+    mail: Json = {
+        "to": "marcus@x.example",
+        "subject": "Your hold",
+        "body": "We held the funds.",
+        "mailbox": "ops@x.example",
+    }
+    received: Json = {"from": "marcus@x.example", "subject": "Your hold", "body": "Why?"}
+    reply: Json = {"call": {"tool": "send_reply", "input": mail}}
+    checked: Json = {"title": "Send it?", "received": received, "reply": "We held the funds."}
+    steps: dict[str, Json] = {
+        "untyped": {"call": call},
+        "write_approval": {"call": call, **typed},
+        "untyped_reply": reply,
+        "reply_check": {**reply, "taskType": {"id": "acknowledgement"}, "params": checked},
+        "one_choice": {"options": [{"name": "approve", "call": call}, {"name": "reject"}]},
+        "two_choices": {"options": [{"name": "approve", "call": call}, {"name": "reject", "call": other}]},
+        "posted": typed,
+    }
     replies: dict[str, Any] = {}
     for name, step in steps.items():
-        payload: Json = {"title": "Hold the funds", "call": call, **step}
+        payload: Json = {"title": "Hold the funds", **step}
         run = await _waiting_with(stack, await typed_case(stack), f"held_call_{name}", payload)
         replies[name] = scrubbed(data(await c.get(f"/reviews/{run}", headers=BUILDER)))
     compare(replies, FIXTURES / "reply-pins-held-call.json")
-    for review in replies.values():
+    for name in ("untyped", "write_approval"):
+        review = replies[name]
         regions = {r["region"]: r["data"] for r in review["task"]["regions"]}
         rows = review["actionFields"]
         assert len(rows) == len(given) and {"label": "Amount", "value": "3,250.00 CAD"} in rows, rows
         assert regions["write_preview"]["fields"] == regions.get("facts", {"facts": rows})["facts"] == rows, regions
         assert not any("_" in f["label"] or f["label"] in given for f in rows), rows
+    previews = [r["data"] for r in replies["posted"]["task"]["regions"] if r["region"] == "write_preview"]
+    assert [p["fields"] for p in previews] == [replies["untyped"]["actionFields"]], previews
+
+
+async def test_a_review_shows_only_the_call_it_sends(stack: Stack) -> None:  # noqa: F811
+    """A task type's values can name a call of their own: the step's, or those of the version now serving the workflow,
+    which draws a review older than typed steps. A review that holds a call shows that one alone, and one that
+    holds none shows none of the live version's."""
+    c, rt = stack
+    sent: Json = {"tool": "place_hold", "input": {"accountId": "CHQ-2219", "amount": 3250, "currency": "CAD"}}
+    other: Json = {"tool": "place_hold", "input": {"accountId": "CHQ-7777", "amount": 9999, "currency": "CAD"}}
+    values: Json = {"title": "Hold the funds", "call": other}
+    typed: Json = {"taskType": {"id": "write_approval"}, "params": values}
+    for name, payload, live in (
+        ("typed", {"call": sent, **typed}, False),
+        ("untyped", {"call": sent}, True),
+        ("holds_none", {}, True),
+    ):
+        workflow = f"only_held_{name}"
+        run = await _waiting_with(stack, await typed_case(stack), workflow, {"title": "Hold the funds", **payload})
+        if live:
+            definition = flow(typed).wire() | {"id": workflow}
+            with tenant_scope(TENANT):
+                definitions = DefinitionStore(EngineTransactions(rt.db))
+                version, _ = await definitions.publish(
+                    workflow, name="Hold", definition=definition, digest=workflow, now="n", by="a@x", team="team_ops"
+                )
+                await definitions.go_live(workflow, version)
+        review = data(await c.get(f"/reviews/{run}", headers=BUILDER))
+        assert review["task"]["type"]["id"] == "write_approval", (name, review["task"])
+        told = json.dumps(review)
+        assert "9999" not in told and "9,999" not in told and "CHQ-7777" not in told, (name, told)
+        regions = {r["region"]: r["data"] for r in review["task"]["regions"]}
+        assert regions.get("write_preview", {}).get("fields") == review.get("actionFields"), (name, regions)
+
+
+HOLD: Json = {"tool": "place_hold", "input": {"accountId": "CHQ-2219", "amount": 3250, "currency": "CAD"}}
+LESS: Json = {"tool": "place_hold", "input": {"accountId": "CHQ-2219", "amount": 500, "currency": "EUR"}}
+HOLD_LESS: Json = {"name": "hold_less", "call": LESS, "inputs": [{"name": "amount", "type": "number"}]}
+# A step's own call, its choices' calls, or both: what a decision sends is the choice's, else the step's on Approve.
+HELD: dict[str, Json] = {
+    "step": {"call": HOLD},
+    "choices": {"options": [{"name": "approve", "call": HOLD}, HOLD_LESS, {"name": "keep"}, {"name": "reject"}]},
+    "both": {"call": HOLD, "options": [{"name": "approve"}, HOLD_LESS, {"name": "reject"}]},
+    "names": {"call": HOLD, "options": ["approve", "reject"]},
+}
+
+
+@pytest.mark.parametrize(
+    ("held", "decision", "rows"),
+    [
+        ("step", "approved", ["3,250.00 CAD"]),
+        ("step", "rejected", ["3,250.00 CAD"]),
+        ("choices", "approve", ["3,250.00 CAD"]),
+        ("choices", "hold_less", ["450.00 EUR"]),
+        ("choices", "keep", []),
+        ("choices", "reject", ["3,250.00 CAD"]),
+        ("both", "approve", ["3,250.00 CAD"]),
+        ("both", "hold_less", ["450.00 EUR"]),
+        ("names", "approve", ["3,250.00 CAD"]),
+        ("names", "reject", ["3,250.00 CAD"]),
+    ],
+)
+async def test_a_decided_review_shows_what_its_choice_sent(
+    stack: Stack,  # noqa: F811
+    held: str,
+    decision: str,
+    rows: list[str],
+) -> None:
+    """Decided through its route, a review shows the call that decision sent, with the amount the approver changed it
+    to; nothing when it sent none; and when declined, what was proposed."""
+    c, rt = stack
+    typed: Json = {"taskType": {"id": "write_approval"}, "params": {"title": "Hold the funds", "call": HOLD}}
+    for name, more in (("untyped", {}), ("typed", typed)):
+        workflow = f"decided_{held}_{decision}_{name}"
+        run = await _waiting_with(stack, await typed_case(stack), workflow, {"title": "Hold the funds"})
+        step = f"{run}:hold:1:1"
+        given: Json = {"kind": "review", "node": "review", "iteration": 1, **HELD[held], **more}
+        payload: Any = json.loads(json.dumps(given))
+        holders: list[Any] = [payload, *(o for o in payload.get("options", []) if isinstance(o, dict))]
+        for holder in holders:
+            if holder.get("call"):
+                holder["call"]["step"] = step
+        waiting: Json = {"node": "review", "iteration": 1, "interruptId": "i1", "payload": payload}
+        with tenant_scope(TENANT):
+            await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
+        token = mint_step_up("maya@harborpine.example", step_up_signer(rt))
+        body: Json = {"decision": decision, "reason": "Checked with the customer", "stepUpToken": token}
+        if decision == "hold_less":
+            body["inputs"] = {"amount": 450}
+        decided = await c.post(f"/reviews/{run}/decision", json=body, headers=REVIEWER)
+        assert decided.status_code == 200, (name, decided.text)
+        review = data(await c.get(f"/reviews/{run}", headers=BUILDER))
+        declined = decision in ("reject", "rejected")
+        assert review["status"] == ("rejected" if declined else "approved"), (name, review["status"])
+        shown: list[Any] = review.get("actionFields") or []
+        assert [f["value"] for f in shown if f["label"] == "Amount"] == rows, (name, shown)
+        assert (review["amount"] is None) == (not rows), (name, review["amount"])
+        previews = [r["data"] for r in review["task"]["regions"] if r["region"] == "write_preview"] if more else []
+        # Declined with two calls proposed, each choice shows its own; else the preview is of the one call sent.
+        one = [] if held == "choices" and declined else rows
+        assert [f["value"] for p in previews for f in p["fields"] if f["label"] == "Amount"] == (one if more else [])
 
 
 async def test_a_task_list_reads_the_directory_once(

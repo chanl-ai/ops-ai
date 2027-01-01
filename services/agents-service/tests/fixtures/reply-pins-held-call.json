@@ -1,4 +1,644 @@
 {
+  "one_choice": {
+    "actionFields": [
+      {
+        "label": "Account id",
+        "value": "<CHQ>"
+      },
+      {
+        "label": "Amount",
+        "value": "3,250.00 CAD"
+      },
+      {
+        "label": "Currency",
+        "value": "CAD"
+      },
+      {
+        "label": "Until",
+        "value": "2027-01-17"
+      }
+    ],
+    "actionLabel": "Place hold",
+    "actionTool": "place_hold",
+    "agentSlug": "held_call_one_choice",
+    "amount": 3250.0,
+    "approvals": [],
+    "approvalsNeeded": 1,
+    "assignee": null,
+    "calls": null,
+    "canAssign": false,
+    "canDecide": false,
+    "canReassign": false,
+    "canReturn": false,
+    "caseId": "<case>",
+    "confidence": null,
+    "connect": null,
+    "consequence": "Place a hold on funds in an account.",
+    "createdAt": "<timeZ>",
+    "currency": "CAD",
+    "customer": "",
+    "decidingTeam": {
+      "id": "team_ops",
+      "name": null
+    },
+    "dueAt": null,
+    "error": null,
+    "evidence": [
+      {
+        "detail": "Account id CHQ-2219; Amount 3,250.00 CAD; Currency CAD; Until 2027-01-17",
+        "kind": "tool",
+        "label": "Place hold"
+      }
+    ],
+    "finishedBy": null,
+    "id": "<wfrun>",
+    "kind": "approval",
+    "options": [
+      {
+        "consequence": "Place a hold on funds in an account.",
+        "fields": [
+          {
+            "label": "Account id",
+            "value": "<CHQ>"
+          },
+          {
+            "label": "Amount",
+            "value": "3,250.00 CAD"
+          },
+          {
+            "label": "Currency",
+            "value": "CAD"
+          },
+          {
+            "label": "Until",
+            "value": "2027-01-17"
+          }
+        ],
+        "inputs": [],
+        "label": "Approve",
+        "name": "approve"
+      },
+      {
+        "consequence": null,
+        "fields": [],
+        "inputs": [],
+        "label": "Reject",
+        "name": "reject"
+      }
+    ],
+    "optionsError": null,
+    "origin": {
+      "kind": "workflow"
+    },
+    "policy": {
+      "condition": "Every paused step",
+      "fourEyes": false,
+      "id": "held_call_one_choice:review",
+      "name": "Human review",
+      "onTimeout": "Stays open, shows overdue",
+      "reviewers": "Reviewers",
+      "sla": "8h (workspace)"
+    },
+    "proposal": "Place hold: account id CHQ-2219, amount 3,250.00 CAD, currency CAD, until 2027-01-17",
+    "question": "Hold the funds: approve or reject?",
+    "reasoning": [],
+    "risk": "medium",
+    "runId": "<wfrun>",
+    "slaMinutes": null,
+    "sourceFile": null,
+    "status": "pending",
+    "stepName": "Review the refund",
+    "stepUp": true,
+    "task": {
+      "actions": [
+        {
+          "consequence": "Place a hold on funds in an account.",
+          "inputs": [],
+          "label": "Approve",
+          "name": "approve",
+          "port": "approve",
+          "reason": "optional",
+          "requires": null,
+          "tone": "primary"
+        },
+        {
+          "consequence": "The workflow stops here.",
+          "inputs": [],
+          "label": "Reject",
+          "name": "reject",
+          "port": "reject",
+          "reason": "required",
+          "requires": null,
+          "tone": "destructive"
+        }
+      ],
+      "regions": [
+        {
+          "collapsed": false,
+          "data": {
+            "title": "Hold the funds: approve or reject?"
+          },
+          "region": "header"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "facts": [
+              {
+                "label": "Account id",
+                "value": "<CHQ>"
+              },
+              {
+                "label": "Amount",
+                "value": "3,250.00 CAD"
+              },
+              {
+                "label": "Currency",
+                "value": "CAD"
+              },
+              {
+                "label": "Until",
+                "value": "2027-01-17"
+              }
+            ]
+          },
+          "region": "facts"
+        }
+      ],
+      "type": {
+        "id": "generic_decision",
+        "name": "Decision",
+        "version": 1
+      },
+      "warnings": []
+    },
+    "title": "Hold the funds",
+    "viewerApproved": false,
+    "workflowId": "held_call_one_choice",
+    "workflowName": "Refund check",
+    "workflowVersion": 1
+  },
+  "posted": {
+    "actionLabel": "Review the refund",
+    "actionTool": "",
+    "agentSlug": "held_call_posted",
+    "amount": null,
+    "approvals": [],
+    "approvalsNeeded": 1,
+    "assignee": null,
+    "calls": null,
+    "canAssign": false,
+    "canDecide": false,
+    "canReassign": false,
+    "canReturn": false,
+    "caseId": "<case>",
+    "confidence": null,
+    "connect": null,
+    "createdAt": "<timeZ>",
+    "currency": null,
+    "customer": "",
+    "decidingTeam": {
+      "id": "team_ops",
+      "name": null
+    },
+    "dueAt": null,
+    "error": null,
+    "evidence": [],
+    "finishedBy": null,
+    "id": "<wfrun>",
+    "kind": "approval",
+    "options": null,
+    "optionsError": null,
+    "origin": {
+      "kind": "workflow"
+    },
+    "policy": {
+      "condition": "Every paused step",
+      "fourEyes": false,
+      "id": "held_call_posted:review",
+      "name": "Human review",
+      "onTimeout": "Stays open, shows overdue",
+      "reviewers": "Reviewers",
+      "sla": "8h (workspace)"
+    },
+    "proposal": "",
+    "question": "Hold the funds",
+    "reasoning": [],
+    "risk": "low",
+    "runId": "<wfrun>",
+    "slaMinutes": null,
+    "sourceFile": null,
+    "status": "pending",
+    "stepName": "Review the refund",
+    "stepUp": false,
+    "task": {
+      "actions": [
+        {
+          "consequence": "The change is made now.",
+          "inputs": [],
+          "label": "Make the change",
+          "name": "approve",
+          "port": "approve",
+          "reason": "optional",
+          "requires": null,
+          "tone": "primary"
+        },
+        {
+          "consequence": "Nothing changes.",
+          "inputs": [],
+          "label": "Decline",
+          "name": "reject",
+          "port": "reject",
+          "reason": "required",
+          "requires": null,
+          "tone": "destructive"
+        }
+      ],
+      "regions": [
+        {
+          "collapsed": false,
+          "data": {
+            "title": "Hold the funds"
+          },
+          "region": "header"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "call": {
+              "input": {
+                "accountId": "<CHQ>",
+                "amount": 3250,
+                "currency": "CAD",
+                "until": "2027-01-17"
+              },
+              "tool": "place_hold"
+            },
+            "fields": [
+              {
+                "label": "Account id",
+                "value": "<CHQ>"
+              },
+              {
+                "label": "Amount",
+                "value": "3,250.00 CAD"
+              },
+              {
+                "label": "Currency",
+                "value": "CAD"
+              },
+              {
+                "label": "Until",
+                "value": "2027-01-17"
+              }
+            ],
+            "sentence": "Place hold: account id CHQ-2219, amount 3,250.00 CAD, currency CAD, until 2027-01-17"
+          },
+          "region": "write_preview"
+        }
+      ],
+      "type": {
+        "id": "write_approval",
+        "name": "Write approval",
+        "version": 1
+      },
+      "warnings": []
+    },
+    "title": "Hold the funds",
+    "viewerApproved": false,
+    "workflowId": "held_call_posted",
+    "workflowName": "Refund check",
+    "workflowVersion": 1
+  },
+  "reply_check": {
+    "actionFields": [
+      {
+        "label": "To",
+        "value": "marcus@x.example"
+      },
+      {
+        "label": "Subject",
+        "value": "Your hold"
+      },
+      {
+        "label": "Body",
+        "value": "We held the funds."
+      },
+      {
+        "label": "Mailbox",
+        "value": "ops@x.example"
+      }
+    ],
+    "actionLabel": "Send reply",
+    "actionTool": "send_reply",
+    "agentSlug": "held_call_reply_check",
+    "amount": null,
+    "approvals": [],
+    "approvalsNeeded": 1,
+    "assignee": null,
+    "calls": null,
+    "canAssign": false,
+    "canDecide": false,
+    "canReassign": false,
+    "canReturn": false,
+    "caseId": "<case>",
+    "confidence": null,
+    "connect": null,
+    "consequence": null,
+    "createdAt": "<timeZ>",
+    "currency": null,
+    "customer": "",
+    "decidingTeam": {
+      "id": "team_ops",
+      "name": null
+    },
+    "dueAt": null,
+    "error": null,
+    "evidence": [],
+    "finishedBy": null,
+    "id": "<wfrun>",
+    "kind": "approval",
+    "options": null,
+    "optionsError": null,
+    "origin": {
+      "kind": "workflow"
+    },
+    "policy": {
+      "condition": "Every paused step",
+      "fourEyes": false,
+      "id": "held_call_reply_check:review",
+      "name": "Human review",
+      "onTimeout": "Stays open, shows overdue",
+      "reviewers": "Reviewers",
+      "sla": "8h (workspace)"
+    },
+    "proposal": "Send reply: to marcus@x.example, subject Your hold, body We held the funds., mailbox ops@x.example",
+    "question": "Send reply: to marcus@x.example, subject Your hold, body We held the funds., mailbox ops@x.example?",
+    "reasoning": [
+      "We held the funds."
+    ],
+    "reply": {
+      "body": "We held the funds.",
+      "cases": [],
+      "mailbox": "ops@x.example",
+      "subject": "Your hold",
+      "to": "marcus@x.example"
+    },
+    "risk": "medium",
+    "runId": "<wfrun>",
+    "slaMinutes": null,
+    "sourceFile": null,
+    "status": "pending",
+    "stepName": "Review the refund",
+    "stepUp": false,
+    "task": {
+      "actions": [
+        {
+          "consequence": "The reply is sent.",
+          "inputs": [],
+          "label": "Send",
+          "name": "approve",
+          "port": "approve",
+          "reason": "none",
+          "requires": null,
+          "tone": "primary"
+        },
+        {
+          "consequence": "Nothing is sent.",
+          "inputs": [],
+          "label": "Do not send",
+          "name": "reject",
+          "port": "reject",
+          "reason": "required",
+          "requires": null,
+          "tone": "destructive"
+        }
+      ],
+      "regions": [
+        {
+          "collapsed": false,
+          "data": {
+            "title": "Send it?"
+          },
+          "region": "header"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "received": {
+              "body": "Why?",
+              "from": "marcus@x.example",
+              "subject": "Your hold"
+            }
+          },
+          "region": "document"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "text": "We held the funds."
+          },
+          "region": "message"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "cases": [
+              {
+                "caseId": "<case>",
+                "subject": "Charged twice"
+              }
+            ]
+          },
+          "region": "cases"
+        }
+      ],
+      "type": {
+        "id": "acknowledgement",
+        "name": "Reply check",
+        "version": 2
+      },
+      "warnings": []
+    },
+    "title": "Send it?",
+    "viewerApproved": false,
+    "workflowId": "held_call_reply_check",
+    "workflowName": "Refund check",
+    "workflowVersion": 1
+  },
+  "two_choices": {
+    "actionFields": [
+      {
+        "label": "Account id",
+        "value": "<CHQ>"
+      },
+      {
+        "label": "Amount",
+        "value": "3,250.00 CAD"
+      },
+      {
+        "label": "Currency",
+        "value": "CAD"
+      },
+      {
+        "label": "Until",
+        "value": "2027-01-17"
+      }
+    ],
+    "actionLabel": "Place hold",
+    "actionTool": "place_hold",
+    "agentSlug": "held_call_two_choices",
+    "amount": 3250.0,
+    "approvals": [],
+    "approvalsNeeded": 1,
+    "assignee": null,
+    "calls": null,
+    "canAssign": false,
+    "canDecide": false,
+    "canReassign": false,
+    "canReturn": false,
+    "caseId": "<case>",
+    "confidence": null,
+    "connect": null,
+    "consequence": "Place a hold on funds in an account.",
+    "createdAt": "<timeZ>",
+    "currency": "CAD",
+    "customer": "",
+    "decidingTeam": {
+      "id": "team_ops",
+      "name": null
+    },
+    "dueAt": null,
+    "error": null,
+    "evidence": [
+      {
+        "detail": "Account id CHQ-2219; Amount 3,250.00 CAD; Currency CAD; Until 2027-01-17",
+        "kind": "tool",
+        "label": "Place hold"
+      },
+      {
+        "detail": "Account id CHQ-2219; Amount 500.00 EUR; Currency EUR",
+        "kind": "tool",
+        "label": "Place hold"
+      }
+    ],
+    "finishedBy": null,
+    "id": "<wfrun>",
+    "kind": "approval",
+    "options": [
+      {
+        "consequence": "Place a hold on funds in an account.",
+        "fields": [
+          {
+            "label": "Account id",
+            "value": "<CHQ>"
+          },
+          {
+            "label": "Amount",
+            "value": "3,250.00 CAD"
+          },
+          {
+            "label": "Currency",
+            "value": "CAD"
+          },
+          {
+            "label": "Until",
+            "value": "2027-01-17"
+          }
+        ],
+        "inputs": [],
+        "label": "Approve",
+        "name": "approve"
+      },
+      {
+        "consequence": "Place a hold on funds in an account.",
+        "fields": [
+          {
+            "label": "Account id",
+            "value": "<CHQ>"
+          },
+          {
+            "label": "Amount",
+            "value": "500.00 EUR"
+          },
+          {
+            "label": "Currency",
+            "value": "EUR"
+          }
+        ],
+        "inputs": [],
+        "label": "Reject",
+        "name": "reject"
+      }
+    ],
+    "optionsError": null,
+    "origin": {
+      "kind": "workflow"
+    },
+    "policy": {
+      "condition": "Every paused step",
+      "fourEyes": false,
+      "id": "held_call_two_choices:review",
+      "name": "Human review",
+      "onTimeout": "Stays open, shows overdue",
+      "reviewers": "Reviewers",
+      "sla": "8h (workspace)"
+    },
+    "proposal": "Place hold: account id CHQ-2219, amount 3,250.00 CAD, currency CAD, until 2027-01-17",
+    "question": "Hold the funds: approve or reject?",
+    "reasoning": [],
+    "risk": "medium",
+    "runId": "<wfrun>",
+    "slaMinutes": null,
+    "sourceFile": null,
+    "status": "pending",
+    "stepName": "Review the refund",
+    "stepUp": true,
+    "task": {
+      "actions": [
+        {
+          "consequence": "Place a hold on funds in an account.",
+          "inputs": [],
+          "label": "Approve",
+          "name": "approve",
+          "port": "approve",
+          "reason": "optional",
+          "requires": null,
+          "tone": "primary"
+        },
+        {
+          "consequence": "The workflow stops here.",
+          "inputs": [],
+          "label": "Reject",
+          "name": "reject",
+          "port": "reject",
+          "reason": "required",
+          "requires": null,
+          "tone": "destructive"
+        }
+      ],
+      "regions": [
+        {
+          "collapsed": false,
+          "data": {
+            "title": "Hold the funds: approve or reject?"
+          },
+          "region": "header"
+        }
+      ],
+      "type": {
+        "id": "generic_decision",
+        "name": "Decision",
+        "version": 1
+      },
+      "warnings": []
+    },
+    "title": "Hold the funds",
+    "viewerApproved": false,
+    "workflowId": "held_call_two_choices",
+    "workflowName": "Refund check",
+    "workflowVersion": 1
+  },
   "untyped": {
     "actionFields": [
       {
@@ -177,6 +817,171 @@
     "title": "Hold the funds",
     "viewerApproved": false,
     "workflowId": "held_call_untyped",
+    "workflowName": "Refund check",
+    "workflowVersion": 1
+  },
+  "untyped_reply": {
+    "actionFields": [
+      {
+        "label": "To",
+        "value": "marcus@x.example"
+      },
+      {
+        "label": "Subject",
+        "value": "Your hold"
+      },
+      {
+        "label": "Body",
+        "value": "We held the funds."
+      },
+      {
+        "label": "Mailbox",
+        "value": "ops@x.example"
+      }
+    ],
+    "actionLabel": "Send reply",
+    "actionTool": "send_reply",
+    "agentSlug": "held_call_untyped_reply",
+    "amount": null,
+    "approvals": [],
+    "approvalsNeeded": 1,
+    "assignee": null,
+    "calls": null,
+    "canAssign": false,
+    "canDecide": false,
+    "canReassign": false,
+    "canReturn": false,
+    "caseId": "<case>",
+    "confidence": null,
+    "connect": null,
+    "consequence": null,
+    "createdAt": "<timeZ>",
+    "currency": null,
+    "customer": "",
+    "decidingTeam": {
+      "id": "team_ops",
+      "name": null
+    },
+    "dueAt": null,
+    "error": null,
+    "evidence": [
+      {
+        "detail": "To marcus@x.example; Subject Your hold; Body We held the funds.; Mailbox ops@x.example",
+        "kind": "tool",
+        "label": "Send reply"
+      }
+    ],
+    "finishedBy": null,
+    "id": "<wfrun>",
+    "kind": "approval",
+    "options": null,
+    "optionsError": null,
+    "origin": {
+      "kind": "workflow"
+    },
+    "policy": {
+      "condition": "Every paused step",
+      "fourEyes": false,
+      "id": "held_call_untyped_reply:review",
+      "name": "Human review",
+      "onTimeout": "Stays open, shows overdue",
+      "reviewers": "Reviewers",
+      "sla": "8h (workspace)"
+    },
+    "proposal": "Send reply: to marcus@x.example, subject Your hold, body We held the funds., mailbox ops@x.example",
+    "question": "Send reply: to marcus@x.example, subject Your hold, body We held the funds., mailbox ops@x.example?",
+    "reasoning": [],
+    "reply": {
+      "body": "We held the funds.",
+      "cases": [],
+      "mailbox": "ops@x.example",
+      "subject": "Your hold",
+      "to": "marcus@x.example"
+    },
+    "risk": "medium",
+    "runId": "<wfrun>",
+    "slaMinutes": null,
+    "sourceFile": null,
+    "status": "pending",
+    "stepName": "Review the refund",
+    "stepUp": false,
+    "task": {
+      "actions": [
+        {
+          "consequence": "The reply is sent.",
+          "inputs": [],
+          "label": "Send",
+          "name": "approve",
+          "port": "approve",
+          "reason": "none",
+          "requires": null,
+          "tone": "primary"
+        },
+        {
+          "consequence": "Nothing is sent.",
+          "inputs": [],
+          "label": "Do not send",
+          "name": "reject",
+          "port": "reject",
+          "reason": "required",
+          "requires": null,
+          "tone": "destructive"
+        }
+      ],
+      "regions": [
+        {
+          "collapsed": false,
+          "data": {
+            "title": "Send reply: to marcus@x.example, subject Your hold, body We held the funds., mailbox ops@x.example?"
+          },
+          "region": "header"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "text": "We held the funds."
+          },
+          "region": "message"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "cases": [
+              {
+                "caseId": "<case>",
+                "subject": "Charged twice"
+              }
+            ]
+          },
+          "region": "cases"
+        },
+        {
+          "collapsed": false,
+          "data": {
+            "facts": [
+              {
+                "label": "To",
+                "value": "marcus@x.example"
+              },
+              {
+                "label": "Subject",
+                "value": "Your hold"
+              }
+            ]
+          },
+          "region": "facts"
+        }
+      ],
+      "type": {
+        "id": "acknowledgement",
+        "name": "Reply check",
+        "version": 2
+      },
+      "warnings": []
+    },
+    "title": "Hold the funds",
+    "viewerApproved": false,
+    "workflowId": "held_call_untyped_reply",
     "workflowName": "Refund check",
     "workflowVersion": 1
   },

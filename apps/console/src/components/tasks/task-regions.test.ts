@@ -100,30 +100,54 @@ test('a waiting call shows every value it sends, whatever the facts and the ques
   for (const value of ['"2,000"', '"20,000"', '"hold"', '"ACC-1"']) assert.ok(text.includes(value), `${value} is not on the task: ${text}`);
 });
 
-/** Every row a person reads before deciding, on the task's page and on its card in chat. */
+/** Every row a person reads before deciding, the reply's email line by line, on the task's page and on its card in chat. */
 const rowsOf = (r: Review) => {
   const { body } = taskCard(r);
-  const page = taskView(r).decide.flatMap((n) => (n.type === 'entity' ? n.fields : n.type === 'confirm' ? (n.details ?? []) : []));
+  const view = taskView(r);
+  const reply = [...view.evidence, ...view.decide].flatMap((n) =>
+    n.type === 'email' && n.label === 'The reply' ? [{ label: 'Mailbox', value: n.from }, { label: 'To', value: n.to }, { label: 'Subject', value: n.subject }, { label: 'Body', value: n.body }] : [],
+  );
+  const page = [...reply, ...view.decide.flatMap((n) => (n.type === 'entity' ? n.fields.filter((f) => !f.href) : n.type === 'confirm' ? (n.details ?? []) : []))];
   return [page, body.kind === 'facts' ? body.facts.filter((f) => !['Asked', 'Proposed'].includes(f.label)) : []].map((rows) => rows.map((f) => `${f.label}: ${f.value}`));
 };
 
 test('a held call shows each input once, on the page and on the chat card, as the server answers', () => {
   const replies = JSON.parse(readFileSync(new URL('../../../../../services/agents-service/tests/fixtures/reply-pins-held-call.json', import.meta.url), 'utf8')) as Record<string, Review>;
+  const said = (fields: { label: string; value: string }[]) => fields.map((f) => `${f.label}: ${f.value}`).sort();
   for (const [step, review] of Object.entries(replies)) {
-    const sent = review.actionFields!.map((f) => `${f.label}: ${f.value}`);
-    for (const rows of rowsOf(review)) assert.deepEqual([...rows].sort(), [...sent].sort(), step);
+    const preview = review.task!.regions.find((x) => x.region === 'write_preview')?.data.fields as { label: string; value: string }[];
+    const sent = review.actionFields ?? preview;
+    const [page, card] = rowsOf(review);
+    // The page shows what each choice sends; a card names choices that send different calls, and shows none of them.
+    const several = (review.options ?? []).filter((o) => o.fields?.length).length > 1;
+    assert.deepEqual([...page].sort(), said(review.options?.flatMap((o) => o.fields ?? []) ?? sent), step);
+    assert.deepEqual([...card].sort(), several ? ['Choices: Approve, Reject'] : said(sent), step);
   }
+});
+
+test('a value that is not sent is on neither screen, and a reply whose body has markup keeps its row', () => {
+  const region = { region: 'write_preview', data: { fields: [{ label: 'Amount', value: '9,999.00 CAD' }] } };
+  const task = { type: { id: 'write_approval', version: 1, name: 'Write approval' }, regions: [region], actions: [], warnings: [] };
+  const held = { id: 'r9', title: 'Hold', task, actionFields: [{ label: 'Amount', value: '3,250.00 CAD' }] } as unknown as Review;
+  for (const rows of rowsOf(held)) assert.deepEqual(rows, ['Amount: 3,250.00 CAD']);
+  const options = [{ name: 'approve', fields: held.actionFields }, { name: 'keep', fields: [] }];
+  const kept = { ...held, status: 'approved', option: 'keep', options, actionFields: undefined, task: { ...task, regions: [] } } as unknown as Review;
+  for (const rows of rowsOf(kept)) assert.ok(!rows.some((x) => x.startsWith('Amount')), rows.join());
+  const body = '<p>Paid</p><p hidden>twice</p>';
+  const reply = { to: 'a@x.example', mailbox: null, subject: 'Paid', body, cases: [] };
+  const view = taskView({ id: 'r10', title: 'Send', task: { ...task, regions: [] }, reply, actionFields: [{ label: 'Body', value: body }] } as unknown as Review);
+  assert.ok(view.decide.some((n) => n.type === 'confirm' && n.details?.some((f) => f.value === body)), JSON.stringify(view.decide));
 });
 
 test('a row is left out only for the very same text, and two inputs of one call are never one row', () => {
   const task = {
     type: { id: 'generic_decision', version: 1, name: 'Decision' },
-    regions: [{ region: 'facts', data: { facts: [{ label: 'Version', value: '1.1' }] } }],
+    regions: [{ region: 'facts', data: { facts: [{ label: 'Version', value: '1.1' }, { label: 'Account', value: 'CHQ-2219' }] } }],
     actions: [],
     warnings: [],
   };
   const actionFields = [{ label: 'Version', value: '1.10' }, { label: 'Account', value: 'CHQ-2219' }, { label: 'Account', value: 'CHQ-2219' }];
   const [page, card] = rowsOf({ id: 'r8', title: 'Release', task, actionFields } as unknown as Review);
-  assert.deepEqual(page, ['Version: 1.1', 'Version: 1.10', 'Account: CHQ-2219', 'Account: CHQ-2219']);
+  assert.deepEqual(page, ['Version: 1.1', 'Account: CHQ-2219', 'Version: 1.10', 'Account: CHQ-2219']);
   assert.deepEqual(card, ['Version: 1.10', 'Account: CHQ-2219', 'Account: CHQ-2219']);
 });

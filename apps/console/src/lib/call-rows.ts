@@ -25,8 +25,8 @@ export function unshownRows(rows: CallRow[], shown: { label: string; value: unkn
 export const rowsOf = (fields: unknown): CallRow[] =>
   (Array.isArray(fields) ? (fields as CallRow[]) : []).map((f) => ({ label: String(f.label || '(no name)'), value: String(f.value ?? '') }));
 
-/** What approving sends: the write preview's rows, and those of the held call the preview does not have. */
+/** What approving sends: the held call's rows. The write preview's stand in only for a task that holds no call. */
 export function callRows(r: Review): CallRow[] {
-  const preview = rowsOf(r.task?.regions.find((x) => x.region === 'write_preview')?.data.fields);
-  return [...preview, ...unshownRows(rowsOf(r.actionFields), preview)];
+  const held = rowsOf(r.actionFields);
+  return held.length ? held : rowsOf(r.task?.regions.find((x) => x.region === 'write_preview')?.data.fields);
 }

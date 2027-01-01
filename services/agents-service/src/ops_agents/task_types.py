@@ -206,6 +206,24 @@ def fill(template: JsonValue, params: Json, say: Say = _as_is) -> JsonValue:
     return _PLACE.sub(placed, template)
 
 
+def _put(params: Json, path: str, value: JsonValue) -> Json:
+    """`params` with `value` at a dotted path, as `_at` reads it."""
+    head, _, rest = path.partition(".")
+    inner = params.get(head)
+    return {**params, head: _put(inner if isinstance(inner, dict) else {}, rest, value) if rest else value}
+
+
+def with_call(record: Json, params: Json, call: Json | None) -> Json:
+    """`params` with `call` wherever the type's write preview reads its call, so the preview and any text of the type
+    that names a value of it read that call; None takes the preview away."""
+    for region in cast(TaskTypeRecord, record).get("regions") or []:
+        template = cast(Json, region.get("bind") or {}).get("call")
+        if region["region"] == "write_preview" and isinstance(template, str):
+            for path in _PLACE.findall(template):
+                params = _put(params, path, call)
+    return params
+
+
 def _fallbacks(record: TaskTypeRecord, params: Json) -> Json:
     """Params with each missing one replaced by its `fallback` line, itself a template over the others and the type's
     name (`{typeName}`)."""
