@@ -24,6 +24,7 @@ from ops_agents.api.chat_threads import update_meta
 from ops_agents.store.graphs import TOOLS_ALLOWED, GraphStore
 from ops_agents.store.reviews import ReviewStore, review_approvals
 from ops_agents.store.tenancy import tenant_scope
+from ops_service_kit.errors import Conflict
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
 
@@ -106,6 +107,33 @@ async def test_one_person_approving_twice_counts_once(
     found = await approve_at_once(engine, ANA, ANA, needed=needed)
     assert [ANA] in found
     assert found.count(second) == (1 if needed > 1 else 2)
+
+
+@pytest.mark.parametrize("other", ["approves", "switches"])
+async def test_a_person_who_switches_while_another_answers_counts_for_one_choice(
+    engine: AsyncEngine, both_reach: Callable[[type[sa.Delete | sa.Insert]], None], other: str
+) -> None:
+    """Ana goes from one choice to the other while Ben approves the first, or crosses hers from the second."""
+    store, run, calls = ReviewStore(engine), f"run_{uuid4().hex[:12]}", ("hold", "note")
+
+    async def approve(step: str, who: str) -> list[str] | None:
+        return await store.approve(run, step, who, step, needed=2, team_id="team_ops", review=run, others=calls)
+
+    with tenant_scope(f"t-{uuid4().hex[:8]}"):
+        await approve("hold", ANA)
+        if other == "switches":
+            await approve("note", BEN)
+        both_reach(sa.Delete)
+        both = asyncio.gather(approve("note", ANA), approve("hold", BEN), return_exceptions=True)
+        found = await asyncio.wait_for(both, 30)
+        kept = await store.approvals_by_step(run)
+    # An answer after the other's completed the review is refused; each person is counted on one call in either order.
+    complete = [f for f in found if isinstance(f, list) and len(f) == 2]
+    people = [who for by in kept.values() for who in by]
+    assert all(isinstance(f, list | Conflict) for f in found), found
+    assert len(set(people)) == len(people), (found, kept)
+    assert len(complete) == sum(len(by) == 2 for by in kept.values()), (found, kept)
+    assert other == "approves" or len(complete) == 1, (found, kept)
 
 
 async def test_an_approval_of_another_input_does_not_count(engine: AsyncEngine) -> None:

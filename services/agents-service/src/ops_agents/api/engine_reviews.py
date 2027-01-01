@@ -49,8 +49,22 @@ from .deps import Runtime
 from .engine_resume import REQUEST_REVOKED, enqueue_resume, finishers, resumed, withdraw_resume
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
-from .option_inputs import held_calls
+from .option_inputs import held_calls, held_steps
 from .platform_policies import PolicyUnread
+from .review_answers import (
+    ANSWERS,
+    OTHER_VALUES,
+    Answer,
+    Answers,
+    Said,
+    agreed,
+    answer_hash,
+    answers_of,
+    changed_inputs,
+    changed_records,
+    tell,
+    typed_inputs,
+)
 from .review_sla import sla_hours
 from .review_text import CallWords, currency_of, describe_call, question, requester, source_file
 from .task_type_seeds import task_type_store
@@ -372,6 +386,8 @@ class EngineReview(TypedDict):
     slaMinutes: int | None
     dueAt: str | None
     approvals: list[str]
+    # What each person answered so far, for `with_rights` and `as_seen_by`, which leaves it out.
+    answersSoFar: NotRequired[list[Answer]]
     approvalsNeeded: int
     status: str
     createdAt: JsonValue
@@ -512,15 +528,6 @@ def _options(payload: ReviewPayload) -> list[str]:
     return [str(o.get("name") if isinstance(o, dict) else o) for o in entries(payload.get("options"))]
 
 
-# Each run's approvals by (run, call step), earliest first.
-Approvals = dict[tuple[str, str], list[str]]
-
-
-async def approvals_of(rt: Runtime, run_ids: list[str]) -> Approvals:
-    """The approvals recorded on `run_ids`' calls, in one statement for a whole list."""
-    return await ReviewStore(rt.db).approvers_of(run_ids)
-
-
 def step_id(run: Json, payload: ReviewPayload) -> str:
     """A v2 review's id: its step (run:node:iteration), so two review steps of one run are two reviews. A question's
     pause names no step id, so its id is put together from the pause's node and pass; a question that was waiting or
@@ -584,15 +591,6 @@ def _sent(payload: ReviewPayload, decided: Json | None) -> bool:
 
 def _calls(payload: ReviewPayload) -> list[ProposedCall]:
     return [CALL(c) for c in _stored_calls(payload)]
-
-
-def _approvers(approvals: Approvals, run_id: str, calls: list[Json]) -> list[str]:
-    """Who approved so far, of the first of `calls` that has an approval: _approve_call records each under its call's
-    own step, whichever choice was taken first."""
-    for step in (str(c["step"]) for c in calls if c.get("step")):
-        if by := approvals.get((run_id, step)):
-            return by
-    return []
 
 
 def _as_proposed(call: object, inputs: Json | None, amount: float | None) -> Json:
@@ -1103,13 +1101,13 @@ async def view(
     case_id: str | None = None,
     titles: Titles | None = None,
     reads: TaskReads | None = None,
-    approvals: Approvals | None = None,
+    approvals: Answers | None = None,
     due: dict[str, str] | None = None,
 ) -> EngineReview:
     """A review step of a run as a console `Review`: risk and step-up from the operations its options would call,
     as v1's review_view reads them. `case_id` is the case the run is on and `titles` the workflow's and its
     steps' names (titles_of), each looked up when not given; `reads` what a list of typed tasks reads once
-    (TaskReads), `approvals` its runs' approvals (approvals_of) and `due` its open questions' deadlines
+    (TaskReads), `approvals` what was answered on its runs' reviews (answers_of) and `due` its open questions' deadlines
     (questions_due)."""
     if case_id is None:
         case_id = (await CaseStore(rt.db).cases_of_runs([str(run["id"])])).get(str(run["id"]))
@@ -1184,8 +1182,16 @@ async def view(
     says = {"approve": "The workflow continues.", **does} if _named_choices(payload) else {}
     # The call the task itself says: none when choices have names to say theirs under, taken or not.
     by_task = [] if says else plain
-    if approvals is None:
-        approvals = await approvals_of(rt, [str(run["id"])])
+    if decided is not None:
+        # The approvals of the call that was sent, whatever anyone else answered before.
+        answers: list[Answer] = []
+        sent = json_object(json_object(decided.get("resume")).get("approval"))
+        approved_by = [str(who) for who in entries(sent.get("approvers"))]
+    else:
+        if approvals is None:
+            approvals = await answers_of(rt.db, [str(run["id"])])
+        answers = approvals.get((str(run["id"]), step_id(run, payload)), [])
+        approved_by = agreed(answers)
     out: EngineReview = {
         "origin": {"kind": "workflow"},
         "id": step_id(run, payload),
@@ -1218,7 +1224,7 @@ async def view(
         # Minutes left before the deadline, negative once past it; null once decided.
         "slaMinutes": deadline["minutes"] if decided is None else None,
         "dueAt": deadline["dueAt"],
-        "approvals": _approvers(approvals, str(run["id"]), own),
+        "approvals": approved_by,
         "approvalsNeeded": max((p.approvers for p in policies), default=1),
         "status": "pending",
         "createdAt": run["updated_at"],
@@ -1243,6 +1249,8 @@ async def view(
         "currency": typed["currency"],
         "proposal": typed["proposal"],
     }
+    if answers:
+        out[ANSWERS] = answers
     holds = by_task if held else None
     if task := await typed_task(rt, json_object(payload), describe, run, reads, holds=holds, words=says):
         out["task"] = task = _own_message(task, held, by_task)
@@ -1460,7 +1468,7 @@ async def expand(rt: Runtime, rows: list[Listed]) -> list[Listed]:
     named = await titles_by_run(rt, runs)
     payloads = [_payload(r[BUILD][0], r[BUILD][1]) for r in light]
     reads = TaskReads(rt, runs, [str(p.get("step_id")) for p in payloads if p.get("step_id")])
-    approvals = await approvals_of(rt, [str(run["id"]) for run in runs])
+    approvals = await answers_of(rt.db, [str(run["id"]) for run in runs])
     # The ends of the open questions' waits, as all_rows read them: not read again.
     due = {r["id"]: r[BUILD][3] for r in light if r[BUILD][3]}
     built: dict[int, EngineReview] = {}
@@ -1683,10 +1691,20 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
 QUESTION_ANSWERED = "This question already has its answer, and the run went on with it."
 
 
-def _same_words(by: frozenset[Finisher], was: Decision, reason: str | None) -> bool:
-    """Whether a repeated decision gives the same answer: a question's answer is its reason, so other words are
-    another answer. A review's reason explains its decision and does not change it."""
-    return Finisher.LINK not in by or was.get("reason") == reason
+def _require_same(by: frozenset[Finisher], was: Decision, now: Decision) -> None:
+    """Refuses an answer to a decided step that is not the one it was decided with, so nobody is told their values were
+    used when they were not. A question's answer is its reason; a review's reason explains its decision and does not
+    change it."""
+    same = was.get("decision") == now.get("decision") and was.get("option") == now.get("option")
+    if Finisher.LINK in by:
+        if not same or was.get("reason") != now.get("reason"):
+            raise Conflict(QUESTION_ANSWERED, code="already_decided")
+    elif not same:
+        raise Conflict(
+            f"This review was already decided: {was.get('option') or was.get('decision')}.", code="already_decided"
+        )
+    elif answer_hash(cast(Json, was)) != answer_hash(cast(Json, now)):
+        raise Conflict(OTHER_VALUES, code="already_decided")
 
 
 def _refuse_revoked(run: Json) -> None:
@@ -1734,17 +1752,85 @@ async def decide(
             if _elsewhere(by) is not None:
                 raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
             was = DECISION(RESUME_ROW(earlier).get("resume") or {})
-            if decision in (was.get("decision"), was.get("option")) and _same_words(by, was, reason):
-                return await view(rt, run, earlier)
-            if Finisher.LINK in by:
-                raise Conflict(QUESTION_ANSWERED, code="already_decided")
-            raise Conflict(
-                f"This review was already decided: {was.get('option') or was.get('decision')}.", code="already_decided"
-            )
+            now: Decision = {"decision": decision, "reason": reason}
+            if decision in (was.get("decision"), was.get("option")):
+                # A choice taken may be repeated by what it came to (approved) too.
+                taken = str(was.get("option") or decision)
+                try:
+                    now = await _answer(
+                        rt, run, decided, taken, by=approver.email, reason=reason, inputs=inputs, amount=amount
+                    )
+                except ValidationFailed as e:
+                    raise Conflict(OTHER_VALUES, code="already_decided") from e
+            _require_same(by, was, now)
+            return await view(rt, run, earlier)
         raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
     paused = PAYLOAD(waiting.get("payload") or {})
     by = await _finishers(rt, run, paused)
     _require_decidable(by)
+    resume = await _answer(rt, run, paused, decision, by=approver.email, reason=reason, inputs=inputs, amount=amount)
+    call = json_object(resume.get("call")) or None
+    # An approval is checked against the call it sends; a rejection against every write the step holds.
+    await _check_decider(rt, approver, run, [call] if call is not None else held_calls(json_object(paused)))
+    review_id = step_id(run, paused)
+    if call is not None:
+        # Every review step records when it opened. For one that did not, the run's last change stands in: its round
+        # starts with no approvals, keeps those given since, and starts over if the run is recorded as waiting again.
+        opened = str(paused.get("openedAt") or run["updated_at"])
+        approval = await _approve_call(rt, approver, run, paused, resume, step_up_token=step_up_token, opened=opened)
+        if approval is None:
+            waiting_on_more = await view(rt, run)
+            waiting_on_more["status"] = "in_review"
+            return waiting_on_more
+        # A reference to the recorded approvals, never the token: the worker mints the token from them when it calls
+        # the gateway, so no token is stored in the queue, the journal or a run's detail.
+        resume["approval"] = approval
+    row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
+    if created:
+        await runs.update(run_id, status="queued", waiting=None)
+    # A revoke that landed since the run was read, whoever queued the decision: a cancelled run is never written
+    # again, so nothing follows, and a row already taken back holds no decision to answer with.
+    after = await _visible(rt, run_id)
+    if after.get("outcome") == REQUEST_REVOKED:
+        if created:
+            await withdraw_resume(rt.db, str(row["dedupe_key"]))
+        if call is not None:
+            await ReviewStore(rt.db).withdraw(run_id, review_id, str(call["step"]), approver.email)
+    _refuse_revoked(after)
+    if not created:
+        _require_same(by, DECISION(RESUME_ROW(row["payload"]).get("resume") or {}), resume)
+        return await view(rt, run, row["payload"])
+    await EventLog(rt.db).append(
+        thread_id=run_id,
+        team_id=cast(str, run["team_id"]),
+        run_id=run_id,
+        type_="decided",
+        # enqueue_resume's key read `node` already, so it is there.
+        node=str(waiting.get("node")),
+        data={"decision": resume.get("decision"), "option": resume.get("option"), "decidedBy": approver.email},
+    )
+    cases = CaseStore(rt.db)
+    case_id = (await cases.cases_of_runs([run_id])).get(run_id)
+    if case_id is not None:
+        # The decision is on the case's timeline too: the case reads as the issue's whole history.
+        detail = {"decision": resume.get("decision"), "option": resume.get("option"), "reason": reason}
+        await cases.add_event(case_id, "decision", ref=review_id, detail=detail, by=approver.email)
+    return await view(rt, run, row["payload"], case_id=case_id or "")
+
+
+async def _answer(
+    rt: Runtime,
+    run: Json,
+    paused: ReviewPayload,
+    decision: str,
+    *,
+    by: str,
+    reason: str | None,
+    inputs: Json | None,
+    amount: float | None,
+) -> Decision:
+    """What the person `by` answers to the step `paused`, checked against what the step takes, as its resume holds
+    it: the choice, the call it sends with their values, their corrections and the values typed for the workflow."""
     edited, inputs = correction(paused, inputs)
     options = _options(paused)
     call: Json | None = None
@@ -1783,83 +1869,37 @@ async def decide(
         if rest and (call is None or as_proposed):
             # A typed action's own inputs (a Reject's assignee) travel to the workflow with the decision.
             resume["inputs"] = _action_inputs(action, rest)
-    # An approval is checked against the call it sends; a rejection against every write the step holds.
-    await _check_decider(rt, approver, run, [call] if call is not None else held_calls(json_object(paused)))
     resume["reason"] = reason
-    resume["by"] = approver.email
+    resume["by"] = by
     if not isinstance(edited, Nothing) and resume.get("decision") == "approved":
         resume["edited"] = edited
     if call is not None:
-        # Every review step records when it opened. For one that did not, the run's last change stands in: its round
-        # starts with no approvals, keeps those given since, and starts over if the run is recorded as waiting again.
-        opened = str(paused.get("openedAt") or run["updated_at"])
-        approval = await _approve_call(
-            rt, approver, run_id, call, step_up_token=step_up_token, team_id=str(run["team_id"]), opened=opened
-        )
-        if approval is None:
-            waiting_on_more = await view(rt, run)
-            waiting_on_more["status"] = "in_review"
-            return waiting_on_more
-        # A reference to the recorded approvals, never the token: the worker mints the token from them when it calls
-        # the gateway, so no token is stored in the queue, the journal or a run's detail.
         resume["call"] = call
-        resume["approval"] = approval
-    row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
-    if created:
-        await runs.update(run_id, status="queued", waiting=None)
-    # A revoke that landed since the run was read, whoever queued the decision: a cancelled run is never written
-    # again, so nothing follows, and a row already taken back holds no decision to answer with.
-    after = await _visible(rt, run_id)
-    if after.get("outcome") == REQUEST_REVOKED:
-        if created:
-            await withdraw_resume(rt.db, str(row["dedupe_key"]))
-        if call is not None:
-            await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
-    _refuse_revoked(after)
-    if not created:
-        was = DECISION(RESUME_ROW(row["payload"]).get("resume") or {})
-        if was.get("decision") != resume.get("decision") or was.get("option") != resume.get("option"):
-            raise Conflict("This review was already decided.", code="already_decided")
-        if not _same_words(by, was, reason):
-            raise Conflict(QUESTION_ANSWERED, code="already_decided")
-        return await view(rt, run, row["payload"])
-    await EventLog(rt.db).append(
-        thread_id=run_id,
-        team_id=cast(str, run["team_id"]),
-        run_id=run_id,
-        type_="decided",
-        # enqueue_resume's key read `node` already, so it is there.
-        node=str(waiting.get("node")),
-        data={"decision": resume.get("decision"), "option": resume.get("option"), "decidedBy": approver.email},
-    )
-    cases = CaseStore(rt.db)
-    case_id = (await cases.cases_of_runs([run_id])).get(run_id)
-    if case_id is not None:
-        # The decision is on the case's timeline too: the case reads as the issue's whole history.
-        detail = {"decision": resume.get("decision"), "option": resume.get("option"), "reason": reason}
-        await cases.add_event(case_id, "decision", ref=step_id(run, paused), detail=detail, by=approver.email)
-    return await view(rt, run, row["payload"], case_id=case_id or "")
+    return resume
 
 
 async def _approve_call(
     rt: Runtime,
     approver: Principal,
-    run_id: str,
-    call: Json,
+    run: Json,
+    paused: ReviewPayload,
+    resume: Decision,
     *,
     step_up_token: str | None,
-    team_id: str,
     opened: str,
 ) -> Approval | None:
-    """Records `approver`'s approval of `call` in the run's team (`team_id`) and returns the approval reference
-    ({step, inputHash, approvers}) once as many distinct people as its policy names have approved this exact input
-    since the review `opened`; None while more are needed."""
+    """Records `approver`'s answer `resume`, which sends a call, in the run's team and returns the approval reference
+    ({step, inputHash, approvers}) once as many distinct people as the call's policy names have given this same answer
+    since the review `opened`; None while more are needed, with the answer logged for whoever comes next."""
     # Indexed as before: a call missing its tool, input or step fails here rather than approving.
+    call = json_object(resume.get("call"))
     tool = str(call["tool"])
     policy = await policy_of(rt, tool)  # its approving team was checked with the decider (_check_decider)
     if policy.step_up or workspace_step_up(approver):
         require_step_up(rt, approver.email, step_up_token)
     digest = input_hash(call["input"])
+    run_id, team_id, review = str(run["id"]), str(run["team_id"]), step_id(run, paused)
+    answer = answer_hash(cast(Json, resume))
     found = await ReviewStore(rt.db).approve(
         run_id,
         str(call["step"]),
@@ -1868,12 +1908,52 @@ async def _approve_call(
         needed=policy.approvers,
         team_id=team_id,
         asked_at=opened,
+        review=review,
+        answer=answer,
+        others=held_steps(json_object(paused)),
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")
     if len(found) < policy.approvers:
+        said = _said(paused, resume)
+        await tell(
+            rt.db,
+            thread_id=run_id,
+            team_id=team_id,
+            run_id=run_id,
+            review=review,
+            by=approver.email,
+            answer=answer,
+            said=said,
+        )
         return None
     return {"step": str(call["step"]), "tool": tool, "inputHash": digest, "approvers": found}
+
+
+def _said(paused: ReviewPayload, resume: Decision) -> Said:
+    """An answer in words: the choice's label, each value of its call or of the read the person changed, and why."""
+    option = resume.get("option")
+    label = next((o.get("label") for o in _listed_options(paused) if o.get("name") == option), None)
+    proposed = _choice_calls(paused).get(str(option)) if option else paused.get("call")
+    changes = changed_inputs(proposed, resume.get("call")) + typed_inputs(json_object(resume.get("inputs")))
+    if "edited" in resume:
+        read = document_read(paused.get("draft"), paused, None)
+        labels = {f["key"]: f["label"] for f in read["schema"]} if read is not None else {}
+        was = _values_of(json_object(paused.get("editable")).get("value"))
+        changes += changed_records(was, _values_of(resume.get("edited")), labels)
+    return {
+        "option": str(label or str(option).capitalize()) if option else None,
+        "changes": changes,
+        "reason": cast(str | None, resume.get("reason")),
+    }
+
+
+def _values_of(editable: JsonValue) -> list[Json]:
+    """The values of each record of a step's editable value: a list of records, or one record's scored fields."""
+    if isinstance(editable, list):
+        return [_record_values(row) or {} for row in editable]
+    fields = json_object(editable).items()
+    return [{k: v.get("value") if isinstance(v, dict) and "value" in v else v for k, v in fields}]
 
 
 async def _typed_action(rt: Runtime, run: Json, paused: ReviewPayload, port: str) -> Json:

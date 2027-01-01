@@ -269,6 +269,7 @@ SENDERS: dict[str, tuple[str | None, list[tuple[str, str | None]], dict[str, str
     "step and a choice": ("a", [("less", "b"), ("approve", None), ("reject", None)], {"less": "b", "approve": "a"}),
     "reject only": (None, [("approve", None), ("reject", "c")], {"reject": "c"}),
     "step without reject": ("a", [("reject", "c"), ("approve", None)], {"reject": "c", "approve": "a"}),
+    "step no choice sends": ("a", [("keep", None), ("reject", None)], {}),
     "none": (None, [("approve", None), ("reject", None)], {}),
 }
 # Words and figures only one call has, so a line that holds them says that call.

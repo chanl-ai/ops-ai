@@ -160,7 +160,13 @@ class Case:
         call = next(o["call"] for o in waiting["payload"]["options"] if o.get("call"))
         with tenant_scope(self.tenant):
             return await ReviewStore(self.db).approve(
-                self.id, call["step"], person, input_hash(call["input"]), needed=2, team_id="team_a"
+                self.id,
+                call["step"],
+                person,
+                input_hash(call["input"]),
+                needed=2,
+                team_id="team_a",
+                review=engine_reviews.step_id({"id": self.id}, waiting["payload"]),
             )
 
 

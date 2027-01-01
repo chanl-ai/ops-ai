@@ -369,7 +369,7 @@ async def _execute(
             # Each round is approved on its own. A time limit asks again inside the same step, which writes no
             # checkpoint, so that round has no time of its own to start from.
             asked_at = None if kind == "timer" else after.created_at
-            await ReviewStore(store.engine).start_over(thread_id, steps, asked_at=asked_at)
+            await ReviewStore(store.engine).start_over(thread_id, str(waiting[0]["id"]), steps, asked_at=asked_at)
         yield event("end", data={"status": status})
     except (LeaseLostError, LeaseSupersededError) as e:
         status = "lease_lost"

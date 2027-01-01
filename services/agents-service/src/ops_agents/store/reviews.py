@@ -11,6 +11,7 @@ import sqlalchemy as sa
 from pydantic import Field, JsonValue
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from ops_service_kit.errors import Conflict
 from ops_service_kit.http import Json, Out
 from ops_service_kit.ids import now_iso
 from ops_store import Guarantee
@@ -44,6 +45,13 @@ review_decisions = sa.Table(
     info={**TENANT_SCOPED, **TEAM_OWNED},
 )
 
+# A yes to a review is rows here, written together: one under the step of the call it sends, which the gateway reads
+# (hash: the call's input); one under the review's own name (hash: the whole answer), which is what is counted; and,
+# once enough people gave the same answer, one that says which answer that was.
+ANSWER: Final = "review:"
+AGREED: Final = ":agreed"
+ANSWERED_OTHERWISE: Final = "This review was already decided with another answer, so yours was not used."
+
 review_approvals = sa.Table(
     "review_approvals",
     metadata,
@@ -71,10 +79,25 @@ def _stamp(at: str) -> str:
     return moment.isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def _of_step(thread_id: str, step: str, *, before: str | None) -> sa.Delete:
+def _of_steps(thread_id: str, steps: list[str], *, before: str | None = None) -> sa.Delete:
     a = review_approvals.c
-    q = review_approvals.delete().where(a.thread_id == thread_id, a.step == step)
+    q = review_approvals.delete().where(a.thread_id == thread_id, a.step.in_(steps))
     return q.where(a.approved_at < before) if before else q
+
+
+async def _one_at_a_time(c: AsyncConnection, thread_id: str) -> None:
+    """Holds the thread's approvals until the transaction ends. One lock for all its calls: a person who goes from one
+    choice to another changes both, and two people who answer at once would each count only their own."""
+    await lock_key(c, f"approval:{thread_id}:{current_tenant()}")
+
+
+def agreeing(given: Iterable[tuple[str, str]]) -> list[str]:
+    """Of people each with the hash of what they approved, those who approved the same: the most, or the earliest when
+    as many approved something else."""
+    by_hash: dict[str, list[str]] = {}
+    for approver, digest in given:
+        by_hash.setdefault(digest, []).append(approver)
+    return max(by_hash.values(), key=len, default=list[str]())
 
 
 class DecisionOut(Out):
@@ -116,15 +139,16 @@ DECISION_COLUMNS = (
 HELPER: Final = "helperThreadId"
 
 
-class ApproverRow(Out):
+class AnswerRow(Out):
     thread_id: str
     step: str
     approver: str
+    input_hash: str
 
 
 class ReviewStore(RuntimeStore):
     # A decision is one insert keyed by its interrupt (a second decision of the same interrupt changes nothing), and an
-    # approval replaces the approver's row and reads the step's approvers in one transaction.
+    # approval replaces the approver's answer and reads who else gave it in one transaction.
     requires: ClassVar[frozenset[Guarantee]] = frozenset({Guarantee.CAS, Guarantee.TRANSACTION})
 
     async def latest_decisions(self, thread_ids: list[str] | None = None) -> dict[str, DecisionOut]:
@@ -208,69 +232,94 @@ class ReviewStore(RuntimeStore):
         needed: int,
         team_id: str | None = None,
         asked_at: str | None = None,
+        review: str | None = None,
+        answer: str | None = None,
+        others: Iterable[str] = (),
     ) -> list[str] | None:
-        """Records `approver`'s approval of the call `step` with input `digest`, replacing any earlier approval of
-        theirs on the step, and returns the approvers of this exact input in order. When `needed` is more than one, a
-        second approval of the same input by the same person writes nothing: None while more people are needed, the
-        approvers once enough have approved, so a decision whose next call failed can be sent again. `team_id` is the
-        owning workflow run's team when `thread_id` is a run's id (an engine review); a graph thread's is read from
-        the thread. With `asked_at`, only approvals given since the step was asked count."""
-        mine = (
-            review_approvals.c.thread_id == thread_id,
-            review_approvals.c.step == step,
-            review_approvals.c.approver == approver,
-        )
-        of_this_input = (
-            sa.select(review_approvals.c.approver)
-            .where(
-                review_approvals.c.thread_id == thread_id,
-                review_approvals.c.step == step,
-                review_approvals.c.input_hash == digest,
-                team_visible(review_approvals),
-            )
-            .order_by(review_approvals.c.approved_at)
-        )
+        """Records `approver`'s answer to a review: that they approve the call `step` with input `digest`. Returns the
+        people who gave this same answer, in order. A person has one answer per review, so a new one takes the place of
+        the one they gave before, on whichever of the review's calls (`others`) it was.
+
+        `review` names the review and `answer` is the hash of all a person answered (the choice, its call and what they
+        changed); left out, the call stands for both. When `needed` is more than one, the same answer given twice by
+        one person writes nothing: None while more people are needed. Once enough people agree, their answer is the
+        review's: it is returned to whoever gives it again, so a decision whose next call failed can be sent again, and
+        another answer is refused (409 already_decided) and changes no row.
+
+        `team_id` is the owning workflow run's team when `thread_id` is a run's id (an engine review); a graph thread's
+        is read from the thread. With `asked_at`, only answers given since the review was asked count."""
+        a = review_approvals.c
+        given = f"{ANSWER}{review or step}"
+        agreed_on = f"{given}{AGREED}"
+        answer = answer or digest
+        calls = sorted({step, *others})
         asked = _stamp(asked_at) if asked_at else ""
+        so_far = (
+            sa.select(a.step, a.approver, a.input_hash)
+            .where(a.thread_id == thread_id, a.step.in_((given, agreed_on)), team_visible(review_approvals))
+            .order_by(a.approved_at, a.approver)
+        )
         async with self.tx() as c:
-            # One approval of a step at a time. Two people approving at once would each count only their own, so
-            # neither would complete the step; one person approving twice at once would fail on the row's key.
-            await lock_key(c, f"approval:{thread_id}:{current_tenant()}:{step}")
+            await _one_at_a_time(c, thread_id)
             if asked:
-                await c.execute(_of_step(thread_id, step, before=asked))
-            if needed > 1:
-                approved = [str(r[0]) for r in await c.execute(of_this_input)]
-                if approver in approved:
-                    return approved if len(approved) >= needed else None
-            await c.execute(review_approvals.delete().where(*mine))
+                await c.execute(_of_steps(thread_id, [*calls, given, agreed_on], before=asked))
+            found = [(str(r[0]), str(r[1]), str(r[2])) for r in await c.execute(so_far)]
+            agreed = next((h for row, _, h in found if row == agreed_on), None)
+            if agreed not in (None, answer):
+                raise Conflict(ANSWERED_OTHERWISE, code="already_decided")
+            same = [who for row, who, h in found if row == given and h == answer]
+            if agreed and len(same) >= needed:
+                return same
+            if needed > 1 and approver in same and len(same) < needed:
+                return None
+            await c.execute(_of_steps(thread_id, [*calls, given]).where(a.approver == approver))
+            people = [*(who for who in same if who != approver), approver]
+            written = [(step, digest), (given, answer)]
+            if len(people) >= needed:
+                written.append((agreed_on, answer))
+            # Never before the asking, whose time another process's clock may have written.
+            at = max(now_iso(), asked)
             await c.execute(
                 review_approvals.insert().values(
-                    thread_id=thread_id,
-                    step=step,
-                    approver=approver,
-                    input_hash=digest,
-                    # Never before the asking, whose time another process's clock may have written.
-                    approved_at=max(now_iso(), asked),
-                    team_id=team_id or _team_of(thread_id),
+                    [
+                        {
+                            "thread_id": thread_id,
+                            "step": row,
+                            "approver": approver,
+                            "input_hash": hashed,
+                            "approved_at": at,
+                            "team_id": team_id or _team_of(thread_id),
+                        }
+                        for row, hashed in written
+                    ]
                 )
             )
-            return [str(r[0]) for r in await c.execute(of_this_input)]
+            return people
 
-    async def start_over(self, thread_id: str, steps: Iterable[str], *, asked_at: str | None = None) -> None:
-        """Removes the approvals of these calls, or with `asked_at` those given before then. A held call keeps its
-        step name when its review is asked again, and each asking is approved on its own."""
-        asked = _stamp(asked_at) if asked_at else None
+    async def start_over(
+        self, thread_id: str, review: str, steps: Iterable[str], *, asked_at: str | None = None
+    ) -> None:
+        """Removes the answers to a review and the approvals of its calls, or with `asked_at` those given before then.
+        A held call keeps its step name when its review is asked again, and each asking is approved on its own."""
+        rows_of = [*sorted(set(steps)), f"{ANSWER}{review}", f"{ANSWER}{review}{AGREED}"]
         async with self.tx() as c:
-            for step in sorted(set(steps)):
-                await lock_key(c, f"approval:{thread_id}:{current_tenant()}:{step}")
-                await c.execute(_of_step(thread_id, step, before=asked))
+            await _one_at_a_time(c, thread_id)
+            await c.execute(_of_steps(thread_id, rows_of, before=_stamp(asked_at) if asked_at else None))
 
-    async def withdraw(self, thread_id: str, step: str, approver: str) -> None:
-        """Removes `approver`'s approval of the call `step`: the decision it was part of was refused."""
-        a = review_approvals.c
+    async def withdraw(self, thread_id: str, review: str, step: str, approver: str) -> None:
+        """Removes `approver`'s answer to a review, which sent the call `step`: the decision it was part of was
+        refused, so nothing is agreed on either."""
         async with self.tx() as c:
-            await c.execute(
-                review_approvals.delete().where(a.thread_id == thread_id, a.step == step, a.approver == approver)
-            )
+            await _one_at_a_time(c, thread_id)
+            mine = _of_steps(thread_id, [step, f"{ANSWER}{review}"])
+            await c.execute(mine.where(review_approvals.c.approver == approver))
+            await c.execute(_of_steps(thread_id, [f"{ANSWER}{review}{AGREED}"]))
+
+    async def reopen(self, thread_id: str, review: str) -> None:
+        """Lets a review take another answer again: enough people agreed, and the gateway then gave no token for it."""
+        async with self.tx() as c:
+            await _one_at_a_time(c, thread_id)
+            await c.execute(_of_steps(thread_id, [f"{ANSWER}{review}{AGREED}"]))
 
     async def approvers(self, thread_id: str, step: str) -> list[str]:
         q = (
@@ -285,34 +334,44 @@ class ReviewStore(RuntimeStore):
         async with self.tx() as c:
             return [str(r[0]) for r in await c.execute(q)]
 
-    async def approvers_of(self, thread_ids: list[str]) -> dict[tuple[str, str], list[str]]:
-        """Each named thread's approvers by (thread, step), earliest first, in one statement; `thread_ids` is bounded
-        by the caller (a list's rows per source)."""
+    async def answers_of(self, thread_ids: list[str]) -> dict[tuple[str, str], list[tuple[str, str]]]:
+        """Who answered each review of the named threads, by (thread, review): each person with the hash of their
+        answer, earliest first, in one statement; `thread_ids` is bounded by the caller (a list's rows per source)."""
         if not thread_ids:
             return {}
         a = review_approvals.c
         q = (
-            sa.select(a.thread_id, a.step, a.approver)
-            .where(a.thread_id.in_(thread_ids), a.tenant_id == current_tenant(), team_visible(review_approvals))
-            .order_by(a.approved_at)
+            sa.select(a.thread_id, a.step, a.approver, a.input_hash)
+            .where(
+                a.thread_id.in_(thread_ids),
+                a.step.startswith(ANSWER),
+                a.tenant_id == current_tenant(),
+                team_visible(review_approvals),
+            )
+            .order_by(a.approved_at, a.approver)
         )
-        found: dict[tuple[str, str], list[str]] = {}
+        found: dict[tuple[str, str], list[tuple[str, str]]] = {}
         async with self.tx() as c:
-            for r in await rows(c, q, ApproverRow):
-                found.setdefault((r.thread_id, r.step), []).append(r.approver)
+            for r in await rows(c, q, AnswerRow):
+                if not r.step.endswith(AGREED):
+                    review = r.step.removeprefix(ANSWER)
+                    found.setdefault((r.thread_id, review), []).append((r.approver, r.input_hash))
         return found
 
     async def approvals_by_step(self, thread_id: str) -> dict[str, list[str]]:
+        """Who approved each call of the thread: the most people who approved one exact input of it."""
+        a = review_approvals.c
         q = (
-            sa.select(review_approvals.c.step, review_approvals.c.approver)
-            .where(review_approvals.c.thread_id == thread_id, team_visible(review_approvals))
-            .order_by(review_approvals.c.approved_at)
+            sa.select(a.step, a.approver, a.input_hash)
+            .where(a.thread_id == thread_id, team_visible(review_approvals))
+            .order_by(a.approved_at, a.approver)
         )
-        out: dict[str, list[str]] = {}
+        found: dict[str, list[tuple[str, str]]] = {}
         async with self.tx() as c:
-            for step, approver in (await c.execute(q)).all():
-                out.setdefault(str(step), []).append(str(approver))
-        return out
+            for step, approver, digest in (await c.execute(q)).all():
+                if not str(step).startswith(ANSWER):
+                    found.setdefault(str(step), []).append((str(approver), str(digest)))
+        return {step: agreeing(given) for step, given in found.items()}
 
     async def approvals_of_input(self, thread_id: str, step: str, digest: str) -> list[tuple[str, str]]:
         """(approver, approved at) for every approval of this exact input."""

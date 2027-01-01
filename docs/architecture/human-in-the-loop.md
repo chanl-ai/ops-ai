@@ -30,6 +30,7 @@ code are in [identity-and-tenancy.md](identity-and-tenancy.md).
 | The requester cannot decide | The Approvals · decide cell decides (Admin only by default, so anyone else's own request waits for someone else; register row E62), and a step's `notDecidedBy` carries the people it excludes. Today, in code for workflow reviews: `POST /reviews/{id}/decision` refuses the person who started the workflow, by hand or through an agent, or the workflow's process principal, and in a chat the person recorded on the interrupt, with 403. In chat, the person who asked answers a write whose app asks before changes (`appsChangeWithoutAsking`, a team setting; default: no app asks, so writes run, row E49). `POST /v1/threads/{id}/approvals` runs the same decider check as decide (row E51) |
 | Step-up authenticates the approver and approves nothing by itself | In code: verified for signature, subject and five-minute age whenever the operation's approval policy sets `stepUp` (two approvers imply it) or the workspace's `stepUp` policy is on ([token facts](identity-and-tenancy.md#approval-and-step-up-token-facts)) |
 | Money needs two distinct approvers; the API collects both, then resumes once | In code: the approvals route returns a token only at two approvers. The same person approving again gets 403 while a second person is needed; once two have approved, either of them can send the decision again. OPA refuses one |
+| One answer per person per review, and only the same answer counts together | In code (`ReviewStore.approve`, `api/review_answers.py`). An answer is the choice, the call it sends, the corrections and the values typed for the workflow; the reason is not part of it. A person's new answer takes the place of their earlier one on every call of the review, in one transaction under one lock per run or thread. While a review waits, its count is the most people who gave one same answer, and the task says who answered what, with the values they changed and their reason, masked as the task's own values are. Once enough people agree, another answer changes no row |
 | Parallel interrupts resume as one map `{interrupt id: decision}` collected by the API | Designed |
 | A timeout never approves | In code |
 | Review policies live in the workflow draft and are pinned at publish; the policy call is read only | Designed; SLA settings already live in the `human` node's config |
@@ -68,10 +69,10 @@ screen is written for one of them.
 The decision is recorded first in `review_decisions`, keyed by thread and the paused interrupt's id (the decision
 id), then the thread is resumed under a run id derived from it. If the resume fails (another run holds the lease, a
 crash) the decision stands with `resumed_at` unset, and the next decide with the same decision resumes once. A
-different decision on an already decided review answers 409 `already_decided`, and a decision or approval naming a
+different decision on an already decided review, or the same one with other values, answers 409 `already_decided`, and a decision or approval naming a
 step (`approvalId`) that is no longer the latest answers 409 `approval_changed`. When a gated call needs a token, the
 decide path records the approver through the approvals route and resumes only once enough approvers exist; until then
-the review reports `in_review` with the approvers so far.
+the review reports `in_review` with the approvers so far. A decided review names the approvers of the call it sent.
 
 A chat that waits on its helper agent's review shows that review. The decision is made on the helper's thread and
 copied once to the asking thread, whole: the outcome, the reason, who decided and what was asked. When the process

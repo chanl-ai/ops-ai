@@ -226,7 +226,7 @@ def actions_of(reviews: list[Json], failed: set[str]) -> list[Json]:
             "kind": "reply" if r["actionTool"] == "send_reply" else "tool",
             "status": "refused" if r["status"] == "approved" and _called_step(r) in failed else r["status"],
             "approvalsGiven": len(entries(r.get("approvals"))),
-            "approvalsNeeded": 2 if an_object(r["policy"], "the review's policy")["fourEyes"] else 1,
+            "approvalsNeeded": r.get("approvalsNeeded") or 1,
             "summary": r.get("consequence"),
             "href": _href(r),
         }
