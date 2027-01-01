@@ -246,6 +246,7 @@ KINDS: dict[str, dict[str, Any]] = {
                 "reply": "Alder body\n\nIn two parts",
             },
         ),
+        "draft": {"cases": {"runs": [{"runId": "run_0123456789ab"}]}},
     },
     "read": {
         "calls": {"a": HOLD, "b": LESS, "c": NOTE},
@@ -271,7 +272,7 @@ SENDERS: dict[str, tuple[str | None, list[tuple[str, str | None]], dict[str, str
     "none": (None, [("approve", None), ("reject", None)], {}),
 }
 # Words and figures only one call has, so a line that holds them says that call.
-SAYS = {"a": r"[Aa]lder|3,?250|CAD", "b": r"[Bb]irch|\b[45][05]0\b|EUR", "c": r"[Bb]irch|note on"}
+SAYS = {"a": r"[Aa]lder|\b3,?250\b|CAD", "b": r"[Bb]irch|\b[45][05]0\b|EUR", "c": r"[Bb]irch|note on"}
 # What the console's tests read of a review (task-regions.test.ts).
 SCREEN = (
     *("title", "status", "option", "options", "task", "read", "reply", "proposal", "consequence", "question"),
@@ -334,6 +335,9 @@ async def test_what_stands_under_a_choice_is_what_that_choice_sends(stack: Stack
                 alone = (set(shows) | set(sends)) <= {"", "approve"} or state in sends
                 plain = next(iter(shows.values()), None) if alone else None
                 wrong[cell] = _faults(review, sends, rows, plain)
+                covered = cast(dict[str, list[Any]], review.get("reply") or {"cases": []})["cases"]
+                if kind == "reply" and shows and len(covered) != 1:
+                    wrong[cell].append("the case the reply covers is not listed")
                 screen = {k: review[k] for k in SCREEN if k in review}
                 if "task" in screen:
                     screen["task"] = {k: v for k, v in screen["task"].items() if k in ("type", "regions")}

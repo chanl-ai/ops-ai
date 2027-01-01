@@ -113,6 +113,9 @@ const rowsOf = (r: Review) => {
   return [page, body.kind === 'facts' ? body.facts.filter((f) => !['Asked', 'Proposed'].includes(f.label)) : []].map(lines);
 };
 
+/** The block that lists the cases a reply is for: the step's own, whichever choice is taken. */
+const CASES = 'Cases this covers';
+
 /** What a task's page shows under each choice, and under '' what stands without a choice's name. */
 const byChoice = (r: Review) => {
   const view = taskView(r);
@@ -124,7 +127,7 @@ const byChoice = (r: Review) => {
   for (const b of boxes) add(nameOf(b.title), b.details ?? []);
   for (const n of [...view.evidence, ...view.decide]) {
     if (n.type === 'email' && n.label === 'The reply') add('', mailRows(n));
-    if (n.type === 'entity') add('', n.fields.filter((f) => !f.href && !f.label.startsWith('Case ')));
+    if (n.type === 'entity' && n.title !== CASES) add('', n.fields.filter((f) => !f.href));
   }
   const rest = { ...view, actions: undefined, decide: view.decide.filter((n) => n.type !== 'confirm' || !nameOf(n.title)) };
   return { under, titles: boxes.map((b) => nameOf(b.title)), question: view.question, rest: JSON.stringify({ ...rest, technical: undefined }), log: JSON.stringify(rest.technical) };
@@ -155,6 +158,8 @@ for (const kind of ['action', 'reply', 'read'])
       check('without a name stand', quiet.filter((value) => rest.includes(value)), []);
       // The run's own log, folded away, holds the call that went out and no other.
       check('the log holds', quiet.filter((value) => log?.includes(value) && !(taken && due[shows[0]].some((x) => JSON.stringify(x).slice(1, -1).endsWith(`: ${value}`)))), []);
+      const covered = taskView(review).decide.flatMap((n) => (n.type === 'entity' && n.title === CASES ? n.fields : []));
+      if (review.reply?.cases?.length) check('the cases listed are', covered.length, 1);
       if (!ownCall) check('the question names', quiet.filter((value) => question.includes(value)), []);
       const { body } = taskCard(review);
       const facts = body.kind === 'facts' ? lines(body.facts.filter((f) => !['Asked', 'Decided'].includes(f.label) && !(f.label === 'Proposed' && review.read))) : [];
