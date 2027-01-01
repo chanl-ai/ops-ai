@@ -1,1 +1,1 @@
-{"date": "2026-12-30", "title": "An approval shows numbers exactly as sent", "description": "The approval card shows every digit of a rate or amount, keeps an id whole, names empty values, and says what each choice sends.", "tag": "fix"}
+{"date": "2026-12-31", "title": "An approval shows numbers exactly as sent", "description": "The approval card shows every digit of a rate or amount, keeps long numbers and ids whole, and names empty values.", "tag": "fix"}

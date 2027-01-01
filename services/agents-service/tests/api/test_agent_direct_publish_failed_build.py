@@ -19,6 +19,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Generator, Itera
 from contextlib import contextmanager
 from functools import partial
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -42,10 +43,10 @@ from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
 from ops_store.dialect import locked
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
-from tests.api.test_publish_requests_left_behind import RULE, SKILL
+from tests.api.test_publish_requests_left_behind import RULE, SKILL, own_team
 from tests.api.test_team_assistant_app_tools import Directory, give
 from tests.api.test_widget_registry import LIMIT_CARD
-from tests.conftest import SEED, FakeGraphModels, emptied, started
+from tests.conftest import SEED, FakeGraphModels, empty_engine, started
 from tests.engine.test_lifecycle import definition
 from tests.engine.test_lifecycle_rights import TENANT, introspect, jwks, person
 from tests.saves import save_agent, save_skill_draft
@@ -64,8 +65,17 @@ def no_graph(agent_id: str) -> Any:
 
 @pytest.fixture(scope="module", params=DATABASES)
 def url(request: pytest.FixtureRequest) -> Iterator[str]:
+    """Each database starts the file empty and keeps what every case leaves, so a case that depends on another's rows
+    fails on PostgreSQL as it does on SQL Server. A case therefore makes names of its own, or a team of its own."""
     if request.param == "postgresql":
-        yield request.getfixturevalue("database_url")
+        found = str(request.getfixturevalue("database_url"))
+
+        async def empty() -> None:
+            async with empty_engine(found):
+                pass
+
+        asyncio.run(empty())
+        yield found
         return
     with sql_server_schema("agents", os.environ.get("OPS_MSSQL_SERVER"), os.environ.get("MSSQL_SA_PASSWORD")) as ms:
         if ms is None:
@@ -84,8 +94,6 @@ async def unreviewed(url: str) -> AsyncIterator[tuple[AsyncClient, Any]]:
         ServiceAuth(audience="agents", verifiers=service_verifiers(settings, "agents")),
     )
     try:
-        if url.startswith("postgresql"):
-            await emptied(engine)
         async with (
             started(engine, settings, FakeGraphModels(), auth=auth) as (app, _),
             AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as c,
@@ -100,10 +108,10 @@ def _data(r: Any, status: int = 200) -> Any:
     return r.json()["data"]
 
 
-async def serving(c: AsyncClient, agent_id: str) -> tuple[int | None, int | None]:
+async def serving(c: AsyncClient, agent_id: str, by: dict[str, str] = ADMIN_A) -> tuple[int | None, int | None]:
     """The version the agent names as published and the version chat serves."""
-    named = _data(await c.get(f"/v1/agents/{agent_id}", headers=ADMIN_A))["publishedVersion"]
-    chat = {a["id"]: a["version"] for a in _data(await c.get("/chat/agents", headers=ADMIN_A))}
+    named = _data(await c.get(f"/v1/agents/{agent_id}", headers=by))["publishedVersion"]
+    chat = {a["id"]: a["version"] for a in _data(await c.get("/chat/agents", headers=by))}
     return named, chat.get(agent_id)
 
 
@@ -133,15 +141,16 @@ async def test_a_publish_that_needs_no_review_and_fails_leaves_v1_serving_and_v2
     assert await serving(c, agent_id) == (2, 2)
 
 
-async def draft_of(c: AsyncClient, kind: str, number: str = "") -> tuple[str, str, dict[str, Any]]:
-    """A new draft of `kind`, saved by the builder: (its id, its publish route, the body that publishes it). `number`
-    goes after the name, for a case that makes several."""
+async def draft_of(c: AsyncClient, kind: str, ending: str = "") -> tuple[str, str, dict[str, Any]]:
+    """A new draft of `kind`, saved by the builder: (its id, its publish route, the body that publishes it). Its name
+    ends in `ending`, or in letters no other draft has."""
+    ending = ending or uuid4().hex[:8]
 
     async def made(path: str, body: dict[str, Any]) -> Any:
         return _data(await c.post(path, json=body, headers=BUILDER_A), 201)
 
     if kind == "agent":
-        found = str((await made("/v1/agents", {"name": f"Refused{number}", "role": "Checks"}))["id"])
+        found = str((await made("/v1/agents", {"name": f"Refused {ending}", "role": "Checks"}))["id"])
         return found, f"/v1/agents/{found}/publish-requests", {"version": 1}
     if kind == "workflow":
         await made("/v1/workflows/definitions", {"definition": definition("wf_refused", "small")})
@@ -152,12 +161,12 @@ async def draft_of(c: AsyncClient, kind: str, number: str = "") -> tuple[str, st
         graph = _data(await c.get(f"/v1/workflows/{found}", headers=BUILDER_A))["draft"]["graph"]
         return found, f"/v1/workflows/{found}/publish-requests", {"graph": graph}
     if kind == "guardrail":
-        found = str((await made("/v1/guardrails", {**RULE, "name": f"{RULE['name']}{number}"}))["id"])
+        found = str((await made("/v1/guardrails", {**RULE, "name": f"{RULE['name']} {ending}"}))["id"])
         return found, f"/v1/guardrails/{found}/publish-requests", {"version": 1}
     if kind == "skill":
-        found = str((await made("/v1/skills", {**SKILL, "name": f"{SKILL['name']}{number}"}))["id"])
+        found = str((await made("/v1/skills", {**SKILL, "name": f"{SKILL['name']} {ending}"}))["id"])
         return found, f"/v1/skills/{found}/publish-requests", {"note": ""}
-    found = str((await made("/v1/widgets", {**LIMIT_CARD, "name": f"{LIMIT_CARD['name']}{number}"}))["widgetId"])
+    found = str((await made("/v1/widgets", {**LIMIT_CARD, "name": f"{LIMIT_CARD['name']} {ending}"}))["widgetId"])
     return found, f"/v1/widgets/{found}/publish-requests", {}
 
 
@@ -210,18 +219,19 @@ async def test_an_app_turned_on_that_the_database_refuses_leaves_no_draft_and_ca
     unreviewed: tuple[AsyncClient, Any], ending: str, state: str
 ) -> None:
     c, rt = unreviewed
+    _, admin = own_team("alf", "ann")
     rt.tool_directory = Directory()
     rt.settings = rt.settings.model_copy(update={"registry_auto_approve": ending == "published"})
-    chat = _data(await c.post("/v1/chat/threads", json={"kbIds": []}, headers=ADMIN_A), 201)
+    chat = _data(await c.post("/v1/chat/threads", json={"kbIds": []}, headers=admin), 201)
     assistant = str(chat["agentId"])
     with last_row_refused(rt.db, ending) as refused:
-        failed = await give(c, ADMIN_A)
+        failed = await give(c, admin)
     assert failed.status_code == 500 and refused, (failed.text, refused)
-    versions = _data(await c.get(f"/v1/agents/{assistant}/versions", headers=ADMIN_A))
+    versions = _data(await c.get(f"/v1/agents/{assistant}/versions", headers=admin))
     states = [(v["version"], v["state"]) for v in versions]
     assert states == [(1, "published")], f"the failed turn-on left the versions {states}"
-    assert await serving(c, assistant) == (1, 1)
-    assert _data(await give(c, ADMIN_A))["state"] == state
+    assert await serving(c, assistant, admin) == (1, 1)
+    assert _data(await give(c, admin))["state"] == state
 
 
 async def test_a_resume_whose_build_fails_leaves_the_agent_paused(
@@ -280,9 +290,10 @@ async def test_the_pages_that_list_an_agent_whose_settings_cannot_be_read_show_e
     unreviewed: tuple[AsyncClient, Any], stored: Any
 ) -> None:
     c, rt = unreviewed
-    bad, ask, body = await draft_of(c, "agent", " bad")
+    own = uuid4().hex[:8]
+    bad, ask, body = await draft_of(c, "agent", f"bad {own}")
     _data(await c.post(ask, json=body, headers=BUILDER_A), 201)
-    good, ask, body = await draft_of(c, "agent", " good")
+    good, ask, body = await draft_of(c, "agent", f"good {own}")
     _data(await c.post(ask, json=body, headers=BUILDER_A), 201)
     rule, _, _ = await draft_of(c, "guardrail")
     skill, _, _ = await draft_of(c, "skill")
@@ -292,19 +303,20 @@ async def test_the_pages_that_list_an_agent_whose_settings_cannot_be_read_show_e
     pins = {"guardrailPins": [{"guardrailId": rule}]}
     await damage(rt, bad, {**stored, **pins} if isinstance(stored, dict) else stored)
 
+    slug, name = f"refused-bad-{own}", f"Refused good {own}"
     listed = _data(await c.get("/v1/agents", headers=ADMIN_A))
     names = {a["id"]: a["name"] for a in listed["data"]}
-    assert (names[bad], names[good]) == ("refused-bad", "Refused good"), names
+    assert (names[bad], names[good]) == (slug, name), names
     opened = await c.get(f"/v1/agents/{bad}", headers=ADMIN_A)
     assert (opened.status_code, opened.json()["error"]["code"]) == (409, "agent_unreadable"), opened.text
     _data(await c.get(f"/v1/agents/{good}", headers=ADMIN_A))
     reviews = (await c.get("/reviews?view=resolved", headers=ADMIN_A)).text
-    assert "Refused good" in reviews and "refused-bad" in reviews, reviews
+    assert name in reviews and slug in reviews, reviews
     shown = _data(await c.get(f"/v1/guardrails/{rule}", headers=ADMIN_A))
-    assert shown["usedBy"] == (["refused-bad"] if isinstance(stored, dict) else []), shown
+    assert shown["usedBy"] == ([slug] if isinstance(stored, dict) else []), shown
     _data(await c.get("/v1/guardrails", headers=ADMIN_A))
     shown = _data(await c.get(f"/v1/skills/{skill}", headers=ADMIN_A))
-    assert [u["agentName"] for u in shown["usage"]] == ["refused-bad"], shown
+    assert [u["agentName"] for u in shown["usage"]] == [slug], shown
 
 
 # The sessions of this database now waiting on a lock another session holds.
@@ -347,8 +359,9 @@ async def test_two_agents_published_without_review_at_the_same_moment_both_go_li
     t = registry_agents
     with tenant_scope(TENANT):
         async with AgentRegistry(engine).tx() as held:
-            rows = await held.execute(locked(sa.select(t.c.id).where(t.c.id.in_(ids)), t))
-            assert sorted(rows.scalars().all()) == sorted(ids)
+            # The whole rows: SQL Server can answer a key column from an index and lock only that entry.
+            rows = await held.execute(locked(sa.select(t).where(t.c.id.in_(ids)), t))
+            assert sorted(r.id for r in rows) == sorted(ids)
             sent = [
                 asyncio.create_task(
                     c.post(f"/v1/agents/{i}/publish-requests", json={"version": 1, "note": "go"}, headers=BUILDER_A)
@@ -446,7 +459,7 @@ async def test_a_publish_beside_another_write_to_the_same_record_ends_neither_as
     rt.settings = rt.settings.model_copy(update={"registry_auto_approve": writer == "publish"})
     ended: dict[int, tuple[int, int]] = {}
     for gap in range(1, MOST_GAPS):
-        found, ask, body = await draft_of(c, kind, f" {gap}")
+        found, ask, body = await draft_of(c, kind)
         first: Send = partial(c.post, ask, json=body, headers=BUILDER_A)
         if writer == "approve":
             asked = _data(await first(), 201)
@@ -506,7 +519,7 @@ async def test_a_resume_beside_a_publish_serves_the_version_that_went_live(
     c, rt = unreviewed
     served: dict[int, tuple[int | None, int | None]] = {}
     for gap in range(1, MOST_GAPS):
-        agent_id, ask, body = await draft_of(c, "agent", f" {gap}")
+        agent_id, ask, body = await draft_of(c, "agent")
         _data(await c.post(ask, json=body, headers=BUILDER_A), 201)
         pause = f"/v1/agents/{agent_id}/paused"
         _data(await c.post(pause, json={"paused": True}, headers=BUILDER_A))

@@ -1,1 +1,1 @@
-{"date": "2026-12-30", "title": "Workflow approvals show amounts in the right currency", "description": "An amount reads in the currency the call names, else in that of the account it names, however the app spells the account.", "tag": "fix"}
+{"date": "2026-12-31", "title": "Approvals show amounts in the right currency", "description": "An amount reads in the currency its call names, else in that of its account. When neither is known, it shows none.", "tag": "fix"}

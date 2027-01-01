@@ -223,6 +223,7 @@ services/files-service/src/ops_files/written_export_routes.py role-name service-
 * conflict run_not_redrivable 0 state
 * conflict sample_source 0 state
 * conflict step_not_in_version 0 state
+* conflict steps_changed 0 state
 * conflict run_not_running 0 state
 * conflict run_not_stuck 0 state
 * conflict run_not_waiting 0 state

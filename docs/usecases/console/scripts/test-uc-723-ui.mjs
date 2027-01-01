@@ -9,7 +9,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { check, chromium, consoleSignIn, evidenceDir, expectSampleData, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { check, chromium, consoleSignIn, evidenceDir, expectSampleData, finish, stepFilter, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 // The wiki's pages are sample data and open only with the sample_settings flag, which this declaration turns on; this use
 // case walks the sidebar, not that data.
@@ -28,10 +28,10 @@ const sectionsRight = (labels) => JSON.stringify(labels) === JSON.stringify(SECT
 // The areas the search groups name; the area tabs (flag area_tabs) use the section names above.
 const AREAS = ['Work', 'Build', 'Data', 'Govern'];
 const SHOTS = evidenceDir('723', 'uc');
-const ONLY = process.env.UC723_STEPS?.split(',').map((x) => x.trim());
+const STEPS = stepFilter('UC723_STEPS');
 
 async function step(name, body) {
-  if (ONLY && !ONLY.includes(name.split(' ')[0])) return;
+  if (!STEPS.runs(name)) return;
   try {
     await body();
   } catch (e) {
@@ -446,12 +446,12 @@ const errors = [];
 const browser = await chromium.launch();
 try {
   await withUiStack((consoleUrl) => walk(consoleUrl, browser, errors, 'default'), { platform: true, demo: true });
-  check('no page errors', errors.length === 0, errors.slice(0, 3));
+  STEPS.noPageErrors(errors);
   // The area tabs are off until the install names the flag; a second stack turns them on.
   process.env.OPS_FLAGS = 'area_tabs';
   const tabErrors = [];
   await withUiStack((consoleUrl) => walk(consoleUrl, browser, tabErrors, 'tabs'), { platform: true, demo: true });
-  check('no page errors with area_tabs on', tabErrors.length === 0, tabErrors.slice(0, 3));
+  STEPS.noPageErrors(tabErrors, 'no page errors with area_tabs on');
 } finally {
   await browser.close();
 }

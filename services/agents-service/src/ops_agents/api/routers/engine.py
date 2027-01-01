@@ -38,6 +38,7 @@ from ops_engine.store import (
     Repin,
     RunStore,
     StaleWorkingCopy,
+    StepsChangedError,
     WorkflowOwnedError,
     WorkingCopy,
 )
@@ -2167,11 +2168,14 @@ async def redrive_run(
     rt: Runtime, me: Principal, run_id: str, *, version: Literal["pinned", "live"] = "pinned"
 ) -> StoredRun:
     """Queues the Failed or Stuck run again from its failed step for the caller, for every route that redrives one
-    (409 run_not_redrivable)."""
+    (409 run_not_redrivable, steps_changed)."""
     run = await visible_run(rt, run_id, me)
     require_runs_cancel(me, team_id=run.team_id, started_by=run.created_by, what=f"run {run_id}")
     onto = await _repin_to_live(rt, run) if version == "live" else None
-    redriven, changed = await runs(rt).redrive(run_id, onto=onto)
+    try:
+        redriven, changed = await runs(rt).redrive(run_id, onto=onto)
+    except StepsChangedError as e:
+        raise Conflict(STEPS_CHANGED, code="steps_changed") from e
     if not changed or redriven is None:
         raise Conflict("Only a failed or stuck run can be retried from its failed step.", code="run_not_redrivable")
     await EventLog(rt.db).append(
@@ -2221,11 +2225,19 @@ async def redrive_engine_run(rt: Rt, me: Me, run_id: str, body: RedriveRequest =
     cancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).
     With `version: live` the run moves to the live version first: steps of nodes the live version changed (and every
     node after one) run again, a write among them reconciled by its key; a workflow with no live version is refused
-    (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).
+    (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version) or one
+    that would do again a step that asked a person or, when it is Stuck, an agent step that finished or any step up
+    to where it waits (409 steps_changed).
     No request transaction: the masking policy (platform-service) is asked after the write, with none open."""
     redriven = await redrive_run(rt, me, run_id, version=body.version)
     view = run_view(redriven) | {"canCancel": can_cancel(me, redriven), "canRetry": False, "canRedrive": False}
     return ok(await for_people(rt, redriven, view))
+
+
+STEPS_CHANGED = (
+    "The live version changed a step this run cannot do again: one that asked a person, or, for a stuck run, an agent "
+    "step that finished or a step up to where the run waits. Retry it on the version it started on, or start a new run."
+)
 
 
 async def _repin_to_live(rt: Runtime, run: StoredRun) -> Repin | None:
@@ -2247,8 +2259,9 @@ async def _repin_to_live(rt: Runtime, run: StoredRun) -> Repin | None:
             f"Version {live.version} no longer has the step that failed, so the item cannot run on from it.",
             code="step_not_in_version",
         )
-    rerun = changed_since(parse(pinned.definition), new) if pinned else {n.id for n in new.nodes}
-    return Repin(live.version, live.digest, frozenset(rerun))
+    nodes = frozenset(n.id for n in new.nodes)
+    rerun = frozenset(changed_since(parse(pinned.definition), new)) if pinned else nodes
+    return Repin(live.version, live.digest, rerun, nodes, new.wires())
 
 
 class RunsFilter(In):

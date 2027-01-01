@@ -47,7 +47,16 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .engine_resume import REQUEST_REVOKED, enqueue_resume, finishers, resumed, withdraw_resume
+from .engine_resume import (
+    REQUEST_REVOKED,
+    TOO_LATE,
+    TimeLimitPassedError,
+    enqueue_resume,
+    finishers,
+    limit_passed,
+    resumed,
+    withdraw_resume,
+)
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
 from .option_inputs import held_calls, held_steps, is_blank
@@ -1758,7 +1767,8 @@ async def decide(
 ) -> EngineReview:
     """Records the decision as the run's resume work row; a repeat of the same decision returns the review, a
     different one is refused. The person who started the run decides its review only while they hold Approvals decide
-    in the run's team.
+    in the run's team. 409 `run_not_waiting` once the step's time limit has passed, whether or not a worker has come
+    to it.
 
     A decision that approves a write (an option's call, or Approve on a step that `approves` a tool node) follows the
     v1 levy rule (hitl_facade.decide): the reviewer's inputs are validated against the option's declaration, the
@@ -1804,6 +1814,8 @@ async def decide(
     await _check_decider(rt, approver, run, [call] if call is not None else held_calls(json_object(paused)))
     review_id = step_id(run, paused)
     if call is not None:
+        if await limit_passed(rt.db, run_id, json_object(waiting)):
+            raise Conflict(TOO_LATE, code="run_not_waiting")
         # Every review step records when it opened. For one that did not, the run's last change stands in: its round
         # starts with no approvals, keeps those given since, and starts over if the run is recorded as waiting again.
         opened = str(paused.get("openedAt") or run["updated_at"])
@@ -1817,6 +1829,11 @@ async def decide(
         resume["approval"] = approval
     try:
         row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
+    except TimeLimitPassedError as e:
+        if call is not None:
+            await ReviewStore(rt.db).withdraw(run_id, review_id, str(call["step"]), approver.email)
+        _refuse_revoked(await _visible(rt, run_id))
+        raise Conflict(TOO_LATE, code="run_not_waiting") from e
     except BaseException:
         # Nothing was queued, so the review takes another answer again, unless someone's was queued meanwhile.
         if call is not None and await _decision_of(rt, run, review_id) is None:
@@ -2149,7 +2166,7 @@ async def _check_required_fields(
 async def run_as_team_account(rt: Runtime, me: Principal, review_id: str) -> EngineReview:
     """Run as the team account: the step waiting for a person's own account goes on with the app's team
     account in its place, for someone the roles grid lets use it, on an app that has one. The run is queued; the view
-    of the task is returned as it now stands."""
+    of the task is returned as it now stands. 409 `run_not_waiting` once the step's time limit has passed."""
     run = await _visible(rt, run_of(review_id))
     waiting = WAITING(run.get("waiting") or {})
     paused = PAYLOAD(waiting.get("payload") or {})
@@ -2163,7 +2180,9 @@ async def run_as_team_account(rt: Runtime, me: Principal, review_id: str) -> Eng
             f"{app} has no team login to run as; its person signs in with their own.", code="no_team_account"
         )
     resume: Decision = {"teamAccount": {"by": me.email}}
-    await resumed(
-        rt.db, str(run["id"]), str(run["team_id"]), json_object(dict(waiting)), dict(resume), source="team_account"
-    )
+    run_id, team_id, pause = str(run["id"]), str(run["team_id"]), json_object(dict(waiting))
+    try:
+        await resumed(rt.db, run_id, team_id, pause, dict(resume), source="team_account")
+    except TimeLimitPassedError as e:
+        raise Conflict(TOO_LATE, code="run_not_waiting") from e
     return await view(rt, await _visible(rt, str(run["id"])))
