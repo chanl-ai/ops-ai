@@ -13,6 +13,48 @@ from typing import Any, Literal
 
 from ops_service_kit.http import Json
 
+from .types import TokenUsage
+
+# What the model reads before the result of a call a person approved, in the reply that goes on and in later messages.
+# It names nobody: who decided is on the review, for the people who may read it.
+APPROVED = "A person reviewed this call and approved it before it ran."
+# What an earlier call is sent with in place of its result once a long conversation has no room for it.
+RESULT_LEFT_OUT = (
+    "This call ran earlier in the conversation; its result is left out here. Look the data up again if you need it, "
+    "and never repeat a change."
+)
+# What stands in place of a result, and of the passages found beside a question, once their agent may not read them.
+RESULT_WITHHELD = (
+    "What this call returned is left out here, because you may not read it any more. Never make a change again because "
+    "its result is not shown."
+)
+PASSAGES_WITHHELD = "What was found for this question is left out here, because you may not read it any more."
+
+
+# How the result of a call a person declined begins.
+DECLINED = "A person reviewed this call and declined it, so it was not made."
+
+
+# How the result of an earlier call that brought none begins in a later message: one that surely did nothing, one whose
+# last attempt was refused before it was sent, and one nobody knows the end of.
+NOT_MADE = (
+    "This call was asked for, but it did not go through, so it changed nothing. Never say that it was done, or that it "
+    "was not asked for."
+)
+NOT_SENT = (
+    "This call was asked for, and this attempt was refused before it was sent. If the same change was tried before, "
+    "that one may have been made: check before you make it again. Never say that it was not asked for."
+)
+MAY_BE_MADE = (
+    "This call was asked for, and it brought no result. If it was a change, it may have been made: check before you "
+    "make it again. Never say that it was not asked for."
+)
+
+
+def declined(reason: str | None) -> str:
+    """What a call a person declined returns to the model in place of a result."""
+    return f"{DECLINED} Their reason: {reason or 'none given'}"
+
 
 @dataclass(frozen=True)
 class CallContext:
@@ -28,13 +70,13 @@ class CallContext:
 class ModelEndpoint:
     """Where the loop sends model calls: an OpenAI-compatible client (models-service's gateway), the alias it asks
     for, the headers each call names (tenant, budget, replay key), computed in the kernel's task per call, and who is
-    told each answered call's tokens and seconds (the run's step record), in the same task. A call `falls_back` refuses
-    (its status and body) is sent once more to `fallback`, before anything of its answer is read."""
+    told what each answered call spent and its seconds (the run's step record), in the same task. A call `falls_back`
+    refuses (its status and body) is sent once more to `fallback`, before anything of its answer is read."""
 
     client: Any
     model_id: str
     headers: Callable[[str], Awaitable[dict[str, str]]] | None = None
-    answered: Callable[[int, int, float], None] | None = None
+    answered: Callable[[TokenUsage, float], None] | None = None
     fallback: ModelEndpoint | None = None
     falls_back: Callable[[int, object], bool] | None = None
 
@@ -50,7 +92,11 @@ class LoopTool:
     call: Callable[[CallContext, Json], Awaitable[Any]]
     offered: Callable[[CallContext], Awaitable[bool]]
     gated: bool = False
-    barred: Callable[[], str | None] = field(default=lambda: None)
+    # A call of it may change something, so it does not run in a step that asks the caller's question.
+    waits_for_question: bool = False
+    # Set on that question's tool: what such a call is told instead.
+    holds: str | None = None
+    barred: Callable[[Json], str | None] = field(default=lambda _: None)
     # A call with these arguments a person approved before the run started: a gated one runs without stopping again.
     approved: Callable[[Json], bool] = field(default=lambda _: False)
 
@@ -73,17 +119,23 @@ class SchemaMismatch(Exception):
     """The final answer did not match the turn's output schema, after one more try."""
 
 
-class TurnStopped(Exception):
-    """A person stopped the run while it ran (`run`'s `stopped`): no model call or tool call started after it."""
+class TurnStopped(BaseException):
+    """A person stopped the turn while it ran (KernelPorts.stop): no model call or tool call started after it. Not an
+    `Exception`, so code that goes on after a model call that failed never takes a stop for one."""
+
+
+class WordsNotKept(Exception):
+    """Words the person added to the running reply could not be put back, recorded or marked as read: the reply ends
+    rather than go on without them."""
 
 
 class ReplyEnded(Exception):
-    """The provider ended a reply with no whole answer: `length` (its length limit), `content_filter`, or `empty` (a
-    turn that asked for structured output got no text: the model declined, or sent nothing)."""
+    """A reply ended with no whole answer: `length` (the provider's length limit), `content_filter`, `declined` (the
+    model said it will not answer) or `empty` (it sent nothing; with structured output asked for, also a decline)."""
 
-    def __init__(self, reason: Literal["length", "content_filter", "empty"]) -> None:
+    def __init__(self, reason: Literal["length", "content_filter", "declined", "empty"]) -> None:
         super().__init__(f"reply ended: {reason}")
-        self.reason: Literal["length", "content_filter", "empty"] = reason
+        self.reason: Literal["length", "content_filter", "declined", "empty"] = reason
 
 
 class LoopRefused(Exception):
@@ -139,6 +191,15 @@ class LoopDone:
     input_tokens: int
     output_tokens: int
     requests: int
+    # The part of input_tokens read from the provider's cache; None when no call of the loop reported it.
+    cached_input_tokens: int | None = None
 
 
-LoopEvent = StepStarted | TextChunk | ToolStarted | ToolEnded | LoopPaused | LoopDone
+@dataclass(frozen=True)
+class AskedAgain:
+    """The model was asked for another answer (`run`'s `unfinished`). The one before is taken back, but for the words
+    of earlier steps when the last one wrote none; one the caller only had something to add to stands until the model
+    has more to show (`TurnState.first`)."""
+
+
+LoopEvent = StepStarted | TextChunk | ToolStarted | ToolEnded | AskedAgain | LoopPaused | LoopDone

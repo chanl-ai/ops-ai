@@ -370,7 +370,14 @@ async def _detail(store: CaseStore, row: CaseRecord) -> Json:
     return {**_view(row), "events": [e.model_dump(mode="json", by_alias=True) for e in events]}
 
 
-@router.post("", name="open", tags=["cases"], response_model=Envelope[CaseView], status_code=201)
+@router.post(
+    "",
+    name="open",
+    tags=["cases"],
+    response_model=Envelope[CaseView],
+    status_code=201,
+    responses={200: {"model": Envelope[CaseView], "description": "The case this producer key opened before"}},
+)
 async def open_case(rt: Rt, me: Me, _: Tx, body: CaseIn) -> JSONResponse:
     """Opens a case in the acting team: 201, or 200 with the case a retry with the same producer key opened."""
     team = _team(me)

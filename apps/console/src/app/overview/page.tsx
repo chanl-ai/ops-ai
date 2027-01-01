@@ -17,7 +17,7 @@ import { Item, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/comp
 import { useChangelog } from '@/hooks/use-changelog';
 import { useOverview } from '@/hooks/queries';
 import { relativeTime } from '@/lib/format';
-import { readOverview } from '@/lib/overview';
+import { noneAssigned, readOverview } from '@/lib/overview';
 
 interface Row {
   id: string;
@@ -29,7 +29,7 @@ interface Row {
 const match = (q: string, r: Row) => !q || `${r.title} ${r.detail}`.toLowerCase().includes(q.toLowerCase());
 
 /**
- * What is waiting: Human Tasks waiting for you, runs in flight, cases due and What's new, under one search. Every
+ * What is waiting: Human Tasks assigned to you, runs in flight, cases due and What's new, under one search. Every
  * number and row comes from the one overview response (no list joined here); a row opens its page as it ships.
  */
 export default function OverviewPage() {
@@ -41,11 +41,11 @@ export default function OverviewPage() {
   const widgets = o && [
     {
       id: 'tasks',
-      title: 'Human Tasks waiting for you',
+      title: 'Human Tasks assigned to you',
       icon: UserCheck,
       count: o.counts.waitingForMe,
       all: '/work/tasks',
-      none: 'Nothing is waiting for you.',
+      none: noneAssigned(query.data),
       rows: o.waitingForMe.map((t): Row => ({ id: t.id, title: t.title, detail: `${t.workflowName ? `${t.workflowName} · ` : ''}waiting since ${relativeTime(t.createdAt)}`, href: `/work/tasks?review=${t.id}` })),
     },
     {
@@ -78,7 +78,7 @@ export default function OverviewPage() {
   ];
 
   return (
-    <PageLayout icon={LayoutDashboard} title="Overview" description="What is waiting for you">
+    <PageLayout icon={LayoutDashboard} title="Overview" description="What is waiting">
       {query.isPending ? (
         <PageSkeleton statCards={0} tableRows={6} />
       ) : query.isError || !widgets ? (

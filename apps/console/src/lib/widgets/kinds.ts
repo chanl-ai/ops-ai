@@ -3,6 +3,7 @@
 // one renderer set draws. Relative imports: the tests run under `node --test`, which does not resolve the `@/` alias.
 import type { ChartNode, Decision, FormSpec, KindNode, MetricNode, Steps, StepStateKind, TableNode, WidgetHint } from '../types/widgets';
 import { seriesToRows } from './convert.ts';
+import { columnLabel, dateCell, inWords, isIsoDate, shownLabel } from './table-columns.ts';
 import type { Resolved } from '../../components/chat/widget-registry.ts';
 
 export type DrawnNode = MetricNode | TableNode | ChartNode | KindNode;
@@ -16,7 +17,7 @@ function formKind(spec: FormSpec, title?: string): DrawnNode {
     ...(title ? { title } : {}),
     fields: Object.entries(spec.schema.properties).map(([name, p]) => ({
       name,
-      label: p.title ?? name,
+      label: shownLabel(name, p.title),
       type: p.enum ? 'select' : p.type === 'boolean' ? 'boolean' : p.type === 'string' ? 'text' : 'number',
       ...(p.enum ? { options: p.enum.map(String) } : {}),
       ...(required.has(name) ? { required: true } : {}),
@@ -32,7 +33,7 @@ function decisionKind(d: Decision): DrawnNode {
     type: 'confirm',
     title: d.summary,
     tone: 'warning',
-    details: [{ label: 'Action', value: d.action }, ...Object.entries(d.args).map(([label, v]) => ({ label, value: typeof v === 'object' && v !== null ? JSON.stringify(v) : (v as string | number | boolean | null) }))],
+    details: [{ label: 'Action', value: d.action }, ...Object.entries(d.args).map(([key, v]) => ({ label: columnLabel(key), value: typeof v === 'object' && v !== null ? JSON.stringify(v) : (v as string | number | boolean | null) }))],
     confirm: { label: 'Approve', reply: 'Approve', done: 'Approved' },
     cancel: { label: 'Reject', reply: 'Reject', done: 'Rejected' },
   };
@@ -50,7 +51,7 @@ export function toKind(resolved: Resolved, hint?: WidgetHint): DrawnNode {
       return { type: 'chart', rows: seriesToRows(resolved.data, x), x, y: resolved.data.series.map((s) => s.name), kind: resolved.id };
     }
     case 'fields':
-      return { type: 'entity', title: hint?.title ?? 'Details', fields: Object.entries(resolved.data).map(([label, value]) => ({ label, value })) };
+      return { type: 'entity', title: hint?.title ? inWords(hint.title) : 'Details', fields: Object.entries(resolved.data).map(([key, value]) => ({ label: columnLabel(key), value: isIsoDate(value) ? dateCell(value) : value })) };
     case 'stat':
       return { type: 'metric', ...resolved.data };
     case 'form':

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "A reply says which knowledge it searched",
+  "description": "When an assistant searches by itself, the reply names the knowledge base and lists the documents found. Each one opens at its place.",
+  "tag": "improved"
+}

@@ -1,0 +1,71 @@
+{
+  "id": "tpl_client-welcome-letter",
+  "version": 2,
+  "kind": "document",
+  "name": "Client welcome letter",
+  "description": "A first letter to a new client: who they work with, what happens next and what to bring.",
+  "page": {
+    "size": "Letter",
+    "margins": {"top": 34, "right": 32, "bottom": 26, "left": 32},
+    "differentFirstPage": true,
+    "firstHeader": {
+      "left": [[{"kind": "text", "text": "{firm}", "bold": true}]],
+      "right": [
+        [{"kind": "text", "text": "{office}"}],
+        [{"kind": "text", "text": "{phone}"}]
+      ]
+    },
+    "header": {
+      "left": [[{"kind": "text", "text": "{firm}"}]],
+      "right": [[{"kind": "text", "text": "Letter to {client}"}]]
+    },
+    "footer": {
+      "center": [
+        [
+          {"kind": "text", "text": "Page "},
+          {"kind": "field", "field": "pageNumber"},
+          {"kind": "text", "text": " of "},
+          {"kind": "field", "field": "pageCount"}
+        ]
+      ]
+    }
+  },
+  "theme": {
+    "headingFont": "Georgia",
+    "textFont": "Georgia",
+    "textSize": 11,
+    "colors": {"brand": "1B365D", "accent": "8A6D3B", "text": "1F2937"}
+  },
+  "needs": [
+    {"name": "client", "label": "Client", "type": "text", "required": true, "hint": "The name you greet them by, for example: Ms. Okafor"},
+    {"name": "firm", "label": "Your firm", "type": "text", "required": true, "hint": "The name on your letterhead"},
+    {"name": "adviser", "label": "Adviser", "type": "text", "required": true, "hint": "Who signs the letter"},
+    {"name": "letterDate", "label": "Date of the letter", "type": "date", "required": true, "hint": "The day you send it"},
+    {"name": "phone", "label": "Phone", "type": "text", "required": true, "hint": "The number the client calls"},
+    {"name": "email", "label": "Email", "type": "text", "hint": "The address the client writes to"},
+    {"name": "office", "label": "Office address", "type": "text", "hint": "On one line"},
+    {"name": "meetingDate", "label": "First meeting", "type": "date", "hint": "The day you meet for the first time"}
+  ],
+  "options": [
+    {"id": "meeting", "label": "First meeting", "hint": "Left out, the letter names no date", "on": true, "parts": ["meeting"]},
+    {"id": "bring", "label": "What to bring", "on": true, "parts": ["bring-heading", "bring"]},
+    {"id": "cost", "label": "What our advice costs", "hint": "Left out, the letter says nothing about cost", "on": true, "parts": ["cost"]}
+  ],
+  "parts": [
+    {"key": "date", "piece": {"kind": "text", "attrs": {"align": "right"}, "text": "{letterDate}"}},
+    {"key": "greeting", "piece": {"kind": "text", "text": "Dear {client},"}},
+    {"key": "opening", "piece": {"kind": "text", "text": "Welcome to {firm}, and thank you for choosing us. This letter says who you work with, what happens in the first weeks and what we need from you."}},
+    {"key": "who-heading", "piece": {"kind": "heading", "level": 2, "text": "Who you work with"}},
+    {"key": "who-text", "piece": {"kind": "text", "text": "{adviser} is your adviser and your first contact for every question."}},
+    {"key": "who", "piece": {"kind": "facts", "rows": [["Your adviser", "{adviser}"], ["Phone", "{phone}"], ["Email", "{email}"], ["Office", "{office}"]]}},
+    {"key": "next-heading", "piece": {"kind": "heading", "level": 2, "text": "What happens next"}},
+    {"key": "next", "piece": {"kind": "facts", "rows": [["First meeting", "We talk about your goals, your income, and what you own and owe."], ["After the meeting", "We write down what we heard and send it to you to check."], ["Then", "We send you a written plan to read and decide on."]]}},
+    {"key": "meeting", "piece": {"kind": "text", "text": "Our first meeting is on **{meetingDate}**. [Say where or how you meet.]", "toConfirm": ["[Say where or how you meet.]"]}},
+    {"key": "bring-heading", "piece": {"kind": "heading", "level": 2, "text": "What to bring"}},
+    {"key": "bring", "piece": {"kind": "list", "ordered": false, "items": ["A photo ID.", "Your latest statements for accounts, pensions and loans.", "[Name anything else this client should bring.]"], "toConfirm": ["[Name anything else this client should bring.]"]}},
+    {"key": "cost", "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "**What our advice costs**\n[Say how you charge and when.]", "toConfirm": ["[Say how you charge and when.]"]}},
+    {"key": "closing", "piece": {"kind": "text", "text": "If you have a question before we meet, call or write to me."}},
+    {"key": "regards", "piece": {"kind": "text", "text": "Yours sincerely,"}},
+    {"key": "signature", "piece": {"kind": "signature", "parties": [{"for": "{firm}", "name": "{adviser}", "role": ""}]}}
+  ]
+}

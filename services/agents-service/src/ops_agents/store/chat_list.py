@@ -53,6 +53,7 @@ class ChatListQuery:
     states: list[str] = field(default_factory=list[str])
     agents: list[str] = field(default_factory=list[str])
     kbs: list[str] = field(default_factory=list[str])
+    documents: list[str] = field(default_factory=list[str])
     search: str | None = None
     # "default" (pinned first, then newest), "title", "createdAt", "messageCount" or "lastMessageAt".
     sort_by: str = "default"
@@ -82,6 +83,8 @@ def _selected(q: ChatListQuery) -> list[sa.ColumnElement[bool]]:
         where.append(_agent().in_(q.agents))
     if q.kbs:
         where.append(sa.or_(*(json_array_has(_T.meta, "kbIds", k) for k in q.kbs)))
+    if q.documents:
+        where.append(sa.or_(*(json_array_has(_T.meta, "documentIds", d) for d in q.documents)))
     if q.search and q.search.strip():
         where.append(_T.id.in_(matching_query(q.search)))
     if q.pinned is not None:

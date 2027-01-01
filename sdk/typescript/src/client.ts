@@ -16,7 +16,7 @@ import type { operations as DocumentsOps } from './generated/documents.js';
 import { documentsOperations } from './generated/documents-operations.js';
 import type { operations as FilesOps } from './generated/files.js';
 import { filesOperations } from './generated/files-operations.js';
-import type { operations as KbOps } from './generated/kb.js';
+import type { components as KbTypes, operations as KbOps } from './generated/kb.js';
 import { kbOperations } from './generated/kb-operations.js';
 import type { operations as PlatformOps } from './generated/platform.js';
 import { platformOperations } from './generated/platform-operations.js';
@@ -28,7 +28,7 @@ import { Chat } from './chat.js';
 import { savedOptions } from './profile.js';
 import { Templates } from './templates.js';
 import { Workflows } from './workflows.js';
-import { Accounts, Apps, Credentials, Egress, Me, Policies, Resources, Secrets, Tools, Usage, Watches } from './words.js';
+import { Accounts, Apps, Credentials, Egress, Me, Policies, Resources, Secrets, Tools, Usage, Watches, Written } from './words.js';
 
 type PathOf<O> = O extends { parameters: { path: infer P } } ? P : never;
 type QueryOf<O> = O extends { parameters: { query?: infer Q } } ? Q : never;
@@ -258,6 +258,43 @@ export class Runs extends Resource {
   }
 }
 
+type JobFilters = NonNullable<NonNullable<Parameters<Raw['platform']['jobs_list']>[0]>['query']>;
+
+/**
+ * Background jobs of every service, as the Jobs page lists them. A retry or cancel is sent once and never tried again
+ * on its own: after an error, read the job before asking again.
+ */
+export class Jobs {
+  constructor(private readonly raw: Raw) {}
+
+  /**
+   * One page, newest first; `team: 'all'` asks for every team's. `unreachable` names the services that did not answer,
+   * whose jobs are missing.
+   */
+  list(filters: JobFilters = {}) {
+    return this.raw.platform.jobs_list({ query: filters });
+  }
+
+  /** The acting team's running and stuck jobs, and those that failed in the last 24 hours. */
+  counts() {
+    return this.raw.platform.jobs_counts();
+  }
+
+  get(jobId: string) {
+    return this.raw.platform.jobs_get({ path: { job_id: jobId } });
+  }
+
+  /** Tries a failed or stuck job again; answers the job as it is now. */
+  retry(jobId: string) {
+    return this.raw.platform.jobs_retry({ path: { job_id: jobId } });
+  }
+
+  /** Stops a job that has not ended; answers the job as it is now. */
+  cancel(jobId: string) {
+    return this.raw.platform.jobs_cancel({ path: { job_id: jobId } });
+  }
+}
+
 /** Human tasks. The API calls them reviews (`reviews_*`); the console and this SDK say task. */
 export class Tasks extends Resource {
   constructor(t: Transport, private readonly raw: Raw) {
@@ -294,19 +331,32 @@ export class Tasks extends Resource {
 export class Files extends Resource {
   /** The team's watched folders (Files > Watched folders). */
   readonly watches: Watches;
+  /** Documents written section by section. */
+  readonly written: Written;
 
   constructor(t: Transport, private readonly raw: Raw) {
     super(t, NOUNS.files);
     this.watches = new Watches(raw);
+    this.written = new Written(raw);
   }
 
-  /** Uploads bytes the way the console does: a ticket, the bytes, then complete. */
-  async upload(name: string, content: Uint8Array<ArrayBuffer>, { mime, purpose }: { mime: string; purpose: string }) {
-    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', content));
-    const digest = Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
+  /**
+   * Uploads bytes the way the console does: a ticket, the bytes, then complete. The ticket is asked under a key made
+   * from the bytes, purpose, type and name, the same key the Python SDK gives, so the same upload again answers with
+   * the file already stored. The same bytes under another name or type answer with that file too, under its first
+   * name: a team keeps one copy, and a second only when one of the two is a knowledge file. A caller that deletes its
+   * files after each run names its own `idempotencyKey` per run.
+   */
+  async upload(
+    name: string,
+    content: Uint8Array<ArrayBuffer>,
+    { mime, purpose, idempotencyKey }: { mime: string; purpose: string; idempotencyKey?: string },
+  ) {
+    const digest = await sha256(content);
+    const key = await sha256(new TextEncoder().encode(`${digest}\n${purpose}\n${mime}\n${name}`));
     const ticket = (await this.raw.files.files_create_upload({
       body: { name, size: content.byteLength, mime, purpose, digest } as never,
-      headers: { 'Idempotency-Key': `sdk-${digest.slice(0, 32)}` },
+      headers: { 'Idempotency-Key': idempotencyKey ?? `sdk-${key.slice(0, 32)}` },
     })) as { fileId: string; uploadUrl?: string; headers?: Record<string, string> };
     const { uploadUrl } = ticket;
     if (uploadUrl) {
@@ -323,6 +373,14 @@ export class Files extends Resource {
     return (done.file as Record<string, unknown> | undefined) ?? done;
   }
 }
+
+async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  return Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+type SyncRun = KbTypes['schemas']['SyncRun'];
+type SkippedSource = KbTypes['schemas']['SkippedSource'];
 
 export class Knowledge extends Resource {
   constructor(t: Transport, private readonly raw: Raw) {
@@ -351,6 +409,16 @@ export class Knowledge extends Resource {
   /** Puts one item into a push source. The same name and text again answers `unchanged`. */
   push(sourceId: string, name: string, item: { title: string; text: string } & Record<string, unknown>) {
     return this.raw.kb.sources_put_item({ path: { source_id: sourceId }, body: { ...item, name } as never });
+  }
+
+  /**
+   * Syncs every source of the base (`failedOnly`: reads only its failed documents again). `runs` holds the run of each
+   * source it synced; `skipped`, each it could not sync now, with the `reason`.
+   */
+  async refresh(kbId: string, { failedOnly = false }: { failedOnly?: boolean } = {}): Promise<{ runs: SyncRun[]; skipped: SkippedSource[] }> {
+    const op = kbOperations[failedOnly ? 'knowledge_bases_retry_failed' : 'knowledge_bases_refresh'];
+    const answer = (await this.t.call('kb', op as Operation, { path: { kb_id: kbId }, whole: true })) as { data: SyncRun[]; skipped?: SkippedSource[] };
+    return { runs: answer.data, skipped: answer.skipped ?? [] };
   }
 
   /** A document's card: type, author, date, a summary and the claims it makes, each with the page that states it. `status` is `none` with a `reason` when no card was written for the current version. */
@@ -406,6 +474,7 @@ export class OpsAI {
   readonly knowledge: Knowledge;
   readonly files: Files;
   readonly runs: Runs;
+  readonly jobs: Jobs;
   readonly tasks: Tasks;
   // The Apps area in the screen's words.
   readonly apps: Apps;
@@ -454,6 +523,7 @@ export class OpsAI {
     this.knowledge = new Knowledge(t, this.raw);
     this.files = new Files(t, this.raw);
     this.runs = new Runs(t, this.raw);
+    this.jobs = new Jobs(this.raw);
     this.tasks = new Tasks(t, this.raw);
     this.agents = new Agents(this.raw);
     this.chat = new Chat(t);

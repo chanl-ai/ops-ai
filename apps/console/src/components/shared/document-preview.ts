@@ -50,6 +50,13 @@ export function previewKind(mime: string, name?: string): PreviewKind {
   return 'none';
 }
 
+/** A web page: its original is code, so a document view opens on the text read from it and keeps the code behind a tab. */
+export function isWebPage(mime: string, name?: string): boolean {
+  const type = mime.split(';')[0].trim().toLowerCase();
+  if (type === 'text/html' || type === 'application/xhtml+xml') return true;
+  return (type === '' || type === 'application/octet-stream') && ['html', 'htm'].includes(extensionOf(name));
+}
+
 export const canPreview = (mime: string, name?: string): boolean => previewKind(mime, name) !== 'none';
 
 /** Word, deck and sheet files: only the PDF the converter made of them can be drawn, so a surface asks for that rendition. */

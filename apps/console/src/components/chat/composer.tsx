@@ -8,16 +8,19 @@ import { missingInputs, type PickedSkill, SkillChip, SkillInputsDialog, SkillMen
 import { KbDot } from '@/components/knowledge/knowledge-meta';
 import { CaretMenu, type MenuRow } from '@/components/shared/caret-menu';
 import { ChatPrompt } from '@/components/shared/chat-blocks';
+import { ChatButton, chatQuiet } from '@/components/shared/chat-button';
 import { AddDocumentsDialog } from '@/components/shared/add-documents-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useFileDetails } from '@/hooks/file-queries';
 import { chatAgentOptions, useOptionSearch } from '@/hooks/options-queries';
 import { useKnowledgeBaseSearch } from '@/hooks/knowledge-queries';
+import { readDraft, writeDraft } from '@/lib/chat-drafts';
 import type { ChatAttachment, SkillPick } from '@/lib/types/chat';
 import { cn } from '@/lib/utils';
 
@@ -38,113 +41,28 @@ export interface KbOption {
   color: string;
 }
 
-/**
- * The knowledge bases a conversation grounds its answers in, as removable chips plus an Add menu.
- *
- * `oneLine`: the chips stay on one line and scroll sideways beside the button that adds one, which is never cut; its
- * words show once the chat's bar has room for them.
- * `kbs` names the chips (the ones the page looked up by id). `within` is the agent's own list of ids: the menu searches
- * only those on the server, and an agent that holds none offers none. Left out, the menu searches every knowledge base
- * the person can read.
- */
-export function KbChips({ kbs, within, value, onChange, disabled, agentName, oneLine = false, picker = true }: { kbs: KbOption[]; within?: string[]; value: string[]; onChange: (ids: string[]) => void; disabled?: boolean; agentName?: string; oneLine?: boolean; /** False where the search list is already open beside the chips. */ picker?: boolean }) {
-  const selected = value.map((id) => kbs.find((k) => k.id === id) ?? { id, name: id, color: 'slate' });
-  // Three or more chips, or a header too narrow for fewer, fold into the Knowledge list, which then holds them.
-  const folds = oneLine && !disabled && picker && selected.length > 0;
-  const strip = React.useRef<HTMLDivElement>(null);
-  const [open, setOpen] = React.useState(false);
-  const [folded, setFolded] = React.useState(false);
-  const trigger = React.useRef<HTMLButtonElement>(null);
-  const list = React.useRef<HTMLDivElement>(null);
-  // Read again when the count changes under an open list, so the chips show in exactly one place; a picked base leaves focus on the search.
-  React.useLayoutEffect(() => {
-    if (!open) return;
-    setFolded(folds && !strip.current?.offsetParent);
-    list.current?.querySelector<HTMLElement>('[cmdk-input]')?.focus();
-  }, [open, folds, selected.length]);
-  // The remove button leaves with its chip, so focus moves first: to the list's search, or from the header to its button.
+/** The knowledge bases a conversation grounds its answers in, as removable chips under the list that adds one (KbMenu). */
+export function KbChips({ kbs, value, onChange }: { /** Names the chips: the ones the page looked up by id. */ kbs: KbOption[]; value: string[]; onChange: (ids: string[]) => void }) {
+  // The remove button leaves with its chip, so focus moves to the list's search first.
   const remove = (id: string, from: HTMLElement) => {
-    (from.closest('[role="dialog"]')?.querySelector<HTMLElement>('[cmdk-input]') ?? trigger.current)?.focus();
+    from.closest('[role="dialog"]')?.querySelector<HTMLElement>('[cmdk-input]')?.focus();
     onChange(value.filter((v) => v !== id));
   };
-  // A squeezed chip may show no name, so its remove button says which base it drops; a reader's chip has no button and is the stop itself.
-  const chips = selected.map((k) => {
-    const chip = (
-      <Badge key={k.id} variant="outline" tabIndex={disabled ? 0 : undefined} role={disabled ? 'group' : undefined} aria-label={disabled ? k.name : undefined} onFocus={disabled ? (e) => e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined} className={cn('h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal', oneLine && !disabled && 'min-w-14 shrink', disabled && 'pr-2 focus-visible:ring-inset')}>
-        <KbDot color={k.color} className="size-2 shrink-0" />
-        <span className="max-w-40 min-w-0 truncate">{k.name}</span>
-        {!disabled && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0 rounded-full" onClick={(e) => remove(k.id, e.currentTarget)} aria-label={`Remove ${k.name}`}>
-                <X className="size-3" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent className="max-w-80 break-words">Remove {k.name}</TooltipContent>
-          </Tooltip>
-        )}
-      </Badge>
-    );
-    return disabled ? (
-      <Tooltip key={k.id}>
-        <TooltipTrigger asChild>{chip}</TooltipTrigger>
-        <TooltipContent className="max-w-80 break-words">{k.name}</TooltipContent>
-      </Tooltip>
-    ) : (
-      chip
-    );
-  });
-  // A reader has no Knowledge button to fold into, so their chips stay in the strip, which scrolls.
-  const always = folds && selected.length > 2;
-  // Two chips need a wider bar than one before both remove buttons fit.
-  const [whenFolded, whenShown, chipRoom] = always
-    ? ['', 'hidden', '']
-    : selected.length === 2
-      ? ['@3xl/chat-bar:hidden', '@max-3xl/chat-bar:hidden', '@3xl/chat-bar:min-w-41']
-      : ['@xl/chat-bar:hidden', '@max-xl/chat-bar:hidden', '@xl/chat-bar:min-w-24 @min-[1000px]/chat-bar:min-w-41'];
-  // The least room the bar leaves this control: the Knowledge button, and one chip down to its dot and remove button.
-  const room = disabled ? 'min-w-0' : folds ? cn('min-w-12', always ? '@min-[1000px]/chat-bar:min-w-30' : chipRoom) : 'min-w-8 @min-[1000px]/chat-bar:min-w-30';
-  // Folded, the button's name carries the count. It is read from a span, so CSS can trim the count where the chips show.
-  const nameId = React.useId();
-  const counted = `, ${selected.length} selected`;
   return (
-    <div className={cn('flex items-center gap-1.5', oneLine ? cn('[&>button]:shrink-0', room) : 'flex-wrap')}>
-      <div ref={strip} className={oneLine ? cn('flex min-w-0 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]', !selected.length && 'hidden', folds && whenShown) : 'contents'}>
-        {chips}
-      </div>
-      {!disabled && picker && (
-        <Popover open={open} onOpenChange={setOpen}>
-          <Tooltip>
-            {/* The popover's trigger is the outer one, so the button's open state is the list's and not the tooltip's. */}
-            <PopoverTrigger asChild>
-              <TooltipTrigger asChild>
-                <Button ref={trigger} variant="outline" size="sm" className="h-6 gap-1 rounded-full px-2 text-xs" aria-label={value.length ? 'Knowledge' : 'Add knowledge'} aria-labelledby={folds ? nameId : undefined}>
-                  {value.length ? <Plus className={cn('size-3', folds && whenShown)} /> : <Database className="size-3" />}
-                  {folds && (
-                    <span className={cn('flex items-center gap-1 tabular-nums', whenFolded)}>
-                      <Database className="size-3" />
-                      {selected.length}
-                    </span>
-                  )}
-                  <span className={cn(oneLine && 'sr-only @min-[1000px]/chat-bar:not-sr-only')}>{value.length ? 'Knowledge' : 'Add knowledge'}</span>
-                  {folds && (
-                    <span id={nameId} className="sr-only">
-                      Knowledge<span className={whenFolded}>{counted}</span>
-                    </span>
-                  )}
-                </Button>
-              </TooltipTrigger>
-            </PopoverTrigger>
-            <TooltipContent className={oneLine ? undefined : 'hidden'}>{value.length ? 'Knowledge' : 'Add knowledge'}</TooltipContent>
-          </Tooltip>
-          <PopoverContent ref={list} align="start" className="w-72 p-0">
-            <div className="border-b px-3 py-2 text-xs font-medium">{within && agentName ? `${agentName} can answer from` : 'Answer from these knowledge bases'}</div>
-            <KbMenu within={within} agentName={agentName} value={value} onChange={onChange} />
-            {/* After the search, so opening the list lands there and not on a remove button. */}
-            {folded && selected.length > 0 && <div className="flex flex-wrap gap-1.5 border-t p-2">{chips}</div>}
-          </PopoverContent>
-        </Popover>
-      )}
+    <div className="flex flex-wrap items-center gap-1.5">
+      {value
+        .map((id) => kbs.find((k) => k.id === id) ?? { id, name: id, color: 'slate' })
+        .map((k) => (
+          <Badge key={k.id} variant="outline" className="h-7 gap-1.5 rounded-full bg-background pr-0 pl-2 font-normal">
+            <KbDot color={k.color} className="size-2 shrink-0" />
+            <span className="max-w-40 min-w-0 truncate" title={k.name}>
+              {k.name}
+            </span>
+            <Button type="button" variant="ghost" size="icon" className="size-6 shrink-0 rounded-full" onClick={(e) => remove(k.id, e.currentTarget)} aria-label={`Remove ${k.name}`}>
+              <X className="size-3" />
+            </Button>
+          </Badge>
+        ))}
     </div>
   );
 }
@@ -156,7 +74,7 @@ export function KbMenu({ within, agentName, value, onChange }: { within?: string
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id]);
   return (
     <Command shouldFilter={false}>
-      <CommandInput value={search} onValueChange={setSearch} placeholder="Search knowledge bases" />
+      <CommandInput value={search} onValueChange={setSearch} placeholder="Search knowledge bases" data-testid="chat-knowledge-search" />
       <CommandList className="max-h-64">
         <CommandEmpty>{found.isFetching ? 'Searching…' : within?.length === 0 ? `${agentName ?? 'This agent'} has no knowledge bases. A builder adds them on its page.` : 'No knowledge bases match.'}</CommandEmpty>
         <CommandGroup>
@@ -188,35 +106,6 @@ const MENTION = /(^|\s)@([\w-]*)$/;
 // "/" at the start or after a space, then the skill searched for so far, at the end of the text.
 const SLASH = /(^|\s)\/([^\s/]*)$/;
 
-// A chat's unsent draft, kept in this tab only, so signing in again after the session ends brings it back.
-const DRAFT = 'ops.chat.draft.';
-const readDraft = (key?: string) => {
-  if (!key) return '';
-  try {
-    return window.sessionStorage.getItem(DRAFT + key) ?? '';
-  } catch {
-    return '';
-  }
-};
-const writeDraft = (key: string | undefined, text: string) => {
-  if (!key) return;
-  try {
-    if (text) window.sessionStorage.setItem(DRAFT + key, text);
-    else window.sessionStorage.removeItem(DRAFT + key);
-  } catch {
-    // No storage: the draft lasts until the page goes, as before.
-  }
-};
-
-/** Forgets every kept draft; signing out calls it, so a shared machine never shows the last person's words. */
-export function clearChatDrafts() {
-  try {
-    for (const k of Object.keys(window.sessionStorage)) if (k.startsWith(DRAFT)) window.sessionStorage.removeItem(k);
-  } catch {
-    // No storage, nothing kept.
-  }
-}
-
 export function Composer({
   onSend,
   streaming,
@@ -233,8 +122,12 @@ export function Composer({
   skillsFor,
   runningLine,
   compact,
+  starter,
 }: {
-  onSend: (text: string, attachments: ChatAttachment[], skill?: SkillPick) => void;
+  /** Puts these words in the empty box and the caret after them; a new object asks again. */
+  starter?: { text: string } | null;
+  /** Returns `whenDone` when the message has not gone yet (a page beside is asking): the box clears only once it has. */
+  onSend: (text: string, attachments: ChatAttachment[], skill?: SkillPick) => void | { whenDone: Promise<void> };
   streaming: boolean;
   /** Stop was pressed; the reply has not ended yet. */
   stopping?: boolean;
@@ -322,6 +215,18 @@ export function Composer({
   const box = React.useRef<HTMLDivElement>(null);
   // A chip's remove button leaves with the chip, so focus goes to the message box first.
   const focusText = () => box.current?.querySelector('textarea')?.focus();
+  // What was picked in the narrow box's menu: the focus goes to the text instead of back to the menu's button.
+  const picked = React.useRef<'files' | 'skill' | null>(null);
+  const startSkill = () => setText(text && !/\s$/.test(text) ? `${text} /` : `${text}/`);
+  // Words the page starts the message with: put in an empty box, with the caret after them, and nothing sent.
+  React.useEffect(() => {
+    const field = box.current?.querySelector('textarea');
+    if (!starter || !field) return;
+    const next = field.value.trim() ? field.value : starter.text;
+    setText(next);
+    field.focus();
+    requestAnimationFrame(() => field.setSelectionRange(next.length, next.length));
+  }, [starter]);
   const [below, setBelow] = React.useState(false);
   const menuOpen = !!slash || !!typed;
   React.useLayoutEffect(() => {
@@ -347,11 +252,15 @@ export function Composer({
   const sendWith = (picked: PickedSkill | null) => {
     const attachments = files;
     // A skill sent with no words of its own asks for what the skill does.
-    onSend(text.trim() || (picked ? `Use ${picked.label}.` : ''), attachments, picked ? toPick(picked) : undefined);
-    setText('');
-    setSkill(null);
-    setFilling(false);
-    setFiles([]);
+    const held = onSend(text.trim() || (picked ? `Use ${picked.label}.` : ''), attachments, picked ? toPick(picked) : undefined);
+    const clear = () => {
+      setText('');
+      setSkill(null);
+      setFilling(false);
+      setFiles([]);
+    };
+    if (held) void held.whenDone.then(clear);
+    else clear();
   };
   // Required inputs still empty hold the send back and ask for just those.
   const send = () => {
@@ -396,6 +305,7 @@ export function Composer({
       <AddDocumentsDialog
         open={attaching}
         onOpenChange={setAttaching}
+        onClosedFocus={focusText}
         title="Attach files"
         description="Upload new files, or pick ones already in Files. The agent reads them with this message."
         purpose="chat_attachment"
@@ -413,7 +323,7 @@ export function Composer({
             {files.map((f) => (
               <span key={f.fileId} className="inline-flex h-6 max-w-60 items-center gap-1 rounded-md border bg-muted/40 pr-1 pl-1.5 text-xs" data-testid="chat-attached-file">
                 <Paperclip className="size-3 shrink-0 text-muted-foreground" />
-                <button type="button" className="min-w-0 truncate rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => setPreviewing(f)} aria-label={`Open ${f.name}`} data-testid="chat-attached-file-open">
+                <button type="button" className="min-w-0 truncate rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => setPreviewing(f)} title={f.name} aria-label={`Open ${f.name}`} data-testid="chat-attached-file-open">
                   {f.name}
                 </button>
                 <Button type="button" variant="ghost" size="icon" className="size-4 rounded-full" onClick={() => (focusText(), setFiles(files.filter((x) => x.fileId !== f.fileId)))} aria-label={`Remove ${f.name}`}>
@@ -436,15 +346,43 @@ export function Composer({
       autoFocus={autoFocus}
       tools={
         <>
+          {canAttach && skillsFor && (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <ChatButton type="button" variant="ghost" className={cn('@lg:hidden', chatQuiet)} aria-label="Add files or a skill" data-testid="chat-more">
+                  <Plus aria-hidden />
+                </ChatButton>
+              </DropdownMenuTrigger>
+              {/* A click bubbles out of the portal to the box, which would focus its text (see connectors-picker.tsx). */}
+              <DropdownMenuContent
+                align="start"
+                onClick={(e) => e.stopPropagation()}
+                onCloseAutoFocus={(e) => {
+                  if (!picked.current) return;
+                  e.preventDefault();
+                  focusText();
+                  if (picked.current === 'files') setAttaching(true);
+                  picked.current = null;
+                }}
+              >
+                <DropdownMenuItem onSelect={() => (picked.current = 'files')} data-testid="chat-more-attach">
+                  <Paperclip aria-hidden /> Attach files
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => ((picked.current = 'skill'), startSkill())} data-testid="chat-more-skills">
+                  <Slash aria-hidden /> Skills
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {canAttach && (
-            <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => setAttaching(true)} aria-label="Attach files" data-testid="chat-attach">
-              <Paperclip className="size-3.5" /> Attach
-            </Button>
+            <ChatButton type="button" variant="ghost" className={cn(skillsFor && 'hidden @lg:inline-flex', chatQuiet)} onClick={() => setAttaching(true)} aria-label="Attach files" data-testid="chat-attach">
+              <Paperclip aria-hidden /> Attach
+            </ChatButton>
           )}
           {skillsFor && (
-            <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs text-muted-foreground" onClick={() => setText(text && !/\s$/.test(text) ? `${text} /` : `${text}/`)} data-testid="chat-skills" aria-label="Pick a skill">
-              <Slash className="size-3" /> Skills
-            </Button>
+            <ChatButton type="button" variant="ghost" className={cn(canAttach && 'hidden @lg:inline-flex', chatQuiet)} onClick={startSkill} data-testid="chat-skills" aria-label="Pick a skill">
+              <Slash aria-hidden /> Skills
+            </ChatButton>
           )}
           {footer}
         </>

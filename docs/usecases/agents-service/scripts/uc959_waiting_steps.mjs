@@ -5,12 +5,11 @@ import { check, replyDone } from '@ops-ai/usecase-runner/harness';
 import { join } from 'node:path';
 import { specBody } from '../../lib/agent_save.mjs';
 import { WIRE } from '../../lib/chat_replies.mjs';
-import { PASSWORD, agents } from '../../lib/workflow_ui.mjs';
+import { agents } from '../../lib/workflow_ui.mjs';
 
 /** Every word these steps look for: what follows a step's title, and the state its icon's label gives. */
 const WORDS = {
   team: 'waiting for Operations to approve',
-  reviewer: 'waiting for a reviewer to approve',
   answer: 'waiting for you',
   approved: 'approved',
   refused: 'not approved',
@@ -20,8 +19,8 @@ const WORDS = {
   done: 'Done',
 };
 const SIZES = [{ name: '1440', width: 1440, height: 1000 }, { name: '390', width: 390, height: 844 }];
-// The team whose reviewers decide is Operations. The note's card names it too; the wire hold's card names Fraud
-// Operations, which no check asks.
+// The team whose reviewers decide is Operations. The note's template names it too; the wire hold's names Fraud
+// Operations, whom no check asks.
 const NOTE_TOOL = 'add_customer_note';
 const NOTE = `call ${NOTE_TOOL} {"customer_id": "CUS-1001", "note": "Called about the levy"}`;
 const QUESTION = { question: 'Which day suits you?', fields: [{ key: 'day', label: 'Day', type: 'select', options: ['Thursday', 'Friday'], required: true }] };
@@ -37,10 +36,7 @@ export async function waitingSteps({ call, thread, open, admin, shots }) {
   const live = await call(`/v1/agents/${id}/publish-requests`, { method: 'POST', body: JSON.stringify({ version: saved.body.data?.version, note: 'uc-959' }) }, admin);
   if (live.status >= 300) throw new Error(`setup: the agent was not published (${saved.status}, ${live.status} ${JSON.stringify(live.body).slice(0, 300)})`);
 
-  const decide = async (tid, body) => {
-    const up = await call('/v1/auth/step-up', { method: 'POST', body: JSON.stringify({ password: PASSWORD }) }, admin);
-    return (await call(`/reviews/${tid}/decision`, { method: 'POST', body: JSON.stringify({ ...body, stepUpToken: up.body.data?.token }) }, admin)).status;
-  };
+  const decide = async (tid, body) => (await call(`/reviews/${tid}/decision`, { method: 'POST', body: JSON.stringify(body) }, admin)).status;
 
   const atWidth = async ({ name: at, width, height }) => {
     const w = await open();
@@ -82,8 +78,8 @@ export async function waitingSteps({ call, thread, open, admin, shots }) {
     const held = await thread('ag_fraud');
     await ask(held, WIRE);
     const card = await page.getByTestId('approval-waiting-on').last().innerText({ timeout: 15_000 }).catch(() => '');
-    const reviewer = await waitsInBoth(WORDS.reviewer, 'waiting-reviewer');
-    check(`42 at ${at} a step whose card names another decider than the check asks says a reviewer`, /Fraud Operations/.test(card) && reviewer.ok, { card, ...reviewer });
+    const wire = await waitsInBoth(WORDS.team, 'waiting-wire');
+    check(`42 at ${at} a change whose template names another team waits, on its card and in the plan, for the team that decides`, /^Waiting on Operations$/.test(card.trim()) && wire.ok, { card, ...wire });
 
     const no = await decide(held, { decision: 'rejected', reason: 'The payee is known' });
     await w.reload();

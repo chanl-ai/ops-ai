@@ -14,7 +14,7 @@ type Body<K extends keyof Documents> = NonNullable<NonNullable<Parameters<Docume
 export type ExpectedRecord = Record<string, string | number | null>;
 type Cell = string | number | null;
 
-export type DocumentFieldType = 'text' | 'number' | 'money' | 'rate' | 'date' | 'boolean' | 'enum';
+export type DocumentFieldType = 'text' | 'number' | 'money' | 'rate' | 'date' | 'boolean' | 'enum' | 'group' | 'list';
 
 /** documents-service types a version's fields as free-form objects; this is the shape the console reads and writes in them. */
 export interface DocumentField {
@@ -29,6 +29,10 @@ export interface DocumentField {
   /** Confidence between 0 and 1 under which this field goes to review. */
   reviewBelow?: number;
   alwaysReview?: boolean;
+  /** A review shows it first and requires it checked. */
+  keyField?: boolean;
+  /** The fields inside a `group`, or the columns of a `list`. */
+  fields?: DocumentField[];
 }
 
 export type DocumentTypeVersion = Omit<Reply<'document_types_get_version'>, 'fields'> & { fields: DocumentField[] };
@@ -50,6 +54,18 @@ export type DocumentTypeVersionInput = Omit<VersionBody, 'fields' | 'many' | 'da
   Partial<Pick<VersionBody, 'many' | 'dateOrder'>> & { fields: DocumentField[] };
 export type DocumentTypeInput = DocumentTypeVersionInput & Pick<Body<'document_types_create'>, 'id' | 'name' | 'description' | 'sampleFileId'>;
 export type DocumentTypeSampleInput = { fileId: string; expected: ExpectedRecord | ExpectedRecord[] };
+
+/** What a version sends the model for a document, with a marker where the document goes. */
+export type DocumentTypePrompt = Reply<'document_types_get_prompt'>;
+/** The estimate a page at each reading level, and the level the team reads at when nothing names one. */
+export type ReadingCost = Reply<'documents_reading_cost'>;
+export type ReadingTier = ReadingCost['teamDefault'];
+
+/** Files read with a version before it is saved, each value beside the one the file holds. */
+export type DocumentTypeTry = Reply<'document_types_get_try'>;
+export type TriedFile = DocumentTypeTry['files'][number];
+export type DocumentTypeTryEstimate = Reply<'document_types_try_estimate'>;
+export type DocumentTypeReadFiles = Reply<'document_types_read_files'>;
 
 /** What testing a version spends, before it runs. */
 export type DocumentTypeTestEstimate = Reply<'document_types_test_estimate'>;

@@ -89,11 +89,22 @@ NO_TEXT_ROUTES: dict[str, str] = {
     f"DELETE {TYPE}/samples/{{sample_id}}": "no body",
     f"GET {TYPE}/template-offers": "read ids, a count and a hash of a layout",
     f"GET {TYPE}/versions/{{version}}/test-estimate": "counts, a model alias and prices",
+    f"GET {TYPE}/try-estimate": "counts, a model alias and prices",
+    f"GET {TYPE}/read-files": "ids, and file names, which Files shows every reader of the file",
     "GET /v1/templates": "the templates the installed plugins ship; no file is read",
     f"POST {COPY}": "the copy's ids; no file is read",
     f"GET {COPY}/{{copy}}/update": "the team's saved field definitions beside the template's; no file is read",
     f"POST {COPY}/{{copy}}/update": "the team's saved field definitions beside the template's; no file is read",
     f"POST {COPY}/{{copy}}/detach": "the copy's ids; no file is read",
+    "GET /v1/written/{item_id}/exports": "download jobs, and the places the writer's own document still has to fill",
+    "POST /v1/written/{item_id}/exports": "a download job's state; no document's words",
+    "GET /v1/written/{item_id}/exports/{export_id}": "a download job's state; no document's words",
+    "DELETE /v1/written/{item_id}/exports/{export_id}": "a download job's state; no document's words",
+    "GET /v1/written/layouts": "the slide layouts this release ships; no document is read",
+    **dict.fromkeys(
+        ("GET /v1/jobs", "GET /v1/jobs/{job_id}", "POST /v1/jobs/{job_id}/retry", "POST /v1/jobs/{job_id}/cancel"),
+        "the state of a reading, an extraction or a split: ids, names, times, page counts and an error by its code",
+    ),
 }
 
 MASKED_ROUTES: dict[str, str] = {
@@ -118,6 +129,11 @@ def _marked(reason: str, *paths: str) -> dict[str, str]:
     return dict.fromkeys(paths, reason)
 
 
+def _job(reason: str, names: str) -> dict[str, str]:
+    """`reason` for each of `names` (parted by spaces) of a job, alone and in the list."""
+    return _marked(reason, *(f"{at}.{name}" for at in ("JobOut", "JobsPage.data[]") for name in names.split()))
+
+
 NO_TEXT: dict[str, str] = {
     **_marked(
         AN_ID,
@@ -130,6 +146,8 @@ NO_TEXT: dict[str, str] = {
         "Layout.blocks[].cells[].id",
         "DocumentTypeList.data[].id",
         "TemplateOffer.extractionIds[]",
+        "ReadFiles.files[].fileId",
+        "ReadFiles.files[].extractionId",
     ),
     **_marked(
         A_CODE,
@@ -147,10 +165,20 @@ NO_TEXT: dict[str, str] = {
         "FileReading.readingTier.reason",
         "FileReading.markdownWithheld",
         "FileReading.pages[].unreadReason",
+        "Layout.pages[].unreadReason",
         "FileReading.pages[].warnings[]",
     ),
     **_marked(TYPED_BY_THE_TEAM, "DocumentTypeList.data[].name", "DocumentTypeList.data[].description"),
+    **_marked(A_CODE, "FileReading.readAgain.error.code", "JobsPage.unreachable[]"),
+    **_marked(A_SENTENCE, "FileReading.readAgain.error.message"),
+    **_job(AN_ID, "id subject.id teamId startedBy.id"),
+    **_job(A_CODE, "subject.kind progress.unit error.code"),
+    **_job("the sentence the service keeps for the error's code (jobs_routes.SENTENCES)", "error.message"),
+    **_job("a time the service noted", "queuedAt startedAt finishedAt nextTryAt"),
+    **_job("the name of a person or a team, from platform-service", "startedBy.name teamName"),
+    **_job("the file's name, which Files shows every reader of the file", "subject.name"),
     "FileReading.facts.filename": "the file's name as its uploader gave it, which Files shows every reader of the file",
+    "ReadFiles.files[].name": "the file's name, which Files shows every reader of the file",
     **_marked("a date the file's own properties hold", "FileReading.facts.created", "FileReading.facts.modified"),
     **_marked(
         A_PRICE,
@@ -158,14 +186,39 @@ NO_TEXT: dict[str, str] = {
         "TestEstimate.alias",
         "TestEstimate.estimatedCost",
         "TestEstimate.maxCost",
+        "TryEstimate.alias",
+        "TryEstimate.estimatedCost",
+        "TryEstimate.maxCost",
     ),
     "TemplateOffer.fingerprint": "a hash",
+    **_marked(AN_ID, "Export.exportId", "ExportChoices.exports[].exportId"),
+    **_marked(A_CODE, "Export.error.code", "ExportChoices.exports[].error.code", "ExportChoices.formats[].code"),
+    **_marked(
+        A_SENTENCE, "Export.error.message", "ExportChoices.exports[].error.message", "ExportChoices.formats[].reason"
+    ),
     **_marked(
         "the service's own name for a background process and what it does",
         "BackgroundHealthOut.processes[].key",
         "BackgroundHealthOut.processes[].service",
         "BackgroundHealthOut.processes[].title",
         "BackgroundHealthOut.processes[].does",
+    ),
+    **_marked(
+        "a place the writer's own document still has to fill, by its name, words, table or part; only its writer is "
+        "answered",
+        "ExportChoices.toFill.items[].name",
+        "ExportChoices.toFill.items[].words",
+        "ExportChoices.toFill.items[].table",
+        "ExportChoices.toFill.items[].pieceId",
+        "ExportChoices.toFill.items[].pieceIds[]",
+    ),
+    **_marked(
+        "a slide layout this release ships, the same for every person",
+        "Layouts.data[].id",
+        "Layouts.data[].name",
+        "Layouts.data[].slots[].id",
+        "Layouts.data[].slots[].kinds[]",
+        "Layouts.data[].slots[].wideWithout",
     ),
     "BackgroundHealthOut.processes[].lastError": (
         "the shared service kit's error of a background loop on the health route, not a read of a document; outside "
@@ -591,8 +644,9 @@ async def stored(make: Make) -> Stored:
     """Answers made through the service and fetched whole, as a service: a read of a saved type with a crossed-out
     value, two readers and a judge, a group, a list and a correction; a read of several records; a read that proposes
     its fields; reads of a type with a template, one from its zones and one of a page the template does not match; and
-    that type with its sample, its versions, the suggestion its template came from, a finished test run and the
-    examples a correction left."""
+    that type with its sample, its versions, the suggestion its template came from, a finished test run, the
+    examples a correction left and the prompt that carries them; and a try of a version, as it starts and once it read
+    a file beside its stored read and failed on one no reader opens."""
     s = make(Reads(), Floor(0.5), Prices(), second_opinion=True)
     reads: list[str] = []
     async with s.client as c:
@@ -639,6 +693,13 @@ async def stored(make: Make) -> Stored:
         data(await c.post(f"{visit}/samples", json=sample, headers=OPS), 201)
         run: Json = data(await c.post(f"{visit}/versions/{version['version']}/test-runs", headers=OPS), 202)
         await s.types.drain()
+        broken = await s.stored(b"%PDF-1.4 not a pdf", name="broken.pdf", mime="application/pdf")
+        tries = f"{TYPES}/{ACCOUNT['id']}/tries"
+        trial = {"version": {"fields": ACCOUNT["fields"]}, "fileIds": [account["fileId"], broken]}
+        started: Json = data(await c.post(tries, json=trial, headers=step), 202)
+        await s.extractor.drain()
+        tried: Json = await whole(f"{tries}/{started['id']}")
+        assert [(f["status"], len(f["records"])) for f in tried["files"]] == [("done", 1), ("unreadable", 0)], tried
         return {
             "Extraction": [await whole(f"{EXTRACTIONS}/{eid}") for eid in reads],
             "TemplateSuggestion": [suggestion, checked],
@@ -646,6 +707,8 @@ async def stored(make: Make) -> Stored:
             "DocumentTypeVersion": [await whole(f"{visit}/versions/{version['version']}")],
             "TestRun": [await whole(f"{visit}/test-runs/{run['id']}")],
             "DocumentTypeExample": await whole(f"{TYPES}/{ACCOUNT['id']}/examples"),
+            "DocumentTypePrompt": [await whole(f"{TYPES}/{ACCOUNT['id']}/versions/1/prompt")],
+            "DocumentTypeTry": [started, tried],
         }
 
 

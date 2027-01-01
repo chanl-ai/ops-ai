@@ -17,6 +17,7 @@ from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_documents.store import engine_for
+from ops_documents.tries import MAX_TRY_FILES
 from ops_service_kit.request_timing import current
 from ops_service_kit.testing import Seeded, SeedTeam, StatementBudget, budget_check
 
@@ -95,15 +96,17 @@ def app(service: Service) -> FastAPI:
 
 
 class Caller:
-    """The test's client as the budget calls it: a file's extraction list names the file in its query, which the
-    budget's path template cannot carry."""
+    """The test's client as the budget calls it: a file's extraction list and split list name the file in their query,
+    which the budget's path template cannot carry."""
+
+    OF_A_FILE = ("/v1/documents/extractions", "/v1/documents/splits")
 
     def __init__(self, client: httpx.AsyncClient, file_id: list[str]) -> None:
         self.client = client
         self.file_id = file_id
 
     async def get(self, url: str, *, headers: Mapping[str, str]) -> httpx.Response:
-        query = {"fileId": self.file_id[0]} if url == "/v1/documents/extractions" else None
+        query = {"fileId": self.file_id[0]} if url in self.OF_A_FILE else None
         return await self.client.get(url, headers=headers, params=query)
 
 
@@ -124,10 +127,15 @@ def _png() -> bytes:
     return out.getvalue()
 
 
+async def _left_queued() -> int:
+    return 0
+
+
 @pytest.fixture
-def seed_team(service: Service, client: Caller, notice: list[str]) -> SeedTeam:
+def seed_team(service: Service, client: Caller, notice: list[str], monkeypatch: pytest.MonkeyPatch) -> SeedTeam:
     """`n` more of each list: document types, versions of one type, extractions of one file (each corrected, so the
-    type keeps examples), and samples; plus one test run, one page image and one copy of a plugin template."""
+    type keeps examples), and samples; plus one test run, one try of as many files as one takes, the first with stored
+    reads, one page image and one copy of a plugin template."""
     c = client.client
     ids: dict[str, str] = {}
 
@@ -148,13 +156,25 @@ def seed_team(service: Service, client: Caller, notice: list[str]) -> SeedTeam:
             data(await c.post(f"{BASE}/versions", json={"fields": TYPE["fields"], "note": tag}, headers=OPS), 201)
             read = {"fileId": notice[0], "documentTypeId": "invoice_notice"}
             eid = ids["extraction_id"] = data(await c.post("/v1/documents/extractions", json=read, headers=OPS))["id"]
-            fix = {"value": f"INV-{tag}"}
+            # A value its cited line shows, or the correction is kept as no example and the type has none to read.
+            fix = {"value": "2207"}
             data(await c.patch(f"/v1/documents/extractions/{eid}/fields/invoice", json=fix, headers=OPS))
             sample = {"fileId": notice[0], "expected": {"invoice": "INV-2207"}}
             data(await c.post(f"{BASE}/samples", json=sample, headers=OPS), 201)
         test = data(await c.post(f"{BASE}/versions/1/test-runs", headers=OPS), 202)
         await service.types.drain()
-        ids.update(type_id="invoice_notice", version="1", test_id=test["id"])
+        more = [NOTICE + f"Copy {n} {i}\n".encode() for i in range(1, MAX_TRY_FILES)]
+        files = [notice[0], *[await service.stored(body, name="copy.txt") for body in more]]
+        trial = {"version": {"fields": TYPE["fields"]}, "fileIds": files}
+        jobs = service.extractor.jobs
+        with monkeypatch.context() as m:
+            # Claimed once the answer is out: a task started inside the request counts the request's transactions as
+            # its own, and the claims that follow it are still open when its first file is asked for.
+            m.setattr(jobs, "pump", _left_queued)
+            tried = data(await c.post(f"{BASE}/tries", json=trial, headers=OPS), 202)
+        await jobs.pump()
+        await jobs.drain()
+        ids.update(type_id="invoice_notice", version="1", test_id=test["id"], try_id=tried["id"])
         return Seeded(headers=OPS, ids=ids)
 
     return seed

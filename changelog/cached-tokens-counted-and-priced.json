@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Cached tokens are counted and priced per call",
+  "description": "Model calls report the tokens a provider read from and wrote to its cache, and cost them at the alias version's cache prices.",
+  "tag": "new"
+}

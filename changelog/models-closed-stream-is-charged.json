@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "A stream its caller closes is charged", "description": "A streamed model call that its caller closes is charged for the tokens it used and logged as ok with reason client_closed.", "tag": "fix"}

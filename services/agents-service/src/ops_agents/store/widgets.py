@@ -24,7 +24,7 @@ from ops_store.schema import TEAM_OWNED, TENANT_SCOPED, team_owned_via
 from ops_store.search import contains
 from ops_store.team_scope import any_team, team_visible
 
-from .agent_registry import digest_of, publish_requests
+from .agent_registry import digest_of, publish_requests, refuse_in_review
 from .base import metadata
 from .graphs import mine
 from .publish_log import move_live
@@ -256,11 +256,13 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
 
     async def save_draft(self, widget_id: str, content: WidgetContent | Json, *, by: str) -> int:
         """Edits the newest version while it is an unpublished draft, or opens the next version on top of a published
-        one. Published versions never change."""
+        one. Published versions never change, and one waiting for a reviewer is not saved over (409 `review_open`)."""
         at = now_iso()
         async with self.tx() as c:
-            n = (await self.row(widget_id, c)).version
+            # Locked so two saves at once take turns: unlocked, both read the same newest version.
+            n = (await self.row(widget_id, c, lock=True)).version
             newest = await self.newest(c, widget_id, n)
+            await refuse_in_review(c, "widget", widget_id)
             values = {"content": content, "digest": digest_of(cast(Json, content)), "saved_at": at, "saved_by": by}
             if newest.published_at is not None:
                 n += 1
@@ -294,15 +296,6 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
     async def publish(self, widget_id: str, version: int, *, by: str, review_id: str) -> None:
         at = now_iso()
         async with self.tx() as c:
-            await c.execute(
-                registry_widget_versions.update()
-                .where(
-                    mine(registry_widget_versions),
-                    registry_widget_versions.c.widget_id == widget_id,
-                    registry_widget_versions.c.version == version,
-                )
-                .values(published_at=at, published_by=by, review_id=review_id)
-            )
             await move_live(
                 c,
                 registry_widgets,
@@ -314,6 +307,16 @@ class WidgetRegistry(VersionedRegistry[WidgetRow, WidgetVersion]):
                 review_id=review_id,
                 updated_at=at,
                 updated_by=by,
+            )
+            # After the widget's row, which `move_live` locks: the order a save takes the two in.
+            await c.execute(
+                registry_widget_versions.update()
+                .where(
+                    mine(registry_widget_versions),
+                    registry_widget_versions.c.widget_id == widget_id,
+                    registry_widget_versions.c.version == version,
+                )
+                .values(published_at=at, published_by=by, review_id=review_id)
             )
 
     async def retire(self, widget_id: str, reason: str, *, by: str) -> None:

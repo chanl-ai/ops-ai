@@ -12,7 +12,7 @@ As an account desk agent, I read an account at once and a freeze waits for a per
 
 | Person | Role | Does what |
 |---|---|---|
-| Maya Okafor | reviewer | Approves the write with a step-up |
+| Maya Okafor | reviewer | Approves the write |
 
 ## In this example
 
@@ -41,7 +41,7 @@ A tool module on a mock upstream has a read (balance) and a write (a hold) whose
 | 1 | `call <read>` | Succeeds with the upstream balance and no approval card |
 | 2 | `call <write>` | A pending approval card |
 | 3 | The upstream is read | No hold received while the card waits |
-| 4 | Maya approves with a step-up | The card is approved and the upstream holds exactly one hold |
+| 4 | Maya approves | The card is approved and the upstream holds exactly one hold |
 | 5 | The call log is read per tool | One allow/ok row for the read and one for the write |
 
 ## Acceptance layers

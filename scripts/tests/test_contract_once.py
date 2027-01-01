@@ -1,8 +1,9 @@
-"""The response contract is built once per app shape for a test session, by failure mode: a cached contract
-checks a response against another app's document and lets a broken body through; a cache that never hits leaves every
-test paying for a fresh document again; a key that holds each app's handlers never hits for handlers defined inside
-the app's factory, and keeps every such app alive to the end of the session; a test file builds its own contract per
-test, putting the cost back."""
+"""The response contract is built once per app shape for a test session, by failure mode: a cached contract checks a
+response against another app's document and lets a broken body through, or does not know a route only the second app
+includes and skips it; a route left out of the document on purpose sends a field its declared type does not name, or
+its refusal fails for a status it never declared; a cache that never hits leaves every test paying for a fresh document
+again; a key that holds each app's handlers never hits for handlers defined inside the app's factory, and keeps every
+such app alive to the end of the session; a test file builds its own contract per test, putting the cost back."""
 
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from typing import Any
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from pydantic import BaseModel, ConfigDict
 
 from ops_service_kit.contract import Contract, contract_for, response_checker
@@ -46,9 +47,9 @@ def app_with(model: type[BaseModel]) -> FastAPI:
     return app
 
 
-def answered(body: object) -> httpx.Response:
+def answered(body: object, status: int = 200) -> httpx.Response:
     request = httpx.Request("GET", "http://t/thing")
-    return httpx.Response(200, json=body, request=request)
+    return httpx.Response(status, json=body, request=request)
 
 
 def test_apps_of_one_shape_share_one_contract() -> None:
@@ -67,6 +68,28 @@ def test_a_second_app_of_the_same_shape_still_fails_a_broken_body() -> None:
     asyncio.run(response_checker(app_with(Named))(answered({"name": "n"})))
     with pytest.raises(AssertionError, match="does not match its schema"):
         asyncio.run(response_checker(app_with(Named))(answered({"name": "n", "extra": 1})))
+
+
+def test_a_second_app_is_checked_on_the_routes_only_it_includes() -> None:
+    # Both apps hold /thing themselves; only the second includes a router, whose routes FastAPI keeps nested.
+    asyncio.run(response_checker(app_with(Named))(answered({"name": "n"})))
+    second, router = app_with(Named), APIRouter()
+    router.add_api_route("/counted", thing, methods=["GET"], response_model=Counted)
+    second.include_router(router, prefix="/v1")
+    reply = httpx.Response(200, json={"name": "n"}, request=httpx.Request("GET", "http://t/v1/counted"))
+    with pytest.raises(AssertionError, match="does not match its schema"):
+        asyncio.run(response_checker(second)(reply))
+
+
+def test_a_route_left_out_of_the_document_is_checked_against_its_declared_type() -> None:
+    app = FastAPI()
+    app.add_api_route("/thing", thing, methods=["GET"], response_model=Named, include_in_schema=False)
+    check = response_checker(app)
+    asyncio.run(check(answered({"name": "n"})))
+    with pytest.raises(AssertionError, match=r"does not match its schema.*extra"):
+        asyncio.run(check(answered({"name": "n", "extra": 1})))
+    asyncio.run(check(answered({"error": {"code": "not_found"}}, 404)))  # the route declares its success reply only
+    assert app.openapi()["paths"] == {}, "the check must not put the route in the document"
 
 
 class Store:

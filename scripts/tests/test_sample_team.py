@@ -15,6 +15,8 @@ import httpx
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sample-team"))
+import add_lending_tools  # pyright: ignore[reportMissingImports]
 import dev_admin
 import sample_team
 
@@ -193,6 +195,94 @@ def test_a_team_secret_past_the_first_page_is_found_and_not_made_again(monkeypat
     assert posted == []
 
 
+def test_a_member_named_by_address_alone_joins_with_a_readable_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    joined: list[str] = []
+
+    def platform(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/invite"):
+            return httpx.Response(200, json={"data": {"invites": [{"token": "t1"}]}})
+        return httpx.Response(200, json={"data": []})
+
+    def accept(_url: str, *, json: dict[str, Any], **_: object) -> httpx.Response:
+        joined.append(json["name"])
+        return httpx.Response(200, json={"data": {}})
+
+    client = httpx.Client(base_url="http://platform.test", transport=httpx.MockTransport(platform))
+    monkeypatch.setattr(sample_team.Session, "__call__", lambda *_: client)  # pyright: ignore[reportUnknownLambdaType]
+    monkeypatch.setattr(sample_team.httpx, "post", accept)
+    admin = sample_team.Session({"platform": "http://platform.test"}, "token", "admin@bank.test")
+    sample_team.ensure_members(admin, "team_1", [("noor.haddad@bank.test", "viewer")], "not-used")
+    assert joined == ["Noor Haddad"]
+
+
+def test_a_changed_function_is_published_again_and_an_unchanged_one_is_left() -> None:
+    """A second run kept the function a team got first, so an edit to the file never reached it."""
+    [spec] = json.loads((sample_team.SAMPLE / "lending-tools.json").read_text())["codeModules"]
+    source = (sample_team.CODE / spec["function"]["code"]["file"]).read_text()
+    held = {"id": "op_1", "name": spec["function"]["name"], "description": spec["function"]["description"]}
+    module = {"id": "mod_1", "name": spec["name"], "status": "published", "pendingReview": None}
+    module["operations"] = [held | {"code": {"source": "def main(input): return {}"}}]
+    sent: list[tuple[str, str, Any]] = []
+
+    class Tools:
+        def get(self, path: str, **_: object) -> httpx.Response:
+            return httpx.Response(200, json={"data": module if path.endswith("/mod_1") else [module]})
+
+        def patch(self, path: str, **kwargs: Any) -> httpx.Response:
+            sent.append(("PATCH", path, kwargs["json"]["code"]["source"]))
+            module["operations"] = [held | {"code": kwargs["json"]["code"]}]
+            return httpx.Response(200, json={"data": module})
+
+        def post(self, path: str, **kwargs: Any) -> httpx.Response:
+            sent.append(("POST", path, bool(kwargs["json"]["note"])))
+            return httpx.Response(200, json={"data": module})
+
+    def session(_: str) -> Tools:
+        return Tools()
+
+    for _ in range(2):
+        sample_team.ensure_code_modules(session, session, [spec])  # pyright: ignore[reportArgumentType]
+    assert sent == [
+        ("PATCH", "/v1/tool-modules/mod_1/operations/op_1", source),
+        ("POST", "/v1/tool-modules/mod_1/versions", True),
+    ]
+
+
+def test_a_changed_skill_with_steps_is_published_again_and_an_unchanged_one_is_left() -> None:
+    """A second run kept the steps a team got first, so an edit to the file never reached its assistant."""
+    skill = json.loads(add_lending_tools.DATA.read_text())["skills"][0]
+    # As the service stores it: who judges each check is added, which is no change.
+    kept = json.loads(json.dumps(skill))
+    for step in kept["steps"]:
+        step["check"]["by"] = "model"
+    kept["steps"][1]["do"] = "An older question."
+    row = {"id": "sk_1", "name": skill["name"], "version": 1, "publishedVersion": 1, "digest": "d1", "content": kept}
+    sent: list[tuple[str, Any]] = []
+
+    class Agents:
+        def get(self, path: str, **_: object) -> httpx.Response:
+            page = {"data": [row], "pagination": {"page": 1, "pageSize": 100, "total": 1, "hasNext": False}}
+            return httpx.Response(200, json={"data": row if path.endswith("/sk_1") else page})
+
+        def put(self, path: str, **kwargs: Any) -> httpx.Response:
+            body = kwargs["json"]
+            sent.append((path, (body["baseVersion"], body["baseDigest"])))
+            row.update(version=2, digest="d2", content={k: body[k] for k in skill})
+            return httpx.Response(200, json={"data": row})
+
+        def post(self, path: str, **_: object) -> httpx.Response:
+            sent.append((path, None))
+            row["publishedVersion"] = 2
+            return httpx.Response(201, json={"data": row})
+
+    def session(_: str) -> Agents:
+        return Agents()
+
+    for _ in range(2):
+        assert sample_team.ensure_skills(session, session, [skill]) == {skill["name"]: "sk_1"}  # pyright: ignore[reportArgumentType]
+    assert sent == [("/v1/skills/sk_1/draft", (1, "d1")), ("/v1/skills/sk_1/publish-requests", None)]
+
+
 def test_a_named_team_has_its_own_skill_names_and_mailbox_and_its_agents_pin_them() -> None:
     """A skill's slug and a mailbox address are unique in the workspace, so a second team that reused the first team's
     was refused at its skills (name_taken) and its mailbox (address_taken)."""
@@ -233,3 +323,45 @@ def test_no_script_of_the_stack_sends_bytes_to_a_ticket_address_as_it_comes() ->
     files = [*root.glob("scripts/*.py"), *root.glob("services/*/scripts/*.py"), *root.glob("docs/usecases/lib/*.py")]
     raw = re.compile(r"\.put\(\s*\w+\[\"uploadUrl\"\]")
     assert [str(f.relative_to(root)) for f in files if raw.search(f.read_text())] == []
+
+
+@pytest.mark.parametrize("file", ["lending-tools.json", "wealth-tools.json"])
+def test_the_proposal_assistant_is_told_only_of_tools_and_a_template_it_has(file: str) -> None:
+    """Its instructions name each tool: one renamed in the bank's module, or left off its list, would be asked for in
+    vain."""
+    spec = json.loads((sample_team.SAMPLE / file).read_text())
+    [agent] = spec["agents"]
+    added = {o["name"] for m in spec["toolModules"] for o in m["operations"]}
+    added |= {m["function"]["name"] for m in spec["codeModules"]}
+    built_in = {"find_templates", "create_document", "view_document", "edit_document"}
+    assert set(agent["tools"]) == added | built_in
+    assert agent["skills"] == [s["name"] for s in spec["skills"]]
+    rules = [s["instructions"] for s in spec["skills"]]
+    steps = [step["do"] for s in spec["skills"] for step in s["steps"]]
+    told = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", " ".join([agent["instructions"], *rules, *steps])))
+    exits = {name for s in spec["skills"] for name in s.get("exit", {})}
+    assert told - {"ask_person", "switch_skill", "step_done"} - exits <= set(agent["tools"]), told
+    [template] = [json.loads((add_lending_tools.TEMPLATES / t).read_text()) for t in spec["templates"]]
+    for text in rules:
+        values = re.search(r"Named values go in `values`: (.*?)\. ", text)
+        assert values is not None
+        named = set(re.sub(r" \(.*?\)", "", values[1]).split(", "))
+        assert named == {n["name"] for n in template["needs"]}
+
+
+def test_the_lending_tools_touch_nothing_without_a_yes_that_names_the_team(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An address on this machine can be a tunnel to another install, and the script adds a person with a known
+    password."""
+    touched: list[object] = []
+    for name in ("service_urls", "admin_login", "sign_in"):
+        monkeypatch.setattr(add_lending_tools, name, lambda *a: touched.append(a))
+    team = json.loads(add_lending_tools.DATA.read_text())["team"]["name"]
+    for argv, said in (
+        ([], "--yes-add-to"),
+        (["--yes-add-to", "Customer Operations"], "--yes-add-to"),
+        (["--yes-add-to", team, "--origin", "https://bank.example"], "on this machine"),
+    ):
+        monkeypatch.setattr(sys, "argv", ["add_lending_tools", *argv])
+        with pytest.raises(SystemExit, match=said):
+            add_lending_tools.main()
+    assert touched == []

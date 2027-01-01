@@ -12,6 +12,7 @@ read back from its record, each tool write already sent returns its record, and 
 | Part | Where it stands |
 |---|---|
 | Model calls | The gateway keeps a record per tenant, thread, replay key and request hash, and answers a repeat from it (`X-Replay-Key`, `turn:<thread>:<task>`, `api/budgets.py`). Inside a chat turn the task part is the turn's id, set by `step_calls` (`graphs/metering.py`) |
+| An empty answer | A reply that ended because the model sent nothing asks the model again on Retry. An empty answer the reply went on from is read back from its record, so a change made after it is not made twice (`store/replays.py` `is_last` in models-service). Words beside quick replies count as the answer, also when they only say what the agent is about to do |
 | Tool writes | A write's key is built from the turn's ids (`turn_ids`), and tools-service answers a repeated key with the first result and logs a `replayed` row ([durability](../../architecture/durability-failure-and-audit.md)) |
 | A worker taking over a dead reply | Runs the thread from its last checkpoint under the same turn id (`api/chat_turns.py`). This is the path Retry reuses |
 | The failed reply | A `turn` event with status `failed` and an error code. The stream ends with an `error` frame whose `retryable` comes from the one error table. The console shows Retry on it, which today sends Regenerate |

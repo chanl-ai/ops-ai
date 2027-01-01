@@ -18,7 +18,7 @@ from ops_ingest.strategies.base import FENCE_RULE, SplitContext, json_list, json
 
 MAX_TOKENS = 400
 
-PROMPT = """Write {n} questions that a bank employee might ask and that the passage below answers.
+PROMPT = """Write {n} questions that a customer or a colleague might ask and that the passage below answers.
 Use the passage's own terms. Do not answer them. {rule}
 Reply with JSON only: {{"questions": ["...", "..."]}}
 

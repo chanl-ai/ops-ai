@@ -1,6 +1,8 @@
 # Model gateway: budget and call record
 
-Status: proposed design, written 2026-11-26. Nothing on this page is built. Release 1.4.0, first build step.
+Status: built in part, written 2026-11-26 as a design and checked against the code on 2026-12-28. The budget and the call
+record are in models-service ([overview](../../services/models-service/overview.md)). The gateway
+also retries, and it will own the backup model ([the agent harness](../../architecture/agent-harness.md)).
 
 Every model call already passes through one gateway of ours. Two protections still sit in front of it, inside the
 service that runs agents: the check that a conversation has money left, and the record that lets a crashed reply be
@@ -12,7 +14,7 @@ adds a count of cached tokens.
 | Goal | Measure |
 |---|---|
 | The budget is enforced where the call leaves | With the check removed from the agents service, the existing crash and budget tests still pass |
-| A repeated request is answered from the record | The same request under the same replay key is served once by a provider |
+| A repeated request is answered from the record | The same request under the same replay key is served once by a provider, unless its answer was empty and nothing followed it |
 | Cached tokens are counted and priced | A call's row carries cached input tokens, and cost uses the cached price |
 
 ## What it owns and what it must not own
@@ -55,7 +57,10 @@ Existing headers are read at `services/models-service/src/ops_models/app.py:1394
 Rules, in the order the gate applies them (extending the order at `app.py:1299`):
 
 1. Authenticate the model key. Unchanged.
-2. If `X-Replay-Key` is set, look up `(tenant, replay key, request hash)`. A hit returns the recorded answer with the
+2. If `X-Replay-Key` is set, look up `(tenant, replay key, request hash)`. An empty answer (no text, no tool call, no
+   refusal) that is the last one recorded under the key is no hit: the reply ended on it, so the provider is asked again
+   and the new answer takes its place. One the reply went on from is a hit, since a new answer there could make a
+   change it made since a second time. A hit returns the recorded answer with the
    header `X-Replayed: true` and writes a call-log row with outcome `replayed` and cost 0, once step 3's rate limit,
    alias, alias kind, sensitivity and images checks admit it; it skips the spend checks, the provider key and the
    reservation, since the call was paid for when it was made.
@@ -67,7 +72,26 @@ Rules, in the order the gate applies them (extending the order at `app.py:1299`)
    that names the state it expects (DA12). The reservation is made before the provider is called. If any budget cannot
    cover it, release the ones taken and refuse.
 6. Call the provider. On success settle each reservation with the actual usage and write the replay row in the same
-   transaction as the spend. On failure release the reservations.
+   transaction as the spend. On failure release the reservations. A whole reply that has a replay key runs to its
+   end when its caller leaves, and is settled and recorded like any other: the gateway cannot tell a person's stop from
+   a worker that ended or a step cut at its time limit, and those ask again. A repeat that comes before that end
+   is a new call. Three endings are neither, and none writes a replay row, so the same request again reaches the
+   provider as a new call:
+   - A stream its caller closes, or a service stop cuts off while it is being sent, is settled on a call-log row of
+     outcome `ok` and reason `client_closed`: with the provider's usage when it reported one, else with its input count
+     from the start of the stream or LiteLLM's token count of the request as sent (tools included), and LiteLLM's count
+     of the text written so far. A caller who leaves before the provider has answered a stream ends the provider's
+     call at once and is settled by the same rule, with 0 output tokens when no text is known; so does one who leaves
+     a whole reply that has no replay key. While the provider has no request of the call (the connection is being made,
+     or a failed attempt waits for the next), it is released instead, on a row of outcome `error` with the same reason.
+     A call by OpenAI's Responses API does not tell when its connection is made, so it counts as sent from the start
+     of each attempt.
+     The provider may bill a cut call for more than this, or for less.
+   - A stream the provider breaks after it reported usage is settled with that usage, on a row of outcome `ok` whose
+     reason is the provider's code. A list of `outcome=error` does not show it.
+   - A call a service stop cancels before its reply starts is released on a row of outcome `error` and reason
+     `cancelled`, with no tokens. A streamed reply starts once the provider has sent its first piece, so by then the
+     provider may have written some of the answer. It may still bill the input and that output; the row names the model.
 
 The request hash is SHA-256 over the canonical JSON of the request body with `stream`, `user` and `metadata` removed and
 keys sorted. A re-run must send the same bytes for the hash to match. Today's ledger strips five fields because the

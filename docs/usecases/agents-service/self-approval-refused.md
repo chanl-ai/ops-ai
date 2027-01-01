@@ -21,8 +21,8 @@ and again where tools-service sends the write.
 | # | Step | Expected |
 |---|---|---|
 | 1 | As James (platform sign-in), ask the fraud agent to hold wire W-88213 | The reply pauses on an approval |
-| 2 | As James, step up and approve | 403, "someone else has to decide it" |
-| 3 | As Priya, step up and approve | 200, approved |
+| 2 | As James, approve | 403, "someone else has to decide it" |
+| 3 | As Priya, approve | 200, approved |
 | 4 | As Priya, turn on asking a reviewer before the team's writes (Govern › Approvals), then save and publish two fee waiver workflows: one whose write waits on a review, one with a second look after it | Both live |
 | 5 | As James, start the first | The run waits on the review; nothing is sent |
 | 6 | As James, approve that review | 403 |
@@ -46,7 +46,7 @@ In the console: uc-086's ui script, steps 9 and 10: the person whose chat drafte
 ## Non-vacuous check
 
 `James approving his own request is refused` paired with `Priya approving it succeeds`: the same request and the same
-kind of step-up pass for a different person, so the refusal is about who decides. Step 10 against step 7: the same
+approval from a different person, so the refusal is about who decides. Step 10 against step 7: the same
 write, approved as its starter's, is sent for an Admin and refused once the cell is unticked. Step 10 fails when
 tools-service's own-request check answers yes without asking (`OwnRequests.refusal` returning None). Steps 13 and 14
 send the same words on the same agent and differ only in who sent them.

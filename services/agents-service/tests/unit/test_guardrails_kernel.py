@@ -106,12 +106,17 @@ def topic_when(words: str) -> Callable[[str], dict[str, str]]:
 LOOKUP = ToolGrant("lookup", "bank", "Looks up a customer.", "read", {"type": "object", "properties": {}})
 
 
+async def not_stopped() -> bool:
+    """The stop of a reply nobody stops, which every chat reply asks around its checks."""
+    return False
+
+
 async def turn(
     model: Model, question: str, rules: list[Guardrail] | None = None, *, tools: bool = False
 ) -> tuple[TurnResult, str]:
     settings = AgentSettings("ag_advisor", 1, [PromptFragment("You help bankers.")], "m", guardrails=rules or [])
     req = TurnRequest("t1", "r1", settings, [LOOKUP] if tools else [], user_turn=question)
-    ports = KernelPorts(model=model.build(), tools=NoTools(), knowledge=NoKnowledge())
+    ports = KernelPorts(model=model.build(), tools=NoTools(), knowledge=NoKnowledge(), stop=not_stopped)
     events = [e async for e in run_turn(req, ports)]
     return events[-1].result, screen(events)  # type: ignore[attr-defined]
 

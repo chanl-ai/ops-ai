@@ -61,8 +61,8 @@ rule `S608` in `pyproject.toml`, with the two sites on a reviewed `noqa`.
 
 ## DA3 Database differences live in one module
 
-Rule: upsert, row lock, queue claim, app lock, clock, JSON reads and full-text search are called only through
-`ops_store.dialect`.
+Rule: upsert, row lock, queue claim, app lock, clock, JSON reads, vectors and an unranked full-text match are called
+only through `ops_store.dialect`. A ranked search by word stays with the store that ranks, one module per database.
 Why: two databases, one place for their differences (ADR-0017); a store never knows which one it runs on.
 
 Today: 73 findings in `portable-baseline.txt`, which may only fall.
@@ -160,6 +160,8 @@ sa.Index("ix_background_jobs_at", "tenant_id", "at"),
 
 Check: `deploy/database/tests/test_indexes.py` fails on a foreign key column, or a column declared `info=LISTED`
 (`ops_store.listing`), with no index that leads with it, outside a waiting list per chain that may only shrink.
+One column is excused: the team column of a foreign key that also names a record, such as `team_id` in
+`kb_unit_words`' key to its unit, because the record's own column finds the row. The tenant column is never excused.
 
 ## DA8 One migration chain per service, one head
 
@@ -238,6 +240,7 @@ Check: no check yet. Needed: ruff rule set `ASYNC` in `pyproject.toml`.
 Rule: an update is `update().where(...)` with the expected state in the `WHERE`; code never reads a row, changes it in
 Python and writes the whole row back. Time written to the database comes from `db_now()`. A person's edit of a
 team-owned row carries the revision it saw and answers `409 stale_revision` when another writer got there first.
+An item made of parts has a second allowed answer: the write names the revision it read, changes to other parts both stay, and it answers `409 stale_piece`, with those parts as they are now, only when a part it names was written after that revision.
 Why: a read-modify-write loses the other writer's change silently; one clock across processes keeps order.
 
 Today (`logging-and-data-writes.md`, "What is built"): the shared write helper (`ops_store.change`, `create`,

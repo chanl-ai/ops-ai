@@ -56,7 +56,7 @@ const initial = (workflowId = ''): Values => ({
   workflowId,
   channel: 'widget',
   environment: 'staging',
-  title: 'Ask Harbor & Pine',
+  title: 'Ask us',
   welcome: 'Hi! How can we help today?',
   domains: '',
   position: 'right',

@@ -375,8 +375,7 @@
    "reviewers": "Operations",
    "result": "Hold {reference} placed on {accountId} for {amount}.",
    "risk": "high"
-  },
-  "step_up": true
+  }
  },
  {
   "name": "add_customer_note",

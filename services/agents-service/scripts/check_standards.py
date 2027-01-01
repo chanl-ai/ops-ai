@@ -5,7 +5,9 @@ ops_engine imports nothing from ops_agents (docs/architecture/workflow-runner.md
 environment read in one module, every route authenticated, no print or logging.getLogger, one log setup) are
 `ops_service_kit.standards.check`, which every service can call. Database drivers outside a store are the
 drivers-only-in-stores contract in .importlinter (`uv run lint-imports`). 7 a route of agents-service answers with a
-stream of events only through `event_stream` (ops_agents/api/sse.py).
+stream of events only through `event_stream` (ops_agents/api/sse.py). 8 agents-service writes a
+turn's request only in `turn_request` (ops_agents/graphs/turn_requests.py). 9 a model request of a reply is written by
+`build` (ops_agent_kernel/context.py).
 """
 
 from __future__ import annotations
@@ -28,6 +30,9 @@ ROOT = Path(__file__).resolve().parents[3]
 SRC_ROOTS = sorted([*ROOT.glob("packages/*/src"), *ROOT.glob("services/*-service/src")])
 ORDER = [
     "ops_contracts",
+    # The rules of written documents, and the Office files drawn from them: above the contracts alone.
+    "ops_document_model",
+    "ops_office",
     # What a plugin is built with: imports no other ops package, so every service may import it.
     "ops_plugin_sdk",
     "ops_pii",
@@ -177,6 +182,11 @@ def check_tests_paths(path: Path, tree: ast.AST, out: list[str]) -> None:
             )
 
 
+def _called(node: ast.Call) -> str:
+    """The name a call goes to, without what it is reached through."""
+    return node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+
+
 STREAM_OWNER = ROOT / "services" / "agents-service" / "src" / "ops_agents" / "api" / "sse.py"
 
 
@@ -195,11 +205,76 @@ def check_streams(path: Path, tree: ast.AST, out: list[str]) -> None:
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
-        called = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-        if called in names:
+        if _called(node) in names:
             out.append(
                 f"{path.relative_to(ROOT)}:{node.lineno} rule 7: calls EventSourceResponse; answer with event_stream "
                 "(ops_agents/api/sse.py)"
+            )
+
+
+REQUEST_OWNER = ROOT / "services" / "agents-service" / "src" / "ops_agents" / "graphs" / "turn_requests.py"
+
+
+def check_turn_requests(path: Path, tree: ast.AST, out: list[str]) -> None:
+    """Rule 8: a turn started anywhere in ops_agents says what sets it apart in one place, so a rule for every turn (its
+    ids, its bases) is written once."""
+    if path == REQUEST_OWNER or not package_of(path).startswith("ops_agents."):
+        return
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and _called(node) == "TurnRequest":
+            out.append(
+                f"{path.relative_to(ROOT)}:{node.lineno} rule 8: calls TurnRequest; use turn_request "
+                "(ops_agents/graphs/turn_requests.py)"
+            )
+
+
+KERNEL = ROOT / "packages" / "ops_agent_kernel" / "src" / "ops_agent_kernel"
+# The files that send a model what a conversation holds. A judge, a guardrail's check and a workflow's model step carry
+# no conversation and write their own.
+SENDERS = (
+    KERNEL / "kernel.py",
+    KERNEL / "strands_loop" / "driver.py",
+    ROOT / "services" / "agents-service" / "src" / "ops_agents" / "api" / "routers" / "chat.py",
+)
+
+
+def check_model_requests(path: Path, tree: ast.AST, out: list[str]) -> None:
+    """Rule 9: what a request of a reply says is written in one place, so a closing answer or a correction reads the
+    same context as a step. In a sender, the system text and the messages of a request are those of one `build`."""
+    if path not in SENDERS:
+        return
+    built = {
+        t.id
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Assign) and isinstance(n.value, ast.Call) and _called(n.value) == "build"
+        for t in n.targets
+        if isinstance(t, ast.Name)
+    }
+
+    def of(node: ast.expr | None, part: str) -> str | None:
+        """The build a request takes `part` from."""
+        if isinstance(node, ast.Call) and _called(node) == "cast":
+            node = node.args[-1]
+        if not isinstance(node, ast.Attribute) or node.attr != part or not isinstance(node.value, ast.Name):
+            return None
+        return node.value.id if node.value.id in built else None
+
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        reached = node.func.value
+        given = {k.arg: k.value for k in node.keywords}
+        if node.func.attr == "ask" and isinstance(reached, ast.Name) and reached.id == "structured":
+            system, messages, own = given.get("system"), given.get("messages"), "prompt" in given
+        elif node.func.attr == "stream" and isinstance(reached, ast.Call) and _called(reached) == "super":
+            places = [*node.args, None, None, None]
+            system, messages, own = places[2], places[0], False
+        else:
+            continue
+        if own or of(system, "system") is None or of(system, "system") != of(messages, "messages"):
+            out.append(
+                f"{path.relative_to(ROOT)}:{node.lineno} rule 9: writes its own model request; send what context.build "
+                "returns (ops_agent_kernel/context.py)"
             )
 
 
@@ -229,6 +304,8 @@ def main() -> int:
         check_layers(path, tree, out)
         check_tests_paths(path, tree, out)
         check_streams(path, tree, out)
+        check_turn_requests(path, tree, out)
+        check_model_requests(path, tree, out)
     check_fixtures(out)
     app = create_app(Settings(database_url="sqlite+aiosqlite://"))
     out += standards.check(

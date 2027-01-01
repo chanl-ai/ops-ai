@@ -132,7 +132,44 @@ export function createChatMock(deps: Deps): ChatApi {
     };
   };
 
+  // A reply's call that wrote one of the sample documents (lib/api/mock/written), so its card can be tried.
+  const wrote = (name: 'create_document' | 'edit_document', documentId: string, title: string, version: number) => ({
+    id: id('tc'),
+    name,
+    server: 'Files',
+    input: name === 'create_document' ? { title } : { id: documentId },
+    output: { id: documentId, kind: 'document', title, revision: version, version },
+    status: 'success' as const,
+    durationMs: 900,
+  });
+  const documentsThread = (): ChatThread => {
+    const at = minsAgo(60 * 24 * 2);
+    const said = (n: number, content: string): ChatMessage => ({ id: `th_documents_u${n}`, role: 'user', content, at });
+    const replied = (n: number, rest: Partial<ChatMessage>): ChatMessage => ({ id: `th_documents_a${n}`, role: 'assistant', content: '', at, ...rest });
+    const messages: ChatMessage[] = [
+      said(1, 'Write a home visit plan'),
+      replied(1, { content: 'I wrote the plan.', turnId: 'turn_sample_made', toolCalls: [wrote('create_document', 'fil_sample_visit', 'Home visit plan', 1)] }),
+      said(2, 'Shorten the opening'),
+      replied(2, { content: 'I shortened the opening paragraph.', turnId: 'turn_sample_shorter', toolCalls: [wrote('edit_document', 'fil_sample_visit', 'Home visit plan', 4)] }),
+      said(3, 'Make the heading plainer'),
+      replied(3, {
+        question: {
+          id: 'question_sample',
+          text: 'Which one?',
+          choices: [
+            { id: 'visit', documentId: 'fil_sample_visit', label: '1 · Home visit plan' },
+            { id: 'supplier', documentId: 'fil_sample_supplier', label: '2 · Supplier review, spring' },
+            { id: 'old', documentId: 'fil_sample_old', label: '3 · Visit rota', unavailable: 'gone' },
+          ],
+          answer: null,
+        },
+      }),
+    ];
+    return { id: 'th_documents', title: 'Home visit plan and supplier review', agentId: 'ag_branch', agentName: deps.agents().find((x) => x.id === 'ag_branch')?.name ?? 'ag_branch', agentVersion: 1, kbIds: [], kbNames: [], pinned: false, archived: false, owner: deps.me, createdAt: at, lastMessageAt: at, messageCount: messages.length, messages };
+  };
+
   const threads: ChatThread[] = [
+    documentsThread(),
     seed('th_sla', 'Breaching SLA cases by queue', 'ag_dispute', ['kb_legal'], 25, 'Show breaching SLA cases by queue', { pinned: true }),
     seed('th_dispute', 'Dispute REV-3020 provisional credit', 'ag_dispute', ['kb_legal'], 48, 'Summarise dispute REV-3020 and draft the credit'),
     seed('th_wire', 'New-payee wire hold rule', 'ag_fraud', ['kb_people', 'kb_eng'], 60 * 3, 'What is our new-payee wire hold rule?', { grounded: true, feedback: { rating: 'up' }, pinned: true }),
@@ -447,6 +484,8 @@ export function createChatMock(deps: Deps): ChatApi {
       if (t.title === NEW_TITLE) t.title = question.length > 48 ? `${question.slice(0, 47).trimEnd()}…` : question;
 
       const msg: ChatMessage = { id: id('m'), role: 'assistant', content: '', at: now() };
+      // The mock holds no documents, so a reply about a chosen part changes none.
+      if (input.selection) msg.documentUnchanged = true;
       t.messages.push(msg);
       // As the Runtime reports a stepped skill: the brief agent's card dispute skill moves one step per reply for three
       // replies, ends as `blocked` in the fourth, then a rejected action ends it in the fifth. A later reply repeats
@@ -465,6 +504,18 @@ export function createChatMock(deps: Deps): ChatApi {
       touch(t);
       const snapshot = () => structuredClone(msg);
       yield { type: 'start', userMessage: userMessage && structuredClone(userMessage), messageId: msg.id };
+      const asked = input.answer && t.messages.find((x) => x.question?.id === input.answer!.questionId)?.question;
+      if (asked) {
+        asked.answer = { choiceId: input.answer!.choiceId ?? null, text: input.answer!.text ?? null };
+        const choice = asked.choices.find((c) => c.id === input.answer!.choiceId);
+        if (choice) {
+          const title = choice.label.replace(/^\d+ · /, '');
+          Object.assign(msg, { turnId: 'turn_sample_answer', content: `I made the heading of ${title} plainer.`, toolCalls: [wrote('edit_document', choice.documentId, title, 5)] });
+        } else msg.content = 'This is a sample chat, so a typed answer changes nothing.';
+        touch(t);
+        yield { type: 'done', message: snapshot() };
+        return;
+      }
 
       const stopped = () => {
         if (!signal?.aborted) return false;

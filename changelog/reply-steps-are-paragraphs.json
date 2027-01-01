@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Each step of a reply is its own paragraph",
+  "description": "When an agent writes, uses a tool and writes again, the two texts stand as separate paragraphs.",
+  "tag": "fix"
+}

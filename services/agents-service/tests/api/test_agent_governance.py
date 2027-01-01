@@ -207,10 +207,13 @@ async def rig(monkeypatch: pytest.MonkeyPatch, tools: list[dict[str, Any]] | Non
     edge = httpx.AsyncClient(transport=httpx.MockTransport(platform.handler), base_url="http://platform")
     built = app_module.service_client
 
-    def service_client(settings: Settings, http: httpx.AsyncClient, audience: str) -> ServiceClient | None:
+    def service_client(
+        settings: Settings, http: httpx.AsyncClient, audience: str, *, scopes: list[str] | None = None
+    ) -> ServiceClient | None:
         if audience != "platform":
-            return built(settings, http, audience)
-        return ServiceClient(edge, dev_service_signer(), "agents", "platform", ["settings:view"], tenant=current_tenant)
+            return built(settings, http, audience, scopes=scopes)
+        asks = scopes or ["settings:view"]
+        return ServiceClient(edge, dev_service_signer(), "agents", "platform", asks, tenant=current_tenant)
 
     monkeypatch.setattr(app_module, "service_client", service_client)
     settings = Settings(database_url="sqlite+aiosqlite://", seed_dir=SEED, platform_url="http://platform.invalid")

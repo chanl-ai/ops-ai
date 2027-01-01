@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Pages list every agent beside one that cannot be read",
+  "description": "The agents list, Reviews, guardrail and skill pages show such an agent by its short name. Its own page says what is wrong.",
+  "tag": "fix"
+}

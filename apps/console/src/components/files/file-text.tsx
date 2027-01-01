@@ -29,8 +29,16 @@ function pagesOf(layout: DocumentLayout) {
     const low = new Map<string, number[]>();
     for (const w of layout.words) if (w.page === n && w.conf < LOW) low.set(w.text, [...(low.get(w.text) ?? []), w.conf]);
     const parts = blocks.map((b) => b.text.split(/(\s+)/).map((text): Part => ({ text, conf: text.trim() ? low.get(text)?.shift() : undefined })));
-    return { number: n, blocks: blocks.map((b, i) => ({ block: b, parts: parts[i] })), text: blocks.map((b) => b.text).join('\n') };
+    const unread = layout.pages.find((p) => p.number === n)?.unreadReason;
+    return { number: n, unread, blocks: blocks.map((b, i) => ({ block: b, parts: parts[i] })), text: blocks.map((b) => b.text).join('\n') };
   });
+}
+
+/** Why a page shows no text. The service's reason is a clause, or a sentence of its own when it starts with a capital. */
+function noText(unread: string | null | undefined) {
+  if (!unread) return 'This page has no text. It may be blank, or a photo with no words.';
+  const reason = unread.replace(/\.$/, '');
+  return `This page was not read${/^[A-Z]/.test(reason) ? '. ' : ': '}${reason}.`;
 }
 
 /** Two decimals, rounded down, so a word under the floor never reads as at it. */
@@ -125,13 +133,18 @@ export function FileTextPages({ layout, limit, ocr = [] }: { layout: DocumentLay
                     Read by OCR
                   </Badge>
                 )}
+                {p.unread && (
+                  <Badge variant="outline" data-testid="file-text-page-unread">
+                    Not read
+                  </Badge>
+                )}
               </h2>
               <Button variant="ghost" size="sm" onClick={() => void copy(p.text, `page ${p.number}`)} disabled={!p.text} data-testid="file-text-copy-page">
                 <Copy className="size-4" /> Copy page
               </Button>
             </header>
             <div className="flex min-w-0 flex-col gap-2 px-4 py-3 text-sm break-words">
-              {p.blocks.length ? p.blocks.map(({ block, parts }) => <BlockText key={block.id} block={block} parts={parts} />) : <p className="text-muted-foreground">This page has no text. It may be blank, or a photo with no words.</p>}
+              {p.blocks.length ? p.blocks.map(({ block, parts }) => <BlockText key={block.id} block={block} parts={parts} />) : <p className="text-muted-foreground" data-testid="file-text-page-empty">{noText(p.unread)}</p>}
             </div>
           </section>
       ))}

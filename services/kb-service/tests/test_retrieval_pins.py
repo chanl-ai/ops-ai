@@ -13,11 +13,12 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_kb.files import KnowledgeFiles
+from ops_kb.retrieval import Scope, Search
 from ops_kb.store.fulltext import KeywordLane
 from ops_kb.store.vectors import PgVectorStore
 from ops_store import isolation
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import HARDSHIP, RATES, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
@@ -25,6 +26,8 @@ from .test_meaning_search import PARAPHRASE, Stack
 from .test_reply_pins import compare, scrubbed
 from .test_sync import upload
 from .vectors_fake import ConceptEmbedder
+
+pytestmark = pytest.mark.usefixtures("sections_apart")
 
 PINS = Path(__file__).parent / "fixtures" / "retrieval-pins.json"
 QUESTIONS = {
@@ -97,7 +100,7 @@ async def test_search_and_retrieval_return_the_same_pieces_in_the_same_order(
     await upload(client, lending_src["id"], "rates.pdf", RATES)
     await upload(client, notes_src["id"], "notes.pdf", NOTES)
     for src in (lending_src, notes_src):
-        assert data(await client.post(f"/v1/sources/{src['id']}/sync"))["status"] == "success"
+        assert (await sync_run(client, src["id"]))["status"] == "success"
     names = {help_kb["id"]: "Help", lending_kb["id"]: "Lending"}
     for src in (help_src, lending_src, notes_src):
         for item in data(await client.get(f"/v1/sources/{src['id']}/items"))["data"]:
@@ -116,20 +119,22 @@ async def test_search_and_retrieval_return_the_same_pieces_in_the_same_order(
     seen["query"] = named(answered, names)
     # The lanes' own store calls, below the fusion: the rows each returns, in order.
     lane, vectors = KeywordLane(engine), PgVectorStore(engine)
+    how = Search(scopes={kb_id: Scope() for kb_id in both})
     with isolation.tenant_wide("test: the seeded corpus's lanes", tenant_id=tenant):
         for label in ("keyword", "mixed"):
-            hits = await lane.hits(tenant, both, QUESTIONS[label], threshold=0.3, limit=4)
+            hits = await lane.hits(tenant, both, QUESTIONS[label], threshold=0.3, limit=4, how=how)
             seen[f"hits:{label}"] = [
                 {k: round(v, 6) if isinstance(v, float) else v for k, v in sorted(h.items())} for h in hits
             ]
         vector, _ = await stack.embedder.embed([PARAPHRASE], tenant=tenant)
         model, width = stack.embedder.model_of_account(tenant), stack.embedder.width
-        near = await vectors.nearest(tenant, both, vector[0], model=model, width=width, limit=4)
+        near = await vectors.nearest(tenant, both, vector[0], model=model, width=width, limit=4, how=how)
         seen["nearest"] = [{k: round(v, 6) if isinstance(v, float) else v for k, v in sorted(n.items())} for n in near]
         seen["coverage"] = list(await vectors.coverage(tenant, both, model=model, width=width))
         seen["pendingCount"] = await vectors.pending_count(tenant, model=model, width=width)
         seen["pendingOtherModel"] = [
-            sorted(p) for p in await vectors.pending(tenant, model="other-embed", width=width, limit=3)
+            sorted(p)
+            for p in await vectors.take(tenant, model="other-embed", width=width, limit=3, owner="pins", seconds=0)
         ]
     if not seen["both:paraphrase"]["passages"]:
         pytest.fail("the meaning lane found nothing, so the pin would not cover vectors.py")

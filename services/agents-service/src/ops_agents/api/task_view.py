@@ -4,7 +4,7 @@ params it resolved then. Nothing here knows a type by id, so a team's copy draws
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import cast
 
@@ -98,13 +98,14 @@ async def typed_task(
     *,
     holds: list[Json] | None = None,
     words: dict[str, str] | None = None,
+    choices: Mapping[str, tt.ChoiceParts] | None = None,
     say: tt.Say = worded,
 ) -> Json | None:
     """The task screen of a payload that names a task type. `describe` words its write preview, `say` the values
     in its params. `holds` is the call the task itself says: the preview is of that one, whatever call the params
     name, and there is none when it says none, as when each choice shows its own. Without `holds` the preview is of
     the call the params name, as for a task another program posted. `words` is what each choice does, by its port,
-    for an action the step left unworded."""
+    for an action the step left unworded, and `choices` what each sets on its action."""
     given = payload.get("taskType")
     if not given:
         return None
@@ -130,6 +131,7 @@ async def typed_task(
         params = {**params, "cases": cast(JsonList, await reads.cases(run))}
     drawn = params if holds is None else tt.with_call(record, params, holds[0] if len(holds) == 1 else None)
     bound = tt.bind(record, tt.with_words(record, drawn, words or {}), say)
+    bound["actions"] = tt.with_choices(record, bound["actions"], choices or {})
     # A write's preview in the words its review has for the call.
     regions: list[Json] = bound["regions"]
     for region in regions:

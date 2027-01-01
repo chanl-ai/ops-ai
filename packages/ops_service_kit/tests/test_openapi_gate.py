@@ -1,4 +1,6 @@
-"""The contract gate's refusal of a route the committed document does not hold, and where it runs. The commit hook
+"""What the contract gate refuses: a route the committed document does not hold, an untyped route off the allowlist, a
+typed route still on it, a repeated, missing or badly named operationId, and a missing or unknown public marking. And
+where it runs: the commit hook
 skips service builds, so this check is what blocks the merge: `make verify` of a service runs `openapi-check`, which
 CI's service job runs for every service the change touches."""
 
@@ -6,6 +8,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI
 
@@ -52,9 +55,9 @@ def test_every_service_with_a_committed_document_runs_the_gate_in_its_verify() -
         assert "openapi-check" in prerequisites((service / "Makefile").read_text(), "verify"), service.name
 
 
-def _doc(*ops: tuple[str, str, str, str]) -> dict[str, object]:
+def _doc(*ops: tuple[str, str, str, str]) -> dict[str, Any]:
     """A document of (method, path, tag, operation id) rows, each typed and marked for the SDK."""
-    paths: dict[str, dict[str, object]] = {}
+    paths: dict[str, dict[str, Any]] = {}
     for method, path, tag, oid in ops:
         paths.setdefault(path, {})[method] = {
             "operationId": oid,
@@ -91,3 +94,34 @@ def test_a_name_that_breaks_the_naming_rules_is_refused_and_a_good_one_passes(tm
     )
     found = openapi.problems(good, allowlist_path=allow, document_path=tmp_path / "none.json", committed=None)
     assert [line for line in found if " N" in line or "not named" in line] == [], found
+
+
+def test_each_guarded_change_is_a_finding(tmp_path: Path) -> None:
+    allow = tmp_path / "openapi-untyped.txt"
+    allow.write_text("# 1 untyped operations\nagents_get\n")
+    doc = _doc(
+        ("get", "/v1/agents", "agents", "agents_list"),
+        ("get", "/v1/agents/{id}", "agents", "agents_get"),
+        ("get", "/v1/workflows", "agents", "agents_list"),
+        ("get", "/v1/tools", "tools", "tools_list"),
+        ("get", "/v1/runs", "runs", "list_runs_v1_runs_get"),
+        ("get", "/v1/skills", "skills", "skills_list"),
+        ("get", "/v1/teams", "teams", "teams_list"),
+    )
+    paths = doc["paths"]
+    paths["/v1/agents"]["get"]["responses"]["200"]["content"]["application/json"]["schema"] = {}
+    del paths["/v1/tools"]["get"]["operationId"]
+    del paths["/v1/skills"]["get"][PUBLIC_MARK]
+    paths["/v1/teams"]["get"][PUBLIC_MARK] = "public"
+    found = openapi.problems(doc, allowlist_path=allow, document_path=tmp_path / "none.json", committed=None)
+    for finding in (
+        "agents_list: success response has no schema",
+        "GET /v1/workflows: operationId agents_list repeats",
+        "GET /v1/tools: no operationId",
+        "agents_get: on the allowlist but typed now",
+        "list_runs_v1_runs_get: not named <tag>_<handler>",
+        "skills_list: x-ops-public is None",
+        "teams_list: x-ops-public is 'public'",
+        "none.json differs",
+    ):
+        assert any(line.startswith(finding) for line in found), (finding, found)

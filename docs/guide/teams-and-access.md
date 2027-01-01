@@ -103,6 +103,18 @@ lands on the chat home when they open **Work**.
 | Security admin | Egress, any team's secrets, storage settings and security reviews of tool modules. Held by admins of the Security team |
 | Owner | Transfers, closes and restores the workspace. One person holds it, and only a transfer moves it |
 
+An admin can change the cells of the Builder, Reviewer, Viewer and Chat user roles in the grid. The Admin, Security
+admin and Owner roles are fixed.
+
+### Your own roles
+
+When no default role fits a job, an admin makes one in **Governance › Access › Roles**, from scratch or as a copy of
+another role, and gives it to people or groups in a team. A custom role cannot hold the permissions for secrets and
+egress, or those of the Security team and the Owner, and a copy leaves them out. Some permissions can be given only
+to a person, not to a group; the page names them when you try.
+
+### Approving your own requests
+
 From 1.2.0 only an Admin may approve their own request. To let another role's holders approve their own, tick
 **Approve own requests** on that role in Govern › Access › Roles. Each tick and untick is in the audit log.
 
@@ -118,8 +130,6 @@ From 1.2.0 only an Admin may approve their own request. To let another role's ho
 
 ## Not built yet
 
-- Custom roles are planned. Until they arrive, you change what the Builder, Reviewer, Viewer and Chat user roles may
-  do by editing their cells in the grid. The Admin, Security admin and Owner roles are fixed.
 - Every service keeps teams and organisations apart. The database itself enforces that separation only in part: it
   covers files, documents, agents and platform data today, and the rest is planned.
 - Admins can do everything in their own team, but a few security actions still need someone from the Security team.

@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { dateOnly } from '../../lib/format.ts';
 import { taskCard } from '../../lib/ops-card-mappers.ts';
 import { requiredFieldsBlock } from '../../lib/read-state.ts';
 import type { DocumentRead, Review } from '../../lib/types/domain.ts';
 import type { KindNode } from '../../lib/types/widgets.ts';
-import { proposalNodes, taskView } from './task-regions.ts';
+import { taskView } from './task-regions.ts';
 
 const conflicts = JSON.stringify({
   conflicts: [{ field: 'case_no', values: [{ source: 'attachment', value: 'NS-2026-GN-01187' }, { source: 'email', value: 'NS-2026-GN-01188' }] }],
@@ -18,18 +19,20 @@ test('a workflow step whose proposal holds two disagreeing values shows both on 
   assert.ok(text.includes('NS-2026-GN-01187') && text.includes('NS-2026-GN-01188'), text);
 });
 
-test('a held action whose proposal is plain JSON fields draws no proposal cards', () => {
-  const view = taskView({ id: 'r2', title: 'Hold', proposal: '{"account":"CHQ-2219","amount":2000}', question: 'Hold it?', options: [], consequence: 'x' } as unknown as Review);
-  const text = JSON.stringify(view.decide);
-  assert.ok(!text.includes('Account') && !text.includes('CHQ-2219'), text);
+const workflow = { kind: 'workflow' };
+const decision = (regions: unknown[] = []) => ({ type: { id: 'generic_decision', version: 1, name: 'Decision' }, regions: [{ region: 'header', data: { title: 'Pay it?' } }, ...regions], actions: [], warnings: [] });
+const rowsOn = (review: object) => taskView({ id: 'r2', title: 'Pay it?', origin: workflow, ...review } as unknown as Review).decide.flatMap((n) => (n.type === 'entity' ? n.fields.map((f) => [f.label, f.value]) : []));
+
+test("a review step's summary is on the task as label and value, a missing amount named and a record's address left out", () => {
+  const proposal = JSON.stringify({ claimant: 'Ruth Calloway', storm_date: '2026-12-18', payout: 8100, excess: null, member: { memberId: 40218 }, caseId: 'case_1793aa6f8294', files: ['fil_fb59325d0fcf44c59455e61de304067a'] });
+  assert.deepEqual(rowsOn({ proposal, task: decision() }), [['Claimant', 'Ruth Calloway'], ['Storm date', dateOnly('2026-12-18')], ['Payout', '8,100'], ['Excess', '(empty)'], ['Member · Member id', '40218']]);
+  // A reader without the right gets a masked number, which is not JSON any more.
+  assert.deepEqual(rowsOn({ proposal: '{"payout": 8100, "member": {"memberId": [account]}}', task: decision() }), [['Payout', '8,100'], ['Member · Member id', 'Hidden']]);
 });
 
-test('a typed task whose proposal is a plain step summary shows no proposal cards', () => {
-  const proposal = JSON.stringify({ moduleId: 'mod_core_banking', approvalId: 'ap_1', deciderTeam: 'team_platform', expiresAt: '2026-11-12T09:00:00Z' });
-  const task = { type: { id: 'tool_access', version: 1, name: 'Tool access request' }, regions: [{ region: 'header', data: { title: 'Tool access request' } }], actions: [], warnings: [] };
-  const view = taskView({ id: 'r3', title: 'Tool access request', proposal, task } as unknown as Review);
-  const text = JSON.stringify(view.decide);
-  assert.ok(!text.includes('mod_core_banking') && !text.includes('team_platform') && !text.includes('2026-11-12'), text);
+test('a value the typed task already shows does not stand there twice', () => {
+  const task = decision([{ region: 'facts', data: { facts: [{ label: 'Payout', value: '8,100.00' }, { label: 'Storm date', value: '2026-12-18' }] } }]);
+  assert.deepEqual(rowsOn({ proposal: JSON.stringify({ payout: 8100, storm_date: '2026-12-18', claimant: 'Ruth Calloway' }), task }), [['Claimant', 'Ruth Calloway'], ['Payout', '8,100.00'], ['Storm date', '2026-12-18']]);
 });
 
 test("an agent step's plan review shows the plan's steps on the task", () => {
@@ -39,9 +42,10 @@ test("an agent step's plan review shows the plan's steps on the task", () => {
   assert.ok(text.includes('Reply to the dispute') && text.includes('Read the case') && text.includes('Draft the reply'), text);
 });
 
-test('a proposal that is a sentence, or malformed JSON, adds nothing', () => {
-  assert.deepEqual(proposalNodes('Place a 24-hour hold'), []);
-  assert.deepEqual(proposalNodes('{not json'), []);
+test("a summary in words is on the task, a waiting call's own sentence is not repeated, and raw JSON never shows", () => {
+  assert.deepEqual(rowsOn({ proposal: 'Place a 24-hour hold', task: decision() }), [['To read', 'Place a 24-hour hold']]);
+  assert.deepEqual(rowsOn({ proposal: 'Place a 24-hour hold', consequence: 'The hold is placed.', task: decision() }), []);
+  assert.deepEqual(rowsOn({ proposal: '{"not json', task: decision() }), [['To read', 'This summary cannot be shown.']]);
 });
 
 test("a typed read task keeps the review's own read, so its reason and the required fields it waits for reach the page", () => {
@@ -143,6 +147,8 @@ for (const kind of ['action', 'reply', 'read'])
       const check = (what: string, seen: unknown, due: unknown) => {
         if (JSON.stringify(seen) !== JSON.stringify(due)) wrong.push(`${cell}: ${what} ${JSON.stringify(seen)}, not ${JSON.stringify(due)}`);
       };
+      // The recording leaves out the buttons: the service's table checks their words.
+      if (review.task) review.task.actions = [];
       const { under, titles, question, rest, log } = byChoice(review);
       const ownCall = Object.keys(sends).every((name) => name === '' || name === 'Approve');
       const due = Object.fromEntries(shows.map((name) => [name, lines(sends[name]).sort()]));

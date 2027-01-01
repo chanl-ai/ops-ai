@@ -48,6 +48,7 @@ from ops_identity import ServiceCallError
 from ops_policy import input_hash
 from ops_service_kit.http import Json, JsonList
 from ops_service_kit.logging import get_logger
+from ops_service_kit.narrow import json_object
 
 from ..domain.accounts import chosen_accounts
 from ..store.engine import AsyncEngine, EngineTransactions
@@ -351,8 +352,23 @@ def rounds(db: AsyncEngine) -> Callable[[RunRow, Json, str | None], Awaitable[No
 
     async def opened(run: RunRow, payload: Json, asked_at: str | None) -> None:
         if steps := held_steps(payload):
-            # The review's id as engine_reviews.step_id reads it.
-            review = str(payload.get("step_id") or run.id)
-            await ReviewStore(db).start_over(run.id, review, steps, asked_at=asked_at)
+            await ReviewStore(db).start_over(run.id, _review_of(run, payload), steps, asked_at=asked_at)
 
     return opened
+
+
+def refusals(db: AsyncEngine) -> Callable[[RunRow, Json], Awaitable[None]]:
+    """WorkerHost.answer_refused: the approval a late decision came with is taken back with it."""
+
+    async def refused(run: RunRow, answer: Json) -> None:
+        resume = json_object(answer.get("resume"))
+        if call := json_object(resume.get("call")):
+            review = _review_of(run, json_object(answer.get("payload")))
+            await ReviewStore(db).withdraw(run.id, review, str(call["step"]), str(resume.get("by")))
+
+    return refused
+
+
+def _review_of(run: RunRow, payload: Json) -> str:
+    """A review's id as engine_reviews.step_id reads it."""
+    return str(payload.get("step_id") or run.id)

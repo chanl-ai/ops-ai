@@ -6,6 +6,7 @@ side (the policy, and OPA counting approvers) is tested there; here the policy i
 
 from __future__ import annotations
 
+import json
 from collections.abc import AsyncIterator, Callable
 from typing import Any, cast
 
@@ -26,6 +27,7 @@ from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import Ed25519Signer, mint
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model, sse_events, step_up
+from tests.contract import response_checker
 
 PLATFORM = Ed25519Signer.generate("platform-test")
 WRITE = 'call request_document {"customerId": "C-1042", "document": "proof of address", "reason": "Moved"}'
@@ -86,9 +88,10 @@ async def _client(settings: Settings, *, platform: bool) -> AsyncIterator[AsyncC
         auth=auth,
         knowledge=fixture_knowledge(),
     )
+    hooks = {"response": [response_checker(app)]}
     async with (
         app.router.lifespan_context(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test", event_hooks=hooks) as client,
     ):
         app.state.runtime.team_names = _Names()
         yield client
@@ -129,8 +132,8 @@ def policy() -> Callable[..., Any]:
     return fake
 
 
-async def drafted(client: AsyncClient, asker: dict[str, str]) -> str:
-    """Asks ag_dispute for a write and returns the approval widget's action URL."""
+async def held(client: AsyncClient, asker: dict[str, str]) -> tuple[str, list[dict[str, Any]], dict[str, Any]]:
+    """Asks ag_dispute for a write: the thread, the reply's frames and its approval widget."""
     res = await client.post("/chat/threads", json={"agentId": "ag_dispute", "kbIds": []}, headers=asker)
     assert res.status_code == 201, res.text
     thread = res.json()["data"]["id"]
@@ -139,6 +142,12 @@ async def drafted(client: AsyncClient, asker: dict[str, str]) -> str:
     )
     events = sse_events(sent.text)
     widget = next(e["widget"] for e in events if e["type"] == "widget" and e["widget"]["kind"] == "approval")
+    return thread, events, widget
+
+
+async def drafted(client: AsyncClient, asker: dict[str, str]) -> str:
+    """Asks ag_dispute for a write and returns the approval widget's action URL."""
+    thread, events, widget = await held(client, asker)
     return f"/chat/threads/{thread}/messages/{events[0]['messageId']}/widgets/{widget['id']}/actions"
 
 
@@ -197,6 +206,18 @@ async def test_a_chat_write_says_what_approving_does_and_which_team_decides(
     ), review
     assert {"label": "Document", "value": "proof of address"} in review["actionFields"], review["actionFields"]
     assert review["decidingTeam"] == {"id": "team_ops", "name": "Operations"}, review
+
+
+async def test_a_held_write_names_the_team_that_decides_it_as_it_is_sent_and_when_read_again(
+    dev_platform: AsyncClient,
+) -> None:
+    """The operation's template names Card Services, whose people may not decide it: Operations' reviewers do."""
+    james = person("usr_james", ["team_ops"])
+    thread, events, sent = await held(dev_platform, james)
+    message = (await dev_platform.get(f"/chat/threads/{thread}", headers=james)).json()["data"]["messages"][-1]
+    read = next(w for w in message["widgets"] if w["id"] == sent["id"])
+    assert (sent["waitingOn"], read["waitingOn"]) == ("Operations", "Operations")
+    assert "Card Services" not in json.dumps([events, message])
 
 
 async def test_a_person_signed_in_with_the_dev_password_approves_only_in_the_threads_team(

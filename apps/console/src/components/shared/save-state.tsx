@@ -30,16 +30,16 @@ const LABEL: Record<SaveStatus, string> = { saved: 'Saved', unsaved: 'Unsaved', 
  * 1024px a save that is well shows as its icon, and Retry is an icon below 1280px; the words stay for a screen reader.
  * Retry sits outside the live region, so a change of state reads out the state alone.
  */
-export function SaveState({ status, detail, onRetry, compact = false, className }: { status: SaveStatus; detail?: string | null; onRetry?: () => void; compact?: boolean; className?: string }) {
+export function SaveState({ status, detail, onRetry, retryStale = false, compact = false, className }: { status: SaveStatus; detail?: string | null; onRetry?: () => void; retryStale?: boolean; compact?: boolean; className?: string }) {
   const shown = useSettledStatus(status);
   const bad = shown === 'failed' || shown === 'stale';
-  const canRetry = shown === 'failed' && !!onRetry;
+  const canRetry = (shown === 'failed' || (shown === 'stale' && retryStale)) && !!onRetry;
   return (
     <span
       data-testid="save-state"
       data-state={shown}
       title={detail ?? undefined}
-      className={cn('inline-flex h-9 w-28 shrink-0 sm:w-36 items-center justify-end gap-1.5 whitespace-nowrap text-sm', compact && 'h-8 w-auto sm:w-auto lg:min-w-20', bad ? 'text-destructive-text' : 'text-muted-foreground', className)}
+      className={cn('inline-flex h-9 w-28 shrink-0 sm:w-36 items-center justify-end gap-1.5 whitespace-nowrap text-sm', compact && 'h-8 w-auto text-xs sm:w-auto', bad ? 'text-destructive-text' : 'text-muted-foreground', className)}
     >
       <span role="status" className="inline-flex items-center gap-1.5">
         {shown === 'saving' ? <Loader2 className="size-3.5 animate-spin" /> : bad ? <AlertTriangle className={cn('size-3.5', compact && canRetry && 'max-sm:hidden')} /> : shown === 'saved' ? <Check className="size-3.5" /> : compact ? <CircleDashed className="size-3.5 lg:hidden" /> : null}

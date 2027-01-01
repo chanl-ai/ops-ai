@@ -4,6 +4,7 @@ import { DEFAULT_USER_ID, DEMO_PASSWORD, DEMO_TOTP, USERS } from './mock/auth/se
 import { createCasesOnlyHttp, createChatOnlyHttp, createHttpApi, createKnowledgeOnlyHttp, createRegistryOnlyHttp,
   createRegistryPromptVariables, createRegistryToolsDirectory, createRegistryToolsList, createToolsOnlyHttp } from './http';
 import { createMockApi } from './mock';
+import { knowledgeAddress } from '@/lib/push-request';
 import { createMockAuthProvider } from './mock/auth';
 import { createNoNotifications } from './notifications-none';
 import { recordMockReads } from './sample-reads';
@@ -14,10 +15,13 @@ import { createOidcProvider } from '@/lib/auth/providers/oidc';
 import { createPlatformProvider } from '@/lib/auth/providers/platform';
 import { createPlatformAccessHttp } from './platform-access-http';
 import { createPlatformApiKeysHttp, createPlatformOAuthHttp, createPlatformPoliciesHttp, createPlatformSignInProvidersHttp, createPlatformTeamsHttp, createPlatformWorkspaceTeamsHttp } from './platform-http';
+import { createJobsHttp } from './jobs-http';
 import { createDocumentsHttp, createExtractionsHttp, createLayoutsHttp } from './documents-http';
 import { createFilesServiceHttp } from './files-service-http';
 import { createModelsHttp } from './models-http';
 import { createStorageHttp } from './storage-http';
+import { createNoWritten, createWrittenHttp } from './written-http';
+import { MOCKED_ROUTE, WRITTEN_CALLS, type WrittenCall } from './written-contract';
 import { address } from './address';
 import { setIdentitySource } from './request-identity';
 import { clearChosenTeam } from './team-context';
@@ -38,6 +42,8 @@ const embedUrl = address(process.env.NEXT_PUBLIC_OPS_EMBED_URL);
 const authProviderName = process.env.NEXT_PUBLIC_AUTH_PROVIDER ?? 'mock';
 /** The agents service's public address (it ends in /v1), as the Channels tab's API snippets name it. */
 export const agentsApiUrl = (registryUrl ?? chatUrl ?? baseUrl ?? 'https://ops.example.com/v1').replace(/\/$/, '');
+/** The knowledge service's public address (it ends in /v1), as a push source's sample request names it. */
+export const knowledgeApiUrl = knowledgeAddress(knowledgeUrl, baseUrl);
 const onPlatform = authProviderName === 'platform' && Boolean(platformUrl);
 const onRealService = Boolean(chatUrl || casesUrl || registryUrl || toolsUrl || knowledgeUrl || (authProviderName === 'platform' && platformUrl));
 
@@ -76,13 +82,15 @@ function createApi(): OpsApi {
   }
   if (knowledgeUrl) api = { ...api, ...createKnowledgeOnlyHttp(knowledgeUrl) };
   if (filesUrl) api = { ...api, files: { ...api.files, ...createFilesServiceHttp(filesUrl), storage: createStorageHttp(filesUrl) } };
+  if (filesUrl) api = { ...api, written: createWrittenHttp(filesUrl, documentsUrl) };
+  else if (!baseUrl && onRealService) api = { ...api, written: createNoWritten() };
   if (modelsUrl) api = { ...api, ...createModelsHttp(modelsUrl) };
   if (documentsUrl) api = { ...api, files: { ...api.files, documentTypes: createDocumentsHttp(documentsUrl), extractions: createExtractionsHttp(documentsUrl), layouts: createLayoutsHttp(documentsUrl) } };
   // No service owns notifications yet: once any area is on a real service, the mock feed is not shown beside it.
   if (!baseUrl && onRealService) api = { ...api, notifications: createNoNotifications() };
   // Signed in through platform-service, the team switcher lists the person's own teams from it.
   if (onPlatform) {
-    api = { ...api, teams: createPlatformTeamsHttp(platformUrl!), workspacePolicies: createPlatformPoliciesHttp(platformUrl!), workspaceTeams: createPlatformWorkspaceTeamsHttp(platformUrl!), signInProviders: createPlatformSignInProvidersHttp(platformUrl!), oauth: createPlatformOAuthHttp(platformUrl!) };
+    api = { ...api, jobs: createJobsHttp(), teams: createPlatformTeamsHttp(platformUrl!), workspacePolicies: createPlatformPoliciesHttp(platformUrl!), workspaceTeams: createPlatformWorkspaceTeamsHttp(platformUrl!), signInProviders: createPlatformSignInProvidersHttp(platformUrl!), oauth: createPlatformOAuthHttp(platformUrl!) };
     // Members, invitations and the audit log are platform-service's; accepting signs the person in there.
     const access = createPlatformAccessHttp(
       platformUrl!,
@@ -103,6 +111,13 @@ function createApi(): OpsApi {
   return api;
 }
 export const api: OpsApi = createApi();
+
+/** The sample console: development or a demo build, with no service behind any area. */
+export const sampleConsole = demoSignInOffered && !baseUrl && !onRealService && !filesUrl;
+/** A call with no route yet is made only on the sample console, so a screen on real services reads as it did. */
+export const writtenCallOn = (call: WrittenCall) => sampleConsole || WRITTEN_CALLS[call] !== MOCKED_ROUTE;
+/** Answered by sample data for want of a route, so the screen says so and a write says nothing was saved. */
+export const writtenCallMocked = (call: WrittenCall) => sampleConsole && WRITTEN_CALLS[call] === MOCKED_ROUTE;
 
 /**
  * The workspace sign-in policy the app shell reads (sign-in, sign-up, the MFA guard, re-authentication). No route on
@@ -128,6 +143,8 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/build/runs', served: Boolean(casesUrl) },
   // Cases are agents-service's /v1/cases.
   { prefix: '/work/cases', served: Boolean(registryUrl) },
+  // Written documents are files-service's /v1/files/written.
+  { prefix: '/work/library', served: Boolean(filesUrl) },
   { prefix: '/build/channels', served: Boolean(registryUrl) },
   // MCP links are tools-service's /v1/mcp-links.
   { prefix: '/build/channels/mcp', served: Boolean(toolsUrl) },
@@ -138,6 +155,8 @@ const AREAS: { prefix: string; served: boolean }[] = [
   { prefix: '/govern/activity', served: Boolean(registryUrl) },
   // Background processes are agents-service's /v1/background.
   { prefix: '/govern/activity/background', served: Boolean(registryUrl) },
+  // Jobs are platform-service's one list (/v1/jobs).
+  { prefix: '/work/jobs', served: onPlatform },
   { prefix: '/data/tools', served: Boolean(toolsUrl) },
   { prefix: '/settings/egress', served: Boolean(toolsUrl) },
   { prefix: '/settings/security/egress', served: Boolean(toolsUrl) },
@@ -294,5 +313,5 @@ export const serviceUrls = {
  */
 export const releaseSwitches: Readonly<Record<string, boolean>> = {};
 
-/** A demo's accent colour from .env (OPS_BRAND_PRIMARY, OPS_BRAND_PRIMARY_DARK), read when the console starts. */
-export const brandColours = { light: process.env.OPS_BRAND_PRIMARY, dark: process.env.OPS_BRAND_PRIMARY_DARK };
+/** The colours this environment sets, read at each call: one build serves every environment (app/theme.css/route.ts). */
+export const colourSettings = () => ({ theme: process.env.OPS_THEME, primary: process.env.OPS_BRAND_PRIMARY, primaryDark: process.env.OPS_BRAND_PRIMARY_DARK });

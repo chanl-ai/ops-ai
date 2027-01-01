@@ -43,8 +43,9 @@ def test_the_sql_server_shards_hold_each_of_the_services_files_once() -> None:
         )
         return run.stdout.split()
 
-    parts = [files("platform-service", f"{i}/3") for i in (1, 2, 3)]
-    assert all(parts) and sorted(f for p in parts for f in p) == sorted(files("platform-service")), parts
+    for service in ("platform-service", "kb-service"):
+        parts = [files(service, f"{i}/3") for i in (1, 2, 3)]
+        assert all(parts) and sorted(f for p in parts for f in p) == sorted(files(service)), (service, parts)
     assert files("platform-service", "4/3") == [] and files("kb-service", "1/2") == []
 
 

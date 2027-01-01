@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
+import { AuthError, authProvider } from '@/lib/auth';
 import type { NavGate } from '@/lib/nav';
 import type { ListParams } from '@/lib/types/query';
 import type { EffectivePermission, MemberRole, RoleCell, RoleInput } from '@/lib/types/settings';
@@ -14,8 +15,14 @@ import { useFlagStates } from './flag-queries';
 import { useTeam } from './use-team';
 import { useSessionQuery, useTeamQuery } from './team-query';
 
+/** GET /v1/me, asked only with a session: a signed-out page is on its way to sign-in and would only be refused. */
+const askMe = async () => {
+  if (!(await authProvider.getSession())) throw new AuthError('Sign in again.', 'no_session', 401);
+  return api.teams.me!();
+};
+
 /** The person's roles from platform-service (GET /v1/me); disabled off platform sign-in, where `teams.me` is absent. */
-export const useMe = () => useSessionQuery({ queryKey: ['me'], queryFn: () => api.teams.me!(), enabled: !!api.teams.me, staleTime: 60_000 });
+export const useMe = () => useSessionQuery({ queryKey: ['me'], queryFn: askMe, enabled: !!api.teams.me, staleTime: 60_000 });
 
 /**
  * The role the person holds in the team the console acts in, to show on their account page (GET /v1/me). It decides
@@ -34,7 +41,7 @@ export function useTeamRole(): MemberRole | undefined {
 export const useMyPermissions = () =>
   useSessionQuery({
     queryKey: ['me'],
-    queryFn: () => api.teams.me!(),
+    queryFn: askMe,
     enabled: !!api.teams.me,
     staleTime: 60_000,
     select: (me) => me.permissions,

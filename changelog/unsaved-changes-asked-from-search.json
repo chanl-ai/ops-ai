@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Search and notifications ask before leaving unsaved changes",
+  "description": "Opening a search result, a notification or a connector from a page with unsaved changes saves or asks first.",
+  "tag": "fix"
+}

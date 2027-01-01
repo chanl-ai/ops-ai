@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Workbooks are indexed as their cells are shown",
+  "description": "Percentages, currency and dates in a workbook are indexed as shown, and hidden sheets are left out. Applies to workbooks read from now on.",
+  "tag": "fix"
+}

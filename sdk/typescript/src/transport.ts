@@ -68,6 +68,8 @@ export interface CallArgs {
   signal?: AbortSignal;
   /** This call's own limit in place of the client's `timeoutMs`, for a route that runs a model turn. */
   timeoutMs?: number;
+  /** Answers the whole envelope, for a reply with fields beside `data`. */
+  whole?: boolean;
 }
 
 export interface ServerEvent {
@@ -225,7 +227,7 @@ export class Transport {
         await sleep(backoff(attempt));
         continue;
       }
-      return withoutAddress(url, () => result(response));
+      return withoutAddress(url, () => result(response, args.whole));
     }
   }
 
@@ -290,8 +292,12 @@ function parse(text: string): unknown {
 }
 
 const FILE_TYPES = ['text/csv', 'application/x-ndjson'];
+const BYTE_TYPES = ['application/pdf', 'application/vnd.openxmlformats-officedocument.'];
 
-export async function result(response: Response): Promise<unknown> {
+export async function result(response: Response, whole = false): Promise<unknown> {
+  // A PDF or an Office file comes back as its bytes; read as text they would be damaged.
+  const made = response.headers.get('content-type') ?? '';
+  if (response.ok && BYTE_TYPES.some((t) => made.startsWith(t))) return new Uint8Array(await response.arrayBuffer());
   const text = await response.text();
   // A file (an audit export, a batch's CSV) comes back as its text, as sent: one JSON line would otherwise parse.
   const media = response.headers.get('content-type') ?? '';
@@ -302,7 +308,7 @@ export async function result(response: Response): Promise<unknown> {
     const err = (obj?.error as Record<string, unknown> | undefined) ?? {};
     throw errorFor(response.status, err, response.headers.get('x-request-id') ?? undefined, text.slice(0, 500));
   }
-  if (obj && 'success' in obj && 'data' in obj) return obj.data;
+  if (obj && 'success' in obj && 'data' in obj) return whole ? obj : obj.data;
   return payload;
 }
 

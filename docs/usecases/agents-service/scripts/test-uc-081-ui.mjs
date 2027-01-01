@@ -1,12 +1,14 @@
 // uc-081 basic nodes through the queue, ui layer: docs/usecases/agents-service/workflow-runner-basic-nodes.md. On the
 // demo stack (the core bank fake and its published module). The editor draws the definition from the server's node
 // types and shows only the server's checks; a run started from it waits with no worker, a worker killed after the tool
-// step leaves the tool called once, and the run page shows every step with its input, output, port and attempts.
-import { PLATFORM_PORT, TOOLS_PORT, AGENTS_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+// step leaves the tool called once, and the run page shows every step with its input, output, port and attempts. The
+// approver's task page shows what the review step says to read, and no more about Reject than is known.
+import { PLATFORM_PORT, TOOLS_PORT, AGENTS_PORT, check, chromium, consoleSignIn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
+const MAYA = 'm.okafor@harborpine.example';
 const PASSWORD = 'northfield-demo';
 const ID = 'uc081ui_refund_check';
 const DEFINITION = `
@@ -34,7 +36,7 @@ nodes:
     type: ops.flow.humanReview
     typeVersion: 1
     name: Review the refund
-    parameters: {title: Refund over 100, summary: "$.nodes.lookup.out.name"}
+    parameters: {title: Refund over 100, summary: {customer: "$.nodes.lookup.out.name", refund_total: "$.nodes.fields.out.amount", run_file: fil_0123456789abcdef0123456789abcdef}}
   - {id: approved, type: ops.flow.end, typeVersion: 1, name: Approved, parameters: {outcome: approved}}
   - {id: rejected, type: ops.flow.end, typeVersion: 1, name: Rejected, parameters: {outcome: rejected}}
   - {id: small, type: ops.flow.end, typeVersion: 1, name: Small, parameters: {outcome: small}}
@@ -119,7 +121,7 @@ await withUiStack(
       await page.getByTestId('definition-start-run').click();
       // A trigger with an input schema opens on its form; the JSON input is the second tab.
       await page.getByRole('tab', { name: 'JSON' }).click({ timeout: 5000 }).catch(() => undefined);
-      await page.getByTestId('definition-run-input').fill(JSON.stringify({ customerId: 'CUS-1001', amount: 250 }));
+      await page.getByTestId('definition-run-input').fill(JSON.stringify({ customerId: 'CUS-1001', amount: 1250 }));
       await page.getByTestId('definition-start-run-submit').click();
       await page.waitForURL(/\/build\/runs\/[^/?]+/, { timeout: 60_000 });
       const runId = decodeURIComponent(new URL(page.url()).pathname.split('/').pop());
@@ -148,6 +150,20 @@ await withUiStack(
       const calls = (await json(await fetch(`${tools}/v1/executions?thread=${runId}&tool=get_customer`, { headers: H }))).data.filter((r) => r.target === 'get_customer');
       check('the tool step shows one attempt with its port and output, and the gateway saw one call', attempts === 1 && /\bok\b/.test(sheetText) && /Marcus Bell|CUS-1001/.test(sheetText) && calls.length === 1, { attempts, calls: calls.length, port: /\bok\b/.test(sheetText) });
       await second.stop();
+
+      // The approver's task: the step's summary above the buttons as label and value, never the JSON it travels as.
+      const at = (await run(runId)).waiting;
+      const maya = await consoleSignIn(browser, consoleUrl, MAYA, PASSWORD, errors);
+      await maya.goto(`${consoleUrl}/work/tasks?review=${encodeURIComponent(`${runId}:${at?.node ?? 'review'}:${at?.iteration ?? 1}`)}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const body = maya.getByTestId('decision-body');
+      await body.waitFor({ timeout: 60_000 });
+      for (const [width, height] of [[390, 844], [1440, 1000]]) {
+        await maya.setViewportSize({ width, height });
+        const read = Object.fromEntries(await body.locator('dt').evaluateAll((els) => els.map((e) => [e.textContent, e.nextElementSibling?.textContent])));
+        check(`the task shows the amount and the customer its review step names, as label and value, at ${width}`, read['Refund total'] === '1,250' && read.Customer === 'Marcus Bell', read);
+      }
+      const task = await maya.getByTestId('decision-panel').innerText();
+      check('the task shows no raw JSON and no record address, and does not say the workflow stops on Reject', !/[{}]|refund_total|fil_0123/.test(task) && !/stops here/.test(task) && /Reject/.test(task), task.slice(0, 900));
 
       // The Workflows list holds v2 beside v1: New workflow creates a runner draft and opens it, search finds it, a row
       // opens it, and a draft can be deleted from the list.

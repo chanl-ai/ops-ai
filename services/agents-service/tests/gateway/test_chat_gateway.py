@@ -34,9 +34,16 @@ async def test_a_chat_two_approver_action_runs_on_two_approvals_through_the_gate
     widget = next(e["widget"] for e in events if e["type"] == "widget" and e["widget"]["kind"] == "approval")
     url = f"/chat/threads/{thread['id']}/messages/{events[0]['messageId']}/widgets/{widget['id']}/actions"
 
-    first = await runtime.post(url, json={"type": "approve", "stepUpToken": await step_up(runtime)})
+    first = await runtime.post(url, json={"type": "approve"})
     assert first.status_code == 200, first.text
     assert first.json()["data"]["state"] == "awaiting_second"
+    # The same person is not the second one, from the chat or from the task.
+    task = f"/reviews/{thread['id']}/decision"
+    for again in (
+        await runtime.post(url, json={"type": "approve"}),
+        await runtime.post(task, json={"decision": "approved"}),
+    ):
+        assert again.status_code == 403 and "different person" in again.json()["error"]["message"], again.text
     assert await gateway.log.for_thread(thread["id"], tenant_id="local") == []  # nothing ran on one approval
 
     async def away(*_: Any) -> str:
@@ -49,14 +56,12 @@ async def test_a_chat_two_approver_action_runs_on_two_approvals_through_the_gate
     assert await waits_on() == "a second approver"
     with monkeypatch.context() as gone:
         gone.setattr(app.state.runtime.approvals, "approval", away)
-        lee = {"type": "approve", "stepUpToken": await step_up(runtime, LEE)}
+        lee = {"type": "approve"}
         assert (await runtime.post(url, json=lee, headers={"X-Dev-User": LEE})).status_code == 503
     # Both have approved, so the card asks for no second person.
     assert await waits_on() == widget["waitingOn"]
 
-    second = await runtime.post(
-        url, json={"type": "approve", "stepUpToken": await step_up(runtime, LEE)}, headers={"X-Dev-User": LEE}
-    )
+    second = await runtime.post(url, json={"type": "approve"}, headers={"X-Dev-User": LEE})
     assert second.status_code == 200, second.text
     assert second.json()["data"]["state"] == "approved"
     rows = await gateway.log.for_thread(thread["id"], tenant_id="local")

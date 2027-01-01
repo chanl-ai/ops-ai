@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FAKE_OPENAI_PORT, KB_PORT, MODELS_PORT, PLATFORM_PORT, ROOT, check, chromium, finish, shootBothWidths, withUiStack, stackUrl } from '@ops-ai/usecase-runner/harness';
+import { openResult } from '../../lib/test_panel.mjs';
 
 process.env.OPS_DOCUMENTS_CONVERTER_URL ??= stackUrl('converter');
 const worker = process.env.OPS_DOCUMENTS_CONVERTER_URL;
@@ -240,24 +241,30 @@ await withUiStack(
         await page.keyboard.press('Space');
         const off = (await one.getAttribute('aria-pressed')) === 'false';
         check(`16 as ${role}, Space after Enter clears the selection`, on && off, { on, off });
-        // 17 following a citation and coming Back returns to the Test sheet with the question kept; a visit by address, after
-        // the sheet was open or after a citation was followed, starts with the sheet closed.
-        const cite = page.locator('[data-testid="pg-citation-link"], [data-testid="pg-piece-link"]').first();
+        // 17 following a passage's link and coming Back returns to the Test sheet with the question kept; a visit by address, after
+        // the sheet was open or after a passage was followed, starts with the sheet closed.
+        // A citation opens its passage over the sheet; a passage of the list is the link that leaves for the document's page.
+        const cite = page.getByTestId('pg-piece-link').first();
         const sheetCount = () => page.getByTestId('kb-test-sheet').count();
         const openWithQuestion = async () => {
           await page.goto(`${consoleUrl}/data/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           await page.getByTestId('kb-test').click();
           await page.getByLabel('Question').fill('What was decided about the event queue?');
           await page.getByTestId('pg-ask').click();
-          await page.getByTestId('pg-turn').first().waitFor({ timeout: 60_000 });
+          await openResult(page);
         };
         await openWithQuestion();
         await cite.click({ timeout: 60_000 });
         await page.waitForURL(/\/data\/knowledge\/documents\//, { timeout: 60_000 });
+        // 17a the passage's paragraph is selected in the page's own text, with no sheet over the page hiding it.
+        const marked = page.locator('[data-block][data-selected="true"], [data-block][aria-pressed="true"], [data-block] [aria-pressed="true"]').first();
+        const selectedThere = await marked.waitFor({ timeout: 60_000 }).then(() => true, () => false);
+        const over = await page.getByRole('dialog').count();
+        check(`17a as ${role}, a followed passage is selected in the document's own text with no sheet over it`, selectedThere && over === 0, { selected: selectedThere, sheets: over, url: page.url() });
         await page.goBack({ waitUntil: 'domcontentloaded' });
         await page.getByTestId('kb-test-sheet').waitFor({ timeout: 30_000 }).catch(() => {});
         const returned = { sheet: await sheetCount(), turns: await page.getByTestId('pg-turn').count() };
-        check(`17 as ${role}, Back from a followed citation returns to the Test sheet with the question kept`, returned.sheet === 1 && returned.turns >= 1, returned);
+        check(`17 as ${role}, Back from a followed passage returns to the Test sheet with the question kept`, returned.sheet === 1 && returned.turns >= 1, returned);
         // 17b the sheet was open and the person leaves by address: coming to the base by address finds it closed,
         await page.goto(`${consoleUrl}/data/knowledge/documents/${plain.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         await page.goto(`${consoleUrl}/data/knowledge/${base.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });

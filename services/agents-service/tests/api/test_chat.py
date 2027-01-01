@@ -8,7 +8,7 @@ from typing import Any
 
 from httpx import AsyncClient
 
-from tests.conftest import sse_events, step_up
+from tests.conftest import sse_events
 
 
 async def new_thread(
@@ -68,27 +68,22 @@ async def test_reply_streams_console_frames_and_is_stored(client: AsyncClient) -
     assert stored["title"].startswith("What is the daily wire limit")
 
 
-async def test_a_two_approver_approval_needs_step_up_then_continues(client: AsyncClient) -> None:
+async def test_a_two_approver_approval_continues_without_signing_in_again(client: AsyncClient) -> None:
     thread = await new_thread(client)
     _, events = await send(client, thread["id"], {"content": "Place a 24-hour hold on wire W-88213"})
     widget = next(e["widget"] for e in events if e["type"] == "widget" and e["widget"]["kind"] == "approval")
     assert widget["state"] == "pending" and widget["fields"][0] == {"label": "Wire", "value": "W-88213"}
-    assert widget["stepUp"] is True
+    assert not widget.get("stepUp")
     gated = next(e["call"] for e in events if e["type"] == "tool_end")
-    assert gated["gated"]["reviewers"] == "Fraud Operations"
+    assert gated["gated"]["reviewers"] == "a reviewer"
     mid = events[0]["messageId"]
     url = f"/chat/threads/{thread['id']}/messages/{mid}/widgets/{widget['id']}/actions"
 
-    refused = await client.post(url, json={"type": "approve"})
-    assert refused.status_code == 422
-    assert "step-up" in refused.json()["error"]["message"]
-
-    token = await step_up(client)
-    approved = await client.post(url, json={"type": "approve", "stepUpToken": token})
+    approved = await client.post(url, json={"type": "approve"})
     assert approved.status_code == 200, approved.text
     assert approved.json()["data"]["state"] == "approved"
 
-    again = await client.post(url, json={"type": "approve", "stepUpToken": token})
+    again = await client.post(url, json={"type": "approve"})
     assert again.status_code == 409
 
     messages = (await client.get(f"/chat/threads/{thread['id']}")).json()["data"]["messages"]

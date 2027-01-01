@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { AGENTS_PORT, KB_PORT, PLATFORM_PORT, ROOT, TOOLS_PORT, check, chromium, evidenceDir, finish, withUiStack, replyDone, required } from '@ops-ai/usecase-runner/harness';
 import { writeApprovalsOn } from '../../lib/workflow_ui.mjs';
 import { specBody } from '../../lib/agent_save.mjs';
+import { untilEnded } from '../../lib/sync_runs.mjs';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
@@ -267,6 +268,10 @@ try {
           const res = await done;
           await res?.finished().catch(() => undefined);
           lastRun = await res?.text().catch(() => '');
+          if (res?.status() === 202) {
+            const run = await untilEnded(JSON.parse(lastRun).data, async (id) => (await call(kb, 'GET', `/v1/sync-runs/${id}`, priya)).data);
+            lastRun = JSON.stringify(run);
+          }
           return res?.status();
         };
         const itemsShown = async () => {
@@ -286,7 +291,7 @@ try {
           const titles = ['Reset a card PIN', 'Report a lost card', 'Travel notices', 'card-pin-steps.txt'];
           check(
             '16 Priya syncs the Salesforce articles source and three articles and one attachment are indexed',
-            !!source.id && status === 200 && JSON.stringify([...seen].sort()) === JSON.stringify(['ka0001', 'ka0001a', 'ka0002', 'ka0003']) && titles.every((t) => text.includes(t)),
+            !!source.id && [200, 202].includes(status) && JSON.stringify([...seen].sort()) === JSON.stringify(['ka0001', 'ka0001a', 'ka0002', 'ka0003']) && titles.every((t) => text.includes(t)),
             { source: source.id, status, fetched: seen, missing: titles.filter((t) => !text.includes(t)), run: String(lastRun).slice(0, 600) },
           );
         }, admin);
@@ -296,7 +301,7 @@ try {
           await syncButton().waitFor({ timeout: 90_000 });
           const status = await syncNow();
           const now = await fetched();
-          check('17 a second sync fetches nothing again', status === 200 && now.length === seen.length, { status, again: now.slice(seen.length) });
+          check('17 a second sync fetches nothing again', [200, 202].includes(status) && now.length === seen.length, { status, again: now.slice(seen.length) });
           seen = now;
         }, admin);
 
@@ -310,7 +315,7 @@ try {
           const pin = items.find((i) => i.title === 'Reset a card PIN');
           await itemsShown();
           await admin.screenshot({ path: join(SHOTS, 'source-items-v2-1280.png') });
-          check('18 an article changed at the source is the only one fetched, and becomes version 2', status === 200 && JSON.stringify(now.slice(seen.length)) === '["ka0001"]' && pin?.version === 'v2', { status, fetched: now.slice(seen.length), version: pin?.version });
+          check('18 an article changed at the source is the only one fetched, and becomes version 2', [200, 202].includes(status) && JSON.stringify(now.slice(seen.length)) === '["ka0001"]' && pin?.version === 'v2', { status, fetched: now.slice(seen.length), version: pin?.version });
         }, admin);
 
         // A source type added after this console was built must still open its page: the source's own answer is

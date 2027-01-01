@@ -1,5 +1,6 @@
-"""The bank's wealth portfolio system, for the client meeting prep demo: holdings, the target mix of each client's risk
-profile, and how far each asset class has drifted from it.
+"""The bank's wealth portfolio system, for the client meeting prep and investment proposal demos: holdings, the target
+mix of each client's risk profile, how far each asset class has drifted from it, the amounts that would move to get
+back to it, and the fee for a year. The sums are made here, so no model has to do them.
 
 It is its own small API with its own OpenAPI document at /wealth/openapi.json, mounted on the fake bank, so importing
 it makes a separate tool module and the core banking module keeps its operations. It checks the bank's X-Api-Key, so
@@ -62,10 +63,32 @@ class Portfolio(PortfolioSummary):
     currency: str
     asOf: str  # noqa: N815 - the API's field name
     riskProfileReviewed: str  # noqa: N815 - the API's field name
+    adviser: str
+    firm: str
+    reviewEvery: str  # noqa: N815 - the API's field name
     holdings: list[Holding]
     targetMix: dict[str, float]  # noqa: N815 - the API's field name
     currentMix: dict[str, float]  # noqa: N815 - the API's field name
     drift: list[Drift]
+
+
+class PlanRow(BaseModel):
+    """One line of a plan; the last one is the total."""
+
+    part: str
+    todayPercent: float  # noqa: N815 - the API's field name
+    proposedPercent: float  # noqa: N815 - the API's field name
+    todayAmount: float  # noqa: N815 - the API's field name
+    proposedAmount: float  # noqa: N815 - the API's field name
+    change: float
+
+
+class YearlyFee(BaseModel):
+    portfolioValue: float  # noqa: N815 - the API's field name
+    feeForAYear: float  # noqa: N815 - the API's field name
+    percentOfPortfolio: float  # noqa: N815 - the API's field name
+    rates: str
+    charged: str
 
 
 # The target mix each risk profile follows, in percent of the portfolio.
@@ -74,6 +97,11 @@ TARGETS = {
     "Balanced": {"cash": 5, "equity": 50, "bonds": 45},
     "Growth": {"cash": 3, "equity": 75, "bonds": 22},
 }
+
+
+PARTS = {"cash": "Cash", "equity": "Shares", "bonds": "Bonds"}
+# The managed account fee: up to this value of the portfolio, this percent a year.
+FEES = ((250_000, 1.50), (1_000_000, 1.25), (float("inf"), 0.95))
 
 
 def portfolio(
@@ -101,6 +129,9 @@ def portfolio(
         currency="USD",
         asOf=as_of,
         riskProfileReviewed=reviewed,
+        adviser="Helena Brooks",
+        firm="Harbor & Pine Bank",
+        reviewEvery="12 months",
         holdings=rows,
         targetMix=dict(target),
         currentMix=current,
@@ -165,14 +196,17 @@ def search_portfolios(
     if len(q) < 3:
         return []
     fields = {"id", "client", "riskProfile", "totalValue"}
-    return [PortfolioSummary(**p.model_dump(include=fields)) for p in PORTFOLIOS.values() if q in p.client.lower()]
+    # Word by word: a person's portfolio is held under the family name first.
+    found = [p for p in PORTFOLIOS.values() if all(word in p.client.lower() for word in q.split())]
+    return [PortfolioSummary(**p.model_dump(include=fields)) for p in found]
 
 
 @app.get(
     "/portfolios/{portfolio_id}",
     operation_id="get_portfolio",
     summary=(
-        "A portfolio's holdings, target mix, drift from target in points, and when the risk profile was last reviewed"
+        "A portfolio's holdings, target mix, drift from target in points, when the risk profile was last reviewed, "
+        "its adviser and firm, and how often it is reviewed"
     ),
     dependencies=[Depends(api_key)],
     responses={200: {"description": "One record", "x-ops-shape": "record"}},
@@ -185,3 +219,58 @@ def get_portfolio(
     if portfolio_id not in PORTFOLIOS:
         raise HTTPException(404, "no such portfolio")
     return PORTFOLIOS[portfolio_id]
+
+
+PORTFOLIO_ID = "The portfolio id, such as PF-2041, as search_portfolios returns it; never a name"
+
+
+@app.get(
+    "/portfolios/{portfolio_id}/plan",
+    operation_id="get_rebalance_plan",
+    summary="What would move to bring a portfolio back to its risk profile: percent and amount by part, and the total",
+    dependencies=[Depends(api_key)],
+    responses={200: {"description": "Rows", "x-ops-shape": "rows"}},
+)
+def get_rebalance_plan(portfolio_id: Annotated[str, PathParam(description=PORTFOLIO_ID)]) -> list[PlanRow]:
+    held = get_portfolio(portfolio_id)
+    rows: list[PlanRow] = []
+    for name, target in held.targetMix.items():
+        today = sum(h.value for h in held.holdings if h.assetClass == name)
+        proposed = round(held.totalValue * target / 100, 2)
+        rows.append(
+            PlanRow(
+                part=PARTS[name],
+                todayPercent=held.currentMix[name],
+                proposedPercent=target,
+                todayAmount=today,
+                proposedAmount=proposed,
+                change=round(proposed - today, 2),
+            )
+        )
+    total = held.totalValue
+    return [
+        *rows,
+        PlanRow(part="Total", todayPercent=100, proposedPercent=100, todayAmount=total, proposedAmount=total, change=0),
+    ]
+
+
+@app.get(
+    "/portfolios/{portfolio_id}/fee",
+    operation_id="get_yearly_fee",
+    summary="The fee for a year of looking after a portfolio at its value today, the rates and when it is charged",
+    dependencies=[Depends(api_key)],
+    responses={200: {"description": "One record", "x-ops-shape": "record"}},
+)
+def get_yearly_fee(portfolio_id: Annotated[str, PathParam(description=PORTFOLIO_ID)]) -> YearlyFee:
+    value = get_portfolio(portfolio_id).totalValue
+    fee, below = 0.0, 0.0
+    for upto, percent in FEES:
+        fee += max(0.0, min(value, upto) - below) * percent / 100
+        below = upto
+    return YearlyFee(
+        portfolioValue=value,
+        feeForAYear=round(fee, 2),
+        percentOfPortfolio=round(100 * fee / value, 2),
+        rates="1.50% on the first $250,000, 1.25% on the next $750,000 and 0.95% above $1,000,000",
+        charged="every three months, at the end of the quarter",
+    )

@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "A reply with no answer says so", "description": "When the model sends nothing, the agent asks it once more. If no answer comes, the chat says so, and Retry asks the model again.", "tag": "fix"}

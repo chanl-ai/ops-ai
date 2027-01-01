@@ -20,6 +20,8 @@ import httpx2
 
 from ops_service_kit.http import Json, JsonValue
 
+from .ports import Joined, Waiting
+
 
 @dataclass(frozen=True)
 class ToolCall:
@@ -49,6 +51,8 @@ class Reply:
     refusal: str | None = None
     # The seconds a streamed text takes to arrive, its pieces evenly apart; 0 sends them at once.
     over: float = 0
+    # The part of `input_tokens` the provider read from its prompt cache; 0 reports no cache details at all.
+    cached_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -105,11 +109,14 @@ def _wire_calls(reply: Reply, depth: int) -> list[Json]:
 
 
 def _usage(reply: Reply) -> Json:
-    return {
+    counted: Json = {
         "prompt_tokens": reply.input_tokens,
         "completion_tokens": reply.output_tokens,
         "total_tokens": reply.input_tokens + reply.output_tokens,
     }
+    if reply.cached_tokens:
+        counted["prompt_tokens_details"] = {"cached_tokens": reply.cached_tokens}
+    return counted
 
 
 def _finish(reply: Reply, calls: list[Json]) -> str:
@@ -219,7 +226,64 @@ def system_text(messages: Sequence[Json]) -> str:
     return " ".join(str(m.get("content") or "") for m in messages if m.get("role") in ("system", "developer"))
 
 
+class Inbox:
+    """A JoinPort kept in memory: the words that wait for one reply, and what became of each. `allowed` is what the
+    right check answers (an exception is raised); a method named in `fails` raises."""
+
+    def __init__(self, *, allowed: bool | Exception | None = True, fails: Sequence[str] = ()) -> None:
+        self.rights, self.fails = allowed, set(fails)
+        self.rows: dict[str, str] = {}
+        self.joined: list[Joined] = []
+        self.read: list[str] = []
+        self.released: list[str] = []
+        self.refused: dict[str, str] = {}
+
+    def arrive(self, id: str, text: str) -> None:
+        """The person sends words while the reply runs."""
+        self.rows[id] = text
+
+    def _may_fail(self, method: str) -> None:
+        if method in self.fails:
+            raise RuntimeError(f"{method} cannot be reached")
+
+    async def recorded(self) -> list[Joined]:
+        self._may_fail("recorded")
+        return list(self.joined)
+
+    async def waiting(self) -> list[Waiting]:
+        self._may_fail("waiting")
+        return [Waiting(i, t) for i, t in self.rows.items()]
+
+    async def allowed(self) -> bool | None:
+        if isinstance(self.rights, Exception):
+            raise self.rights
+        return self.rights
+
+    async def join(self, ids: list[str], place: str) -> list[str]:
+        taken = [i for i in ids if i in self.rows]
+        self.joined += [Joined(i, self.rows.pop(i), place) for i in taken]
+        self._may_fail("join")  # once the words are taken: the caller cannot tell
+        return taken
+
+    async def answered(self, ids: list[str]) -> None:
+        self._may_fail("answered")
+        self.read += [i for i in ids if i not in self.read]
+
+    async def release(self, ids: list[str]) -> None:
+        self._may_fail("release")
+        for j in [j for j in self.joined if j.id in ids and j.id not in self.read]:
+            self.joined.remove(j)
+            self.rows[j.id] = j.text
+            self.released.append(j.id)
+
+    async def refuse(self, id: str, reason: str) -> None:
+        self._may_fail("refuse")
+        self.rows.pop(id, None)
+        self.refused[id] = reason
+
+
 __all__ = [
+    "Inbox",
     "Reply",
     "Script",
     "ScriptedModel",

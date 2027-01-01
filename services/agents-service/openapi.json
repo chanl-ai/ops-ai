@@ -6924,7 +6924,7 @@
       "ChannelRow": {
         "additionalProperties": false,
         "properties": {
-          "activity7D": {
+          "activity7d": {
             "anyOf": [
               {
                 "type": "integer"
@@ -6953,7 +6953,7 @@
               }
             ]
           },
-          "errors24H": {
+          "errors24h": {
             "anyOf": [
               {
                 "type": "integer"
@@ -7019,7 +7019,7 @@
             ],
             "title": "Teamname"
           },
-          "traffic24H": {
+          "traffic24h": {
             "anyOf": [
               {
                 "type": "integer"
@@ -7051,9 +7051,9 @@
           "servesCount",
           "health",
           "paused",
-          "traffic24H",
-          "errors24H",
-          "activity7D",
+          "traffic24h",
+          "errors24h",
+          "activity7d",
           "lastActivityAt",
           "canEdit"
         ],
@@ -7426,9 +7426,14 @@
                 "done": "#/components/schemas/DoneEvent",
                 "error": "#/components/schemas/ErrorEvent",
                 "handoff": "#/components/schemas/HandoffEvent",
+                "item_failed": "#/components/schemas/ItemFailedEvent",
+                "item_open": "#/components/schemas/ItemOpenEvent",
+                "item_saved": "#/components/schemas/ItemSavedEvent",
+                "item_working": "#/components/schemas/ItemWorkingEvent",
                 "mode": "#/components/schemas/ModeStep",
                 "part": "#/components/schemas/PartEvent",
                 "plan": "#/components/schemas/PlanEvent",
+                "question": "#/components/schemas/QuestionEvent",
                 "replace": "#/components/schemas/ReplaceEvent",
                 "start": "#/components/schemas/StartEvent",
                 "status": "#/components/schemas/StatusEvent",
@@ -7478,6 +7483,21 @@
               },
               {
                 "$ref": "#/components/schemas/HandoffEvent"
+              },
+              {
+                "$ref": "#/components/schemas/ItemOpenEvent"
+              },
+              {
+                "$ref": "#/components/schemas/ItemWorkingEvent"
+              },
+              {
+                "$ref": "#/components/schemas/ItemSavedEvent"
+              },
+              {
+                "$ref": "#/components/schemas/ItemFailedEvent"
+              },
+              {
+                "$ref": "#/components/schemas/QuestionEvent"
               },
               {
                 "$ref": "#/components/schemas/DoneEvent"
@@ -7620,6 +7640,46 @@
             "title": "Content",
             "type": "string"
           },
+          "documentChanged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Documentchanged"
+          },
+          "documentUnchanged": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Documentunchanged"
+          },
+          "documentUnchangedReason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "outside_choice",
+                  "chosen_part_gone"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Documentunchangedreason"
+          },
           "error": {
             "anyOf": [
               {
@@ -7741,6 +7801,17 @@
             ],
             "default": null,
             "title": "Parts"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "remembered": {
             "anyOf": [
@@ -7891,6 +7962,18 @@
             ],
             "default": null
           },
+          "turnId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Turnid"
+          },
           "usage": {
             "anyOf": [
               {
@@ -7961,6 +8044,10 @@
           "parts",
           "feedback",
           "noAnswer",
+          "documentUnchanged",
+          "documentUnchangedReason",
+          "documentChanged",
+          "question",
           "model",
           "stopped",
           "error",
@@ -7978,6 +8065,7 @@
           "skillRun",
           "turn",
           "runId",
+          "turnId",
           "canRetry",
           "running",
           "stopping"
@@ -8180,6 +8268,20 @@
             "title": "Createdat",
             "type": "string"
           },
+          "documentIds": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documentids"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -8220,6 +8322,17 @@
           "pinned": {
             "title": "Pinned",
             "type": "boolean"
+          },
+          "private": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Private"
           },
           "startAgentId": {
             "anyOf": [
@@ -8270,7 +8383,9 @@
           "startAgentId",
           "startAgentName",
           "test",
-          "messages"
+          "messages",
+          "documentIds",
+          "private"
         ],
         "title": "ChatThread",
         "type": "object"
@@ -8579,6 +8694,18 @@
             "default": null,
             "title": "Precedencenote"
           },
+          "reviewOverdue": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reviewoverdue"
+          },
           "section": {
             "title": "Section",
             "type": "string"
@@ -8627,6 +8754,18 @@
             "default": null,
             "title": "Url"
           },
+          "verified": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Verified"
+          },
           "version": {
             "title": "Version",
             "type": "string"
@@ -8645,6 +8784,8 @@
           "url",
           "precedenceNote",
           "stale",
+          "verified",
+          "reviewOverdue",
           "connectionRevoked",
           "inForceOn",
           "supersededToday",
@@ -8656,6 +8797,17 @@
       "CitationView": {
         "additionalProperties": false,
         "properties": {
+          "documentId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documentid"
+          },
           "kbId": {
             "anyOf": [
               {
@@ -8677,6 +8829,17 @@
               }
             ],
             "title": "Kbname"
+          },
+          "n": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N"
           },
           "page": {
             "anyOf": [
@@ -8718,6 +8881,17 @@
           "source": {
             "title": "Source",
             "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
           }
         },
         "required": [
@@ -10114,6 +10288,45 @@
         "title": "DeprecateInput",
         "type": "object"
       },
+      "DocumentQuestion": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionReply"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "choices",
+          "answer"
+        ],
+        "title": "DocumentQuestion",
+        "type": "object"
+      },
       "DocumentRead": {
         "additionalProperties": false,
         "description": "A document read a review asks a person to check: the file, the floor, and each record's fields. Editable\nwhen the step takes a correction (`inputs.edited`); `corrected` holds the values a decided review was approved\nwith, None when no correction was sent.",
@@ -10218,6 +10431,57 @@
           "corrected"
         ],
         "title": "DocumentRead",
+        "type": "object"
+      },
+      "DocumentSelection": {
+        "additionalProperties": false,
+        "description": "The part of the open document a message is about: the pieces it touches, with the words when only some of a\npiece's are chosen, or the piece to add something after. Text that is not an id names nothing.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "pieces": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Pieces",
+            "type": "array"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "words": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Words"
+          }
+        },
+        "title": "DocumentSelection",
         "type": "object"
       },
       "DoneEvent": {
@@ -11264,6 +11528,25 @@
         "title": "Envelope[BackgroundOut]",
         "type": "object"
       },
+      "Envelope_BatchStarted_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BatchStarted"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[BatchStarted]",
+        "type": "object"
+      },
       "Envelope_BatchView_": {
         "additionalProperties": false,
         "properties": {
@@ -11927,6 +12210,44 @@
           "data"
         ],
         "title": "Envelope[JobArmed]",
+        "type": "object"
+      },
+      "Envelope_JobOut_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/JobOut"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[JobOut]",
+        "type": "object"
+      },
+      "Envelope_JobsPage_": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/JobsPage"
+          },
+          "success": {
+            "const": true,
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "data"
+        ],
+        "title": "Envelope[JobsPage]",
         "type": "object"
       },
       "Envelope_LabelledListResult_RunRow__": {
@@ -16017,8 +16338,12 @@
           "type": {
             "enum": [
               "text",
+              "textarea",
+              "number",
+              "date",
               "select",
-              "textarea"
+              "multi",
+              "boolean"
             ],
             "title": "Type",
             "type": "string"
@@ -18088,6 +18413,150 @@
         "title": "Installed",
         "type": "object"
       },
+      "ItemFailedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "pieces": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "type": {
+            "const": "item_failed",
+            "default": "item_failed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pieces",
+          "code",
+          "message"
+        ],
+        "title": "ItemFailedEvent",
+        "type": "object"
+      },
+      "ItemOpenEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "document",
+              "deck",
+              "sheet"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "type": {
+            "const": "item_open",
+            "default": "item_open",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "title",
+          "revision"
+        ],
+        "title": "ItemOpenEvent",
+        "type": "object"
+      },
+      "ItemSavedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "type": {
+            "const": "item_saved",
+            "default": "item_saved",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision",
+          "changed"
+        ],
+        "title": "ItemSavedEvent",
+        "type": "object"
+      },
+      "ItemWorkingEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "pieces": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pieces",
+            "type": "array"
+          },
+          "type": {
+            "const": "item_working",
+            "default": "item_working",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "pieces"
+        ],
+        "title": "ItemWorkingEvent",
+        "type": "object"
+      },
       "JobArmed": {
         "additionalProperties": false,
         "description": "What arming a job answers: the thread, the key, and whichever of the timer or the started run applies.",
@@ -18163,6 +18632,52 @@
         "title": "JobArmed",
         "type": "object"
       },
+      "JobCounts": {
+        "additionalProperties": false,
+        "description": "How many jobs are in each state and of each kind; a value with no jobs may be left out.",
+        "properties": {
+          "byKind": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Bykind",
+            "type": "object"
+          },
+          "byState": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Bystate",
+            "type": "object"
+          }
+        },
+        "required": [
+          "byState",
+          "byKind"
+        ],
+        "title": "JobCounts",
+        "type": "object"
+      },
+      "JobError": {
+        "additionalProperties": false,
+        "description": "Why the job failed; built with `job_error`, never from an exception's text.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "JobError",
+        "type": "object"
+      },
       "JobInput": {
         "additionalProperties": false,
         "properties": {
@@ -18189,6 +18704,291 @@
           }
         },
         "title": "JobInput",
+        "type": "object"
+      },
+      "JobOut": {
+        "additionalProperties": false,
+        "description": "One background job. Times are ISO strings as `ops_service_kit.ids.now_iso` writes them, so they sort as text.",
+        "properties": {
+          "attempt": {
+            "title": "Attempt",
+            "type": "integer"
+          },
+          "canCancel": {
+            "title": "Cancancel",
+            "type": "boolean"
+          },
+          "canRetry": {
+            "title": "Canretry",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finishedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finishedat"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "knowledge_sync",
+              "knowledge_rebuild",
+              "document_reading",
+              "document_extraction",
+              "packet_split",
+              "workflow_run",
+              "event_delivery"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "nextTryAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nexttryat"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "queuedAt": {
+            "title": "Queuedat",
+            "type": "string"
+          },
+          "startedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Startedat"
+          },
+          "startedBy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JobPerson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "waiting",
+              "running",
+              "done",
+              "failed",
+              "stuck",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "stateReason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "person",
+                  "worker",
+                  "next_try"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statereason"
+          },
+          "subject": {
+            "$ref": "#/components/schemas/JobSubject"
+          },
+          "teamId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teamid"
+          },
+          "teamName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Teamname"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "state",
+          "stateReason",
+          "subject",
+          "teamId",
+          "teamName",
+          "startedBy",
+          "progress",
+          "error",
+          "queuedAt",
+          "startedAt",
+          "finishedAt",
+          "nextTryAt",
+          "attempt",
+          "canRetry",
+          "canCancel"
+        ],
+        "title": "JobOut",
+        "type": "object"
+      },
+      "JobPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "JobPerson",
+        "type": "object"
+      },
+      "JobProgress": {
+        "additionalProperties": false,
+        "description": "How far the job is; `total` is null while it is not known.",
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "done",
+          "total",
+          "unit"
+        ],
+        "title": "JobProgress",
+        "type": "object"
+      },
+      "JobSubject": {
+        "additionalProperties": false,
+        "description": "What the job works on: a source, a file, a workflow.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "name"
+        ],
+        "title": "JobSubject",
+        "type": "object"
+      },
+      "JobsPage": {
+        "additionalProperties": false,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/JobCounts"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/JobOut"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          },
+          "unreachable": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unreachable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "data",
+          "pagination",
+          "counts",
+          "unreachable"
+        ],
+        "title": "JobsPage",
         "type": "object"
       },
       "JsonValue": {},
@@ -19178,7 +19978,7 @@
             "title": "Behind",
             "type": "integer"
           },
-          "errors24H": {
+          "errors24h": {
             "anyOf": [
               {
                 "type": "integer"
@@ -19224,7 +20024,7 @@
               }
             ]
           },
-          "traffic24H": {
+          "traffic24h": {
             "anyOf": [
               {
                 "type": "integer"
@@ -19260,8 +20060,8 @@
           "pinned",
           "behind",
           "health",
-          "traffic24H",
-          "errors24H",
+          "traffic24h",
+          "errors24h",
           "lastActivityAt"
         ],
         "title": "LivePlace",
@@ -23723,6 +24523,178 @@
           "evidence"
         ],
         "title": "PublishReview",
+        "type": "object"
+      },
+      "QuestionAnswer": {
+        "additionalProperties": false,
+        "description": "The reply to a \"which one?\" question: the choice pressed, or words typed instead.",
+        "properties": {
+          "choiceId": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Choiceid"
+          },
+          "questionId": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Questionid",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "questionId"
+        ],
+        "title": "QuestionAnswer",
+        "type": "object"
+      },
+      "QuestionChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "documentId": {
+            "title": "Documentid",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "pieceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pieceid"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "const": "gone",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unavailable"
+          }
+        },
+        "required": [
+          "id",
+          "documentId",
+          "pieceId",
+          "label",
+          "unavailable"
+        ],
+        "title": "QuestionChoice",
+        "type": "object"
+      },
+      "QuestionEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionReply"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "question",
+            "default": "question",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "choices"
+        ],
+        "title": "QuestionEvent",
+        "type": "object"
+      },
+      "QuestionReply": {
+        "additionalProperties": false,
+        "description": "What answered a question: the choice taken, or the words typed. One of the two is null.",
+        "properties": {
+          "choiceId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Choiceid"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        },
+        "required": [
+          "choiceId",
+          "text"
+        ],
+        "title": "QuestionReply",
         "type": "object"
       },
       "QueuePlace": {
@@ -32125,8 +33097,20 @@
       },
       "StepUsage": {
         "additionalProperties": false,
-        "description": "What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from\nthe model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on\na reply from its run starting to finishing, model on a test turn as the alias it ran on.",
+        "description": "What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from\nthe model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on\na reply from its run starting to finishing, model on a test turn as the alias it ran on.\n`unreported` counts the calls sent that came back with no token count, and is left out when there are none.",
         "properties": {
+          "cachedInputTokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cachedinputtokens"
+          },
           "calls": {
             "title": "Calls",
             "type": "integer"
@@ -32174,15 +33158,24 @@
             ],
             "default": null,
             "title": "Seconds"
+          },
+          "unreported": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Unreported"
           }
         },
         "required": [
           "calls",
           "inputTokens",
-          "outputTokens",
-          "cost",
-          "seconds",
-          "model"
+          "outputTokens"
         ],
         "title": "StepUsage",
         "type": "object"
@@ -35375,6 +36368,18 @@
             ],
             "title": "Status",
             "type": "string"
+          },
+          "writesDocument": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Writesdocument"
           }
         },
         "required": [
@@ -35387,7 +36392,8 @@
           "status",
           "durationMs",
           "gated",
-          "signedIn"
+          "signedIn",
+          "writesDocument"
         ],
         "title": "ToolCall",
         "type": "object"
@@ -36661,6 +37667,16 @@
         "additionalProperties": false,
         "description": "A conversation's next message: the person's text, and what the chat's composer adds to it.",
         "properties": {
+          "answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuestionAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "attachments": {
             "anyOf": [
               {
@@ -36690,6 +37706,17 @@
             ],
             "title": "Edit"
           },
+          "openDocument": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opendocument"
+          },
           "overrides": {
             "anyOf": [
               {
@@ -36714,6 +37741,16 @@
               }
             ],
             "title": "Regenerate"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "skill": {
             "anyOf": [
@@ -46661,7 +47698,7 @@
     },
     "/v1/agents/{agent_id}/jobs": {
       "post": {
-        "description": "Arm one due tick on the existing timer clock. A repeated key is one run.",
+        "description": "Arm one due tick on the existing timer clock. A repeated key is one run. Where the database keeps no timers\n(SQL Server), a later `dueAt` is refused and a job for now still runs.",
         "operationId": "agents_create_job",
         "parameters": [
           {
@@ -46750,6 +47787,16 @@
         },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_JobArmed_"
+                }
+              }
+            },
+            "description": "A run already holds this key"
+          },
+          "201": {
             "content": {
               "application/json": {
                 "schema": {
@@ -54775,6 +55822,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CaseView_"
+                }
+              }
+            },
+            "description": "The case this producer key opened before"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -63566,6 +64623,880 @@
         "x-ops-public": "sdk"
       }
     },
+    "/v1/jobs": {
+      "get": {
+        "description": "The acting team's workflow runs as jobs, newest first, then by id. Waiting, running and stuck runs are always\nlisted; `since` (30 days ago when left out) narrows the finished ones. `team=all` lists every team's and needs\nactivity.view in every team. The total counts under every filter; `counts` leave `state` and `kind` out. An API\nkey scoped to one workflow lists that workflow's runs only.\nOne transaction for this service's reads; the names of people and teams come from platform-service after it.",
+        "operationId": "jobs_list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "waiting",
+                      "running",
+                      "done",
+                      "failed",
+                      "stuck",
+                      "cancelled"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "knowledge_sync",
+                      "knowledge_rebuild",
+                      "document_reading",
+                      "document_extraction",
+                      "packet_split",
+                      "workflow_run",
+                      "event_delivery"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "in": "query",
+            "name": "team",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Search"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pagesize"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_JobsPage_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "List",
+        "tags": [
+          "jobs"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/jobs/{job_id}": {
+      "get": {
+        "description": "One workflow run as a job; a run the caller may not see is not found.",
+        "operationId": "jobs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_JobOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Get",
+        "tags": [
+          "jobs"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/jobs/{job_id}/cancel": {
+      "post": {
+        "description": "Cancels a run that has not ended; a cancelled run is returned as it is, one that succeeded or failed is refused\n(409 run_finished). No request transaction: the run's change commits first, as on the run routes.",
+        "operationId": "jobs_cancel",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_JobOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Cancel",
+        "tags": [
+          "jobs"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
+    "/v1/jobs/{job_id}/retry": {
+      "post": {
+        "description": "Tries the run again: a Failed run from its failed step (redrive), a Stuck one from its last recorded step\n(retry). No second run is made and recorded steps are not run again. A run in any other state is refused (409).\nNo request transaction: the run's change commits first, as on the run routes, so a worker can claim it.",
+        "operationId": "jobs_retry",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-api-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-team-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Team-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-dev-user",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Dev-User"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_JobOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not signed in"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not allowed"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Conflicts with the current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Refused by a rule"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Over a budget or rate limit"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Server error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Degraded: no model, or the graph runtime did not start"
+          }
+        },
+        "summary": "Retry",
+        "tags": [
+          "jobs"
+        ],
+        "x-ops-public": "sdk"
+      }
+    },
     "/v1/knowledge-usage": {
       "get": {
         "operationId": "agents_knowledge_usage",
@@ -70631,7 +72562,7 @@
     },
     "/v1/runs/{run_id}/redrive": {
       "post": {
-        "description": "Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are\nnot run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing\n(refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may\ncancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).\nWith `version: live` the run moves to the live version first: steps of nodes the live version changed (and every\nnode after one) run again, a write among them reconciled by its key; a workflow with no live version is refused\n(409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).\nNo request transaction: the masking policy (platform-service) is asked after the write, with none open.",
+        "description": "Queues a Failed or Stuck run again from its failed step, on the version the run pinned: steps it recorded are\nnot run again. A failed write is sent again, on its earlier approval, only when its answer proves it did nothing\n(refused, never sent, or refused before acting); any other is reconciled by its key at the gateway first. Who may\ncancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).\nWith `version: live` the run moves to the live version first: steps of nodes the live version changed (and every\nnode after one) run again, a write among them reconciled by its key; a workflow with no live version is refused\n(409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version) or one\nthat would do again a step that asked a person or, when it is Stuck, an agent step that finished or any step up\nto where it waits (409 steps_changed).\nNo request transaction: the masking policy (platform-service) is asked after the write, with none open.",
         "operationId": "runs_redrive_engine",
         "parameters": [
           {
@@ -76407,7 +78338,7 @@
     },
     "/v1/threads": {
       "get": {
-        "description": "The threads the caller may read on the shared list contract, of one graph when `graph` is given: newest update\nfirst (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the\nlist's SQL (`store.thread_list`), so the page and its total count only readable threads.\n`conversation=true` lists the caller's own conversations instead, hidden ones left out, as the chat list does:\nsearch over titles and questions; filters `state`, `agentId`, `kbIds`, `test`; `sortBy` title, createdAt,\nmessageCount or lastMessageAt, pinned first by default; facets; and `recent` for the sidebar's one read (the pinned,\nthen that many of the newest).",
+        "description": "The threads the caller may read on the shared list contract, of one graph when `graph` is given: newest update\nfirst (`sortBy` updatedAt), then by id. Who reads which thread (`may_read_thread`) is decided in the\nlist's SQL (`store.thread_list`), so the page and its total count only readable threads.\n`conversation=true` lists the caller's own conversations instead, hidden ones left out, as the chat list does:\nsearch over titles and questions; filters `state`, `agentId`, `kbIds`, `documentId` (the chats a document was\nopened beside, made in or changed in), `test`; `sortBy` title, createdAt, messageCount or lastMessageAt, pinned\nfirst by default; facets; and `recent` for the sidebar's one read (the pinned, then that many of the newest).",
         "operationId": "threads_list",
         "parameters": [
           {
@@ -90363,6 +92294,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BatchStarted_"
+                }
+              }
+            },
+            "description": "The batch is written; its rows start soon"
           },
           "400": {
             "content": {

@@ -1,0 +1,69 @@
+{
+  "id": "tpl_care-plan",
+  "version": 1,
+  "kind": "document",
+  "name": "Care plan",
+  "description": "A plan a clinic gives a patient: the goal, what the clinic does, what the patient does, and the visits.",
+  "page": {
+    "size": "A4",
+    "margins": {"top": 24, "right": 24, "bottom": 22, "left": 24},
+    "header": {
+      "left": [[{"kind": "text", "text": "{clinic}", "bold": true}]],
+      "right": [[{"kind": "text", "text": "Care plan for {patient}"}]]
+    },
+    "footer": {
+      "left": [[{"kind": "text", "text": "Questions? Call {phone}"}]],
+      "right": [
+        [
+          {"kind": "text", "text": "Page "},
+          {"kind": "field", "field": "pageNumber"},
+          {"kind": "text", "text": " of "},
+          {"kind": "field", "field": "pageCount"}
+        ]
+      ]
+    }
+  },
+  "theme": {
+    "headingFont": "Calibri",
+    "textFont": "Calibri",
+    "textSize": 12,
+    "colors": {"brand": "0B5D66", "accent": "2E8B7A", "text": "1F2933"}
+  },
+  "needs": [
+    {"name": "patient", "label": "Patient", "type": "text", "required": true, "hint": "The name the patient goes by"},
+    {"name": "clinic", "label": "Clinic", "type": "text", "required": true, "hint": "The name on the door"},
+    {"name": "clinician", "label": "Clinician", "type": "text", "required": true, "hint": "Who looks after this patient"},
+    {"name": "planDate", "label": "Date of the plan", "type": "date", "required": true, "hint": "The day you agreed it"},
+    {"name": "goal", "label": "Goal", "type": "text", "required": true, "hint": "One sentence, in the patient's own words"},
+    {"name": "phone", "label": "Phone", "type": "text", "required": true, "hint": "The number the patient calls"},
+    {"name": "reviewDate", "label": "Next review", "type": "date", "hint": "The day you look at the plan again together"}
+  ],
+  "options": [
+    {"id": "medicines", "label": "Medicines", "hint": "Left out, the plan lists no medicines", "on": true, "parts": ["medicines-heading", "medicines"]},
+    {"id": "agreed", "label": "Signatures", "hint": "Left out, nobody signs the plan", "on": true, "parts": ["agreed-heading", "agreed"]}
+  ],
+  "parts": [
+    {"key": "title", "piece": {"kind": "heading", "level": 1, "text": "Your care plan"}},
+    {"key": "intro", "piece": {"kind": "text", "text": "This plan is for {patient}. We agreed it together on {planDate}."}},
+    {"key": "goal", "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "**What we are working towards**\n{goal}"}},
+    {"key": "who", "piece": {"kind": "facts", "rows": [["Your clinician", "{clinician}"], ["Clinic", "{clinic}"], ["Phone", "{phone}"], ["Next review", "{reviewDate}"]]}},
+    {"key": "share", "piece": {"kind": "columns", "attrs": {"widths": [50, 50]}, "parts": [
+      [
+        {"kind": "heading", "level": 2, "text": "What we do"},
+        {"kind": "list", "ordered": false, "items": ["We see you at each visit in this plan.", "We tell you what we find, in plain words.", "[Name what the clinic does, one line each.]"], "toConfirm": ["[Name what the clinic does, one line each.]"]}
+      ],
+      [
+        {"kind": "heading", "level": 2, "text": "What you do"},
+        {"kind": "list", "ordered": false, "items": ["Come to each visit, or tell us if you cannot.", "Tell us when something changes.", "[Name what the patient does at home, one line each.]"], "toConfirm": ["[Name what the patient does at home, one line each.]"]}
+      ]
+    ]}},
+    {"key": "call", "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "**When to call us**\n[Name the signs that mean the patient should call.] Call {clinic} on **{phone}**.", "toConfirm": ["[Name the signs that mean the patient should call.]"]}},
+    {"key": "visits-heading", "piece": {"kind": "heading", "level": 2, "text": "Your visits"}},
+    {"key": "visits", "piece": {"kind": "table", "columns": ["When", "What for", "With"], "rows": [["[date]", "[what the visit is for]", "[who]"], ["[date]", "[what the visit is for]", "[who]"], ["[date]", "[what the visit is for]", "[who]"]], "attrs": {"columnWidths": [24, 48, 28]}, "toConfirm": ["[date]", "[what the visit is for]", "[who]"]}},
+    {"key": "medicines-heading", "piece": {"kind": "heading", "level": 2, "text": "Medicines"}},
+    {"key": "medicines", "piece": {"kind": "table", "columns": ["Medicine", "How much", "When", "What for"], "rows": [["[medicine]", "[how much]", "[when]", "[what for]"], ["[medicine]", "[how much]", "[when]", "[what for]"]], "attrs": {"columnWidths": [30, 18, 22, 30]}, "toConfirm": ["[medicine]", "[how much]", "[when]", "[what for]"]}},
+    {"key": "review", "piece": {"kind": "text", "text": "We look at this plan again together on **{reviewDate}**. You can ask to change it at any visit."}},
+    {"key": "agreed-heading", "piece": {"kind": "heading", "level": 2, "text": "Agreed by"}},
+    {"key": "agreed", "piece": {"kind": "signature", "parties": [{"for": "{patient}", "name": "", "role": ""}, {"for": "{clinic}", "name": "{clinician}", "role": ""}]}}
+  ]
+}

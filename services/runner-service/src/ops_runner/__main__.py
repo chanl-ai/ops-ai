@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
-from ops_identity import ServiceClient
+from ops_identity import ServiceClient, collector_client
 from ops_service_kit.serve import Listener, Parts, Service
 from ops_service_kit.serve import main as start
 from ops_service_kit.settings import Settings
@@ -34,6 +34,7 @@ SERVICE = Service(
     build=build,
     # Every `ops.call` goes back to tools-service, so a runner without its address cannot answer one.
     endpoints=lambda settings: (*settings.identity_endpoints, "tools"),
+    collector=collector_client,
 )
 
 

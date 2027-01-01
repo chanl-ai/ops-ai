@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-23",
+  "title": "Syncs survive a restart",
+  "description": "Syncs survive restarts. Sync now, Refresh, Retry failed and Add documents answer with counts if done within 25 seconds, otherwise with a run to check.",
+  "tag": "improved"
+}

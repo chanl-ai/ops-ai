@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "An agent goes on after one repeated tool call",
+  "description": "With the tool_rules flag on, an agent goes on after one repeated call and answers after the second repeat. It is off by default.",
+  "tag": "improved"
+}

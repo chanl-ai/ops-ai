@@ -26,12 +26,16 @@ from ops_contracts.chat import (
     ErrorEvent,
     PartEvent,
     StartEvent,
+    ToolEndEvent,
+    ToolStartEvent,
     WidgetEvent,
 )
 from ops_contracts.errors import run_error
+from ops_contracts.skill_run import hands_to_agent
 from ops_contracts.thread_events import ChatEvent
 from ops_service_kit.http import Json
 from ops_service_kit.ids import now_iso
+from ops_service_kit.narrow import json_object
 
 from ..store.events import EventLog, EventOut
 from ..store.graphs import StoredThread
@@ -49,6 +53,8 @@ from .chat_threads import (
     stamped_for,
 )
 from .deps import Runtime
+from .event_log import designed_type
+from .helper_change import without_values
 from .memory import person_of
 from .ops_tools import fill_cards
 from .review_text import tool_titles
@@ -56,6 +62,7 @@ from .runs import graph_store
 
 PREFIX = "chat."
 ENDS = ("chat.done", "chat.error")
+TEXT, REPLACE = "chat.text", "chat.replace"
 POLL_SECONDS = 0.25
 # A reply's last frames are logged after its run has ended; a follower waits this many polls for them.
 _GRACE_POLLS = 8
@@ -78,8 +85,8 @@ async def log_frame(rt: Runtime, row: StoredThread, run_id: str, frame: ChatStre
 
 async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[MessageDraft]) -> list[MessageDraft]:
     """A conversation's messages as `me` reads them: who may decide each open approval, its values as its task shows
-    them to the reader, whom a waiting plan step waits for, and Ops cards drawn from their records now. The thread
-    read and a streamed reply's last frame both answer through it, so the two never differ."""
+    them to the reader, whom each approval and plan step waits for, and Ops cards drawn from their records now. The
+    thread read and a streamed reply's last frame both answer through it, so the two never differ."""
     for m in messages:
         if any(isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second") for w in m.widgets or []):
             may = await hitl_facade.can_decide(rt, me, row.id)
@@ -89,7 +96,7 @@ async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[
                 else w
                 for w in m.widgets or []
             ]
-    messages = [hitl_facade.message_as_seen_by(me, m, row.team_id) for m in messages]
+    messages = [seen_by(me, hitl_facade.message_as_seen_by(me, m, row.team_id)) for m in messages]
     messages = [
         await plan_waits.message_as_seen_by(rt, me, row, m, later=messages[i + 1 :]) for i, m in enumerate(messages)
     ]
@@ -104,13 +111,29 @@ async def read_messages(rt: Runtime, me: Principal, row: StoredThread) -> list[M
     return await as_read(rt, me, row, messages)
 
 
+async def draw_helper_step(rt: Runtime, builder: AssistantBuilder, event: Json) -> None:
+    """Before `event` is applied: a pause on a helper agent brought up to the helper's change, so the card and the line
+    above it say that change. The frame is logged for every reader, so it holds none of the change's values."""
+    interrupt = json_object(event.get("data")) if designed_type(event) == "waiting_review" else {}
+    if hitl_facade.nested_thread(interrupt) is not None:
+        builder.drawn[str(interrupt.get("id"))] = without_values(await hitl_facade.drawn_step(rt, interrupt))
+
+
 async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamEvent) -> ChatStreamEvent:
     """`frame` as `me` may see it."""
     if isinstance(frame, WidgetEvent) and isinstance(frame.widget, ApprovalWidget):
         card = frame.widget
+        if hands_to_agent(card.tool):
+            # Logged without the values of the helper's change: this reader's card is the thread read's.
+            read = [w for m in await read_messages(rt, me, row) for w in m.widgets or [] if w.id == card.id]
+            if read:
+                return frame.model_copy(update={"widget": read[-1]})
         if card.state in ("pending", "awaiting_second"):
             card = card.model_copy(update={"can_decide": await hitl_facade.can_decide(rt, me, row.id)})
+            card = await plan_waits.card_as_seen_by(rt, me, row, card)
         return frame.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)})
+    if isinstance(frame, ToolStartEvent | ToolEndEvent):
+        return frame.model_copy(update={"call": seen_by(me, frame.call)})
     if isinstance(frame, PartEvent):
         return frame.model_copy(update={"part": await plan_waits.part_as_seen_by(rt, me, row, frame.part)})
     if isinstance(frame, DoneEvent):
@@ -168,14 +191,17 @@ def _frame_of(e: EventOut) -> ChatStreamEvent:
 async def follow(
     rt: Runtime, me: Principal, row: StoredThread, run_id: str, after: int, *, live: bool = True
 ) -> AsyncGenerator[dict[str, str]]:
-    """The run's frames with a seq above `after`, as envelopes. Ends at the reply's done or error frame; a run that
-    ended without one (its process died) ends after a short wait for its last frames, stored as running still or not."""
+    """The run's frames with a seq above `after`, as envelopes, without the text and the earlier `replace`s that the
+    last `replace` logged took back. Ends at the reply's done or error frame; a run that ended without one (its process
+    died) ends after a short wait for its last frames, stored as running still or not."""
     store, cursor, quiet = graph_store(rt), after, 0
     while True:
         batch = await EventLog(store.engine).run_events(row.id, run_id, cursor)
+        # The read holds every event logged so far, so its last `replace` is the run's last one.
+        replaced = max((e.seq for e in batch if e.type == REPLACE), default=0)
         for e in batch:
             cursor = e.seq
-            if not e.type.startswith(PREFIX):
+            if not e.type.startswith(PREFIX) or (e.type in (TEXT, REPLACE) and e.seq < replaced):
                 continue
             yield await envelope(rt, me, row, run_id, seq=e.seq, frame=_frame_of(e))
             if e.type in ENDS:
@@ -219,6 +245,7 @@ async def resume_frames(rt: Runtime, thread_id: str, run_id: str, events: AsyncI
         await keep(frames)
         frames = []
     async for e in events:
+        await draw_helper_step(rt, builder, e)
         for out in builder.apply_run_event(e):
             w = getattr(out, "widget", None)
             if isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second"):

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Unsent changes are named after a stop or an approval",
+  "description": "A reply that is stopped, reaches a limit or goes on after an approval says when a change in it was not sent.",
+  "tag": "fix"
+}

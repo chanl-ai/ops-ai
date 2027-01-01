@@ -692,6 +692,7 @@ export function createRetrieval(deps: Deps) {
       structured: s.structuredTables ? structured : undefined,
       followed: decisions.length ? decisions.map((d) => `${d.winner} over ${d.loser} — ${d.rule}`).join('; ') : returned[0] ? `${titleOf(returned[0])}, the highest-scoring passage` : undefined,
       noAnswer,
+      leftOut: [],
       retrievalMs: rewriteMs + searchMs + rerankMs,
       synthesisMs,
       permissions,

@@ -10,7 +10,9 @@ are generated from each service's openapi.json (service host and deployment, ope
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterable, AsyncIterator, Mapping, Sequence
+from dataclasses import replace
+from datetime import datetime
 from typing import Any, Literal, cast
 
 import httpx
@@ -19,7 +21,9 @@ from pydantic.alias_generators import to_camel
 
 from ops_access import can
 from ops_identity import Principal, ServiceCallError, ServiceClient, ServiceUnreachable, segment
+from ops_identity.acting_for import HEADER as ACTING_FOR_HEADER
 from ops_service_kit.http import Json, JsonList, JsonValue
+from ops_service_kit.narrow import json_list, json_object
 from ops_service_kit.settings import Settings
 
 __all__ = [
@@ -34,6 +38,8 @@ __all__ = [
     "StoredFile",
     "WatchEvent",
     "WatchInfo",
+    "WrittenEdit",
+    "WrittenItem",
     "readable_by",
 ]
 
@@ -54,7 +60,14 @@ Purpose = Literal[
     "export",
     "tool_spec",
     "avatar",
+    "written_document",
+    "written_picture",
+    "written_export",
 ]
+
+
+# Job ids named in one call for made files.
+_IDS_A_CALL = 100
 
 
 class _In(BaseModel):
@@ -84,8 +97,12 @@ class FileInfo(_In):
     purpose: str
     team: str
     uploaded_by: str
+    # When the newest version was uploaded.
+    uploaded_at: datetime | None = None
     scan: FileScan
     reference_count: int = 0
+    # A written document's newest revision is this number.
+    version_count: int = 0
     # public, internal, confidential or restricted (files-service's label); internal when an older service sends none.
     sensitivity: str = "internal"
     # Sent on one file's detail (`get`); a list or a write answers none.
@@ -106,6 +123,51 @@ def readable_by(person: Principal, file: FileInfo, *, team: str) -> FileInfo:
     if file.knowledge:
         can(person, "knowledge", "view", team=team, what="knowledge")
     return file
+
+
+class WrittenItem(_In):
+    """A document, deck or sheet at one revision. `revision` moves on every write; `version` is the number people see.
+    `pieces` are as files-service stores them (ops_contracts.pieces)."""
+
+    id: str
+    kind: str
+    title: str
+    revision: int
+    version: int
+    pieces: list[Json]
+    sources: list[Json] = Field(default_factory=list[Json])
+    # A document's paper, margins and running lines.
+    page: Json | None = None
+    # When the version read was saved.
+    updated_at: datetime | None = None
+    # The facts that have a value, by name, and what is known of every fact and every name the text uses.
+    fields: dict[str, str] = Field(default_factory=dict[str, str])
+    field_info: dict[str, Json] = Field(default_factory=dict[str, Json])
+    # What is left to fill in, as files-service says it.
+    to_fill: Json = Field(default_factory=lambda: {"count": 0, "items": []})
+    # The item's look, whole, when any of it was set.
+    theme: Json | None = None
+
+
+class WrittenEdit(_In):
+    """An edit as saved. `others` are the ids other saves wrote or removed since the revision it was sent from, and
+    `pieces` those of them and of this edit's that are still in the item, as stored."""
+
+    revision: int
+    version: int
+    pieces: list[Json]
+    others: list[str] = Field(default_factory=list[str])
+    # What is left to fill in the item now; None from a files-service that does not say.
+    to_fill: Json | None = None
+
+
+class TemplateRef(_In):
+    """One of a team's templates, as a list names it."""
+
+    id: str
+    name: str
+    kind: str
+    description: str = ""
 
 
 class StoredFile(_In):
@@ -140,13 +202,14 @@ class WatchEvent(_In):
 
 
 class FilesRefused(Exception):
-    """files-service refused the call; `status` and `code` are its answer."""
+    """files-service refused the call; `status`, `code` and `details` are its answer."""
 
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(self, status: int, code: str, message: str, details: Json | None = None) -> None:
         super().__init__(f"{status} {code}: {message}")
         self.status = status
         self.code = code
         self.message = message
+        self.details = details or {}
 
 
 class FileNotFound(FilesRefused):
@@ -173,20 +236,21 @@ def _raise_for(response: httpx.Response) -> None:
     except ValueError:
         error = {}
     code, message = str(error.get("code", "error")), str(error.get("message", response.text[:200]))
+    details = cast(Json | None, error.get("details"))
     if response.status_code == 404:
-        raise FileNotFound(404, code, message)
+        raise FileNotFound(404, code, message, details)
     if response.status_code in (409, 423):
-        raise FileNotReady(response.status_code, code, message)
-    raise FilesRefused(response.status_code, code, message)
+        raise FileNotReady(response.status_code, code, message, details)
+    raise FilesRefused(response.status_code, code, message, details)
 
 
 def _refused(e: ServiceCallError) -> FilesRefused:
     code, message = e.code or "error", str(e)
     if e.status == 404:
-        return FileNotFound(404, code, message)
+        return FileNotFound(404, code, message, e.details)
     if e.status in (409, 423):
-        return FileNotReady(e.status, code, message)
-    return FilesRefused(e.status, code, message)
+        return FileNotReady(e.status, code, message, e.details)
+    return FilesRefused(e.status, code, message, e.details)
 
 
 class FilesClient:
@@ -222,7 +286,7 @@ class FilesClient:
         self,
         tenant: str,
         team: str,
-        data: bytes,
+        data: bytes | AsyncIterable[bytes],
         *,
         name: str,
         mime: str,
@@ -230,16 +294,23 @@ class FilesClient:
         uploaded_by: str,
         idempotency_key: str | None = None,
         sensitivity: str | None = None,
+        size: int | None = None,
     ) -> StoredFile:
         """Stores `data` as a new file of `team`, or returns the team's file with the same bytes (`deduplicated`).
         A retry with the same `idempotency_key` returns the file the first call stored. A file made from another one
-        passes that file's `sensitivity`; left out, files-service gives it `internal`."""
+        passes that file's `sensitivity`; left out, files-service gives it `internal`. A file read as it
+        arrives names its `size`: files-service keeps nothing of one that is shorter or longer, and an error `data`
+        raises is raised here."""
         params = {"name": name, "purpose": purpose, "uploadedBy": uploaded_by}
         if sensitivity is not None:
             params["sensitivity"] = sensitivity
         headers = {**self._files.headers(tenant=tenant, team=team), "Content-Type": mime}
         if idempotency_key is not None:
             headers["Idempotency-Key"] = idempotency_key
+        if not isinstance(data, bytes):
+            if size is None:
+                raise ValueError("A file read as it arrives names its size.")
+            headers["Content-Length"] = str(size)
         response = await self._files.http.post("/v1/files", params=params, content=data, headers=headers)
         _raise_for(response)
         return StoredFile.model_validate(response.json()["data"])
@@ -289,6 +360,232 @@ class FilesClient:
 
     async def read(self, tenant: str, team: str, file_id: str) -> bytes:
         return b"".join([chunk async for chunk in self.stream(tenant, team, file_id)])
+
+    async def _written(
+        self,
+        method: str,
+        path: str,
+        tenant: str,
+        team: str,
+        acting_for: str,
+        *,
+        json: Json | None = None,
+        params: Mapping[str, str | int | list[str]] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,  # noqa: ASYNC109
+        retries: int | None = None,
+    ) -> JsonValue:
+        # Only a written item's own calls claim its scope, so a client made for reads carries no other.
+        tries = self._files.retries if retries is None else retries
+        files = replace(self._files, scopes=["files:letters"], retries=tries)
+        try:
+            return await files.request(
+                method,
+                f"/v1/files/written{path}",
+                json=json,
+                params=None if params is None else dict(params),
+                headers={**(headers or {}), ACTING_FOR_HEADER: acting_for},
+                tenant=tenant,
+                team=team,
+                timeout=timeout,
+            )
+        except ServiceCallError as e:
+            raise _refused(e) from e
+
+    async def create_written(
+        self,
+        tenant: str,
+        team: str,
+        body: Json,
+        *,
+        acting_for: str,
+        idempotency_key: str,
+        timeout: float | None = None,  # noqa: ASYNC109
+    ) -> WrittenItem:
+        """A new item, as the person the `acting_for` token names, who is its author. The same `idempotency_key` and
+        body answer the item the first call made."""
+        keyed = {"Idempotency-Key": idempotency_key}
+        made = await self._written("POST", "", tenant, team, acting_for, json=body, headers=keyed, timeout=timeout)
+        return WrittenItem.model_validate(made)
+
+    async def templates(
+        self,
+        tenant: str,
+        team: str,
+        *,
+        search: str = "",
+        limit: int,
+        acting_for: str,
+        timeout: float | None = None,  # noqa: ASYNC109
+    ) -> tuple[list[TemplateRef], int]:
+        """The first `limit` of the team's templates by name, and how many there are, for the person the `acting_for`
+        token names. `search` is matched as it stands in the name and the description."""
+        params: dict[str, str | int | list[str]] = {
+            "page": 1,
+            "pageSize": limit,
+            **({"search": search} if search else {}),
+        }
+        found = json_object(
+            await self._written("GET", "/templates", tenant, team, acting_for, params=params, timeout=timeout)
+        )
+        rows = [TemplateRef.model_validate(row) for row in json_list(found.get("data"))]
+        total = json_object(found.get("pagination")).get("total")
+        return rows, total if isinstance(total, int) else len(rows)
+
+    async def compose_template(
+        self,
+        tenant: str,
+        team: str,
+        template_id: str,
+        *,
+        acting_for: str,
+        timeout: float | None = None,  # noqa: ASYNC109
+    ) -> Json:
+        """What `create_written` takes to make a document from the template as it is now. Saves nothing."""
+        path = f"/templates/{segment(template_id)}/compose"
+        return json_object(await self._written("POST", path, tenant, team, acting_for, json={}, timeout=timeout))
+
+    async def written_titles(
+        self,
+        tenant: str,
+        team: str,
+        *,
+        search: str,
+        limit: int,
+        acting_for: str,
+        timeout: float | None = None,  # noqa: ASYNC109
+    ) -> list[tuple[str, str]]:
+        """The id and title of the person's own items whose title holds `search`, the last written first."""
+        params: dict[str, str | int | list[str]] = {"page": 1, "pageSize": limit, "search": search}
+        found = json_object(await self._written("GET", "", tenant, team, acting_for, params=params, timeout=timeout))
+        rows = [json_object(row) for row in json_list(found.get("data"))]
+        return [(str(row.get("id")), str(row.get("title"))) for row in rows]
+
+    async def save_as_template(
+        self,
+        tenant: str,
+        team: str,
+        item_id: str,
+        body: Json,
+        *,
+        acting_for: str,
+        timeout: float | None = None,  # noqa: ASYNC109
+    ) -> Json:
+        """A written item as a new template of the team. Sent once: a second try after a lost reply would find the
+        name taken."""
+        path = f"/{_file(item_id)}/save-as-template"
+        return json_object(
+            await self._written("POST", path, tenant, team, acting_for, json=body, timeout=timeout, retries=0)
+        )
+
+    async def written_turns(self, tenant: str, team: str, turn_ids: Sequence[str], *, acting_for: str) -> list[str]:
+        """Which of the replies `turn_ids` wrote an item of the person the `acting_for` token names; at most 50."""
+        params: dict[str, str | int | list[str]] = {"ids": ",".join(turn_ids)}
+        found = await self._written("GET", "/turns", tenant, team, acting_for, params=params)
+        return [str(json_object(t).get("turnId")) for t in json_list(json_object(found).get("turns"))]
+
+    async def read_written(
+        self,
+        tenant: str,
+        team: str,
+        item_id: str,
+        *,
+        acting_for: str,
+        revision: int | None = None,
+        version: int | None = None,
+        timeout: float | None = None,  # noqa: ASYNC109
+        retries: int | None = None,
+    ) -> WrittenItem:
+        """The item at `revision` or `version`, the newest when neither is given, as the person the
+        `acting_for` token names.
+        A lost connection
+        is tried again `retries` times, as often as files-service's endpoint says when None."""
+        asked = {"revision": revision, "version": version}
+        params = {name: value for name, value in asked.items() if value is not None} or None
+        path = f"/{_file(item_id)}"
+        found = await self._written(
+            "GET", path, tenant, team, acting_for, params=params, timeout=timeout, retries=retries
+        )
+        return WrittenItem.model_validate(found)
+
+    async def edit_written(
+        self,
+        tenant: str,
+        team: str,
+        item_id: str,
+        body: Json,
+        *,
+        acting_for: str,
+        timeout: float | None = None,  # noqa: ASYNC109
+    ) -> WrittenEdit:
+        """Operations on the item, all or none, as the person the `acting_for` token names. `FileNotReady` with code
+        `stale_piece` when anyone else wrote one of their pieces after the body's `baseRevision`; its `details` hold
+        the item's revision and those pieces as they are now. The same edit sent again in one turn is applied once."""
+        path = f"/{_file(item_id)}/edits"
+        saved = await self._written("POST", path, tenant, team, acting_for, json=body, timeout=timeout)
+        return WrittenEdit.model_validate(saved)
+
+    async def close_written_version(
+        self, tenant: str, team: str, item_id: str, version: int, *, acting_for: str
+    ) -> None:
+        """No later save joins `version`; safe to repeat."""
+        path = f"/{_file(item_id)}/versions/{version}/close"
+        await self._written("POST", path, tenant, team, acting_for)
+
+    async def export_scans(
+        self, tenant: str, team: str, item_id: str, export_ids: Sequence[str], *, acting_for: str
+    ) -> Json:
+        """The item's version now, and the file and scan state of each job of `export_ids` that made one."""
+        path = f"/{_file(item_id)}/exports"
+        data: list[JsonValue] = []
+        version: JsonValue = None
+        # A few ids a call, so the address stays short; with none, one call for the version alone.
+        for at in range(0, max(len(export_ids), 1), _IDS_A_CALL):
+            chunk = list(export_ids[at : at + _IDS_A_CALL])
+            page = 1
+            while True:
+                params = {"ids": chunk, "page": page, "pageSize": _IDS_A_CALL} if chunk else {"pageSize": 1}
+                found = cast(Json, await self._written("GET", path, tenant, team, acting_for, params=params))
+                version = found["version"]
+                if not chunk:
+                    break
+                data += cast("list[JsonValue]", found["data"])
+                if not cast(Json, found["pagination"])["hasNext"]:
+                    break
+                page += 1
+        return {"version": version, "data": data}
+
+    async def keep_export(
+        self,
+        tenant: str,
+        team: str,
+        item_id: str,
+        export_id: str,
+        data: bytes,
+        *,
+        acting_for: str,
+        file_format: str,
+        version: int,
+        mime: str,
+    ) -> None:
+        """Keeps a made file as the job's; a job that already has one keeps it."""
+        files = replace(self._files, scopes=["files:letters"])
+        headers = {**files.headers(tenant=tenant, team=team), ACTING_FOR_HEADER: acting_for, "Content-Type": mime}
+        response = await files.http.put(
+            f"/v1/files/written/{_file(item_id)}/exports/{segment(export_id)}",
+            params={"format": file_format, "version": version},
+            content=data,
+            headers=headers,
+        )
+        _raise_for(response)
+
+    async def read_picture(self, tenant: str, team: str, file_id: str, *, acting_for: str) -> bytes:
+        """A clean picture's bytes for the person drawing their own document, their private pictures included."""
+        files = replace(self._files, scopes=["files:view", "files:letters"])
+        headers = {**files.headers(tenant=tenant, team=team), ACTING_FOR_HEADER: acting_for}
+        response = await files.http.get(f"/v1/files/{_file(file_id)}/content", headers=headers)
+        _raise_for(response)
+        return response.content
 
     async def attach(
         self,

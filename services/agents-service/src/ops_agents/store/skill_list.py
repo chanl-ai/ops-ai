@@ -27,7 +27,15 @@ from ops_store.listing import ListPage, list_page, listed_rows
 from ops_store.rows import rows
 from ops_store.team_scope import team_visible
 
-from .agent_registry import agent_skill_pins, pins_of, publish_requests, registry_agent_versions, registry_agents
+from .agent_registry import (
+    StoredSpec,
+    agent_skill_pins,
+    name_in,
+    pins_of,
+    publish_requests,
+    registry_agent_versions,
+    registry_agents,
+)
 from .skills import registry_skill_versions, registry_skills
 from .tenancy import current_tenant, tenant_tx
 
@@ -231,16 +239,22 @@ class PinningAgent(BaseModel):
     """An agent whose newest version pins a skill."""
 
     id: str
+    slug: str
     team_id: str
     published_version: int | None
     paused: bool
     updated_at: str
     pinned_version: int
-    spec: dict[str, JsonValue]
+    spec: StoredSpec
+
+    @property
+    def name(self) -> str:
+        return name_in(self.spec, self.slug)
 
 
 class AgentSpec(BaseModel):
-    spec: dict[str, JsonValue]
+    slug: str
+    spec: StoredSpec
 
 
 async def menu_versions(engine: AsyncEngine, ids: list[str]) -> dict[str, dict[str, JsonValue]]:
@@ -260,11 +274,12 @@ async def menu_versions(engine: AsyncEngine, ids: list[str]) -> dict[str, dict[s
 
 async def pinning_agents(engine: AsyncEngine, skill_id: str) -> list[PinningAgent]:
     """The acting team's agents of the caller's tenant whose newest version pins `skill_id`, by agent id: the agent's
-    id, team, published version, paused flag and update time, the pinned version, and the newest version's spec."""
+    id, slug, team, published version, paused flag, update time, pinned version and the newest version's spec."""
     p, a, v = agent_skill_pins, registry_agents, registry_agent_versions
     q = (
         sa.select(
             a.c.id,
+            a.c.slug,
             a.c.team_id,
             a.c.published_version,
             a.c.paused,
@@ -295,7 +310,7 @@ async def newest_specs(engine: AsyncEngine) -> list[dict[str, JsonValue]]:
     read."""
     a, v = registry_agents, registry_agent_versions
     q = (
-        sa.select(v.c.spec)
+        sa.select(a.c.slug, v.c.spec)
         .select_from(
             a.join(v, sa.and_(v.c.agent_id == a.c.id, v.c.tenant_id == a.c.tenant_id, v.c.version == a.c.version))
         )
@@ -312,7 +327,7 @@ async def published_pinning(engine: AsyncEngine, skill_id: str) -> list[str]:
     version is the one chat serves. One read of those agents' published specs."""
     a, v = registry_agents, registry_agent_versions
     q = (
-        sa.select(v.c.spec)
+        sa.select(a.c.slug, v.c.spec)
         .select_from(
             a.join(
                 v,
@@ -329,8 +344,8 @@ async def published_pinning(engine: AsyncEngine, skill_id: str) -> list[str]:
         .order_by(a.c.id)
     )
     async with tenant_tx(engine) as c:
-        specs = [r.spec for r in await rows(c, q, AgentSpec)]
-    return [str(s["name"]) for s in specs if skill_id in pins_of(s.get("skillPins"))]
+        agents = await rows(c, q, AgentSpec)
+    return [name_in(r.spec, r.slug) for r in agents if skill_id in pins_of(r.spec.get("skillPins"))]
 
 
 __all__ = [

@@ -201,7 +201,7 @@ class ModuleOperation(Out):
     approvers: int
     # None on a plugin's module, which no team owns: the run's own team approves.
     approver_team: str | None
-    # Approving asks the approver for a step-up: set here, or implied by two approvers.
+    # Approving asks the approver for a step-up: set here, whatever the number of approvers.
     step_up: bool
     idempotent: bool
     # Only a person's own sign-in signs its calls: never the team backup.

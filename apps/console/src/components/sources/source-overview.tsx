@@ -1,49 +1,76 @@
 'use client';
 
 import Link from 'next/link';
-import { AlertTriangle, CheckCircle2, Database, RefreshCw, RotateCcw } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Database, RefreshCw } from 'lucide-react';
 
-import { KbDot, KbHealthBadge, RunStatusBadge, triggerLabel } from '@/components/knowledge/knowledge-meta';
-import { runChecked } from '@/components/sources/run-sheet';
+import { KbDot, KbHealthBadge, RunStatusBadge, triggerLabel, waitingWords } from '@/components/knowledge/knowledge-meta';
+import { runChecked, runToApprove } from '@/components/sources/run-sheet';
+import { SourceSyncProgress } from '@/components/sources/source-sync-progress';
+import { CopyButton } from '@/components/shared/copy-button';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Row, Rows, Section, StatTile } from '@/components/shared/surface';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Progress } from '@/components/ui/progress';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { count, dateTime, duration, plural, relativeTime } from '@/lib/format';
+import { pushSample } from '@/lib/push-request';
 import type { SourceDetail } from '@/lib/types/knowledge';
 
-/** A source at a glance: item counts, the run in progress, who reads it, what is failing, and recent runs. */
+/** A source at a glance: item counts, where its sync stands, who reads it, what is failing, and recent runs. */
 export function SourceOverview({
   source: s,
   busy,
   onSync,
   onRetryFailed,
   tabHref,
+  apiBase,
 }: {
   source: SourceDetail;
   busy: boolean;
   onSync: () => void;
   onRetryFailed: () => void;
   tabHref: (tab: string, query?: string) => string;
+  /** The knowledge service's public address, for a push source's sample request. */
+  apiBase: string;
 }) {
   const run = s.running;
   const neverSynced = !s.lastSyncAt && s.recentRuns.length === 0;
   const blocked = s.status === 'revoked';
+  // Typed text and pushed items are indexed when written: such a source has no sync of its own to wait for.
+  const written = s.type === 'text' || s.type === 'push';
+  const push = s.type === 'push' ? pushSample(apiBase, s.id) : null;
 
   return (
     <div className="flex flex-col gap-4">
       {/* A source waiting for its host to be approved says so above; its sync waits too. */}
-      {neverSynced && !run && !s.waitingHosts.length && (
+      {push && (
+        <div data-testid="push-details">
+          <Section title="Push items to this source" description={s.itemsIndexed ? 'Your systems write items here; each is indexed when it arrives.' : 'Waiting for items: nothing has been pushed yet. Each item is indexed when it arrives.'}>
+            <Rows>
+              <Row title="Source id" description={<span className="font-mono text-xs">{s.id}</span>} trailing={<CopyButton text={s.id} />} />
+              <Row title="Address" description={<span className="font-mono text-xs break-all">POST {push.address}</span>} trailing={<CopyButton text={push.address} />} />
+            </Rows>
+            <div className="mt-3 flex items-start gap-2">
+              <pre className="min-w-0 flex-1 overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-xs" data-testid="push-sample">
+                {push.curl}
+              </pre>
+              <CopyButton text={push.curl} />
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">Send it with an API key of the team. The same name sent again writes the item’s next version.</p>
+          </Section>
+        </div>
+      )}
+      {neverSynced && !written && !run && !s.waitingHosts.length && (
         <Alert>
           <RefreshCw className="size-4" />
           <AlertTitle>This source has not synced yet</AlertTitle>
           <AlertDescription className="flex flex-col items-start gap-2">
             <p>Nothing has been fetched, so no knowledge base can answer from it. The first sync lists every item in scope.</p>
-            <LoadingButton size="sm" isLoading={busy} onClick={onSync} disabled={blocked || s.status === 'draft'}>
-              <RefreshCw className="size-4" /> Sync now
-            </LoadingButton>
+            {s.canEdit !== false && (
+              <LoadingButton size="sm" isLoading={busy} onClick={onSync} disabled={blocked || s.status === 'draft'}>
+                <RefreshCw className="size-4" /> Sync now
+              </LoadingButton>
+            )}
           </AlertDescription>
         </Alert>
       )}
@@ -60,21 +87,11 @@ export function SourceOverview({
         />
       </div>
 
-      {run && (
-        <Section title="Current run" description={`${triggerLabel(run.trigger)} · started ${relativeTime(run.startedAt)}`}>
-          <div className="flex flex-col gap-1.5">
-            <span className="text-sm tabular-nums">
-              {run.counts.total !== undefined
-                ? `${count(run.counts.checked ?? 0)} of ${plural(run.counts.total, 'item')} checked, ${count(run.counts.failed ?? 0)} failed`
-                : `${plural(run.counts.listed ?? 0, 'item')} listed so far, ${count(run.counts.failed ?? 0)} failed`}
-            </span>
-            {run.counts.total ? <Progress value={((run.counts.checked ?? 0) / run.counts.total) * 100} /> : <Progress value={100} className="animate-pulse" aria-label="Run in progress" />}
-          </div>
-        </Section>
-      )}
+      {/* A source written into has no sync of its own until something was written and read. */}
+      {!(written && neverSynced) && <SourceSyncProgress source={s} busy={busy} onTryAgain={onRetryFailed} tabHref={tabHref} />}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Section title="Used by" description={s.readers.length ? `${plural(s.readers.length, 'knowledge base')} read this source` : undefined} flush>
+        <Section title="Used by" description={s.readers.length ? `Read by ${plural(s.readers.length, 'knowledge base')}` : undefined} flush>
           {s.readers.length === 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-4 text-sm text-muted-foreground">
               <span>No knowledge base reads this source yet.</span>
@@ -96,14 +113,9 @@ export function SourceOverview({
           description={s.errorGroups.length ? 'Most common failure messages across failed items' : undefined}
           actions={
             s.errorGroups.length ? (
-              <>
-                <Button size="sm" variant="outline" disabled={busy || !!run || blocked} onClick={onRetryFailed}>
-                  <RotateCcw className="size-3.5" /> Retry failed
-                </Button>
-                <Button asChild size="sm" variant="ghost">
-                  <Link href={tabHref('items', 'status=failed')}>View items</Link>
-                </Button>
-              </>
+              <Button asChild size="sm" variant="ghost">
+                <Link href={tabHref('items', 'status=failed')}>View items</Link>
+              </Button>
             ) : undefined
           }
           flush
@@ -164,7 +176,8 @@ export function SourceOverview({
                   <TableCell className="text-right tabular-nums">{count(r.counts.upserted ?? r.counts.rebuilt ?? 0)}</TableCell>
                   <TableCell className={r.counts.failed ? 'text-right tabular-nums text-destructive-text' : 'text-right tabular-nums'}>{count(r.counts.failed ?? 0)}</TableCell>
                   <TableCell>
-                    <RunStatusBadge status={r.status} />
+                    <RunStatusBadge status={r.status} label={waitingWords(r)} />
+                    {runToApprove(r) && <span className="ml-2 text-xs whitespace-nowrap text-muted-foreground" data-testid="run-to-approve">{runToApprove(r)}</span>}
                   </TableCell>
                 </TableRow>
               ))}

@@ -18,7 +18,7 @@ from pydantic import JsonValue
 from ops_service_kit.errors import Conflict, Unprocessable, ValidationFailed
 from ops_service_kit.http import Json, JsonList
 
-from ..store.agent_registry import PublishRequestRow
+from ..store.agent_registry import PublishRequestRow, name_in
 from ..store.guardrails import GuardrailConfig, GuardrailRegistry, GuardrailRow
 from ..store.pin_users import PinUsers
 from ..store.publish_log import Step
@@ -94,7 +94,7 @@ async def users_of(rt: Runtime, guardrail_ids: list[str]) -> dict[str, list[str]
         for gid in pinned & wanted:
             if held.agent_id not in named[gid]:
                 named[gid].add(held.agent_id)
-                names[gid].add(str(held.spec["name"]))
+                names[gid].add(name_in(held.spec, held.slug))
     by_workflow = await workflows_pinning_each(rt, "guardrails", "guardrail_id")
     return {g: sorted(names[g] | by_workflow.get(g, set())) for g in guardrail_ids}
 
@@ -205,6 +205,7 @@ async def decide(  # noqa: PLR0917 - the route passes each part of the decision
     reason = (reason or "").strip() or None
     if decision == "rejected" and reason is None:
         raise ValidationFailed("A reason is required to reject.", code="reason_required")
+    await guardrails(rt).hold(guardrail_id)  # before its request, as every write of a versioned record
     if not await reg.decide_request(request_id, cast(Step, decision), approver.actor, reason):
         raise Conflict(f"{request_id} was decided by someone else first.", code="already_decided")
     if decision == "approved":

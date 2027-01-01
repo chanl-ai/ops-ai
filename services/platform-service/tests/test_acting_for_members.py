@@ -1,6 +1,7 @@
 """The members routes called by tools-service for a person (the assistant's invite_people), by failure mode: the call
 acts beyond the person's own rights (a viewer invites), a proof that is missing, forged, for another service or for
-another team is taken, and the invite names the service instead of the person who asked."""
+another team is taken, the invite names the service instead of the person who asked, and a person's token for files is
+given to a service that writes no letters."""
 
 from __future__ import annotations
 
@@ -20,9 +21,14 @@ from .conftest import CALLER, DEMO_PASSWORD, Person, Platform, seed_tx
 from .test_members import bearer
 
 TOOLS = Ed25519Signer.generate("svc-tools-1")
+DOCUMENTS = Ed25519Signer.generate("svc-documents-1")
 SERVICES = ServiceAuth(
     audience="platform",
-    verifiers={CALLER.kid: (CALLER.verifier("platform"), "agents"), TOOLS.kid: (TOOLS.verifier("platform"), "tools")},
+    verifiers={
+        CALLER.kid: (CALLER.verifier("platform"), "agents"),
+        TOOLS.kid: (TOOLS.verifier("platform"), "tools"),
+        DOCUMENTS.kid: (DOCUMENTS.verifier("platform"), "documents"),
+    },
     tenant_scoped=False,
     scopes={},
 )
@@ -33,7 +39,7 @@ class Rig:
         self.platform, self.public, self.internal = platform, public, internal
 
     async def proof(self, p: Person, team: str, *, by: Ed25519Signer = TOOLS, audience: str = "platform") -> str:
-        service = "tools" if by is TOOLS else "agents"
+        service = {TOOLS.kid: "tools", DOCUMENTS.kid: "documents"}.get(by.kid, "agents")
         r = await self.internal.post(
             "/v1/acting-for-tokens",
             json={"email": p.email, "audience": audience},
@@ -80,6 +86,34 @@ async def rig(platform: Platform) -> AsyncIterator[Rig]:
 
 def team_of(p: Person, role: str) -> str:
     return next(t for t, r in p.teams.items() if r == role)
+
+
+async def test_a_persons_token_for_files_is_given_to_tools_service_and_to_no_agents_service(rig: Rig) -> None:
+    member = await rig.platform.person(roles=("builder",))
+    team = next(iter(member.teams))
+    claims = verify(await rig.proof(member, team, audience="files"), rig.platform.signer.verifier("files"))
+    assert (claims["sub"], claims["team_id"], claims["act"]) == (member.user_id, team, {"sub": "service:tools"})
+    refused = await rig.internal.post(
+        "/v1/acting-for-tokens",
+        json={"email": member.email, "audience": "files"},
+        headers=svc(CALLER, "agents", member.tenant_id, team),
+    )
+    assert refused.status_code == 404 and refused.json()["error"]["code"] == "acting_for_refused", refused.text
+
+
+async def test_documents_service_is_given_a_persons_token_for_files_and_for_no_other_service(rig: Rig) -> None:
+    member = await rig.platform.person(roles=("builder",))
+    team = next(iter(member.teams))
+    given = await rig.proof(member, team, by=DOCUMENTS, audience="files")
+    claims = verify(given, rig.platform.signer.verifier("files"))
+    assert (claims["sub"], claims["act"]) == (member.user_id, {"sub": "service:documents"})
+    for audience in ("tools", "platform"):
+        refused = await rig.internal.post(
+            "/v1/acting-for-tokens",
+            json={"email": member.email, "audience": audience},
+            headers=svc(DOCUMENTS, "documents", member.tenant_id, team),
+        )
+        assert refused.status_code == 404 and refused.json()["error"]["code"] == "acting_for_refused", refused.text
 
 
 async def test_an_admins_invite_through_tools_names_the_admin_and_the_proof_holds_one_teams_role(rig: Rig) -> None:

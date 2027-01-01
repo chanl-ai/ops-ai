@@ -270,9 +270,141 @@ Expected: refused with `access_unavailable`; no source is made.
 Per-person access, where a source shows each document only to the people its own system allows, is not built yet. It is
 planned as the next access change.
 
+### 8. Change a source's settings and keep a search to its collection
+
+The owner files the claims feed under a collection and turns text recognition off for it. Only the settings named are
+saved, the source reads them back, and a search kept to that collection finds the page while one kept to another finds
+nothing.
+
+```python tab="Python" tab-group="language"
+saved = ops.raw.kb.sources_update(claims_feed["id"], {"collection": "claims", "parsing": {"ocr": "off"}})
+assert saved["collection"] == "claims"
+
+# Read the source back: the two settings changed and the name, which was not sent, is as it was.
+shown = ops.raw.kb.sources_get(claims_feed["id"])
+assert (shown["collection"], shown["parsing"]["ocr"], shown["name"]) == ("claims", "off", "Claims process feed")
+
+inside = ops.knowledge.search({"kbIds": [claims["id"]], "question": "payout within days", "collection": "claims"})
+outside = ops.knowledge.search({"kbIds": [claims["id"]], "question": "payout within days", "collection": "motor"})
+assert inside["passages"] and outside["passages"] == []
+```
+
+```ts tab="TypeScript"
+const saved = (await ops.raw.kb.sources_update({
+  path: { source_id: claimsFeed.id },
+  body: { collection: 'claims', parsing: { ocr: 'off' } } as never,
+})) as Record<string, any>;
+assert.equal(saved.collection, 'claims');
+
+// Read the source back: the two settings changed and the name, which was not sent, is as it was.
+const shown = (await ops.raw.kb.sources_get({ path: { source_id: claimsFeed.id } })) as Record<string, any>;
+assert.deepEqual([shown.collection, shown.parsing.ocr, shown.name], ['claims', 'off', 'Claims process feed']);
+
+const inside = await ops.knowledge.search({ kbIds: [claims.id], question: 'payout within days', collection: 'claims' });
+const outside = await ops.knowledge.search({ kbIds: [claims.id], question: 'payout within days', collection: 'motor' });
+assert.ok(inside.passages.length > 0);
+assert.equal(outside.passages.length, 0);
+```
+
+```bash tab="CLI"
+opsai kb set-source "$CLAIMS_FEED" --collection claims --ocr off --json | jq -e '.collection == "claims"'
+
+# Read the source back: the two settings changed and the name, which was not sent, is as it was.
+opsai kb source "$CLAIMS_FEED" --json   | jq -e '.collection == "claims" and .parsing.ocr == "off" and .name == "Claims process feed"'
+
+opsai kb search "$CLAIMS" "payout within days" --collection claims --json | jq -e '(.passages | length) > 0'
+opsai kb search "$CLAIMS" "payout within days" --collection motor --json | jq -e '.passages == []'
+```
+
+Expected: the source shows the collection `claims` and text recognition off under its old name; the search kept to
+`claims` returns the page and the search kept to `motor` returns no passage.
+
+### 9. A pushed item keeps the address of its page
+
+The policy system pushes a page with the address it has on the insurer's site. A passage of it carries that address,
+so an answer that cites the passage links back to the page.
+
+```python tab="Python" tab-group="language"
+address = "https://insurer.example/claims/contact"
+contact = "## Contact\n\nPhone the claims desk on 0800 555 0100 before a repair starts."
+ops.knowledge.push(claims_feed["id"], "claims-contact.md", title="Claims contact", text=contact, url=address)
+
+# The passage is the pushed page, and it names the address the push gave.
+linked = ops.knowledge.search({"kbIds": [claims["id"]], "question": "phone the claims desk"})
+assert (linked["passages"][0]["title"], linked["passages"][0]["url"]) == ("Claims contact", address)
+```
+
+```ts tab="TypeScript"
+const address = 'https://insurer.example/claims/contact';
+const contact = '## Contact\n\nPhone the claims desk on 0800 555 0100 before a repair starts.';
+await ops.knowledge.push(claimsFeed.id, 'claims-contact.md', { title: 'Claims contact', text: contact, url: address });
+
+// The passage is the pushed page, and it names the address the push gave.
+const linked = await ops.knowledge.search({ kbIds: [claims.id], question: 'phone the claims desk' });
+assert.deepEqual([linked.passages[0].title, linked.passages[0].url], ['Claims contact', address]);
+```
+
+```bash tab="CLI"
+ADDRESS=https://insurer.example/claims/contact
+CONTACT=$'## Contact\n\nPhone the claims desk on 0800 555 0100 before a repair starts.'
+opsai kb push "$CLAIMS_FEED" --name claims-contact.md --title "Claims contact" --text "$CONTACT" --url "$ADDRESS" --json > /dev/null
+
+# The passage is the pushed page, and it names the address the push gave.
+opsai kb search "$CLAIMS" "phone the claims desk" --json \
+  | jq -e --arg address "$ADDRESS" '.passages[0].title == "Claims contact" and .passages[0].url == $address'
+```
+
+Expected: the first passage is Claims contact and its `url` is the address the push gave.
+
+### 10. A refresh says which sources it skipped
+
+The owner pauses last year's product sheets, then refreshes the handbook. The sources that can sync do, and the paused
+one is named with the reason, so nobody takes it for up to date.
+
+```python tab="Python" tab-group="language"
+old = ops.knowledge.add_source("Last year's sheets", [handbook["id"]])
+ops.raw.kb.sources_pause(old["id"])
+
+# The paused source stands beside the runs, never among them.
+refreshed = ops.knowledge.refresh(handbook["id"])
+assert feed["id"] in [run["sourceId"] for run in refreshed["runs"]]
+reason = "Last year's sheets is paused; resume it to sync."
+assert refreshed["skipped"] == [{"sourceId": old["id"], "name": "Last year's sheets", "reason": reason}]
+
+# Reading only the failed documents again skips it too.
+assert ops.knowledge.refresh(handbook["id"], failed_only=True)["skipped"] == refreshed["skipped"]
+```
+
+```ts tab="TypeScript"
+const old = await ops.knowledge.addSource("Last year's sheets", [handbook.id]);
+await ops.raw.kb.sources_pause({ path: { source_id: old.id } });
+
+// The paused source stands beside the runs, never among them.
+const refreshed = await ops.knowledge.refresh(handbook.id);
+assert.ok(refreshed.runs.some((run) => run.sourceId === feed.id));
+const reason = "Last year's sheets is paused; resume it to sync.";
+assert.deepEqual(refreshed.skipped, [{ sourceId: old.id, name: "Last year's sheets", reason }]);
+
+// Reading only the failed documents again skips it too.
+assert.deepEqual((await ops.knowledge.refresh(handbook.id, { failedOnly: true })).skipped, refreshed.skipped);
+```
+
+```bash tab="CLI"
+OLD=$(opsai kb add-source "Last year's sheets" --kb "$HANDBOOK" --json | jq -r .id)
+# The command line has no verb to pause a source, so the SDK does it.
+python3 -c "from ops_ai import OpsAI; OpsAI.from_login('builder').raw.kb.sources_pause('$OLD')"
+
+# The runs are printed as before; each skipped source is one line on stderr.
+opsai kb sync "$HANDBOOK" --json 2> skipped.txt \
+  | jq -e --arg feed "$FEED" --arg old "$OLD" '[.[].sourceId] | (index($feed) != null) and (index($old) == null)'
+grep -qx "skipped Last year's sheets: Last year's sheets is paused; resume it to sync." skipped.txt
+```
+
+Expected: a run for each source that can sync; the paused source is skipped, with its name and the reason.
+
 ## Gaps
 
-No product gap is open for this page's steps: the named knowledge calls, `opsai kb create`, `add-source` and `push`, and the
+No product gap is open for this page's steps: the named knowledge calls, `opsai kb create`, `add-source`, `set-source` and `push`, and the
 TypeScript SDK's saved profile are in the SDKs. What still blocks the page as the test is the runner: nothing yet
 extracts these tabs and runs them (`make usecase-extract`), so the registry keeps running the scripts named under Details.
 
@@ -289,6 +421,15 @@ extracts these tabs and runs them (`make usecase-extract`), so the registry keep
 > reply made by hand. Both fail with the command's search view put back to the one that ignores passages.
 
 > Step 7 fails if `opsai kb add-source` drops `--access`: the command makes a team source and exits 0.
+>
+> Step 9 fails if `opsai kb push` drops `--url`: the passage's `url` is empty.
+>
+> Step 10 fails if a refresh leaves a source it could not sync out of its answer, or the command prints nothing for it.
+>
+> Step 8 fails if `opsai kb set-source` sends a setting that was not named, or if `opsai kb search` drops
+> `--collection`: the source's name changes, or the search kept to `motor` returns the claims page. Step 12 of the cli
+> script of uc-957 (`kb-service/scripts/test-uc-957-cli.py`) runs the same set and read-back against a real kb-service
+> reply, and was seen failing with the command made to send a `name` with every save.
 
 ## In the console
 
@@ -298,12 +439,12 @@ The console steps run in their own script, since a browser cannot run the code a
 |---|---|---|
 | 1 | Knowledge, Claims handbook, Add source, Typed text | Step 2 shows a title and a text field; Review shows no schedule |
 | 2 | Create and sync | The source is created and the page is written into it, indexed |
-| 3 | Sources tab | The typed source is listed with one item |
+| 3 | Documents tab | The page is listed as Uploaded, and the Sources tab counts 0 |
 | 4 | Search the base for the typed text | The passage holds it |
 
 ![The Add source dialog on a typed page, 1440 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-add-typed-text-1440.png)
 ![The same dialog, 390 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-add-typed-text-390.png)
-![The Sources tab after the sync, 1440 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-base-after-sync-1440.png)
+![The Documents tab after the sync, 1440 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-base-after-sync-1440.png)
 ![The same tab, 390 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-base-after-sync-390.png)
 ![Adding a typed page and syncing it](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-676-typed-text.gif)
 

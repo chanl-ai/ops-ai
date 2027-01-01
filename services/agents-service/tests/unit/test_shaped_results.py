@@ -56,6 +56,15 @@ async def test_a_result_declared_none_draws_no_card() -> None:
     assert out.ok and out.view is None and out.output == saved
 
 
+async def test_a_knowledge_search_draws_no_card() -> None:
+    # Its passages are the sources under the answer; a card of counts above it says nothing.
+    found = {"passages": [{"text": "Holds last 24 hours.", "title": "Holds"}], "rerank": {"status": "ok"}}
+    out = await GatewayToolExecutor(Gateway({"ok": True, "output": found}), Directory()).execute(  # type: ignore[arg-type]
+        "search_knowledge", {}, key="k", approval_token=None
+    )
+    assert out.ok and out.view is None and out.output == found
+
+
 async def test_a_failed_call_or_a_legacy_view_is_left_alone() -> None:
     failed = await GatewayToolExecutor(Gateway({"ok": False, "output": ROWS}), None).execute(  # type: ignore[arg-type]
         "daily", {}, key="k", approval_token=None

@@ -6,12 +6,14 @@ import { toast } from 'sonner';
 
 import { NotificationsBell } from '@/components/header/notifications-bell';
 import { useFlag } from '@/hooks/flag-queries';
+import type { MenuPanel } from '@/hooks/use-menu-panel';
 import { useMarkNotificationsRead, useNotifications } from '@/hooks/notification-queries';
+import { askFirst, heldByPage } from '@/lib/leave';
 import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
 import type { OpsNotification } from '@/lib/types/notifications';
 
 /** The bell, wired to the feed. A notification that arrives after the first load is also shown as a toast. */
-export function HeaderNotifications() {
+export function HeaderNotifications({ panel }: { panel?: MenuPanel }) {
   const router = useRouter();
   const feed = useNotifications();
   const mark = useMarkNotificationsRead();
@@ -31,12 +33,16 @@ export function HeaderNotifications() {
 
   const fail = (e: Error) => toast.error('Couldn’t update notifications', { description: e.message });
   function open(n: OpsNotification) {
-    if (!n.read) mark.mutate([n.id], { onError: fail });
-    router.push(n.href);
+    // A person who stays has not opened it, so it stays unread.
+    askFirst(n.href, (asked) => {
+      if (!n.read) mark.mutate([n.id], { onError: fail });
+      if (asked || !heldByPage(n.href)) router.push(n.href);
+    });
   }
 
   return (
     <NotificationsBell
+      panel={panel}
       feed={feed.data}
       loading={feed.isPending}
       error={feed.isError ? feed.error.message : undefined}

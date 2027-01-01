@@ -1,0 +1,1 @@
+{"date": "2026-12-29", "title": "Stopped Claude replies use Claude's own count", "description": "A Claude reply stopped early is charged for its input by Claude's own count, with cached text at the cache prices.", "tag": "fix"}

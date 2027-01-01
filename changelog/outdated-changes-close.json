@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "Outdated changes close by themselves", "description": "A change waiting for approval closes when a sync finds its page went back to an earlier text.", "tag": "fix"}

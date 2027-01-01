@@ -1,6 +1,7 @@
 """GET /v1/channels, by failure mode, through the app with platform tokens: another team's channel lists; a
 mailbox no one has read for minutes shows green; a pinned chat channel hides that newer versions exist; the gallery
-loses the types not built yet, or a page for one of them fails to load."""
+loses the types not built yet, or a page for one of them fails to load; or channel delivery takes, or the inbox read
+shows, a message of another kind, or reads one as a repeat of its own."""
 
 from __future__ import annotations
 
@@ -11,9 +12,11 @@ from pathlib import Path
 from typing import Any
 
 from httpx import AsyncClient
+from sqlalchemy import select
 
 from ops_agents.store.agent_registry import registry_agents
 from ops_agents.store.api_key_copies import ApiKeyCopies, KeySummary, api_key_copies, listed_event
+from ops_agents.store.channels import thread_inbox
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.mailboxes import MailboxRow, MailboxStore
 from ops_agents.store.poll_cursors import poll_cursors
@@ -39,6 +42,7 @@ from tests.api.test_workflow_publish_agent_steps import (  # noqa: F401
 )
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT, VIEWER, person
 from tests.run_rows import write_run
+from tests.words import status_of, words_row
 
 from .connections import Request, connections
 from .test_reply_pins import FIXTURES, answer, compare
@@ -477,6 +481,57 @@ async def test_deployment_and_inbox_routes_keep_every_reply_and_error(stack: Sta
     ]
     seen = {name: answer(await c.request(m, path, json=body, headers=who)) for name, m, path, body, who in rows}
     compare(seen, FIXTURES / "reply-pins-deployments.json")
+
+
+async def test_channel_delivery_and_the_inbox_read_leave_other_kinds_alone(stack: Stack) -> None:  # noqa: F811
+    c, rt = stack
+    made = await c.post("/v1/threads", json={"graph": "dispute_email"}, headers=BUILDER)
+    tid, store = made.json()["data"]["threadId"], rt.channels
+    assert store is not None
+    # Words for a running reply are never `queued`: the last row holds the delivery to its kind, not to that status.
+    rows = [("m1", "customer_reply", "queued"), ("w1", "steer", "waiting"), ("w2", "steer", "queued")]
+    with tenant_scope(TENANT):
+        async with rt.db.begin() as conn:
+            for key_, kind, status in rows:
+                await store.add_to_inbox(conn, tid, key_, kind=kind, payload={}, status=status, now="n")
+        delivered = await store.deliver_queued(tid, "n")
+        async with rt.db.begin() as conn:
+            q = select(thread_inbox.c.message_key, thread_inbox.c.status).where(thread_inbox.c.thread_id == tid)
+            stored = {r.message_key: r.status for r in await conn.execute(q)}
+    read = await c.get(f"/v1/threads/{tid}/inbox", headers=BUILDER)
+    assert read.status_code == 200, read.text
+    got = (delivered, stored, [r["messageKey"] for r in read.json()["data"]])
+    assert got == ([1], {"m1": "delivered", "w1": "waiting", "w2": "queued"}, ["m1"])
+
+
+async def test_a_channel_message_is_a_repeat_only_of_a_channel_message(stack: Stack) -> None:  # noqa: F811
+    c, rt = stack
+    made = await c.post("/v1/threads", json={"graph": "dispute_email"}, headers=BUILDER)
+    tid = made.json()["data"]["threadId"]
+    with tenant_scope(TENANT):
+        async with rt.db.begin() as conn:
+            await conn.execute(thread_inbox.insert().values(**words_row(tid, "run_1", sender="usr_james")))
+
+    async def post(key_: str) -> tuple[int, str]:
+        r = await c.post(f"/v1/threads/{tid}/inbox", json={**REPLY, "messageKey": key_}, headers=BUILDER)
+        said = r.json()
+        return r.status_code, said["data"]["status"] if r.is_success else said["error"]["code"]
+
+    # Words a person added to a reply hold the key steer:w1. A channel names its own keys, in any form.
+    got = {key_: await post(key_) for key_ in ("steer:w1", "steer:w2", "m1")}
+    assert got == {"steer:w1": (409, "conflict"), "steer:w2": (200, "queued"), "m1": (200, "queued")}
+    with tenant_scope(TENANT):
+        async with rt.db.begin() as conn:
+            # Words stored at the moment of m1 may hold its position.
+            beside = words_row(tid, "run_1", sender="usr_james", words_id="w3") | {"seq": 3}
+            await conn.execute(thread_inbox.insert().values(**beside))
+        assert rt.channels is not None and await rt.channels.deliver_queued(tid, "n") == [2, 3]
+    read = await c.get(f"/v1/threads/{tid}/inbox", headers=BUILDER)
+    assert [(r["messageKey"], r["status"]) for r in read.json()["data"]] == [
+        ("steer:w2", "delivered"),
+        ("m1", "delivered"),
+    ]
+    assert [await status_of(rt.db, tid, w) for w in ("w1", "w3")] == ["waiting", "waiting"]
 
 
 async def test_local_channel_routes_answer_in_one_transaction(stack: Stack) -> None:  # noqa: F811

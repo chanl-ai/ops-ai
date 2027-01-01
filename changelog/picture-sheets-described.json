@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Picture sheets in workbooks are read",
+  "description": "A workbook sheet that holds only a picture is now described under its name, or named with the reason when it is not.",
+  "tag": "improved"
+}

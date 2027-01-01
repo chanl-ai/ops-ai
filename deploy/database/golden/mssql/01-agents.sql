@@ -216,6 +216,47 @@ CREATE TABLE thread_leases (
 GO
 CREATE INDEX ix_thread_leases_expires_at ON thread_leases (expires_at);
 GO
+CREATE TABLE agents_outbox (
+	id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	name VARCHAR(120) NOT NULL, 
+	event_key VARCHAR(200) NOT NULL, 
+	actor VARCHAR(320) NULL, 
+	payload NVARCHAR(max) NOT NULL, 
+	created_at FLOAT NOT NULL, 
+	next_at FLOAT NULL, 
+	sent_at FLOAT NULL, 
+	attempts INTEGER NOT NULL, 
+	last_error VARCHAR(max) NULL, 
+	CONSTRAINT agents_outbox_pkey PRIMARY KEY (id)
+);
+GO
+CREATE INDEX ix_agents_outbox_due ON agents_outbox (sent_at, next_at);
+GO
+CREATE TABLE thread_events (
+	position BIGINT NOT NULL IDENTITY, 
+	id VARCHAR(40) NOT NULL, 
+	thread_id VARCHAR(64) NOT NULL, 
+	seq INTEGER NOT NULL, 
+	run_id VARCHAR(80) NULL, 
+	type VARCHAR(32) NOT NULL, 
+	node VARCHAR(120) NULL, 
+	at VARCHAR(32) NOT NULL, 
+	data NVARCHAR(max) NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	CONSTRAINT thread_events_pkey PRIMARY KEY (position), 
+	CONSTRAINT uq_thread_events_thread_seq UNIQUE (thread_id, seq), 
+	CONSTRAINT thread_events_id_key UNIQUE (id)
+);
+GO
+CREATE INDEX ix_thread_events_run ON thread_events (thread_id, run_id, seq);
+GO
+CREATE INDEX ix_thread_events_tenant_id ON thread_events (tenant_id);
+GO
+CREATE INDEX ix_thread_events_tenant_team_position ON thread_events (tenant_id, team_id, position);
+GO
 CREATE TABLE graph_threads (
 	id VARCHAR(64) NOT NULL, 
 	graph VARCHAR(64) NOT NULL, 
@@ -259,24 +300,6 @@ CREATE TABLE graph_versions (
 	CONSTRAINT graph_versions_pkey PRIMARY KEY (tenant_id, name, version), 
 	CONSTRAINT uq_graph_versions_tenant_digest UNIQUE (tenant_id, digest)
 );
-GO
-CREATE TABLE agents_outbox (
-	id VARCHAR(64) NOT NULL, 
-	tenant_id VARCHAR(64) NOT NULL, 
-	team_id VARCHAR(64) NOT NULL, 
-	name VARCHAR(120) NOT NULL, 
-	event_key VARCHAR(200) NOT NULL, 
-	actor VARCHAR(320) NULL, 
-	payload NVARCHAR(max) NOT NULL, 
-	created_at FLOAT NOT NULL, 
-	next_at FLOAT NULL, 
-	sent_at FLOAT NULL, 
-	attempts INTEGER NOT NULL, 
-	last_error VARCHAR(max) NULL, 
-	CONSTRAINT agents_outbox_pkey PRIMARY KEY (id)
-);
-GO
-CREATE INDEX ix_agents_outbox_due ON agents_outbox (sent_at, next_at);
 GO
 CREATE TABLE registry_agents (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -409,29 +432,6 @@ GO
 CREATE INDEX ix_case_events_case_id ON case_events (case_id);
 GO
 CREATE INDEX ix_case_events_tenant_id ON case_events (tenant_id);
-GO
-CREATE TABLE thread_events (
-	position BIGINT NOT NULL IDENTITY, 
-	id VARCHAR(40) NOT NULL, 
-	thread_id VARCHAR(64) NOT NULL, 
-	seq INTEGER NOT NULL, 
-	run_id VARCHAR(80) NULL, 
-	type VARCHAR(32) NOT NULL, 
-	node VARCHAR(120) NULL, 
-	at VARCHAR(32) NOT NULL, 
-	data NVARCHAR(max) NULL, 
-	team_id VARCHAR(64) NOT NULL, 
-	tenant_id VARCHAR(64) NOT NULL, 
-	CONSTRAINT thread_events_pkey PRIMARY KEY (position), 
-	CONSTRAINT uq_thread_events_thread_seq UNIQUE (thread_id, seq), 
-	CONSTRAINT thread_events_id_key UNIQUE (id)
-);
-GO
-CREATE INDEX ix_thread_events_run ON thread_events (thread_id, run_id, seq);
-GO
-CREATE INDEX ix_thread_events_tenant_id ON thread_events (tenant_id);
-GO
-CREATE INDEX ix_thread_events_tenant_team_position ON thread_events (tenant_id, team_id, position);
 GO
 CREATE TABLE trigger_events (
 	id VARCHAR(64) NOT NULL, 
@@ -1337,6 +1337,18 @@ CREATE SECURITY POLICY ops_security.eval_runs_isolation
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.eval_runs AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.agents_outbox_tenant
+    ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.agents_outbox,
+    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.thread_events_isolation
+    ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.thread_events,
+    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.thread_events AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.thread_events AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.graph_threads_isolation
     ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.graph_threads,
     ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.graph_threads AFTER INSERT,
@@ -1347,12 +1359,6 @@ CREATE SECURITY POLICY ops_security.graph_versions_tenant
     ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.graph_versions,
     ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.graph_versions AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.graph_versions AFTER UPDATE
-    WITH (STATE = ON, SCHEMABINDING = ON);
-GO
-CREATE SECURITY POLICY ops_security.agents_outbox_tenant
-    ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.agents_outbox,
-    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER INSERT,
-    ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.agents_outbox AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.registry_agents_isolation
@@ -1383,12 +1389,6 @@ CREATE SECURITY POLICY ops_security.case_events_tenant
     ADD FILTER PREDICATE ops_security.agents_tenant_read(tenant_id) ON dbo.case_events,
     ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.case_events AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.agents_tenant_write(tenant_id) ON dbo.case_events AFTER UPDATE
-    WITH (STATE = ON, SCHEMABINDING = ON);
-GO
-CREATE SECURITY POLICY ops_security.thread_events_isolation
-    ADD FILTER PREDICATE ops_security.agents_team_read(tenant_id, team_id) ON dbo.thread_events,
-    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.thread_events AFTER INSERT,
-    ADD BLOCK PREDICATE ops_security.agents_team_write(tenant_id, team_id) ON dbo.thread_events AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.trigger_events_isolation

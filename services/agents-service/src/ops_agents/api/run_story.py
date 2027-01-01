@@ -9,7 +9,7 @@ The run page draws these as they come; it derives nothing."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal, NotRequired, TypedDict, cast
@@ -32,6 +32,7 @@ from .deps import Runtime
 from .engine_resume import REQUEST_REVOKED
 from .engine_runs import starters_of
 from .file_names import named
+from .review_answers import Given, given_on
 from .review_text import CallWords, describe_calls, humanize, operations
 
 EMAIL_TRIGGER = "ops.trigger.email"
@@ -775,12 +776,14 @@ def lines(
     team: str,
     calls: dict[str, CallWords],
     who: NamedActors,
+    approvals: Mapping[str, list[Given]] | None = None,
     started: dict[str, str] | None = None,
     started_names: dict[str, str] | None = None,
 ) -> list[Json]:
     """What a run did, one plain sentence per line, oldest first: `{at, source, actor, text, href}`. Each step is
     worded by its node's executor, the recognition `story()` uses, never by a node id or a workflow's own words; tool
-    calls by `calls` (describe_calls) and people by `who` (actors). `started` is the runs its steps started that the
+    calls by `calls` (describe_calls) and people by `who` (actors). `approvals` is those after
+    which the review still waited, by review (given_on). `started` is the runs its steps started that the
     reader may see, by id, with the label they may read (children_of's rows); a run outside it is neither named nor
     counted. The one wording of a run's steps: every page that tells what a run did draws these lines."""
     run_id = str(run["id"])
@@ -853,8 +856,15 @@ def lines(
                 out.append(_line(finished or began, "automation", workflow, f"{said} failed" if failed else said, page))
         elif executor == REVIEW:
             title = _review_title(run, st, node, step_name)
-            task = f"/reviews/{run_id}:{st['nodeId']}:{st['iteration']}"
+            review = f"{run_id}:{st['nodeId']}:{st['iteration']}"
+            task = f"/reviews/{review}"
             out.append(_line(began, "automation", workflow, f"Asked {team}: {title}", task))
+            for a in (approvals or {}).get(review, []):
+                person = str((who.get(a["by"]) or {}).get("name") or a["by"])
+                verb = f"chose {a['option']}" if a["option"] else "approved"
+                then = "but it was not sent" if a["unsent"] else "another approval needed"
+                text = f"{person} {verb}, {then}: {title}"
+                out.append(_line(a["at"], "person", person, text, task))
             if isinstance(o.get("decision"), str):
                 by = who.get(str(o.get("by") or "")) or {}
                 person = str(by.get("name") or o.get("by") or "Someone")
@@ -901,23 +911,30 @@ def lines(
 
 @dataclass(frozen=True)
 class StoryReads:
-    """A run's story as the database holds it: the version it pinned, the runs it started and its email's addresses."""
+    """A run's story as the database holds it: the version it pinned, the runs it started, its email's addresses and
+    the approvals after which a review still waited."""
 
     stored: DefinitionRow | None
     children: ChildReads
     addresses: set[str]
+    given: dict[str, list[Given]]
 
     def raws(self, run: Json, steps: list[Json]) -> list[str]:
         """Every actor the story names, raw, for the one actors() call that answers them all."""
-        return [*actors_in(run, steps), *self.children.raws()]
+        approvers = [a["by"] for answers in self.given.values() for a in answers]
+        return [*actors_in(run, steps), *approvers, *self.children.raws()]
 
 
 async def story_reads(rt: Runtime, run: Json, steps: list[Json]) -> StoryReads:
     """The reads of `story`, all local: run it in the route's transaction, then ask outside with none open."""
     version = cast(int | None, run.get("version"))
     stored = await DefinitionStore(EngineTransactions(rt.db)).row(str(run["workflow_id"]), version)
-    children = await children_reads(rt, run, steps, nodes_of(stored))
-    return StoryReads(stored, children, await channel_addresses(rt, run))
+    nodes = nodes_of(stored)
+    children = await children_reads(rt, run, steps, nodes)
+    # Only a run that came to a review step has approvals to read.
+    reviewed = any(executor_of(nodes.get(str(st["nodeId"]))) == REVIEW for st in steps)
+    given = await given_on(rt.db, [str(run["id"])] if reviewed else [])
+    return StoryReads(stored, children, await channel_addresses(rt, run), given)
 
 
 async def ask_story(rt: Runtime, run: Json, steps: list[Json], reads: StoryReads) -> None:
@@ -959,6 +976,7 @@ async def story_view(
             team=team_name,
             calls=await describe_calls(rt, tool_calls(steps, nodes)),
             who=who,
+            approvals=reads.given,
             started={str(c["runId"]): str(c["label"]) for c in children},
             started_names={str(c["runId"]): str(c["workflowName"]) for c in children},
         ),

@@ -255,6 +255,7 @@ export const toolsOperations = {
       "kind",
       "accountId",
       "hasAccount",
+      "offers",
       "page",
       "pageSize",
       "search",
@@ -340,6 +341,15 @@ export const toolsOperations = {
     "query": [
       "app"
     ],
+    "stream": false
+  },
+  "apps_off_knowledge_sources": {
+    "body": null,
+    "headers": [],
+    "method": "GET",
+    "path": "/v1/knowledge-sources/off",
+    "pathParams": [],
+    "query": [],
     "stream": false
   },
   "apps_open_connect_link": {

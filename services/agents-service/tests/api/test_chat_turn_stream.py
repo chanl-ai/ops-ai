@@ -173,10 +173,10 @@ async def _messages(client: AsyncClient, tid: str) -> list[dict[str, Any]]:
     return messages
 
 
-async def _follow(client: AsyncClient, tid: str, run: str) -> list[dict[str, Any]]:
-    """The run's frames from its first one until it ends, as a reloaded page asks for them."""
+async def _follow(client: AsyncClient, tid: str, run: str, after: int = 0) -> list[dict[str, Any]]:
+    """The run's frames above seq `after`, by default all, until it ends, as a reloaded page asks for them."""
     res = await client.get(
-        f"/v1/threads/{tid}/runs/{run}/events", params={"after": 0, "follow": "true"}, headers={**OWNER, **STREAM}
+        f"/v1/threads/{tid}/runs/{run}/events", params={"after": after, "follow": "true"}, headers={**OWNER, **STREAM}
     )
     assert res.status_code == 200, res.text
     return sse_events(res.text)

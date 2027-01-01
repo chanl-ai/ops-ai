@@ -1,4 +1,4 @@
-"""scripts/stack_guard.py, run before a stack starts: low free memory and a third running stack each load the Mac until
+"""scripts/stack_guard.py, run before a stack starts: low free memory and a fourth running stack each load the Mac until
 every lane's use cases time out. Memory is faked at the edge (memory_pressure, sysctl); stacks are pid files."""
 
 from __future__ import annotations
@@ -90,21 +90,23 @@ def test_under_25_percent_warns_shows_swap_and_swap_alone_never_decides(tmp_path
         assert gone.returncode == 0 and gone.stderr.count("memory check skipped") == 1, gone.stderr
 
 
-def test_a_third_stack_is_refused_naming_the_two_running_and_how_to_stop_one(tmp_path: Path) -> None:
-    main, a, b, c = repo_with_lanes(tmp_path, ["lane-a", "lane-b", "lane-c"])
+def test_a_fourth_stack_is_refused_naming_the_three_running_and_how_to_stop_one(tmp_path: Path) -> None:
+    main, a, b, c, d = repo_with_lanes(tmp_path, ["lane-a", "lane-b", "lane-c", "lane-d"])
     procs = [running(main, a), running(main, b, 36000)]
     try:
-        out = guard(c, machine(tmp_path, 60), main / ".run/offset-37000")
+        assert guard(c, machine(tmp_path, 60), main / ".run/offset-37000").returncode == 0
+        procs.append(running(main, c, 37000))
+        out = guard(d, machine(tmp_path, 60), main / ".run/offset-38000")
         msg = out.stdout + out.stderr
-        assert out.returncode == 1 and "lane-a" in msg and "lane-b" in msg, msg
+        assert out.returncode == 1 and all(n in msg for n in ("lane-a", "lane-b", "lane-c")), msg
         assert f"make -C {a} down" in msg, msg
-        # The stack being started again (a restart) is not a third one.
+        # The stack being started again (a restart) is not a fourth one.
         assert guard(c, machine(tmp_path, 60), main / ".run/offset-36000").returncode == 0
         # A pid the system gave to another program is not a running stack, and a stopped one frees a slot.
         (main / ".run/offset-36000/console.pid").write_text(str(os.getpid()))
-        assert guard(c, machine(tmp_path, 60), main / ".run/offset-37000").returncode == 0
+        assert guard(d, machine(tmp_path, 60), main / ".run/offset-38000").returncode == 0
         (main / ".run/offset-36000/console.pid").write_text(str(2**22 + 12345))
-        assert guard(c, machine(tmp_path, 60), main / ".run/offset-37000").returncode == 0
+        assert guard(d, machine(tmp_path, 60), main / ".run/offset-38000").returncode == 0
     finally:
         for p in procs:
             if p:

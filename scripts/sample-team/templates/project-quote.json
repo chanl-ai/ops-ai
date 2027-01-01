@@ -1,0 +1,72 @@
+{
+  "id": "tpl_project-quote",
+  "version": 2,
+  "kind": "document",
+  "name": "Project quote",
+  "description": "A price for building work: the total, the price by part, stages and payments, and a place to sign.",
+  "page": {
+    "size": "A4",
+    "margins": {"top": 26, "right": 20, "bottom": 22, "left": 20},
+    "header": {
+      "left": [[{"kind": "text", "text": "{builder}", "bold": true}]],
+      "right": [[{"kind": "text", "text": "Quote for {client}"}]]
+    },
+    "footer": {
+      "left": [[{"kind": "text", "text": "Valid until {validUntil}"}]],
+      "right": [
+        [
+          {"kind": "text", "text": "Page "},
+          {"kind": "field", "field": "pageNumber"},
+          {"kind": "text", "text": " of "},
+          {"kind": "field", "field": "pageCount"}
+        ]
+      ]
+    }
+  },
+  "theme": {
+    "headingFont": "Arial",
+    "textFont": "Calibri",
+    "textSize": 10,
+    "colors": {"brand": "9A3F22", "accent": "44546A", "text": "2B2B2B"}
+  },
+  "needs": [
+    {"name": "project", "label": "The work", "type": "text", "required": true, "hint": "For example: \"kitchen extension\""},
+    {"name": "client", "label": "Client", "type": "text", "required": true, "hint": "Who the quote is for"},
+    {"name": "site", "label": "Site", "type": "text", "required": true, "hint": "The address of the work, on one line"},
+    {"name": "price", "label": "Total price", "type": "money", "required": true, "hint": "The whole price, as in the table's last row"},
+    {"name": "duration", "label": "Time on site", "type": "text", "hint": "For example: eight weeks"},
+    {"name": "startDate", "label": "Earliest start", "type": "date", "hint": "The first day you can begin"},
+    {"name": "quoteDate", "label": "Date of the quote", "type": "date", "required": true, "hint": "The day you send it"},
+    {"name": "validUntil", "label": "Valid until", "type": "date", "required": true, "hint": "The last day the client can accept this price"},
+    {"name": "builder", "label": "Your firm", "type": "text", "required": true, "hint": "The name the client knows you by"},
+    {"name": "estimator", "label": "Your contact", "type": "text", "required": true, "hint": "Who the client asks"},
+    {"name": "phone", "label": "Phone", "type": "text", "hint": "The number the client calls"}
+  ],
+  "options": [
+    {"id": "excluded", "label": "Not in this price", "hint": "Left out, the quote does not say what is excluded", "on": true, "parts": ["excluded-heading", "excluded"]},
+    {"id": "stages", "label": "Stages and payments", "hint": "Left out, the quote says nothing about when to pay", "on": true, "parts": ["stages-heading", "stages-text", "stages"]}
+  ],
+  "parts": [
+    {"key": "title", "piece": {"kind": "heading", "level": 1, "text": "Quote: {project}"}},
+    {"key": "for", "piece": {"kind": "text", "text": "Prepared for {client} on {quoteDate}."}},
+    {"key": "figures", "piece": {"kind": "figures", "items": [{"value": "{price}", "label": "Total price"}, {"value": "{duration}", "label": "Time on site"}, {"value": "{startDate}", "label": "Earliest start"}]}},
+    {"key": "job", "piece": {"kind": "facts", "rows": [["Client", "{client}"], ["Site", "{site}"], ["Valid until", "{validUntil}"], ["Your contact", "{estimator}, {phone}"]]}},
+    {"key": "work-heading", "piece": {"kind": "heading", "level": 2, "text": "What we build"}},
+    {"key": "work", "piece": {"kind": "text", "text": "[Describe the work in two or three sentences.]", "toConfirm": ["[Describe the work in two or three sentences.]"]}},
+    {"key": "accept", "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "**To accept this quote**\nSign the last page and send it back by **{validUntil}**."}},
+    {"key": "price-heading", "piece": {"kind": "heading", "level": 2, "text": "Price"}},
+    {"key": "price-text", "piece": {"kind": "text", "text": "The table shows each part of the work and its price."}},
+    {"key": "prices", "piece": {"kind": "table", "title": "Price by part of the work", "columns": ["Work", "Labour", "Materials", "Price"], "rows": [["[work]", "[amount]", "[amount]", "[amount]"], ["[work]", "[amount]", "[amount]", "[amount]"], ["[work]", "[amount]", "[amount]", "[amount]"], ["[work]", "[amount]", "[amount]", "[amount]"], ["Total", "[amount]", "[amount]", "[amount]"]], "attrs": {"align": ["left", "right", "right", "right"], "totalRow": true, "columnWidths": [46, 18, 18, 18]}, "sourceNote": "[Say the currency and whether tax is included.]", "toConfirm": ["[work]", "[amount]", "[Say the currency and whether tax is included.]"]}},
+    {"key": "excluded-heading", "piece": {"kind": "heading", "level": 2, "text": "Not in this price"}},
+    {"key": "excluded", "piece": {"kind": "list", "ordered": false, "items": ["[Name the work that is not included, one line each.]"], "toConfirm": ["[Name the work that is not included, one line each.]"]}},
+    {"key": "stages-heading", "piece": {"kind": "heading", "level": 2, "text": "Stages and payments"}},
+    {"key": "stages-text", "piece": {"kind": "text", "text": "A payment is due when its stage is finished."}},
+    {"key": "stages", "piece": {"kind": "table", "columns": ["Stage", "What is finished", "When", "Payment due"], "rows": [["**Deposit**", "You accept this quote.", "[date]", "[amount]"], ["[stage]", "[what is finished]", "[date]", "[amount]"], ["[stage]", "[what is finished]", "[date]", "[amount]"], ["**Final payment**", "The work is finished and checked with you.", "[date]", "[amount]"]], "attrs": {"align": ["left", "left", "left", "right"], "columnWidths": [22, 42, 18, 18]}, "toConfirm": ["[stage]", "[what is finished]", "[date]", "[amount]"]}},
+    {"key": "terms-heading", "piece": {"kind": "heading", "level": 2, "text": "Terms"}},
+    {"key": "terms", "piece": {"kind": "list", "ordered": false, "items": ["This price is open until {validUntil}.", "Work that is not listed here is priced before it starts.", "[Say how changes during the work are agreed.]", "[Say what guarantee you give on the work.]"], "toConfirm": ["[Say how changes during the work are agreed.]", "[Say what guarantee you give on the work.]"]}},
+    {"key": "sign-heading", "piece": {"kind": "heading", "level": 2, "text": "Acceptance"}},
+    {"key": "sign-text", "piece": {"kind": "text", "text": "Signing below accepts this quote and its price."}},
+    {"key": "signatures", "piece": {"kind": "signature", "parties": [{"for": "{client}", "name": "", "role": ""}, {"for": "{builder}", "name": "{estimator}", "role": ""}]}},
+    {"key": "questions", "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "**Questions about this quote?**\nCall {estimator} on {phone}."}}
+  ]
+}

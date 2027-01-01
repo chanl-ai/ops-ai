@@ -19,7 +19,7 @@ The script starts the stack with the console's mock sign-in (James).
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Open the Overview | "Human Tasks waiting for you" and "Cases due"; no agent task tiles, chart or Workflow health |
+| 1 | Open the Overview | "Human Tasks assigned to you" and "Cases due"; no agent task tiles, chart or Workflow health |
 | 2 | Click Open all on Cases due | Cases opens at `/work/cases` |
 | 3 | Open Agents | No Templates tab, no Start from template |
 | 4 | Open Chat, open the chats column, click All chats in it | `/chat/conversations` opens; the main sidebar has no All chats link |

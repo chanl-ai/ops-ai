@@ -14,7 +14,9 @@ commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules: [../../CLAUDE.md](../..
 | `settings` | `Settings` (pydantic-settings, prefix `OPS_`, secrets as files from `/run/secrets` or `OPS_SECRETS_DIR`, empty values unset); `Endpoint` (another service's address, timeout and retries), `PoolSettings` (`OPS_DB__*`), `Settings.require(...)` and `Settings.endpoint(name)` | every service and most packages |
 | `http` | `In` (every request body: refuses unknown fields), `Out` (every reply and store row: frozen, refuses unknown fields), `ExternalIn` and `ExternalOut` (another system's wire format: names as declared, no camelCase), `Passthrough` (a body forwarded whole), `JsonValue` (a reply field holding any JSON value, typed without `Any`), `Envelope`, `ErrorEnvelope`, `ListResult`, `LabelledListResult`, `Pagination`, `ok()`, `paged()`, `pagination()`, `page_window()`, `options_page()`, `install_error_handlers()`, `mark_public()`, `operation_id()` | every service's routes |
 | `listing` | `ListQuery` (`ListParams`, `list_params`): the query every list route takes; page size capped at `OPS_PAGE_SIZE_MAX`, every other query key a filter | every list route, with `ops_store.listing.list_page` |
+| `jobs` | `JobOut`, `JobsPage`, `JobCounts`: one record for a background job; `JobsQuery` (`JobsParams`, `jobs_params`): the query of a jobs list; `job_id`, `job_error`, `shown_since` for the service that owns the jobs; `owner_window`, `merge_pages`, `add_counts`, `split_job_id` for the one that joins several owners' lists | every jobs route |
 | `serve` | How every service starts and stops: `Service` (what differs: build, endpoints, keys, checks, schema check, seed), `main` for one process, `prepare` and `serve` for a caller that runs several in one loop (`serve` installs no signal handler and ends when its event is set) | every service's `__main__` |
+| `telemetry` | `exporting(service, settings, collector)`: with `OPS_TELEMETRY_ENDPOINT` set, the process's spans go to that collector's `/v1/traces`, rebuilt to an allow list of names and id-like values; unset, nothing is recorded or sent. It posts through the client a service passes as `Service.collector` (`ops_identity.collector_client`); an address with no client refuses the start ([operations](../../docs/architecture/operations.md#spans-to-a-collector)) | `serve.main`, `serve.main_all` |
 | `errors` | `ApiError` and its subclasses (`ValidationFailed`, `Unauthorized`, `Forbidden`, `NotFound`, `Conflict`, `Unprocessable`, `TooManyRequests`, `ServiceUnavailable`, `StepUpRequired`), turned into `{success: false, error: {code, message, status}}` | services and packages |
 | `ids` | `new_id`, `now_iso`, `canonical_json`, `input_hash`, `action_id` | kernel and services |
 | `logging` | `get_logger`, `configure_logging(service=)`, `add_context`, `json_formatter`, `redact`: one JSON line per event on stdout ([docs/packages/ops_service_kit/logging.md](../../docs/packages/ops_service_kit/logging.md)) | services |
@@ -50,7 +52,8 @@ commands: [../CLAUDE.md](../CLAUDE.md); repo-wide rules: [../../CLAUDE.md](../..
 - `contract`, `openapi`, `opa_server`, `harness_containers` and `testdb` are for scripts and tests; the `testing` extra
   (`pyproject.toml:10`) installs their dependencies, and a running service never imports them.
 
-Depends on `ops_policy`, `ops_pii` and structlog, and lists `ops_contracts`, though no module here imports it. Every Python service and seven
+Depends on `ops_policy`, `ops_pii`, structlog and, for `telemetry` alone, the OpenTelemetry API, SDK and OTLP span
+encoder (`opentelemetry-exporter-otlp-proto-common`, which sends nothing), and lists `ops_contracts`, though no module here imports it. Every Python service and seven
 packages depend on it, so a change here runs nearly every suite under `make test` with no `PKG`.
 
 ## Run and test

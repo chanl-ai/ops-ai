@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Agents use current documents after an approval",
+  "description": "When a chat goes on after an approval, the agent works from its documents as they are then.",
+  "tag": "fix"
+}

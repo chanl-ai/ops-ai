@@ -14,7 +14,7 @@ run, arrives.
 
 <!-- site: steps -->
 1. **Ask.** Open **Chat** and type your question the way you would say it out loud.
-2. **Check the answer and its sources.** The reply streams in, along with the passages and tool results it drew on.
+2. **Check the answer and its sources.** The reply streams in, along with the chunks and tool results it drew on.
 3. **Approve any change.** When the answer needs a change in an app, the assistant reads the change back to you and
    makes it only after you choose **Save**.
 4. **Connect other channels.** Point a mailbox, the HTTP API or a due date at the same agent, so work can start without
@@ -89,9 +89,15 @@ operation `threads_messages_retry`, which is `POST /v1/threads/{thread_id}/messa
 
 ### Follow-up questions
 
-- For 5 minutes, a chat reuses what it has already read from an app with your own sign-in, so follow-up questions are
-  answered faster. It does not reuse a read made on the team's account, because the team's account may see different
-  records from the ones you can see. The reply tells you when it used an earlier read. Saving a change to that app
+- The assistant is given what it looked up earlier in the same chat, with the results, so it can explain or build on an
+  answer it gave. In a long chat the older results are shortened and then left out. Records may have changed since, so
+  ask it to look again when that matters.
+- Earlier results are not given to an agent the chat moves to, by a mention or a handover: it reads only what was said.
+  They are also left out once the agent no longer has the tool or the knowledge base they came from. Ask it to look the
+  data up again.
+- For 5 minutes, a chat also reuses what it has already read from an app with your own sign-in, so follow-up questions are
+  answered faster. A new lookup on the team's account always reads the app again, because the team's account may see
+  different records from the ones you can see. The reply tells you when it used an earlier read. Saving a change to that app
   clears the reused reads, so the next lookup reads the app afresh.
 - Under a reply, short suggestion chips offer likely next questions. Press one to ask it.
 - The assistant may suggest things to remember, but it asks you first. It does not store a memory without asking.
@@ -111,7 +117,7 @@ could not read it. A Chat user can always open the files they attached themselve
 
 ### Choose the knowledge a chat searches
 
-If your role holds **knowledge.view**, the chat's header shows an **Add knowledge** button (**Knowledge** once a
+If your role holds **knowledge.view**, the chat's more menu (**⋯**) has an **Add knowledge** item (**Knowledge** once a
 knowledge base is chosen). It opens the bases the agent was given, and the bases you tick are the ones the next answer
 searches.
 
@@ -130,8 +136,9 @@ A person whose role cannot chat can still read their earlier conversations, but 
 
 ### No matching source
 
-If no knowledge passage matched your question, the reply still keeps its lists and paragraphs, and a note appears under
-it: "No knowledge passage matched this question." The reply is often a complete answer anyway, such as a question back
+If your knowledge did not support an answer, the reply still keeps its lists and paragraphs, and a note appears under
+it: "The knowledge searched did not support an answer." If the assistant searched and found documents that did not
+answer it, the note says "The documents found did not give an answer." The reply is often a complete answer anyway, such as a question back
 to you or a plan.
 
 The assistant states facts about your organisation (policies, processes, timelines, fees, products, teams, customers)

@@ -1,0 +1,223 @@
+# One loan proposal, from a chat to a file, a template and slides, as a loan officer at a made-up bank.
+#   make demo-live STORY=loan-proposal N=1 ORIGIN=http://localhost:<port>
+# Part 1 is an interview about Juniper Lane Bakery LLC, which has no application on file: one short line, then a question
+# at a time, and the document fills beside the chat. Part 2 looks the applicant of Alder Street Bakery LLC up by email,
+# asks for one yes and fills everything. Both ask a real model. Parts 3 to 5 (PDF, template, slides) open the document
+# part 2 left, call no model and play in any order, so each can be played again alone. Part 6 is the whole journey in one
+# film: the interview, its proposal, the PDF, the template and the slides.
+# A document and its slides are named "Loan proposal: <business>", the template "Demo loan offer". The
+# unfilmed `setup` of a part deletes what its own last play left under that name, so the result stays on screen to try
+# until then. Those deletes are optional steps: on a first play there is nothing to delete. The chats stay in the chats
+# list.
+# Needs the team Small Business Lending with its people (make sample-teams), then its bank tools, template and assistant
+# (python3 scripts/sample-team/add_lending_tools.py --yes-add-to "Small Business Lending").
+series: loan-proposal
+team: ""  # her own first team, whose id each copy makes itself
+as: grace.mensah@harborpine.example
+betweenSteps: 500
+start: {url: /work/library, waitTestId: library-deleted}
+
+blocks:
+  # In the Library, on the tab `tab`: finds what the last play left by its name, deletes it, and goes on when it is not there.
+  forget:
+    - {kind: goto, url: /work/library, waitTestId: library-deleted}
+    - {kind: click, testid: "library-kind-{{tab}}", optional: true, timeout: 5000}
+    - {kind: fill, css: 'input[placeholder="Search {{what}}…"]', value: "Loan proposal: {{who}}", optional: true, timeout: 5000}
+    - {kind: click, role: button, name: "Actions for Loan proposal: {{who}}", exact: true, optional: true, timeout: 5000}
+    - {kind: click, testid: library-delete, optional: true, timeout: 1500}
+    - {kind: click, testid: delete-document-confirm-btn, optional: true, timeout: 1500}
+    - {kind: waitTestId, testid: delete-document-dialog, state: hidden, timeout: 20000}
+
+  # An empty Library has its one New document button in the middle of the page, a filled one at the top.
+  forget-template:
+    - {kind: goto, url: /work/library, waitTestId: library-deleted}
+    - {kind: click, css: '[data-testid="library-new"], button:text-is("New document") >> nth=0', timeout: 20000}
+    - {kind: waitTestId, testid: template-search}
+    - {kind: click, role: button, name: "Actions for Demo loan offer", exact: true, optional: true, timeout: 5000}
+    - {kind: click, testid: template-delete, optional: true, timeout: 1500}
+    - {kind: click, testid: delete-template-confirm-btn, optional: true, timeout: 1500}
+    - {kind: waitTestId, testid: delete-template-dialog, state: hidden, timeout: 20000}
+
+  # A proposal opened from the Library by the name of its business.
+  open-offer:
+    - {kind: goto, url: /work/library, waitTestId: library-new}
+    - {kind: click, testid: library-kind-document, optional: true, timeout: 5000}
+    - {kind: click, css: 'a[data-testid^="library-card-"]', hasText: "Loan proposal: {{who}}"}
+    - {kind: waitTestId, testid: document-text, timeout: 60000}
+
+  # A question is ready when its card is open: the reply that asks it has ended. It is found by its own words, so a step
+  # never answers the question before it.
+  ask:
+    - {kind: caption, kicker: Ask, text: "Say in one line what you need.", keep: true, ms: 2500}
+    - {kind: type, css: textarea >> nth=-1, value: "I need a loan proposal for a bakery that opens a second shop"}
+    - {kind: press, key: Enter, css: textarea >> nth=-1}
+    - {kind: caption, kicker: Answer, text: "It asks one question at a time.", keep: true, ms: 1500}
+    - {kind: wait, css: 'form[data-question=open]:has-text("legal name")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: type, css: 'form[data-question=open]:has-text("legal name") :is(input, textarea)', value: "Juniper Lane Bakery LLC"}
+    - {kind: click, role: button, name: Send answer, timeout: 10000}
+    - {kind: waitTestId, testid: document-pane, timeout: 120000}
+    - {kind: caption, kicker: Answer, text: "The document opens beside the chat and fills after each answer.", keep: true, ms: 1500}
+    - {kind: wait, css: 'form[data-question=open]:has-text("How much do they want to borrow")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: type, css: 'form[data-question=open]:has-text("How much do they want to borrow") :is(input, textarea)', value: "300000"}
+    - {kind: click, role: button, name: Send answer, timeout: 10000}
+    - {kind: wait, css: 'form[data-question=open]:has-text("What does the money pay for")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: click, role: button, name: "/^Equipment and fit-out/"}
+    - {kind: wait, css: 'form[data-question=open]:has-text("How long do they want to repay")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: click, role: button, name: "/^5 years/"}
+    - {kind: caption, kicker: Answer, text: "The rate, the fee and the payments come from the bank's own rate sheet and calculator.", keep: true, ms: 1500}
+    - {kind: wait, css: 'form[data-question=open]:has-text("What does each part cost")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: type, css: 'form[data-question=open]:has-text("What does each part cost") :is(input, textarea)', value: "Fit-out 180,000, ovens 120,000, opening stock 40,000, they pay the stock"}
+    - {kind: click, role: button, name: Send answer, timeout: 10000}
+    - {kind: wait, css: 'form[data-question=open]:has-text("What secures the loan")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: click, role: checkbox, name: "The equipment", exact: true}
+    - {kind: click, role: checkbox, name: "A personal guarantee", exact: true}
+    - {kind: click, role: button, name: Send answer, timeout: 10000}
+    - {kind: wait, css: 'form[data-question=open]:has-text("When is the first payment")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: click, role: button, name: "/^April 1, 2027/"}
+    - {kind: caption, kicker: Answer, text: "Not sure? Say so. The place stays marked in the document.", keep: true, ms: 1500}
+    - {kind: wait, css: 'form[data-question=open]:has-text("What were their sales")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    # The assistant may ask this one without a Not sure button; the answer is then typed.
+    - {kind: click, testid: chat-form-skip, optional: true, timeout: 3000}
+    - {kind: fill, css: 'form[data-question=open]:has-text("What were their sales") textarea', value: "I don't know yet", optional: true, timeout: 1500}
+    - {kind: click, role: button, name: Send answer, optional: true, timeout: 1500}
+    - {kind: wait, role: button, name: "/^Stop/", timeout: 15000, optional: true}
+    - {kind: wait, role: button, name: "/^Stop/", state: hidden, timeout: 180000}
+    - {kind: waitText, text: "$5,933.29", timeout: 30000}
+    - {kind: pause, ms: 3000}
+
+  lookup:
+    - {kind: caption, kicker: Look up, text: "Or name the applicant, and it finds the application.", keep: true, ms: 2500}
+    - {kind: type, css: textarea >> nth=-1, value: "Make a loan proposal for marisol@alderstreet.example"}
+    - {kind: press, key: Enter, css: textarea >> nth=-1}
+    - {kind: caption, kicker: Look up, text: "It shows who it found and asks for one yes.", keep: true, ms: 1500}
+    - {kind: wait, css: 'form[data-question=open]:has-text("Is this the one")', timeout: 180000}
+    - {kind: pause, ms: 1500}
+    - {kind: click, role: button, name: "Yes", exact: true}
+    - {kind: caption, kicker: Look up, text: "Then it fills the whole proposal beside the chat.", keep: true, ms: 1500}
+    - {kind: waitTestId, testid: document-pane, timeout: 120000}
+    - {kind: wait, role: button, name: "/^Stop/", state: hidden, timeout: 240000}
+    - {kind: waitText, text: "$7,303.29", timeout: 30000}
+    - {kind: pause, ms: 3000}
+
+  # Each page is scrolled into view and left plain: a frame around a title would cross the page break above it.
+  look:
+    - {kind: caption, kicker: Look, text: "The finished proposal, page by page.", keep: true, ms: 1500}
+    - {kind: click, testid: chat-actions}
+    - {kind: click, testid: document-pane-library}
+    - {kind: waitTestId, testid: document-text, timeout: 60000}
+    - {kind: pause, ms: 2500}
+    - {kind: clearCaption}
+    - {kind: hover, css: '[data-testid="document-text"] :text-is("Monthly payment") >> nth=0'}
+    - {kind: pause, ms: 3000}
+    - {kind: hover, css: '[data-testid="document-text"] .node-chart >> nth=0'}
+    - {kind: pause, ms: 3000}
+    - {kind: hover, css: '[data-testid="document-text"] .node-chart:has-text("Year 5") >> nth=0'}
+    - {kind: pause, ms: 3000}
+
+  # The interview's proposal: no yearly results yet, so their page keeps its marked places.
+  look-interview:
+    - {kind: caption, kicker: Look, text: "The proposal, page by page. What is still missing stays marked.", keep: true, ms: 1500}
+    - {kind: click, testid: chat-actions}
+    - {kind: click, testid: document-pane-library}
+    - {kind: waitTestId, testid: document-text, timeout: 60000}
+    - {kind: pause, ms: 2500}
+    - {kind: clearCaption}
+    - {kind: hover, css: '[data-testid="document-text"] :text-is("Monthly payment") >> nth=0'}
+    - {kind: pause, ms: 3000}
+    - {kind: hover, css: '[data-testid="document-text"] :text-is("Opening stock") >> nth=0'}
+    - {kind: pause, ms: 3000}
+    - {kind: hover, css: '[data-testid="document-text"] .node-chart:has-text("Year 5") >> nth=0'}
+    - {kind: pause, ms: 3000}
+
+  pdf:
+    - {kind: caption, kicker: Download, text: "Download it as a PDF. Word is in the same menu.", keep: true, ms: 1500}
+    - {kind: click, testid: document-download}
+    - {kind: pause, ms: 1500}
+    - {kind: click, testid: document-download-pdf}
+    - {kind: wait, css: '[data-sonner-toast]:has-text("PDF file ready")', timeout: 60000}
+    - {kind: pause, ms: 1500}
+
+  template:
+    - {kind: caption, kicker: Template, text: "Save it as a template, so your team starts from it next time.", keep: true, ms: 1500}
+    - {kind: click, testid: document-more-actions}
+    - {kind: click, testid: document-save-as-template}
+    - {kind: type, testid: template-name, value: Demo loan offer}
+    - {kind: pause, ms: 1500}
+    - {kind: click, testid: save-template}
+    # Figures typed as plain words are named first, and the same button then says "Save anyway". The message with
+    # "See it" goes after a few seconds, so the first of the two to come decides and no step waits past it.
+    - {kind: wait, css: 'button:text-is("Save anyway"), button:text-is("See it")', timeout: 30000, after: 0}
+    - {kind: click, role: button, name: Save anyway, highlight: false, optional: true, timeout: 1000, after: 0}
+    - {kind: click, role: button, name: See it, highlight: false, timeout: 30000}
+    - {kind: waitTestId, testid: template-pages, timeout: 60000}
+    - {kind: pause, ms: 3500}
+
+  slides:
+    - {kind: caption, kicker: Slides, text: "Turn the same proposal into slides.", keep: true, ms: 1500}
+    - {kind: click, testid: document-more-actions}
+    - {kind: click, testid: document-make-slides}
+    - {kind: waitTestId, testid: slide, timeout: 60000}
+    - {kind: pause, ms: 2500}
+    - {kind: click, testid: slide-tab-2, highlight: false}
+    - {kind: pause, ms: 2500}
+    - {kind: click, css: '[data-testid^="slide-tab-"]:has-text("How the loan is repaid") >> nth=0', highlight: false}
+    - {kind: pause, ms: 3500}
+
+  add-slide:
+    - {kind: click, testid: deck-add-slide}
+    - {kind: type, testid: slide-text-title, value: What we need from you, clear: false}
+    - {kind: waitText, text: "/^Saved/", timeout: 30000}
+    - {kind: pause, ms: 1500}
+
+videos:
+  - n: 1
+    name: interview
+    setup:
+      - {use: forget, args: {tab: document, what: documents, who: Juniper Lane Bakery LLC}}
+      - {kind: goto, url: /chat}
+      - {kind: wait, css: textarea >> nth=-1, timeout: 60000}
+    film: [ask]
+  - n: 2
+    name: lookup
+    setup:
+      - {use: forget, args: {tab: document, what: documents, who: Alder Street Bakery LLC}}
+      - {kind: goto, url: /chat}
+      - {kind: wait, css: textarea >> nth=-1, timeout: 60000}
+    film: [lookup, look]
+  - n: 3
+    name: pdf
+    setup: [{use: open-offer, args: {who: Alder Street Bakery LLC}}]
+    film: [pdf]
+  - n: 4
+    name: template
+    setup: [forget-template, {use: open-offer, args: {who: Alder Street Bakery LLC}}]
+    film: [template]
+  - n: 5
+    name: slides
+    setup:
+      - {use: forget, args: {tab: deck, what: slides, who: Alder Street Bakery LLC}}
+      - {use: open-offer, args: {who: Alder Street Bakery LLC}}
+    film: [slides, add-slide]
+  - n: 6
+    name: whole
+    setup:
+      - {use: forget, args: {tab: deck, what: slides, who: Juniper Lane Bakery LLC}}
+      - {use: forget, args: {tab: document, what: documents, who: Juniper Lane Bakery LLC}}
+      - forget-template
+      - {kind: goto, url: /chat}
+      - {kind: wait, css: textarea >> nth=-1, timeout: 60000}
+    film:
+      - ask
+      - look-interview
+      - pdf
+      - template
+      - {use: open-offer, args: {who: Juniper Lane Bakery LLC}}
+      - slides

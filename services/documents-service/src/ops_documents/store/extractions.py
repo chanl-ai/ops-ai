@@ -33,8 +33,10 @@ from ops_documents.store.jobs import (
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
 from ops_service_kit.http import Json, JsonValue, Out
 from ops_service_kit.listing import ListParams
-from ops_service_kit.narrow import a_list, an_object
+from ops_service_kit.narrow import a_list, an_object, json_object
 from ops_store import isolation
+from ops_store.audit import record as record_audit
+from ops_store.dialect import json_named_text
 from ops_store.listing import ListPage, list_page
 from ops_store.outbox import add, outbox_table
 from ops_store.rows import one, rows
@@ -87,6 +89,8 @@ extractions = sa.Table(
     sa.Index("ix_extractions_status", "status"),
     sa.Index("ix_extractions_file", "tenant_id", "file_id"),
     sa.Index("ix_extractions_type_reads", "tenant_id", "team", "type_id", "status", "finished_at"),
+    # The jobs list's order within a team (store/jobs_page.py).
+    sa.Index("ix_extractions_team_asked", "tenant_id", "team", "asked_at", "id"),
     info={**TENANT_SCOPED, **team_owned("team")},
 )
 
@@ -107,6 +111,8 @@ READ_EVENT = "extraction.read"
 SUPERSEDED = "superseded by a newer correction"
 # Ids in one IN list: well under SQL Server's 2,100 parameters a statement, with room for the tenant and team.
 IN_CHUNK = 1000
+# Reads of one file whose requests `newest_reads` reads at a time, and the newest measured reads an estimate looks at.
+READS_LOOKED_AT = 100
 
 extraction_corrections = sa.Table(
     "extraction_corrections",
@@ -130,6 +136,20 @@ extraction_corrections = sa.Table(
     sa.Column("team", sa.String(64), nullable=False),
     info={**TENANT_SCOPED, **team_owned("team")},
 )
+
+
+# The audit log's words for what was done to a document's fields. An entry names the person, the file and the fields;
+# a value read from the file or typed by a person is never in it.
+READ_ACTION = "document.read"
+CORRECTED_ACTION = "document.corrected"
+CONFIRMED_ACTION = "document.confirmed"
+# Fields named on the entry's one line; its detail names every one.
+NAMED_IN_SUMMARY = 5
+
+
+def _field_names(paths: Sequence[str]) -> str:
+    more = len(paths) - NAMED_IN_SUMMARY
+    return ", ".join(paths[:NAMED_IN_SUMMARY]) + (f" and {more} more" if more > 0 else "")
 
 
 class RevisionChangedError(Exception):
@@ -313,6 +333,97 @@ class ExtractionsStore(Store):
                 found.update({str(i): str(f) for i, f in (await c.execute(q)).all()})
         return found
 
+    async def finished(self, extraction_ids: Sequence[str]) -> dict[str, ExtractionRow]:
+        """{id: row} of the extractions among `extraction_ids` that are done, read in chunks as `files_of` does."""
+        ids = list(dict.fromkeys(extraction_ids))
+        e = extractions.c
+        found: dict[str, ExtractionRow] = {}
+        async with self.tx() as c:
+            for start in range(0, len(ids), IN_CHUNK):
+                q = sa.select(*ROW).where(
+                    e.tenant_id == isolation.tenant(),
+                    e.id.in_(ids[start : start + IN_CHUNK]),
+                    e.status == "done",
+                    team_visible(extractions),
+                )
+                found |= {r.id: r for r in await rows(c, q, ExtractionRow)}
+        return found
+
+    async def newest_reads(self, team: str, type_id: str, file_ids: Sequence[str]) -> dict[str, ExtractionRow]:
+        """{file id: the team's newest finished read of the whole file as the type}, for the files that have one. A
+        read of some pages only, a split's document's or one asked with `pages`, is passed over: its values are not the
+        file's. The pages are named in the request's JSON, so the requests are read here, READS_LOOKED_AT of a file at
+        a time from its newest, until each file has a whole read or no more reads."""
+        async with self.tx() as c:
+            newest = await self._newest(c, team, type_id, file_ids)
+            if not newest:
+                return {}
+            e = extractions.c
+            q = sa.select(*ROW).where(
+                e.tenant_id == isolation.tenant(), e.id.in_([i for i, _ in newest.values()]), team_visible(extractions)
+            )
+            return {r.file_id: r for r in await rows(c, q, ExtractionRow)}
+
+    async def files_read(self, team: str, type_id: str, at_most: int) -> dict[str, tuple[str, datetime]]:
+        """{file id: (its newest whole read as the type, when it ended)}, the file read last first, among the `at_most`
+        files the type read last. One read only in part, or as a document inside a file, is left out as `newest_reads`
+        does."""
+        e = extractions.c
+        last = (
+            sa.select(e.file_id)
+            .where(
+                e.tenant_id == isolation.tenant(),
+                e.team == team,
+                e.type_id == type_id,
+                e.status == "done",
+                e.segment_id.is_(None),
+                team_visible(extractions),
+            )
+            .group_by(e.file_id)
+            .order_by(sa.func.max(e.finished_at).desc(), e.file_id)
+            .limit(at_most)
+        )
+        async with self.tx() as c:
+            files = [str(f) for f in (await c.execute(last)).scalars()]
+            newest = await self._newest(c, team, type_id, files)
+        return {f: newest[f] for f in files if f in newest}
+
+    async def _newest(
+        self, c: Any, team: str, type_id: str, file_ids: Sequence[str]
+    ) -> dict[str, tuple[str, datetime]]:
+        """{file id: (its newest finished read of the whole file as the type, when it ended)} (`newest_reads`)."""
+        e = extractions.c
+        place = sa.func.row_number().over(partition_by=e.file_id, order_by=(e.finished_at.desc(), e.id.desc()))
+        newest: dict[str, tuple[str, datetime]] = {}
+        looking, seen = set(file_ids), 0
+        while looking:
+            ranked = (
+                sa.select(e.id, e.file_id, e.request, e.finished_at, place.label("place"))
+                .where(
+                    e.tenant_id == isolation.tenant(),
+                    e.team == team,
+                    e.type_id == type_id,
+                    e.file_id.in_(sorted(looking)),
+                    e.status == "done",
+                    e.segment_id.is_(None),
+                    team_visible(extractions),
+                )
+                .subquery()
+            )
+            q = (
+                sa.select(ranked)
+                .where(ranked.c.place > seen, ranked.c.place <= seen + READS_LOOKED_AT)
+                .order_by(ranked.c.place)
+            )
+            found = (await c.execute(q)).all()
+            for r in found:
+                if json.loads(r.request).get("pages") is None:
+                    newest.setdefault(str(r.file_id), (str(r.id), r.finished_at))
+            seen += READS_LOOKED_AT
+            # A file whose last place is short of the batch's end has no older read.
+            looking = {str(r.file_id) for r in found if r.place == seen} - newest.keys()
+        return newest
+
     async def _one(self, *where: Any) -> ExtractionRow | None:
         async with self.tx() as c:
             return await one(c, sa.select(*ROW).where(*where, team_visible(extractions)), ExtractionRow)
@@ -436,6 +547,19 @@ class ExtractionsStore(Store):
                     c, service_outbox, tenant_id=tenant, team_id=row.team, name=FINISHED_EVENT,
                     key=extraction_id, payload=payload, actor=row.asked_by,
                 )  # fmt: skip
+                await record_audit(
+                    c, service_outbox, tenant_id=tenant, team_id=row.team, actor=row.asked_by, action=READ_ACTION,
+                    target_kind="file", target_id=row.file_id,
+                    summary=(
+                        f"Read the fields of file {row.file_id}"
+                        if status == "done"
+                        else f"Could not read the fields of file {row.file_id}"
+                    ),
+                    detail={
+                        "extractionId": extraction_id, "documentType": row.type_id, "status": status,
+                        "outcome": outcome, "errorCode": error_code,
+                    },
+                )  # fmt: skip
                 doc_type = an_object(json.loads(row.request), "a stored request").get("documentType")
                 # A result with a reason is a read no model reply answered: every value is null, and extraction.read
                 # saves its fields on the file, so a read of nulls must not become the file's data.
@@ -447,24 +571,35 @@ class ExtractionsStore(Store):
                         key=extraction_id, payload=read, actor=row.asked_by,
                     )  # fmt: skip
 
-    async def tokens_per_call(self, type_id: str | None, *, last: int = 20) -> tuple[float, float] | None:
-        """The mean input and output tokens of the tenant's last `last` measured extractions, of one document type when
-        `type_id` is given; None when there are none yet."""
+    async def tokens_per_read(self, type_id: str | None, *, last: int = 20) -> dict[str | None, tuple[float, float]]:
+        """The mean input and output tokens of one read, every model call it made together, by the reading level it
+        used (None for a read that failed before its result named one): over the last `last` of each level among the
+        tenant's newest measured reads, of one document type when `type_id` is given."""
         tenant = isolation.tenant()
         where = [extractions.c.tenant_id == tenant, extractions.c.output_tokens.is_not(None)]
         if type_id is not None:
             where.append(extractions.c.type_id == type_id)
         recent = (
-            sa.select(extractions.c.input_tokens, extractions.c.output_tokens)
+            sa.select(
+                extractions.c.finished_at, extractions.c.input_tokens, extractions.c.output_tokens, extractions.c.result
+            )
             .where(*where, team_visible(extractions))
             .order_by(extractions.c.finished_at.desc())
-            .limit(last)
+            .limit(READS_LOOKED_AT)
             .subquery()
         )
-        query = sa.select(sa.func.count(), sa.func.avg(recent.c.input_tokens), sa.func.avg(recent.c.output_tokens))
+        level = json_named_text(recent.c.result, "readingTier")
+        query = sa.select(recent.c.input_tokens, recent.c.output_tokens, level.label("level"))
+        query = query.order_by(recent.c.finished_at.desc())
+        reads: dict[str | None, list[tuple[int, int]]] = {}
         async with self.tx() as c:
-            count, tokens_in, tokens_out = (await c.execute(query)).one()
-        return (float(tokens_in), float(tokens_out)) if count else None
+            for r in await c.execute(query):
+                used = json_object(json.loads(r.level)).get("used") if r.level else None
+                reads.setdefault(None if used is None else str(used), []).append((r.input_tokens, r.output_tokens))
+        return {
+            used: (sum(t[0] for t in each) / len(each), sum(t[1] for t in each) / len(each))
+            for used, each in ((used, all_of[:last]) for used, all_of in reads.items())
+        }
 
     async def recent_reads(self, team: str, type_id: str, *, last: int) -> list[ExtractionRow]:
         """The team's last `last` finished reads of a document type, newest first (the template offers)."""
@@ -578,6 +713,30 @@ class ExtractionsStore(Store):
                         }
                     )
                 )
+
+            await self._audit_changes(c, changes)
+
+    async def _audit_changes(self, c: AsyncConnection, changes: list[NewCorrection]) -> None:
+        """One entry for the fields a person changed and one for those they confirmed, on the change's connection."""
+        first = changes[0]
+        x = extractions.c
+        q = sa.select(x.team, x.file_id).where(
+            x.tenant_id == first["tenant_id"], x.id == first["extraction_id"], team_visible(extractions)
+        )
+        row = (await c.execute(q)).one()
+        confirmed = [v["field"] for v in changes if v["action"] == "confirm"]
+        changed = [v["field"] for v in changes if v["action"] != "confirm"]
+        for action, verb, paths in (
+            (CORRECTED_ACTION, "Corrected", changed),
+            (CONFIRMED_ACTION, "Confirmed", confirmed),
+        ):
+            if paths:
+                await record_audit(
+                    c, service_outbox, tenant_id=first["tenant_id"], team_id=row.team, actor=first["corrected_by"],
+                    action=action, target_kind="file", target_id=row.file_id,
+                    summary=f"{verb} {_field_names(paths)} of file {row.file_id}",
+                    detail={"extractionId": first["extraction_id"], "record": first["record"], "fields": [*paths]},
+                )  # fmt: skip
 
     async def corrections(self, extraction_id: str) -> list[CorrectionRow]:
         k = extraction_corrections.c

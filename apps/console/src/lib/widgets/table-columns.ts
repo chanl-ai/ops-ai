@@ -45,6 +45,9 @@ export function columnLabel(key: string): string {
   return [first === first.toUpperCase() ? first : first[0].toUpperCase() + first.slice(1), ...rest].join(' ');
 }
 
+/** A chart's title or series name: a key (`paidOff`, `balance_left`) in words, anything already written as words as it is. */
+export const inWords = (text: string) => (/^[a-z][A-Za-z0-9]*$|^\S*_\S*$/.test(text) ? columnLabel(text) : text);
+
 /** The label a column shows: the one the result gave, unless that is its key as written. */
 export const shownLabel = (key: string, label?: string) => (label && label !== key ? label : columnLabel(key));
 

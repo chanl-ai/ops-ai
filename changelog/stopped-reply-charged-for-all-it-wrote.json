@@ -1,0 +1,1 @@
+{"date": "2026-12-29", "title": "A stopped reply is charged for all its text", "description": "A reply stopped early is charged for every word the model wrote, hidden notes included. Sound in the question is not counted as text.", "tag": "fix"}

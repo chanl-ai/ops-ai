@@ -157,7 +157,8 @@ A `feat` or `fix` commit that changes `apps/` or `services/` carries a `Changelo
 `changelog/<topic>.json` in the same commit. The entry is what a person using the console reads under What's new:
 `{"date": "YYYY-MM-DD", "title": "…", "description": "…", "tag": "new|improved|fix"}`, a title of at most 60
 characters, a description of one or two sentences, and no file paths, file names, ids, commit hashes or first person
-(`make changelog-verify` checks every entry).
+(`make changelog-verify` checks every entry). An entry only someone who runs, installs or builds on Ops AI would notice
+(a command, an SDK, an install step) adds `"audience": "developer"`, which keeps it out of What's new. A change that can stop a working script never carries it.
 
 `make commit FILES='a.py b.md' MSG='fix(tools): fill query placeholders' CHANGELOG=query-placeholders` commits only the
 named files through both hooks, from HEAD plus those files; `make whats-mine FILES=…` shows what it would commit, and

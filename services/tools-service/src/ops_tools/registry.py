@@ -62,13 +62,13 @@ class ApprovalPolicy(TypedDict):
 
 def approval_policy(module: Module, op: Operation) -> ApprovalPolicy:
     """How a write to `op` is approved, as the gateway, OPA and the review service read it: `approvers` distinct people
-    from `approverTeam`, and whether approving asks for a step-up (`stepUp`): set on the operation, or implied by two
-    approvers. Whether the person who asked may approve is the Approvals decide cell in the deciding team."""
+    from `approverTeam`, and whether approving asks for a step-up (`stepUp`), only when the operation says so. Whether
+    the person who asked may approve is the Approvals decide cell in the deciding team."""
     approvers = int(op.get("approvers") or 1)
     return {
         "approvers": approvers,
         "approver_team": op.get("approver_team") or module["team_id"],
-        "step_up": bool(op.get("step_up")) or approvers > 1,
+        "step_up": bool(op.get("step_up")),
     }
 
 
@@ -238,7 +238,7 @@ class ToolRegistry:
                     "setting": t.requires_approval,
                     "setting_role": None,
                     "approvers": t.approvers,
-                    "step_up": t.approvers > 1,
+                    "step_up": False,
                     "output_shape": None,
                     "module_id": None,
                     "module_name": t.server,
@@ -382,7 +382,7 @@ class ToolRegistry:
             return {
                 "approvers": definition.approvers,
                 "approver_team": None,
-                "step_up": definition.approvers > 1,
+                "step_up": False,
             }
         if resolved is None or resolved.module is None or resolved.operation is None:
             return None

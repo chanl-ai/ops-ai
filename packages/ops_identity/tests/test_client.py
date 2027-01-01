@@ -1,19 +1,23 @@
 """The shared service client, by failure mode: a token that does not name the caller's tenant, team and
 scopes; an error whose status or code is lost on the way back; a read not retried after a dropped connection; a write
 retried and run twice; a cursor list read only to its first page; a client built from settings that ignores the
-callee's address, timeout or retries, or that calls this machine when the address is unset."""
+callee's address, timeout or retries, or that calls this machine when the address is unset; a right asked for now that
+reads no answer as a yes or a no."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import socket
+import time
 from typing import Any
 
 import httpx
 import pytest
 
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable, dev_service_signer
+from ops_identity.client import may_now
 from ops_service_kit.narrow import a_list
 from ops_service_kit.settings import Settings
 
@@ -104,6 +108,66 @@ async def test_a_success_that_is_not_json_is_an_error_and_an_empty_one_is_none()
         await garbled.get("/v1/policies/extractionFloor")
     assert (e.value.status, e.value.code) == (200, "bad_response")
     assert await client(empty).post("/v1/fences") is None
+
+
+async def test_a_right_asked_for_now_is_yes_no_or_unknown() -> None:
+    def said(status: int, data: Any = None) -> httpx.Response:
+        error = {"code": "not_found", "message": "Not found."}
+        return httpx.Response(status, json={"success": status == 200, "data": data, "error": error})
+
+    # A 404 is no answer: "no such person" and "no such route" carry the same code.
+    answers: dict[str, tuple[httpx.Response | Exception, bool | None]] = {
+        "yes": (said(200, {"allowed": True}), True),
+        "no": (said(200, {"allowed": False, "refusedBy": "role"}), False),
+        "neither": (said(200, {"allowed": "yes"}), None),
+        "empty": (said(200, {}), None),
+        "not found": (said(404), None),
+        "refused": (said(403), None),
+        "broken": (said(500), None),
+        "too slow": (httpx.ReadTimeout("slow"), None),
+        "gone": (httpx.ConnectError("reset"), None),
+    }
+    asked: list[tuple[Any, ...]] = []
+    got: dict[str, bool | None] = {}
+    who = {"tenant": "ten_b", "team": "team_x", "email": "vera@bank.example", "area": "chat", "action": "run"}
+    for name, (answer, _) in answers.items():
+
+        def handler(r: httpx.Request, answer: httpx.Response | Exception = answer) -> httpx.Response:
+            c, body = claims(r), json.loads(r.content)
+            sent = (body.get("email"), body.get("area"), body.get("action"))
+            whose = (c["tenant_id"], c["team_id"], c["scopes"])
+            asked.append((r.url.path, *whose, *sent, r.extensions["timeout"]["read"]))
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        platform = client(handler, scopes=["access:view"], tenant=lambda: "ten_a", team=lambda: "team_ops")
+        got[name] = await may_now(platform, **who, timeout=1.5)
+    got["no address"] = await may_now(None, **who, timeout=1.5)
+    assert got == {**{name: right for name, (_, right) in answers.items()}, "no address": None}
+    # Asked once each, no retry, for the tenant and team named and not the caller's own.
+    one = ("/v1/access/check", "ten_b", "team_x", ["access:view"], "vera@bank.example", "chat", "run", 1.5)
+    assert asked == [one] * len(answers)
+
+
+async def test_a_right_nobody_can_be_asked_for_is_unknown_and_never_waited_for() -> None:
+    async def silent(_: httpx.Request) -> httpx.Response:
+        # Past every limit of its own: each step of a call may take the whole time, and the question may not.
+        await asyncio.sleep(30)
+        return httpx.Response(200, json={"success": True, "data": {"allowed": True}})
+
+    class NoKey:
+        def __getattr__(self, name: str) -> Any:
+            raise RuntimeError("the signing key cannot be read")
+
+    who = {"tenant": "ten_b", "team": "team_x", "email": "vera@bank.example", "area": "chat", "action": "run"}
+    began = time.monotonic()
+    slow = await may_now(client(silent, scopes=["access:view"]), **who, timeout=0.2)
+    took = time.monotonic() - began
+    unsigned = client(silent, scopes=["access:view"])
+    unsigned.signer = NoKey()  # pyright: ignore[reportAttributeAccessIssue]
+    assert (slow, await may_now(unsigned, **who, timeout=0.2)) == (None, None)
+    assert took < 2, f"the question was waited for {took:.1f} s"
 
 
 async def test_a_client_from_settings_calls_the_endpoint_with_its_timeout_and_retries() -> None:

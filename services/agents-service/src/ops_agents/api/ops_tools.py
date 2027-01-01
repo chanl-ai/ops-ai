@@ -28,22 +28,33 @@ from ops_agent_kernel.types import ToolGrant
 from ops_contracts.chat import ToolCall
 from ops_engine.compiler import LINK
 from ops_engine.node_types import start_form
-from ops_service_kit.errors import ApiError, Forbidden
+from ops_service_kit.errors import ApiError, Conflict, Forbidden
 from ops_service_kit.http import Json, JsonList
 from ops_service_kit.logging import get_logger
 from ops_store import isolation
 
 from ..activities.catalog import AgentDefinition
 from ..activities.gateway import carded
+from ..activities.tool_directory import DOCUMENT_TOOLS
+from ..domain.turn_person import TURN_PERSON
 from ..graphs.common import FILE_TOOLS, OPS_SERVER
 from ..store.cases import CaseEventRecord, CaseNotFound, CaseRecord, CaseStore
+from ..store.graphs import StoredThread
 from ..store.publish_log import PLATFORM
 from ..store.team_defaults import TeamDefaults
 from ..store.tenancy import ASSISTANT_CATCH_UP, current_tenant
 from . import hitl_facade
-from .agent_registry import SEED_FIELDS, go_live, live_agent, registry, seed_agent_version, spec_from_seed
+from .agent_registry import (
+    SEED_FIELDS,
+    go_live,
+    live_agent,
+    refuse_new_turns,
+    registry,
+    seed_agent_version,
+    spec_from_seed,
+)
 from .auth import Principal, caller_of, reader_teams
-from .child_runs import TURN_PERSON, ChildRuns, engine_workflows
+from .child_runs import ChildRuns, engine_workflows
 from .deps import Runtime
 from .run_starts import REGISTRY
 from .runs import graph_store
@@ -90,6 +101,11 @@ ASSISTANT_FRAGMENTS: dict[str, str] = {
     "knowledge with its [n]. Call a record by a natural name, never its id or a tool's name. Say only what a tool "
     "result or passage holds; never invent records, buttons or apps, and never tell the person which control to "
     "press. When a call failed, say in plain words what happened and the next step. End on a full sentence.",
+    "documents": "When the person asks for something to keep, send or present (a letter, a report, a memo, a plan), "
+    "make it a document rather than a long reply, with headings, and a table or a chart where numbers "
+    "are compared. Look with find_templates first and start from the one that fits. "
+    "It opens beside the chat, so do not repeat its text: say in one or two lines what it holds and "
+    "what is still open. To change it, read it as it is now and change only the parts asked for.",
     "plan": "When an ask needs a chain of lookups (a later one depends on an earlier result), two or more apps, or a "
     "change, keep a short checklist with plan, mark each step as you go in the same step as its reads, and answer once "
     "at the end; never plan one lookup, and do not stop to ask between steps.",
@@ -118,9 +134,9 @@ class AssistantSeed(TypedDict):
 OPS_ASSISTANT: AssistantSeed = {
     "name": "Ops Assistant",
     "role": "Answers from the apps and knowledge your team has, as you, and drafts changes for your approval",
-    "version": 8,
+    "version": 11,
     "instructions": [{"text": text} for text in ASSISTANT_FRAGMENTS.values()],
-    "tools": [*BUILT_IN_READS, *WORKSPACE_TOOLS],
+    "tools": [*BUILT_IN_READS, *DOCUMENT_TOOLS, "find_templates", "save_as_template", *WORKSPACE_TOOLS],
     "default_kb_ids": [],
     # It answers from every knowledge base of its team, as its role says.
     "all_team_knowledge": True,
@@ -178,19 +194,47 @@ async def follow_declared(rt: Runtime, aid: str) -> None:
     await seed_agent_version(rt, aid, change, f"Ops Assistant {OPS_ASSISTANT['version']}", by=SYSTEM)
 
 
+async def _serve_as_published(rt: Runtime, aid: str) -> None:
+    """Serves the assistant's published version when it is not live yet; raises as `ensure_ops_assistant` says."""
+    version = (await registry(rt).row(aid)).published_version
+    spec = await registry(rt).published_spec(aid, version) if version is not None else None
+    await refuse_new_turns(rt, aid)  # last, so nothing waits between reading that it is not paused and serving it
+    if rt.catalog.agent(aid) is not None:
+        return
+    try:
+        if version is None or spec is None:
+            raise ValueError("no published version")
+        go_live(rt, aid, version, spec)
+    except Exception as e:  # whatever its stored settings raise, the person is told what to do
+        # The kind of error only: its text can quote the agent's settings.
+        log.error(
+            "published_agent_not_served", agent=aid, version=version, tenant=current_tenant(), error=type(e).__name__
+        )
+        raise Conflict(
+            "This team's assistant cannot be started, so pick an agent; a team admin sets the default in General "
+            "settings.",
+            code="no_default_agent",
+        ) from None
+
+
 async def ensure_ops_assistant(rt: Runtime, team_id: str) -> AgentDefinition:
     """The team's Ops Assistant, made, published and set as the team's default on its first chat when the team has no
     default agent, as the declared one. Its id comes from the team, so two first chats at once make one:
-    the second insert meets the first's row and serves it. Setting the default is recorded like a team admin's
-    (`TeamDefaults.set_agent`, `by`)."""
+    the second insert meets the first's row and serves it. One that was there already is served at its published
+    version only. Setting the default is recorded like a team admin's (`TeamDefaults.set_agent`, `by`).
+
+    Raises:
+        Conflict: `agent_paused` when the assistant is paused, `no_default_agent` when its published version cannot be
+            served.
+    """
     aid = await assistant_id(rt, team_id)
     if (live := await live_agent(rt, aid)) is None:
         spec = _declared(rt, aid)
-        # False when another first chat of the team made it a moment ago; either way it is served below.
-        if not await registry(rt).create_if_absent(spec, by=SYSTEM, team_id=team_id, agent_id=aid):
-            await follow_declared(rt, aid)
-        if await live_agent(rt, aid) is None:
+        if await registry(rt).create_if_absent(spec, by=SYSTEM, team_id=team_id, agent_id=aid):
             go_live(rt, aid, 1, spec)
+        else:
+            await follow_declared(rt, aid)
+            await _serve_as_published(rt, aid)
         live = cast(AgentDefinition, rt.catalog.agent(aid))
     await TeamDefaults(rt.db).set_agent(team_id, aid, by=SYSTEM)
     return live
@@ -332,6 +376,14 @@ def _refused(message: str) -> ToolOutcome:
     return ToolOutcome(False, {"error": message})
 
 
+def _turn_thread_id() -> str:
+    """The running turn's thread; empty outside a graph run, where there is no turn."""
+    try:
+        return str((get_config().get("configurable") or {}).get("thread_id") or "")
+    except RuntimeError:
+        return ""
+
+
 class OpsReads:
     def __init__(self, rt: Runtime) -> None:
         self.rt = rt
@@ -339,21 +391,21 @@ class OpsReads:
     async def offers(self, agent_id: str) -> list[ToolGrant]:
         """The Ops tools when `agent_id` is its team's default agent (the Ops Assistant while the team has set none) and
         the turn has a person who is no visitor of an embedded page; none otherwise."""
-        try:
-            thread_id = str((get_config().get("configurable") or {}).get("thread_id") or "")
-        except RuntimeError:
-            return []  # not inside a graph run, so there is no turn to offer them to
-        return await self.offers_in(agent_id, thread_id)
+        return await self.offers_in(agent_id, _turn_thread_id())
+
+    async def holds(self, agent_id: str) -> set[str]:
+        if await self._thread_of_default(agent_id, _turn_thread_id()) is None:
+            return set()
+        # Whether an app is off, so that it can be asked for, is read for a person only.
+        return {name for name in TOOLS if name != REQUEST_APP}
 
     async def offers_in(self, agent_id: str, thread_id: str) -> list[ToolGrant]:
         """The Ops tools for `agent_id` on a turn of `thread_id`: those whose page the turn's person may open."""
         person = TURN_PERSON.get()
         if person is None:
             return []
-        thread = await graph_store(self.rt).thread_row(thread_id) if thread_id else None
-        if thread is None or await TeamDefaults(self.rt.db).agent(thread.team_id) != agent_id:
-            return []
-        if await ChildRuns(self.rt).on_a_page(thread_id):
+        thread = await self._thread_of_default(agent_id, thread_id)
+        if thread is None:
             return []
         off = await self._off_apps(thread.team_id)
         return [
@@ -361,6 +413,13 @@ class OpsReads:
             for name, (description, schema) in TOOLS.items()
             if (name != REQUEST_APP or off) and _opens(person, name)
         ]
+
+    async def _thread_of_default(self, agent_id: str, thread_id: str) -> StoredThread | None:
+        """The thread, when `agent_id` is its team's default agent and it is no chat on an embedded page."""
+        thread = await graph_store(self.rt).thread_row(thread_id) if thread_id else None
+        if thread is None or await TeamDefaults(self.rt.db).agent(thread.team_id) != agent_id:
+            return None
+        return None if await ChildRuns(self.rt).on_a_page(thread_id) else thread
 
     async def _off_apps(self, team: str) -> list[Json]:
         """The installed apps the team has off, as the apps line reads them for the turn's person; none when that list

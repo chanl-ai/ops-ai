@@ -396,14 +396,14 @@ def platform_tools(settings: Settings, agents_url: str | None = None) -> Platfor
     except ValueError:
         signer = None
     bases = {"agents": agents_url or settings.agents_url or "", "platform": settings.platform_url or ""}
-    people = {s: p for s in bases if (p := _acting_for(settings, signer, s)) is not None}
+    people = {s: p for s in bases if (p := acting_for_tokens(settings, signer, s)) is not None}
     return PlatformTools(bases, signer, people=people)
 
 
-def _acting_for(settings: Settings, signer: Any, audience: str) -> ActingForTokens | None:
+def acting_for_tokens(settings: Settings, signer: Any, audience: str) -> ActingForTokens | None:
     """Whom an operation that makes a record in `audience` acts for, as agents-service's tool calls name theirs
     (ops_agents.api.acting_for): minted by platform-service on a platform stack, self-signed in dev. A dev token
-    carries no role, so a Workspace tool that needs a cell is refused in dev."""
+    carries no role, so a Workspace or letter tool that needs a cell is refused in dev."""
     if signer is None:
         return None
     if settings.auth_mode != "platform":

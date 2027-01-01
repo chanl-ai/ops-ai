@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Add page warns when a title is the same page", "description": "A title that differs only in punctuation now warns before replacing a page, and Add page on a source no longer makes a second copy.", "tag": "fix"}

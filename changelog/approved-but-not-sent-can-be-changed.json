@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "An approval that was not sent can be changed",
+  "description": "When an approval cannot be sent, the task says so and takes the same answer again or another one.",
+  "tag": "fix"
+}

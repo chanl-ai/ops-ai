@@ -27,6 +27,8 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
+from ops_service_kit.settings import throwaway_sql_server
+
 from .guarantees import Backend, unmet
 from .isolation import isolated_tx, scope, tenant_wide
 from .ports import AuditPort, LeasePort, TimerClaimPort
@@ -58,7 +60,11 @@ def sql_server_database(
     `server` is `host,port` and `password` the administrator's, which a test reads from OPS_MSSQL_SERVER and
     MSSQL_SA_PASSWORD; None where either is unset, and the test skips. With `batches` (a service's schema), the
     database is made as roles.sql makes a deployment's, with its collation and read-committed snapshot, and the
-    batches run in it in order; the first that fails raises and the database is still dropped."""
+    batches run in it in order; the first that fails raises and the database is still dropped.
+
+    On SQL Server 2025 a drop takes about 3 seconds whatever the database holds, most of what a short test costs.
+    With OPS_MSSQL_THROWAWAY_SERVER=1 the database is left behind: only for a server removed with its job (CI's
+    store-mssql), never one that other runs use."""
     if not server or not password:
         yield None
         return
@@ -78,9 +84,10 @@ def sql_server_database(
             _run_batches(master.set(database=name), batches)
         yield master.set(drivername="mssql+aioodbc", database=name).render_as_string(hide_password=False)
     finally:
-        with admin.connect() as c:
-            c.execute(text(f"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE"))
-            c.execute(text(f"DROP DATABASE [{name}]"))
+        if not throwaway_sql_server():
+            with admin.connect() as c:
+                c.execute(text(f"ALTER DATABASE [{name}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE"))
+                c.execute(text(f"DROP DATABASE [{name}]"))
         admin.dispose()
 
 
@@ -220,7 +227,7 @@ async def isolation_suite(
             if team is not None
             else [(t1, None), (t2, None)]
         )
-        async with _past_the_policy(engine, table) as c:
+        async with past_the_policies(engine, table) as c:
             for row_tenant, row_team in rows:
                 values = {**make(row_tenant, row_team), tenant.name: row_tenant}
                 if team is not None:
@@ -232,7 +239,7 @@ async def isolation_suite(
                 for f in await _isolation_checks(engine, table, role=role, ids=(t1, t2, a, b), make=make)
             ]
         finally:
-            async with _past_the_policy(engine, table) as c:
+            async with past_the_policies(engine, table) as c:
                 await c.execute(table.delete().where(tenant.in_([t1, t2])))
     return failures
 
@@ -248,16 +255,16 @@ def _policy_state(table: sa.Table, state: str) -> list[str]:
 
 
 @asynccontextmanager
-async def _past_the_policy(engine: AsyncEngine, table: sa.Table) -> AsyncGenerator[AsyncConnection]:
-    """One transaction that reads and writes `table` past its policy. On PostgreSQL the engine's own user bypasses
-    row-level security; SQL Server applies a policy to every user, its owner too, so the policy is off for this
-    transaction only (a rollback turns it back on as well)."""
+async def past_the_policies(engine: AsyncEngine, *tables: sa.Table) -> AsyncGenerator[AsyncConnection]:
+    """One transaction that reads and writes `tables` past their policies. On PostgreSQL the engine's own user bypasses
+    row-level security; SQL Server applies a policy to every user, its owner too, so the policies are off for this
+    transaction only (a rollback turns them back on as well)."""
     async with engine.begin() as c:
         mssql = c.dialect.name == "mssql"
-        for statement in _policy_state(table, "OFF") if mssql else []:
+        for statement in [s for t in tables for s in _policy_state(t, "OFF")] if mssql else []:
             await c.execute(text(statement))
         yield c
-        for statement in _policy_state(table, "ON") if mssql else []:
+        for statement in [s for t in tables for s in _policy_state(t, "ON")] if mssql else []:
             await c.execute(text(statement))
 
 
@@ -325,7 +332,7 @@ async def _isolation_checks(
 async def _all(
     engine: AsyncEngine, table: sa.Table, tenant: sa.Column[Any], team: sa.Column[Any] | None
 ) -> list[tuple[str, str | None]]:
-    async with _past_the_policy(engine, table) as c:
+    async with past_the_policies(engine, table) as c:
         cols = [tenant] + ([team] if team is not None else [])
         got = (await c.execute(sa.select(*cols).select_from(table))).all()
     return _pairs(got, team is not None)
@@ -369,7 +376,7 @@ def _value(col: sa.Column[Any]) -> Any:
     if isinstance(kind, sa.String):
         return secrets.token_hex(8)[: kind.length or 16]
     if isinstance(kind, sa.Integer):
-        return secrets.randbelow(2**31)
+        return secrets.randbelow(2**15 if isinstance(kind, sa.SmallInteger) else 2**31)
     if isinstance(kind, (sa.Float, sa.Numeric)):
         return 0
     if isinstance(kind, sa.Boolean):

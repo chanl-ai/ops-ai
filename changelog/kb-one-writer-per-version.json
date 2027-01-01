@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "An approval and a sync no longer clash",
+  "description": "When a change is approved while a sync reads the same document, the sync ends well and reads the newer file next time.",
+  "tag": "fix"
+}

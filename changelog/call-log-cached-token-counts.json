@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "The call list carries cached token counts",
+  "description": "Each model call row has a count of input tokens read from the provider's cache and one of tokens written to it, 0 by default.",
+  "tag": "new"
+}

@@ -4,13 +4,14 @@ import * as React from 'react';
 import Link from 'next/link';
 import { ArrowUpRight, Briefcase, CheckCircle2, Circle, Loader2, LockKeyhole, MoreHorizontal, Play, Route, User, UserCheck, XCircle } from 'lucide-react';
 
-import { LoadingButton } from '@/components/shared/loading-button';
+import { ChatButton } from '@/components/shared/chat-button';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { CardBody, CardButton, CardFact, CardRecordType, CardStepState, CardTone, OpsCardSpec } from '@/lib/types/ops-card';
 import { cn } from '@/lib/utils';
+
+import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from './widgets/widget-card';
 
 const TONE: Record<CardTone, string> = {
   neutral: '',
@@ -25,7 +26,7 @@ const ICON: Record<CardRecordType, typeof Briefcase> = { case: Briefcase, task: 
 const STEP_ICON: Record<CardStepState, React.ReactNode> = {
   pending: <Circle className="size-4 text-muted-foreground" />,
   running: <Loader2 className="size-4 animate-spin text-primary" />,
-  done: <CheckCircle2 className="size-4 text-success-text" />,
+  done: <CheckCircle2 className="size-4 text-muted-foreground" />,
   failed: <XCircle className="size-4 text-destructive-text" />,
 };
 
@@ -45,29 +46,29 @@ export function OpsCard({ spec, buttons = [], outcome, children, className }: { 
     </Badge>
   );
   return (
-    <Card className={cn('gap-3 shadow-none', className)} data-testid="ops-card" data-record={spec.record.type} data-state={outcome ? 'acted' : 'open'}>
-      <CardHeader className="gap-1 px-4 pt-4">
+    <Card className={className} data-testid="ops-card" data-record={spec.record.type} data-state={outcome ? 'acted' : 'open'}>
+      <CardHeader>
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
           <Icon className="size-3.5 shrink-0" />
           <span className="truncate">{spec.record.label}</span>
         </div>
-        <CardTitle className="text-base leading-snug">{spec.title}</CardTitle>
+        <CardTitle>{spec.title}</CardTitle>
         {spec.subtitle && <CardDescription>{spec.subtitle}</CardDescription>}
         {status && (long ? status : <CardAction>{status}</CardAction>)}
       </CardHeader>
       {(spec.body.kind !== 'none' || children) && (
-        <CardContent className="flex flex-col gap-3 px-4 pb-0">
+        <CardContent className="flex flex-col gap-2">
           <Body body={spec.body} />
           {children}
         </CardContent>
       )}
-      <CardFooter className="flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 pb-3 [.border-t]:pt-3">
-        <Button asChild variant="link" size="sm" className="h-auto px-0 text-muted-foreground">
+      <CardFooter className="flex-wrap items-center gap-x-3 gap-y-2">
+        <ChatButton asChild variant="outline">
           <Link href={spec.record.href} data-testid="ops-card-open">
             {spec.record.open}
             <ArrowUpRight className="size-3.5" />
           </Link>
-        </Button>
+        </ChatButton>
         {outcome ? (
           <p className="basis-full text-sm text-muted-foreground sm:order-first sm:basis-auto sm:flex-1" role="status" data-testid="ops-card-outcome">
             {outcome}
@@ -96,9 +97,8 @@ function Buttons({ buttons }: { buttons: CardButton[] }) {
   return (
     <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
       {shown.map((b) => (
-        <LoadingButton
+        <ChatButton
           key={b.id}
-          size="sm"
           variant={b.primary ? 'default' : b.destructive ? 'destructive' : 'outline'}
           isLoading={pending === b.id}
           disabled={!!pending && pending !== b.id}
@@ -108,7 +108,7 @@ function Buttons({ buttons }: { buttons: CardButton[] }) {
         >
           {b.locked && <LockKeyhole className="size-3.5" />}
           {b.label}
-        </LoadingButton>
+        </ChatButton>
       ))}
       {more.length > 0 && (
         <DropdownMenu>

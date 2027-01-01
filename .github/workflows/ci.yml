@@ -496,15 +496,15 @@ jobs:
           esac
 
   store-mssql:
-    # The store and identity suites on SQL Server beside PostgreSQL: the tests that run on both databases skip
-    # SQL Server unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (packages/ops_store/CLAUDE.md), so a run that
+    # The SQL Server cases of the store and identity suites, whose PostgreSQL cases run in the service and repo jobs.
+    # They skip unless OPS_MSSQL_SERVER and MSSQL_SA_PASSWORD are set (packages/ops_store/CLAUDE.md), so a run that
     # skips any of them fails here. The image is the pinned one deploy/fly/mssql/Dockerfile builds on.
     # Never on a pull request or in the merge queue (the plan prints mssql=false there, a store change included) unless
     # the pull request carries ci:full: a develop push runs it with its full plan, and an rc or hotfix branch too, so a
     # SQL Server failure first shows on the develop push, before staging deploys it.
     # One job per unit, side by side, each with its own SQL Server: the shared packages and every service in
-    # scripts/mssql-store-tests.json (the plan prints them as mssql_jobs), platform-service's split in three shards
-    # (scripts/mssql_store_tests.py SHARDS). Run in turn they took 30 minutes.
+    # scripts/mssql-store-tests.json (the plan prints them as mssql_jobs), the three longest split in shards
+    # (scripts/mssql_store_tests.py SHARDS): kb-service's in one job outran the limit below.
     needs: plan
     if: needs.plan.outputs.mssql == 'true' && needs.plan.outputs.heavy == 'true'
     strategy:

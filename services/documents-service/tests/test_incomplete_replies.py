@@ -181,7 +181,7 @@ async def test_a_read_no_reply_answered_leaves_no_values_no_file_data_and_no_tok
     assert models.steps == steps, models.steps
     # The file's data is saved from `extraction.read`; a read of nulls must not become it. The step waits on finished.
     assert await event_names(engine, s, body["id"]) == {"extraction.finished"}
-    assert await s.extractor.store.tokens_per_call(None) is None, "an unfinished read is not a token measurement"
+    assert await s.extractor.store.tokens_per_read(None) == {}, "an unfinished read is not a token measurement"
 
 
 @pytest.mark.parametrize(

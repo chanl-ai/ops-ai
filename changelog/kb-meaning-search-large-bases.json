@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Faster search in large knowledge bases",
+  "description": "A search by meaning no longer counts every chunk of a base first, so large bases answer sooner.",
+  "tag": "improved"
+}

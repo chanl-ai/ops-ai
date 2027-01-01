@@ -34,10 +34,12 @@ async def test_a_person_who_cannot_read_the_file_reads_nothing_of_it_through_its
         seg = done["segments"][0]["id"]
         unticked_knowledge(s)
         shown = await c.get(f"/v1/documents/splits/{sid}")
+        listed = await c.get("/v1/documents/splits", params={"fileId": kb.file.id})
+        differing = await c.get(f"/v1/documents/splits/{sid}/differences")
         moved = await move(c, sid, done["revision"], INITIAL)
         read = await c.post(f"/v1/documents/splits/{sid}/segments/{seg}/read")
-    codes = [shown.status_code, moved.status_code, read.status_code]
-    assert codes == [403, 403, 403], (shown.text[:200], moved.text[:200], read.text[:200])
+    answers = (shown, listed, differing, moved, read)
+    assert [r.status_code for r in answers] == [403] * 5, [r.text[:200] for r in answers]
 
 
 async def test_a_finished_split_reports_split_finished_once_with_its_outcome(make: Make, engine: AsyncEngine) -> None:

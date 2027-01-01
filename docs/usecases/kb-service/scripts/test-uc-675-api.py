@@ -1,6 +1,7 @@
 """uc-675 a website source keeps a knowledge base current, and answers cite it, api layer:
-docs/usecases/kb-service/a-website-source-keeps-a-knowledge.md. The website plugin (opsai.web, from the ops-ai-plugins
-checkout beside this one, or OPS_PLUGINS_REPO) crawls a fake help centre served on https as help.northbank.test;
+docs/usecases/kb-service/a-website-source-keeps-a-knowledge.md. The built-in website plugin
+(builtin-plugins/ops_plugin_web, the copy every stack ships) crawls a fake help centre served on https as
+help.northbank.test;
 models-service runs its scripted aliases and a fake OpenAI with rules for the questions and FAQ steps, so no provider
 is called. Every service runs on the use case's own ports and database."""
 
@@ -17,10 +18,10 @@ from typing import Any
 
 from fake_help_site import Proxied, help_site, page, proxied_site
 from usecase_harness import (
+    sync_now,
     in_team,
     dev_user,
     KB_PORT,
-    ROOT,
     TOOLS_PORT,
     agents,
     check,
@@ -42,9 +43,8 @@ OWNER = "maya@harborpine.example"
 # kb-service's dev caller acts in team_ops; the plugin is turned on for that team.
 OPS = in_team("team_ops")
 SECURITY = dev_user("Nadia Petrov", team="team_security")
-PLUGINS_REPO = Path(os.environ.get("OPS_PLUGINS_REPO", str(ROOT.parent / "ops-ai-plugins")))
-WEB_PLUGIN = PLUGINS_REPO / "plugins" / "web" / "src" / "ops_plugin_web"
-PLUGINS = {"OPS_PLUGIN_PATHS": json.dumps([str(WEB_PLUGIN)])}
+# No other copy of the website plugin, which would win over the built-in one.
+PLUGINS = {"OPS_PLUGIN_PATHS": "[]"}
 # The questions step and the FAQ drafts step, answered from the section the prompt names: each draft quotes the first
 # sentence of its section, so its citation can be checked against the page.
 RULES = {
@@ -79,8 +79,6 @@ def agent(api: Any, name: str, collections: list[str]) -> str:
 
 
 def main() -> None:
-    if not WEB_PLUGIN.is_dir():
-        raise SystemExit(f"FAIL the website plugin is not at {WEB_PLUGIN}; set OPS_PLUGINS_REPO")
     with (
         tempfile.TemporaryDirectory(prefix="uc-675-") as tmp,
         help_site() as site,
@@ -129,7 +127,7 @@ def main() -> None:
             },
         )
         data(gw.post("/v1/egress/hosts", json={"value": "help.northbank.test", "note": "uc-675"}, headers=SECURITY))
-        approved = data(k.post(f"/v1/sources/{waiting['id']}/sync"))
+        approved = sync_now(k, waiting['id'])
         check(
             "0b once an admin approves the host, the source syncs and no longer waits",
             approved["counts"]["upserted"] == 3 and data(k.get(f"/v1/sources/{waiting['id']}"))["waitingHosts"] == [],
@@ -167,7 +165,7 @@ def main() -> None:
             src.get("kind"),
         )
         site.hits.clear()
-        first = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        first = sync_now(k, src['id'])
         taken = items(k, src["id"])
         check(
             "3 the first sync takes in the three allowed pages and never fetches the excluded or refused ones",
@@ -190,7 +188,7 @@ def main() -> None:
             "2026-11-09",
         )
         site.hits.clear()
-        second = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        second = sync_now(k, src['id'])
         fetched = [h for h in site.hits if h.startswith(("/lending/", "/cards/"))]
         check(
             "4 a re-sync fetches only the page that changed and indexes its new text",
@@ -204,9 +202,20 @@ def main() -> None:
             six["citations"],
         )
 
-        # Story 3: a page deleted at the site leaves search; one still listed but gone leaves after its second miss.
+        # Story 3: a site that fails loses no page; a page deleted at the site leaves search; one still listed but
+        # gone leaves after its second miss.
+        site.failing.add("/sitemap-pages.xml")
+        failed = sync_now(k, src['id'])
+        site.failing.clear()
+        check(
+            "5b a sync whose sitemap answers 500 removes no page and says why",
+            (failed["status"], failed["counts"]["deleted"]) == ("partial", 0)
+            and any("The sitemap answered 500" in line for line in failed["log"])
+            and sum(i["status"] == "indexed" for i in items(k, src["id"]).values()) == 3,
+            {"status": failed["status"], "counts": failed["counts"], "log": failed["log"]},
+        )
         site.remove("/cards/lost-card")
-        dropped = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        dropped = sync_now(k, src['id'])
         lost = ask(k, base["id"], "freeze a lost card in the app")
         check(
             "6 a page deleted at the site, and from its sitemap, leaves search on the next sync",
@@ -218,9 +227,9 @@ def main() -> None:
         early = "/lending/early-repayment"
         site.gone.add(early)
         site.lastmod[early] = "2026-11-09"
-        once = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        once = sync_now(k, src['id'])
         still = f"{site.base}{early}" in items(k, src["id"])
-        twice = data(k.post(f"/v1/sources/{src['id']}/sync"))
+        twice = sync_now(k, src['id'])
         stones = [t["id"] for t in data(k.get(f"/v1/sources/{src['id']}/tombstones"))]
         check(
             "7 a page the sitemap still lists but that answers 404 twice leaves search and is tombstoned",
@@ -274,7 +283,7 @@ def main() -> None:
         rebuild = until(
             lambda: next(
                 (r for r in data(k.get(f"/v1/sources/{src['id']}/runs"))["data"]
-                 if r["status"] != "running" and r["counts"].get("modelCalls")),
+                 if r["status"] not in ("queued", "running") and r["counts"].get("modelCalls")),
                 None,
             ),
             timeout=120,
@@ -313,6 +322,17 @@ def main() -> None:
                 and holiday["faq"]["quote"] in top["text"],
                 found[:2],
             )
+            body = {"ids": [holiday["id"]], "decision": "approve"}
+            again = data(k.post("/v1/knowledge-changes/decide", json=body))
+            answer = k.post("/v1/knowledge-changes/decide", json={**body, "decision": "reject"})
+            details = (answer.json().get("error") or {}).get("details") or {}
+            check(
+                "13a approving the pair again changes nothing, and rejecting it is refused by name",
+                [c["status"] for c in again] == ["approved"]
+                and answer.status_code == 409
+                and [r["id"] for r in details.get("refused", [])] == body["ids"],
+                answer.text[:300],
+            )
 
         # Story 6, when the repo's docs site runs (OPS_DOCS_SITE_URL): a real site with no sitemap, crawled by links.
         if docs is not None:
@@ -327,7 +347,7 @@ def main() -> None:
                 "kbIds": [base["id"]],
             }
             made = data(k.post("/v1/sources", json=body))
-            crawled = data(k.post(f"/v1/sources/{made['id']}/sync"))
+            crawled = sync_now(k, made['id'])
             pages = items(k, made["id"])
             answer = ask(k, base["id"], "agents and workflows for regulated operations teams")
             check(

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Set how long a post to your collector may take",
+  "description": "OPS_TELEMETRY_POST_TIMEOUT_S limits connecting, sending and waiting for the answer, each. It is 5 seconds unless you set it.",
+  "tag": "new"
+}

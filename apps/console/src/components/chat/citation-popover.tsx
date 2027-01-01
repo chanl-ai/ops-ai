@@ -3,9 +3,9 @@
 import Link from 'next/link';
 import { ExternalLink, FileText, ListTree } from 'lucide-react';
 
+import { ChatButton, chatQuiet } from '@/components/shared/chat-button';
 import { CitationFlags } from '@/components/knowledge/citation-flags';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { HoverPopover } from '@/components/shared/hover-popover';
 import type { Citation, CitedPiece } from '@/lib/types/chat';
 import { cn } from '@/lib/utils';
@@ -26,7 +26,7 @@ const opensDocument = (c: Citation) => c.mayOpenDocument === true;
 
 /** `onOpenDocument` gets the cited page and piece too, so the document opens where the passage is. */
 export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { citation: Citation; onOpenDocument: OpenDocument; onOpenTrace?: () => void }) {
-  const location = [citation.section, citation.page ? `p.${citation.page}` : undefined, citation.pieceNumber ? `passage ${citation.pieceNumber}` : undefined, citation.version].filter(Boolean).join(' · ');
+  const location = [citation.section, citation.page ? `p.${citation.page}` : undefined, citation.pieceNumber ? `chunk ${citation.pieceNumber}` : undefined, citation.version].filter(Boolean).join(' · ');
   return (
     <HoverPopover
       className="w-80 space-y-3 p-3"
@@ -34,7 +34,7 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
         <button
           type="button"
           className={cn(
-            'mx-0.5 inline-flex h-4 min-w-4 -translate-y-0.5 items-center justify-center rounded bg-primary/10 px-1 align-middle text-[10px] font-semibold tabular-nums text-primary hover:bg-primary/20',
+            'mx-0.5 inline-flex h-4 min-w-4 -translate-y-0.5 items-center justify-center rounded bg-primary/10 px-1 align-middle text-xs font-semibold tabular-nums text-primary hover:bg-primary/20',
             citation.connectionRevoked ? 'ring-1 ring-destructive/50' : citation.stale && 'ring-1 ring-warning',
           )}
           aria-label={`Citation ${citation.n}: ${citation.title}${flagWords(citation) ? ` (${flagWords(citation)})` : ''}`}
@@ -46,7 +46,7 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
       <div className="flex items-start gap-2">
         <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{citation.title}</p>
+          <p className="text-sm font-medium wrap-anywhere">{citation.title}</p>
           <p className="text-xs text-muted-foreground" data-testid="citation-location">{location}</p>
           <CitationFlags citation={citation} className="mt-1" />
         </div>
@@ -55,30 +55,33 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
       {citation.precedenceNote && <p className="text-xs text-muted-foreground">{citation.precedenceNote}</p>}
       <div className="flex flex-wrap gap-2">
         {fileHref(citation) ? (
-          <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+          <ChatButton asChild variant="outline">
             <Link href={fileHref(citation)!}>Open in Files</Link>
-          </Button>
+          </ChatButton>
         ) : opensDocument(citation) ? (
-          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onOpenDocument(citation.documentId, citation.page, citedPiece(citation))}>
-            {citation.pieceNumber ? `Open at passage ${citation.pieceNumber}` : citation.page ? `Open at p.${citation.page}` : 'Open document'}
-          </Button>
+          <ChatButton variant="outline" onClick={() => onOpenDocument(citation.documentId, citation.page, citedPiece(citation))}>
+            {citation.pieceNumber ? `Open at chunk ${citation.pieceNumber}` : citation.page ? `Open at p.${citation.page}` : 'Open document'}
+          </ChatButton>
         ) : null}
         {onOpenTrace && (
-          <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={onOpenTrace}>
+          <ChatButton variant="outline" onClick={onOpenTrace}>
             <ListTree className="size-3" /> How it was found
-          </Button>
+          </ChatButton>
         )}
         {citation.url && (
-          <Button asChild size="sm" variant="ghost" className="h-7 text-xs">
+          <ChatButton asChild variant="outline">
             <a href={citation.url} target="_blank" rel="noreferrer">
               Open at source <ExternalLink className="size-3" />
             </a>
-          </Button>
+          </ChatButton>
         )}
       </div>
     </HoverPopover>
   );
 }
+
+// A long title wraps inside its pill: the name is what tells one source from another.
+const SOURCE = 'h-auto min-h-7 max-w-full shrink rounded-2xl py-1 text-left font-normal whitespace-normal';
 
 /** The documents an answer cites, listed under it so they can be opened without hunting for the markers. */
 export function SourcesList({ citations, onOpenDocument }: { citations: Citation[]; onOpenDocument: OpenDocument }) {
@@ -92,23 +95,23 @@ export function SourcesList({ citations, onOpenDocument }: { citations: Citation
         const chip = (
           <>
             <span className="tabular-nums text-primary">{c.n}</span>
-            <span className="truncate">{c.title}</span>
+            <span className="min-w-0 wrap-anywhere">{c.title}</span>
             <CitationFlags citation={c} />
           </>
         );
         const href = fileHref(c);
         return href ? (
-          <Button key={c.documentId} asChild variant="outline" size="sm" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal">
+          <ChatButton key={c.documentId} asChild variant="outline" className={cn(SOURCE, chatQuiet)}>
             <Link href={href} aria-label={label}>
               {chip}
             </Link>
-          </Button>
+          </ChatButton>
         ) : opensDocument(c) ? (
-          <Button key={c.documentId} variant="outline" size="sm" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal" aria-label={label} onClick={() => onOpenDocument(c.documentId, c.page, citedPiece(c))}>
+          <ChatButton key={c.documentId} variant="outline" className={cn(SOURCE, chatQuiet)} aria-label={label} onClick={() => onOpenDocument(c.documentId, c.page, citedPiece(c))}>
             {chip}
-          </Button>
+          </ChatButton>
         ) : (
-          <Badge key={c.documentId} variant="outline" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal">
+          <Badge key={c.documentId} variant="outline" className={cn(SOURCE, 'gap-1 px-2.5 text-xs text-muted-foreground')}>
             {chip}
           </Badge>
         );

@@ -62,6 +62,7 @@ function PageColumn({
   mime,
   boxes = [],
   selected,
+  lit,
   onSelect,
   page,
   startPage,
@@ -71,6 +72,8 @@ function PageColumn({
   mime: string;
   boxes?: ViewerBox[];
   selected?: string | null;
+  /** Keys highlighted beside the selected one: the other paragraphs of a passage. */
+  lit?: string[];
   onSelect?: (key: string) => void;
   /** Shows only this page (1-based), for a viewer with a page stepper; every page in one column when left out. */
   page?: number;
@@ -310,17 +313,17 @@ function PageColumn({
                 type="button"
                 aria-label={b.label ?? `Select ${b.key} on page ${b.page}`}
                 data-box-key={b.key}
-                data-selected={selected === b.key ? 'true' : 'false'}
+                data-selected={selected === b.key || lit?.includes(b.key) ? 'true' : 'false'}
                 onClick={() => onSelect?.(b.key)}
                 className={cn(
                   'absolute rounded-[2px] border-2 transition-colors',
                   // A Word file or deck has no finer place than its page: until chosen, a whole-page box would only tint it.
-                  b.w >= 0.99 && b.h >= 0.99 && selected !== b.key
+                  b.w >= 0.99 && b.h >= 0.99 && selected !== b.key && !lit?.includes(b.key)
                     ? 'border-transparent bg-transparent'
                     : b.check
                       ? 'border-warning/80 bg-warning/15'
                       : 'border-primary/60 bg-primary/10',
-                  selected === b.key && 'border-primary bg-primary/25 ring-2 ring-primary/40',
+                  (selected === b.key || lit?.includes(b.key)) && 'border-primary bg-primary/25 ring-2 ring-primary/40',
                 )}
                 style={{ left: `${b.x * 100}%`, top: `${b.y * 100}%`, width: `${b.w * 100}%`, height: `${b.h * 100}%` }}
               />
@@ -345,6 +348,7 @@ export function DocumentViewer({
   name,
   boxes,
   selected,
+  lit,
   onSelect,
   page,
   startPage,
@@ -357,6 +361,8 @@ export function DocumentViewer({
   name?: string;
   boxes?: ViewerBox[];
   selected?: string | null;
+  /** Keys highlighted beside the selected one: the other paragraphs of a passage. */
+  lit?: string[];
   onSelect?: (key: string) => void;
   page?: number;
   startPage?: number;
@@ -376,7 +382,7 @@ export function DocumentViewer({
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
           </div>
         );
-      return <PageColumn url={url} mime={mime} boxes={boxes} selected={selected} onSelect={onSelect} page={page} startPage={startPage} className={className} />;
+      return <PageColumn url={url} mime={mime} boxes={boxes} selected={selected} lit={lit} onSelect={onSelect} page={page} startPage={startPage} className={className} />;
     case 'text':
     case 'markdown':
       return <TextDocument url={url} text={text} kind={drawnAs} action={action} className={className} />;

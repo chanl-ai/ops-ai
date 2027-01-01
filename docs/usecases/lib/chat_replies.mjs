@@ -9,7 +9,9 @@ export const MESSAGES = /\/v1\/threads\/[^/]+\/runs\/stream$/;
 export const CANCEL = /\/v1\/threads\/[^/]+\/runs\/[^/]+\/cancel$/;
 export const FOLLOW = /\/v1\/threads\/[^/]+\/runs\/[^/]+\/events\?.*follow=true/;
 export const READ = /\/v1\/(chat\/)?threads\/[^/?]+$/;
-export const STOPPED = /Stopped\. The answer above is what arrived before you stopped it\./;
+export const STOPPED = /^\s*Stopped\.( The answer above is what arrived before you stopped it\.)?\s*$/;
+/** The one line a stopped reply shows, by whether any of its text is stored. */
+export const stoppedLine = (reply) => (reply?.content?.trim() ? 'Stopped. The answer above is what arrived before you stopped it.' : 'Stopped.');
 export const NOT_CONFIRMED = 'The reply has not confirmed that it stopped. Reload the page to see how it ended.';
 export const HELP = 'What can you help me with?';
 export const NEXT = 'And how do I reach you?';

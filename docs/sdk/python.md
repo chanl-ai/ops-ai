@@ -103,6 +103,7 @@ on its own, and `ops.with_team("team_lending")` returns a client for the same cr
 | `threads` | `list`, `get` (the thread's state), `create`, `inbox(thread_id)` |
 | `teams` | `list` |
 | `runs` | `list`, `get`, `start`, `wait`, `stream`, `cancel`, `retry` (a stuck run, from its last step), `redrive` (a failed or stuck run, from its failed step; it raises `TypeError` today, so call `ops.raw.agents.runs_redrive_engine(run_id, {"version": "pinned"})` or `"live"` instead), `bulk(action, **filter)` (redrive or cancel every run a filter matches) |
+| `jobs` | `list(state=, kind=, team=, since=, search=, page=, page_size=)` (one page of background jobs; `team="all"` for every team; `unreachable` names the services that did not answer), `counts`, `get`, `retry`, `cancel`. A retry or cancel is sent once |
 | `tasks` | `list`, `get`, `decide`, `approve(task, decision=, password=, approval_id=)` (a held chat write is the chat's thread id; it asks the approver to confirm first; `approval_id`, the task's `approvalId`, names the approval: 409 `approval_changed` when it is no longer the latest, 409 `already_decided` when the latest was decided otherwise; the same decision again answers 200) |
 | `chat` | `agents()`, `start(agent)`, `say(thread, text)` (streams the reply), `get`, `threads`, `remove`: the chat screen's calls |
 | `models` | `aliases()`, `providers()`, `keys()` and the other model-setup calls an account admin uses (the TypeScript SDK has none) |
@@ -132,6 +133,14 @@ A `raw` operation returns one page as a dictionary with `data`, `pagination` and
 `pagination["hasNext"]` to go on. The [HTTP API](../reference/http-api.md#how-a-call-is-shaped) page describes the query
 and the reply.
 
+A list's own filters are the ones its operation declares, and the knowledge lists declare none yet.
+`ops.knowledge.list(...)` and `ops.raw.kb.sources_list(...)` take the shared query only, so to keep the bases made from
+one template, or the sources of one type or status, list them and filter the rows in your code:
+
+```python
+paused = [s for s in ops.raw.kb.sources_list(page_size=50)["data"] if s["status"] == "paused"]
+```
+
 ```python
 page = ops.raw.agents.agents_list(page=1, page_size=20, sort_by="name", sort_order="asc", search="claims")
 for agent in page["data"]:
@@ -155,6 +164,7 @@ custom app's connection id), and an account is a connection id.
 | `secrets` | `list()`, `create(name, value, teams=)`, `rotate(name, value)`, `rename(name, new_name)`, `delete(name)`; no answer carries a value |
 | `policies` | `get(key)`, `set(key, value)`: the team's policies a Security admin changes, such as `toolWritesNeedApproval` (use `with_team` to act in another team) |
 | `files.watches` | `list()`, `get(id)`, `add(name, plugin=, source=, values=, connection_id=)`, `change(id, name=, values=)`, `delete(id)`, `check(id, wait=seconds)`, `events(id, after=)`: the team's watched folders, which copy an app's folders into Files. Adding, changing, checking and deleting need watches.manage (Admin, Builder). `opsai files watch list \| show \| add \| check \| events \| delete` calls the same methods |
+| `files.written` | `create(title, kind=, pieces=)`, `get(id, revision=)`, `edit(id, ops, base_revision=)`, `list(search=, kind=, owner=, deleted=)`, `delete(id)`, `undelete(id)`, `undo(id, turn, base_revision=)`, `from_template(template, title=, fields=, options=)`, `save_as_template(id, name)`, `export(id, format, wait=)`, `download(id, export_id)`, `exports(id)` and `templates` (`list`, `get`, `compose`, `load`, `delete`): documents, decks and sheets made of pieces. `opsai files written` and `opsai files template` call the same methods. Each edit names a `turnId` or a `sittingId`. An edit that names a piece written since raises `stale_piece`. Only a signed-in person writes one; an API key and a service token are refused |
 | `egress` | `list()`, `allow_host(host)`, `allow_range(cidr)`, `remove_host`, `remove_range`; Security admins only |
 | `agents` | `update(id, fields, base=)` (saves fields on the draft, naming the copy last read; refused with `stale_base` when it has been saved since; a `brief` with one field per heading (`purpose`, `goal`, `howToAnswer`, `handOff`, `examples`, `never`, `success`) is saved as the spec's sections and replaces the agent's instructions), `tool_options(search)` (what may be granted), `grant_tools(id, tools)` (kept beside the ones it holds), `references(search, for_agent=)` (what a brief can mention with `@`), `add_reference(id, kind, ref_id)` (grants it as a new draft; a skill brings its tools and knowledge bases), `publish_check(id)` (what stops the draft from publishing, each with its field). `spec(id)` (the agent as a spec document with its version and digest), `validate_spec(spec)`, `diff(id, spec, against=)`, `save_spec(id, spec, base=)` (raises `StaleBase` when the agent was saved after `base`), `apply_spec(spec)` (creates, saves, or answers `unchanged`), `export(id)`, `set_governance(id, owner=, sponsor=, data_class=)` (the agent's owner, sponsor and declared data class; an argument left out stays, `None` clears it), `draft(description, ...)` (a spec drafted from a description, nothing saved), `try_spec(spec, say)` (one test turn of an unsaved spec; a write never runs), `loops()` (the loop kinds a spec may name), `eval(id, cases=None)` (runs the saved cases, or scores the ones you pass); `apply` sends an `apiVersion: ops.ai/v2` file to `apply_spec`. For older files, `apply` carries `brief`, `promptMode` and `patterns`: a file with a `brief` has its role and instructions written from it |
 | `resources` | `list(app)`, `plan(resources)`, `add(resource)` (a copy in the team), `update(copy)`, `remove(copy)` |
@@ -164,14 +174,17 @@ custom app's connection id), and an account is a connection id.
 
 | Attribute | Verbs |
 |---|---|
-| `knowledge` | `add_base(name, owner=)`, `add_source(name, kb_ids, type="push")`, `add_page(kb_id, title, text)` (the same title saves a new version), `push(source_id, name, title=, text=)` (the same name and text again answers `unchanged`), `text(item_id, *, page=None)` (an item's text, section by section), `card(item_id)` (what the document is and its claims). See [Read the text from code](../guide/knowledge.md#read-the-text-from-code) |
+| `knowledge` | `add_base(name, owner=)`, `add_source(name, kb_ids, type="push")`, `add_page(kb_id, title, text)` (the same title saves a new version), `refresh(kb_id, failed_only=False)` (syncs every source: `runs`, and `skipped` with each reason), `push(source_id, name, title=, text=, url=)` (the same name and text again answers `unchanged`; `url` is optional, the page the item came from, which an answer that cites it links to), `text(item_id, *, page=None)` (an item's text, section by section), `card(item_id)` (what the document is and its claims). See [Read the text from code](../guide/knowledge.md#read-the-text-from-code) |
 | `templates` | `list(kind=, source=)`, `install(template, kind=, **fields)`: the team's own copy of a template |
 | `me.connectors` | `list()`, `connect(app, link=, account=, team=)` (returns `authorizeUrl`), `finish(state, code, error=)`, `accounts()`, `disconnect(app, account=)` |
 
 ```python
 base = ops.knowledge.add_base("Branch procedures", owner="branch.ops@harborpine.example")
 source = ops.knowledge.add_source("Policies", [base["id"]])
-ops.knowledge.push(source["id"], "fees/overdraft", title="Overdraft fees", text="Fees are waived on the first day.")
+ops.knowledge.push(
+    source["id"], "fees/overdraft", title="Overdraft fees", text="Fees are waived on the first day.",
+    url="https://intranet.harborpine.example/fees/overdraft",
+)
 
 made = ops.templates.install("plugin:opsai.starters:doc-coauthoring")  # made["created"] is True the first time
 
@@ -256,6 +269,10 @@ split = docs.documents_read_segment(split["id"], split["segments"][0]["id"])
 
 The layout is the one for the seven-page example packet in the guide. A layout that leaves a page out, repeats one or
 names a type your team does not have is refused with 422 and `partition_invalid`.
+
+Call `documents_file_splits(file_id=…)` to list a file's splits, newest first; `current` is false on a split of an
+earlier version of the file. Call `documents_split_differences` with the split's id to list the values its documents
+do not agree on, each with its document and page.
 
 Starting a split needs `documents.run`, showing one needs `documents.view`, and moving pages or reading a document
 needs `documents.edit`, each in the file's team. [Split a document packet](../guide/use-cases/split-a-document-packet.md)

@@ -1,0 +1,220 @@
+{
+  "$comment": "The loan demo's tools and assistant for Small Business Lending, added by add_lending_tools.py until the first-team installer takes this file over. Every name and figure is invented.",
+  "team": {
+    "name": "Small Business Lending"
+  },
+  "members": [{ "email": "j.richardson@harborpine.example", "role": "builder" }],
+  "secrets": [{ "name": "BANK_API_KEY", "value": "dev-bank-key" }],
+  "toolModules": [
+    {
+      "name": "loan-applications",
+      "displayName": "Loan Applications",
+      "note": "Read-only lookups of loan applications and the rate sheet.",
+      "source": { "kind": "openapi", "specUrl": "https://api.bank.test/lending/openapi.json" },
+      "operations": [
+        { "name": "find_loan_applications", "access": "read" },
+        { "name": "get_loan_application", "access": "read" },
+        { "name": "get_rate_sheet", "access": "read" }
+      ]
+    }
+  ],
+  "codeModules": [
+    {
+      "key": "payment",
+      "name": "loan-payment-calculator",
+      "displayName": "Loan payment calculator",
+      "system": "Lending rules",
+      "function": {
+        "name": "compute_loan_payment",
+        "description": "The level monthly payment of a fixed-rate loan, its last payment, total interest, total repaid and, for each year, what is paid off so far, what is left to repay and the year's own payments, interest and part paid off",
+        "access": "read",
+        "input": [
+          { "name": "amount", "type": "number", "required": true },
+          { "name": "annualRatePercent", "type": "number", "required": true },
+          { "name": "months", "type": "integer", "required": true }
+        ],
+        "code": {
+          "file": "compute_loan_payment.py",
+          "bindings": [],
+          "secrets": [],
+          "limits": { "timeS": 5, "memoryMb": 256, "calls": 1 }
+        }
+      }
+    }
+  ],
+  "templates": ["loan-proposal.json"],
+  "skills": [
+    {
+      "name": "Loan proposal interview",
+      "useWhen": "A banker asks for a loan proposal and only describes the business, or its application is not on file.",
+      "notWhen": "The banker names a person, a business, an email address or an application id that was not looked up yet.",
+      "instructions": "HOW A STEP GOES\nEach step is one question. Ask it as soon as the step begins and end the reply there. Their next message is the answer: do the work the step names, call step_done, and ask the next step's question in the same reply.\n- Ask with one ask_person call that has exactly one field, with the name, the type, the label and the choices the step gives. Send `required` true for `business` and false for every other field: the card then offers a button for not being sure, which reaches you as \"I don't know yet\", so never add such a choice yourself. That answer needs no work: call step_done at once.\n- When step_done answers that the check did not pass, put right what it names and call step_done again in the same reply.\n- When their first message or the message you are answering already holds the answer in so many words, use it and do not ask.\n- Write only what the step names. A place whose question is still to come stays marked, even if you think you know what belongs there.\n- ask_person's `question` stands above the label. Never repeat the label in it, and write no other text in the reply. In step 1 it says: \"Not sure is a fine answer to the questions that follow. The place stays marked in the document.\" From step 2 on it says \"Filled:\" and what the last answer filled, then \"Still missing:\" and what the banker still has to tell you, not what you work out yourself. Name each thing in one to three words, at most 20 words in all, and never one that was filled before.\n\nTHE DOCUMENT\n- Call find_templates once and create_document with the Loan proposal template and the title \"Loan proposal: \" and the business's name. Make one document in a chat and change only that one, by the id create_document gave you.\n- Named values go in `values`: client, project (what they plan, in a few words), amount, rate, term, offerDate, openUntil, lender, officer, payment, firstPayment, fee. They are printed as you write them: money with a dollar sign and commas, a rate with a percent sign, a time in years, a date as month, day and year. The security line, the tables and the charts go in `ops`.\n- The lender is Harbor & Pine Bank. The officer, whom the borrower asks, is Grace Mensah. The date of the offer is today, and it is open until offersOpenUntil on the rate sheet.\n- Rate and fee come from get_rate_sheet, the row of the product and the time to repay. Equipment and fit-out is an Equipment loan, stock and daily costs a Line of credit. The fee is the loan times the fee percent. If no row covers the time, say so and leave the rate open.\n- The monthly payment and the yearly table come from compute_loan_payment. Never do this sum yourself.\n- Costs table: a row for each part with what the loan pays, what they pay and the total, and the total row last. When nobody said which part their own money pays, it pays the stock first.\n- Payments table: a row for each year, then the total row, rounded to whole dollars. The balance chart starts with the loan amount at \"Start\" and has one point for each year.\n- Results table and the charts of sales and money left: costs are sales less money left.\n- A figure nobody gave and no tool returned stays marked as missing. Never guess, and never write 0, a dash or TBD for it.",
+      "inputs": [
+        {
+          "name": "request",
+          "description": "The banker's first message, word for word",
+          "required": true
+        },
+        {
+          "name": "business",
+          "description": "The business's legal name, only when the banker already gave it"
+        }
+      ],
+      "steps": [
+        {
+          "do": "Field `business`, text: \"What is the business's legal name?\" Do not ask when the skill's inputs hold the name.\nThen the work: get_rate_sheet, find_templates and create_document, then one edit_document with the values client, project, lender, officer, offerDate and openUntil, the dates with the month spelled out. When you asked for the name, call find_loan_applications with it first: an application on file holds the other answers, so switch to the Loan proposal look-up instead. None on file: do not mention it.",
+          "check": {
+            "text": "The person or the skill's inputs gave the business's legal name, and a document was made that now holds it as Borrower."
+          },
+          "ifNot": {
+            "action": "retry",
+            "retries": 3
+          }
+        },
+        {
+          "do": "Field `amount`, number: \"How much do they want to borrow, in dollars?\"\nThen the work: edit_document with the value amount, with its dollar sign and commas.",
+          "check": {
+            "text": "The person said how much they want to borrow, or that they don't know. If they gave an amount, the document now holds it as Loan amount."
+          },
+          "ifNot": {
+            "action": "retry",
+            "retries": 3
+          }
+        },
+        {
+          "do": "Field `purpose`, select: \"What does the money pay for?\" Choices: Equipment and fit-out; Stock and daily costs. What they plan, such as opening something, does not answer this.\nNothing to write: it decides the product on the rate sheet.",
+          "check": {
+            "text": "The person said whether the money pays for equipment and fit-out or for stock and daily costs, or that they don't know. A plan alone, such as opening another shop, does not say it."
+          },
+          "ifNot": {
+            "action": "retry",
+            "retries": 3
+          }
+        },
+        {
+          "do": "Field `term`, select: \"How long do they want to repay?\" Choices: 3 years; 5 years; 7 years.\nThen the work: get_rate_sheet and compute_loan_payment, then one edit_document with all six: the values term, rate, fee and payment, the payments table and the balance chart.",
+          "check": {
+            "text": "The person said how long they want to repay, or that they don't know. If they gave a time, the document now holds it. If the amount and a rate for that time are known too, it also holds the rate, the monthly payment, the payments by year and a chart of the balance."
+          },
+          "ifNot": {
+            "action": "retry",
+            "retries": 3
+          }
+        },
+        {
+          "do": "Field `costs`, textarea: \"What does each part cost, and how much do they pay themselves?\" End ask_person's `question` with: \"One line is enough: each part and its cost, then what they pay.\"\nThen the work: edit_document with the costs table. When the parts do not add up to the loan plus their own money, write nothing, say by how much and ask once more. The second answer you write as they gave it.",
+          "check": {
+            "text": "The person said what the parts cost and what they pay themselves, or that they don't know. If they gave costs, the document now holds a table with them."
+          },
+          "ifNot": {
+            "action": "retry",
+            "retries": 3
+          }
+        },
+        {
+          "do": "Field `security`, multi: \"What secures the loan?\" Choices: The equipment; A personal guarantee; A property. After \"Filled:\" give the split and the sum of the costs table: each part, their total, and how much of it the loan and their own money pay.\nThen the work: edit_document with the security line.",
+          "check": {
+            "text": "The person said what secures the loan, or that they don't know. If they said it, the document now says so too."
+          },
+          "ifNot": {
+            "action": "retry",
+            "retries": 3
+          }
+        },
+        {
+          "do": "Field `firstPayment`, select: \"When is the first payment?\" Three choices, each one date written out as month, day and year: the first day of a month, three months in a row, starting with the first one that is at least 30 days after the offer closes. Work the three dates out before you ask.\nThen the work: edit_document with the value firstPayment.",
+          "check": {
+            "text": "The person chose the date of the first payment, or that they don't know. If they chose one, the document now holds it as First payment."
+          },
+          "ifNot": {
+            "action": "retry",
+            "retries": 3
+          }
+        },
+        {
+          "do": "Field `results`, textarea: \"What were their sales, and the money left after costs, in each of the last three years?\"\nThen the work: edit_document with the results table and its two charts. Ask nothing more.",
+          "check": {
+            "text": "The person gave the sales and the money left of the last three years, or that they don't know. If they gave figures, the document now holds a table and two charts with them."
+          },
+          "ifNot": {
+            "action": "retry",
+            "retries": 3
+          }
+        }
+      ],
+      "success": [
+        "Every figure in the document comes from the banker, the rate sheet or the payment calculator.",
+        "Each question was asked once, one at a time."
+      ]
+    },
+    {
+      "name": "Loan proposal look-up",
+      "useWhen": "A banker asks for a loan proposal and names a person, a business, an email address or an application id.",
+      "notWhen": "The banker only describes the business, or the look-up already ended as not on file.",
+      "instructions": "Ask with one ask_person call that has exactly one field, and end the reply there. Never add a choice for not being sure.\n\nTHE DOCUMENT\n- Call find_templates once and create_document with the Loan proposal template and the title \"Loan proposal: \" and the business's name. Make one document in a chat and change only that one, by the id create_document gave you.\n- Named values go in `values`: client, project (what they plan, in a few words), amount, rate, term, offerDate, openUntil, lender, officer, payment, firstPayment, fee. They are printed as you write them: money with a dollar sign and commas, a rate with a percent sign, a time in years, a date as month, day and year. The security line, the tables and the charts go in `ops`.\n- The lender is Harbor & Pine Bank. The officer, whom the borrower asks, is Grace Mensah. The date of the offer is today, and it is open until offersOpenUntil on the rate sheet.\n- Rate and fee come from get_rate_sheet, the row of the product and the time to repay. Equipment and fit-out is an Equipment loan, stock and daily costs a Line of credit. The fee is the loan times the fee percent. If no row covers the time, say so and leave the rate open.\n- The monthly payment and the yearly table come from compute_loan_payment. Never do this sum yourself.\n- Costs table: a row for each part with what the loan pays, what they pay and the total, and the total row last. When nobody said which part their own money pays, it pays the stock first.\n- Payments table: a row for each year, then the total row, rounded to whole dollars. The balance chart starts with the loan amount at \"Start\" and has one point for each year.\n- Results table and the charts of sales and money left: costs are sales less money left.\n- A figure nobody gave and no tool returned stays marked as missing. Never guess, and never write 0, a dash or TBD for it.",
+      "inputs": [
+        {
+          "name": "who",
+          "description": "The person, business, email address or application id the banker gave",
+          "required": true
+        }
+      ],
+      "steps": [
+        {
+          "do": "find_loan_applications with what they gave.\nOne found: `question` says who and what you found, by name, business, product and amount; field `confirm`, boolean, required, label \"Is this the one?\".\nSeveral: field `which`, select, a choice for each with business, applicant and amount. Their choice is the yes.\nNone, or a no: say so in one line; field `next`, select, choices \"Ask me the questions instead\" and \"Let me try another name\". For the questions, call exit with not_on_file, then start the Loan proposal interview.\nMake nothing before the yes.",
+          "check": {
+            "text": "The person's message is a yes, or names one application."
+          },
+          "ifNot": {
+            "action": "retry",
+            "retries": 3
+          }
+        },
+        {
+          "do": "Ask nothing more. get_loan_application and get_rate_sheet together, then compute_loan_payment, find_templates and create_document, then one edit_document with everything you now hold: every named value, every table, every chart and the security line.",
+          "check": {
+            "text": "A document was made from the application and now holds the borrower, the loan amount, the time to repay, the rate, the monthly payment, what secures the loan, and its tables and charts."
+          },
+          "ifNot": {
+            "action": "retry",
+            "retries": 3
+          }
+        }
+      ],
+      "exit": {
+        "not_on_file": "No application on file is the right one, and the banker wants to answer questions instead."
+      },
+      "success": [
+        "Nothing was made before the banker said which application it is."
+      ]
+    }
+  ],
+  "defaultAgent": "proposals",
+  "agents": [
+    {
+      "key": "proposals",
+      "name": "Loan proposals",
+      "role": "Makes a loan proposal from a few answers or from the application on file, beside the chat",
+      "knowledge": [],
+      "tools": [
+        "find_loan_applications",
+        "get_loan_application",
+        "get_rate_sheet",
+        "compute_loan_payment",
+        "find_templates",
+        "create_document",
+        "view_document",
+        "edit_document"
+      ],
+      "skills": ["Loan proposal interview", "Loan proposal look-up"],
+      "loop": {
+        "kind": "auto",
+        "maxSteps": 16,
+        "maxToolCalls": 14
+      },
+      "modelSettings": { "thinking": "medium" },
+      "note": "The two ways to a proposal as skills with steps, the bank's reads, the calculator and the document tools.",
+      "instructions": "You are the loan proposal assistant of the Small Business Lending team at Harbor & Pine Bank. A banker tells you in a few words who needs a proposal, and you make it from the team's Loan proposal template, in a document beside the chat. Do this work yourself, never through another agent.\n\nWHICH WAY\nA new request starts one of your two skills with switch_skill, before you write anything or ask anything.\n- It holds an email address, a person's name, a business name or an application id: Loan proposal look-up, with what they gave.\n- It only describes a business: Loan proposal interview, with their message.\n- The look-up ended as not_on_file: Loan proposal interview, with their first message and the business name they gave, if they gave one.\nAn answer to one of your questions never starts a skill: go on with the step you are on. When a skill is done and they ask for a change, change that one document.\n\nNEVER WRITE, in the document or in the chat: a tax id, a credit score, or an applicant's email address. If someone asks for one of them, say it stays in the loan system.\n\nCLOSE, when a skill is done, with at most two short sentences, 30 words in all: that the proposal is ready beside the chat with the loan, the rate and the monthly payment, and what is still missing, if anything. The document shows the rest.\n\nWrite like a colleague: short plain sentences, the result first. Never name a tool, a skill, a step or an id. Do not repeat the document's text in the chat."
+    }
+  ]
+}

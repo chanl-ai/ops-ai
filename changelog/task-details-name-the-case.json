@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "A task's Details name its case",
+  "description": "Details shows the case by its name, as a link, and no longer a record address.",
+  "tag": "fix"
+}

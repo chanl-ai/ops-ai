@@ -13,6 +13,7 @@ from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen.canvas import Canvas
 
+from ops_ingest.models import IngestSettings
 from ops_ingest.parsers import parse
 from ops_ingest.parsers.ocr import OcrUnavailableError, OcrWord
 from ops_ingest.reading import (
@@ -28,6 +29,7 @@ from ops_ingest.reading import (
     to_parsed_document,
 )
 from ops_ingest.reading.models import FileFacts, Page
+from ops_ingest.split import split
 from tests.conftest import fixture_bytes, requires_tesseract
 
 AUTO = ReadingSettings(ocr="auto")
@@ -127,6 +129,15 @@ def test_text_layer_over_a_scan_is_not_read_twice() -> None:
     assert page.text.split("\n") == ["Overdraft", "limit"]
 
 
+def test_letters_drawn_twice_a_fraction_apart_are_read_once() -> None:
+    out = io.BytesIO()
+    canvas = Canvas(out, pagesize=LETTER)
+    for shift in (0, 0.4):
+        canvas.drawString(72 + shift, 700, "Mooring fee 455 dollars")
+    canvas.save()
+    assert read(out.getvalue(), filename="print.pdf").pages[0].text == "Mooring fee 455 dollars"
+
+
 def test_form_values_are_read_from_the_form_dictionary() -> None:
     reading = read(fixture_bytes("form.pdf"), filename="form.pdf", settings=AUTO, ocr_engine=NoOcr())
     fields = {f.name: (f.value, f.kind) for f in reading.form_fields}
@@ -195,9 +206,13 @@ def test_file_without_a_reader_fails_with_a_reason(
 @pytest.mark.parametrize("name", ["procedures.docx", "fees.xlsx", "help.html"])
 def test_reading_splits_the_same_as_the_parser(name: str) -> None:
     """Section paths, paragraph breaks and tables of the formats read by their parsers survive the trip through a
-    reading, with no page numbers invented for formats that have no pages."""
+    reading, with no page numbers invented for formats that have no pages. A reading says which paragraphs are page
+    furniture as well, which the parser alone does not."""
     data = fixture_bytes(name)
-    assert to_parsed_document(read(data, filename=name, settings=OFF)) == parse(data, filename=name)
+    doc = to_parsed_document(read(data, filename=name, settings=OFF))
+    for block in (b for s in doc.sections for b in s.blocks):
+        block.furniture = False
+    assert doc == parse(data, filename=name)
 
 
 def test_pdf_splits_into_the_sections_the_parser_gave() -> None:
@@ -380,6 +395,8 @@ def test_a_page_a_model_described_is_cited_at_its_own_page_under_the_same_headin
     doc = to_parsed_document(reading.model_copy(update={"pages": pages}))
     by_model = [s for s in doc.sections if any("Three boxes" in getattr(b, "text", "") for b in s.blocks)]
     assert [(s.page, s.heading_path) for s in by_model] == [(2, ["Claims intake review"])], doc.sections
+    joined = split(doc, IngestSettings(strategies=["structure"], join_sections=True)).chunks
+    assert [(c.page, c.page_end) for c in joined if "Three boxes" in c.text] == [(2, 2)], joined
 
 
 def test_words_read_from_a_second_page_by_ocr_are_cited_at_that_page() -> None:
@@ -403,3 +420,17 @@ def test_words_read_from_a_second_page_by_ocr_are_cited_at_that_page() -> None:
         (1, ["Reviewed by two people."]),
         (2, ["Smart meters Head-end system Billing store"]),
     ]
+    joined = split(doc, IngestSettings(strategies=["structure"], join_sections=True)).chunks
+    assert [(c.page, c.text) for c in joined] == [
+        (1, "Reviewed by two people."),
+        (2, "Smart meters Head-end system Billing store"),
+    ]
+
+
+def test_bytes_that_are_not_text_under_a_text_name_fail_the_reading_with_a_code() -> None:
+    """A picture saved as `notes.txt` is not text in any character set: the reading fails as an unreadable file, so
+    its caller records the reason, where an error of another kind left the file without one."""
+    not_text = b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 8
+    with pytest.raises(ReadingError) as caught:
+        read(not_text, filename="notes.txt", settings=ReadingSettings(ocr="off"))
+    assert caught.value.code == "unreadable_file" and "notes.txt" in str(caught.value)

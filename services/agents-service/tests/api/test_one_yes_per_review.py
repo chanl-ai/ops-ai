@@ -1,6 +1,7 @@
 """A review that two people approve, through the decision route: each person has one answer, their newest; the same
 answer counts together, and the page shows that count and what was answered so far; what was sent stays as it was
-approved; each asking starts with no approvals; typed values go on with the call."""
+approved; an answer that was not sent can be given again or changed; each asking starts with no approvals; typed
+values go on with the call."""
 
 from __future__ import annotations
 
@@ -19,12 +20,12 @@ from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store import RunStore
 from ops_policy import input_hash
+from ops_service_kit.errors import Forbidden, ServiceUnavailable
 from ops_service_kit.http import Json
 from tests.api.test_case_page import _waiting_with, data, typed_case  # pyright: ignore[reportPrivateUsage]
 from tests.api.test_levy import Stack as Levy
 from tests.api.test_levy import stack as levy  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
-from tests.conftest import step_up
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT, person
 
 LENA, PRIYA = "lena@harborpine.example", "priya@harborpine.example"
@@ -158,6 +159,65 @@ async def test_two_people_count_together_only_for_the_same_answer(stack: Stack, 
     assert await review.counted(LENA, first, **more) == ("approved", [LENA, PRIYA])
 
 
+NOTE: Json = {"name": "note", "type": "string"}
+# A step, and an answer that says what the answer with nothing typed says.
+SAME_ANSWER: dict[str, tuple[Json, str, Json]] = {
+    "a correction that changes nothing": (READ, "approved", {"edited": [{"values": {"account_number": "CHQ-1"}}]}),
+    "an optional text left empty": ({"options": [{"name": "b", "call": B, "inputs": [NOTE]}]}, "b", {"note": ""}),
+}
+
+
+@pytest.mark.parametrize("typed", SAME_ANSWER)
+async def test_an_answer_that_changes_nothing_counts_with_one_that_leaves_it_out(stack: Stack, typed: str) -> None:  # noqa: F811
+    step, decision, inputs = SAME_ANSWER[typed]
+    review = await _asked(stack, step)
+    assert await review.counted(LENA, decision) == ("in_review", [LENA])
+    if "edited" in inputs:
+        # A record with more than its values says something the first answer does not.
+        more = {"edited": [{"values": {"account_number": "CHQ-1"}, "page": 9}]}
+        assert await review.counted(PRIYA, decision, inputs=more) == ("in_review", [LENA])
+    assert await review.counted(PRIYA, decision, inputs=inputs) == ("approved", [LENA, PRIYA])
+
+
+def _reads_as_not_sent(shown: dict[str, Any], given: dict[str, str]) -> None:
+    """The page names what each person in `given` chose, and that it waits to be sent and not for another person."""
+    why = " ".join(shown["reasoning"])
+    assert all(f"{who} chose {choice}" in why for who, choice in given.items()), why
+    assert "has not been sent" in why and "not saved" not in why and "Another person" not in why, why
+    assert shown["approvals"] == list(given), shown
+
+
+@pytest.mark.parametrize("needed", [1, 2])
+async def test_an_answer_that_was_not_queued_can_be_changed(
+    stack: Stack,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    needed: int,
+) -> None:
+    async def people(*_: Any) -> WritePolicy:
+        return WritePolicy("write", needed)
+
+    async def away(*_: Any) -> Any:
+        raise ServiceUnavailable("The database did not answer.")
+
+    for module in (engine_reviews, hitl_facade, review_routes):
+        monkeypatch.setattr(module, "policy_of", people)
+    review = await _asked(stack, TWO_CALLS)
+    if needed == 2:
+        await review.counted(LENA, "a")
+    with monkeypatch.context() as m:
+        m.setattr(engine_reviews, "enqueue_resume", away)
+        lost = await review.answer(PRIYA, "a")
+    assert lost.status_code == 503, lost.text
+    _reads_as_not_sent(await review.seen(PRIYA), dict.fromkeys([LENA, PRIYA][-needed:], "A"))
+    if needed == 2:
+        assert await review.counted(PRIYA, "b") == ("in_review", [LENA])
+        assert await review.counted(LENA, "b") == ("approved", [PRIYA, LENA])
+    else:
+        assert await review.counted(PRIYA, "b") == ("approved", [PRIYA])
+    [sent] = await review.sent()
+    assert sent["call"] == B, sent
+
+
 async def test_an_answer_given_while_the_last_one_is_recorded_leaves_what_was_sent(
     stack: Stack,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
@@ -215,27 +275,56 @@ async def test_values_typed_beside_a_steps_own_call_go_on_with_it(stack: Stack) 
     assert await review.counted(PRIYA, "approved", **first) == ("approved", [LENA, PRIYA])
     [sent] = await review.sent()
     assert sent["inputs"] == first["inputs"] and sent["call"] == SAME, sent
+    # Nobody named and an empty name are one answer.
+    review = await _asked(stack, {"call": SAME, "taskType": {"id": kind}, "params": {"title": "Decide it"}})
+    assert await review.counted(LENA, "approved") == ("in_review", [LENA])
+    assert await review.counted(PRIYA, "approved", inputs={"assignee": ""}) == ("approved", [LENA, PRIYA])
 
 
-async def test_an_older_workflows_review_counts_one_answer_per_person(levy: Levy) -> None:  # noqa: F811
+ANA, BEN = "ana@harborpine.example", "ben@harborpine.example"
+
+
+async def _levy_case(levy: Levy) -> str:  # noqa: F811
     parent, _ = await levy.notice()
     case = next(c for c in await levy.children(parent) if c["meta"]["customerId"] == "CUS-1001")["id"]
     levy.gateway_like()
-    ana, ben = "ana@harborpine.example", "ben@harborpine.example"
+    return str(case)
 
-    async def answer(who: str, decision: str, **more: Any) -> Any:
-        body = {"decision": decision, "stepUpToken": await step_up(levy.client, who), **more}
-        return await levy.client.post(f"/reviews/{case}/decision", json=body, headers={"X-Dev-User": who})
 
-    for who, decision in ((ana, "hold"), (ana, "flag"), (ben, "hold")):
-        review = data(await answer(who, decision))
+async def _levy_answer(levy: Levy, case: str, who: str, decision: str, **more: Any) -> Any:  # noqa: F811
+    body = {"decision": decision, **more}
+    return await levy.client.post(f"/reviews/{case}/decision", json=body, headers={"X-Dev-User": who})
+
+
+async def test_an_older_workflows_answer_the_gateway_refused_can_be_changed(
+    levy: Levy,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def refused(*_: Any) -> Any:
+        raise Forbidden("The gateway does not run this call.")
+
+    case = await _levy_case(levy)
+    assert data(await _levy_answer(levy, case, ANA, "hold"))["status"] == "in_review"
+    with monkeypatch.context() as m:
+        m.setattr(type(levy.rt.approvals), "approval", refused)
+        lost = await _levy_answer(levy, case, BEN, "hold")
+    assert lost.status_code == 403, lost.text
+    _reads_as_not_sent(await levy.review(case), {ANA: "Hold", BEN: "Hold"})
+    assert data(await _levy_answer(levy, case, BEN, "flag"))["status"] == "in_review"
+    assert data(await _levy_answer(levy, case, ANA, "flag"))["status"] == "approved"
+
+
+async def test_an_older_workflows_review_counts_one_answer_per_person(levy: Levy) -> None:  # noqa: F811
+    case = await _levy_case(levy)
+    for who, decision in ((ANA, "hold"), (ANA, "flag"), (BEN, "hold")):
+        review = data(await _levy_answer(levy, case, who, decision))
         assert (review["status"], len(review["approvals"]), review["approvalsNeeded"]) == ("in_review", 1, 2), review
     assert (await levy.state(case))["interrupt"] is not None
     shown = await levy.review(case)
-    assert (shown["approvals"], shown["approvalsNeeded"]) == ([ana], 2), shown
-    assert any(ana in line and "Flag" in line for line in shown["reasoning"]), shown["reasoning"]
-    assert data(await answer(ana, "hold"))["status"] == "approved"
+    assert (shown["approvals"], shown["approvalsNeeded"]) == ([ANA], 2), shown
+    assert any(ANA in line and "Flag" in line for line in shown["reasoning"]), shown["reasoning"]
+    assert data(await _levy_answer(levy, case, ANA, "hold"))["status"] == "approved"
     values = (await levy.state(case))["values"]
     assert values["status"] == "held" and values["hold"]["status"] == "completed", values
-    late = await answer(ben, "hold", amount=40)
+    late = await _levy_answer(levy, case, BEN, "hold", amount=40)
     assert (late.status_code, late.json()["error"]["code"]) == (409, "already_decided"), late.text

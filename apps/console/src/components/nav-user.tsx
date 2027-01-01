@@ -42,10 +42,11 @@ import {
 import { useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
 import { useSession, useSignOut } from "@/hooks/auth-queries"
-import { clearChatDrafts } from "@/components/chat/composer"
+import { clearChatDrafts } from "@/lib/chat-drafts"
 import { clearKeptTurns } from "@/components/knowledge/ask-memory"
 import { noteChosenSignOut } from "@/components/shell/session-end"
 import { initials } from "@/lib/format"
+import { goUnlessHeld } from "@/lib/leave"
 import { MY_CONNECTIONS } from '@/lib/nav';
 import { useFlag } from '@/hooks/flag-queries';
 import { SAMPLE_SETTINGS } from '@/lib/settings-tree';
@@ -161,12 +162,16 @@ export function NavUser({
             <DropdownMenuSeparator />
             <DropdownMenuItem
               data-testid="sign-out"
-              onSelect={async () => {
-                noteChosenSignOut()
-                clearChatDrafts()
-                clearKeptTurns()
-                await signOut.mutateAsync()
-                router.replace("/login")
+              onSelect={() => {
+                const out = async () => {
+                  noteChosenSignOut()
+                  clearChatDrafts()
+                  clearKeptTurns()
+                  await signOut.mutateAsync()
+                  router.replace("/login")
+                }
+                // A page with unsaved words stores them while the person is still signed in, or asks, then signs out.
+                goUnlessHeld("/login", () => void out())
               }}
             >
               <IconLogout />

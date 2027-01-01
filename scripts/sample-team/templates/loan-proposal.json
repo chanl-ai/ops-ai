@@ -1,0 +1,86 @@
+{
+  "id": "tpl_loan-proposal",
+  "version": 5,
+  "kind": "document",
+  "name": "Loan proposal",
+  "description": "An offer to a business: terms, costs, repayment and signatures.",
+  "page": {
+    "size": "Letter",
+    "margins": {"top": 27, "right": 23, "bottom": 22, "left": 23},
+    "differentFirstPage": true,
+    "header": {
+      "left": [[{"kind": "text", "text": "{lender}"}]],
+      "right": [[{"kind": "text", "text": "Loan proposal"}]]
+    },
+    "footer": {
+      "left": [[{"kind": "text", "text": "Prepared for {client}"}]],
+      "right": [
+        [
+          {"kind": "text", "text": "Page "},
+          {"kind": "field", "field": "pageNumber"},
+          {"kind": "text", "text": " of "},
+          {"kind": "field", "field": "pageCount"}
+        ]
+      ]
+    }
+  },
+  "theme": {"chart": ["1B8060", "C98412", "2F6FA8"]},
+  "needs": [
+    {"name": "client", "label": "Borrower", "type": "text", "required": true, "hint": "The business's legal name"},
+    {"name": "project", "label": "What the loan pays for", "type": "text", "required": true, "hint": "For example: \"a second shop\", not \"open a second shop\""},
+    {"name": "amount", "label": "Loan amount", "type": "money", "required": true},
+    {"name": "rate", "label": "Interest rate", "type": "rate", "required": true},
+    {"name": "term", "label": "Time to repay", "type": "text", "required": true, "hint": "For example: seven years"},
+    {"name": "offerDate", "label": "Date of the offer", "type": "date", "required": true},
+    {"name": "openUntil", "label": "Offer open until", "type": "date", "required": true},
+    {"name": "lender", "label": "Lender", "type": "text", "required": true},
+    {"name": "officer", "label": "Your contact", "type": "text", "required": true, "hint": "Who the borrower asks"},
+    {"name": "payment", "label": "Monthly payment", "type": "money"},
+    {"name": "firstPayment", "label": "First payment", "type": "date"},
+    {"name": "fee", "label": "Arrangement fee", "type": "money"}
+  ],
+  "options": [
+    {"id": "fee", "label": "Payments and fee", "hint": "Left out, the proposal says nothing about a fee", "on": true, "parts": ["terms-payments"]},
+    {"id": "security", "label": "Security", "hint": "Left out, the proposal says nothing about security", "on": true, "parts": ["terms-security"]},
+    {"id": "steps", "label": "Steps", "on": true, "parts": ["steps-heading", "steps"]},
+    {"id": "history", "label": "Your business today", "on": true, "parts": ["history-break", "history-heading", "history-text", "history-charts", "history-table"]},
+    {"id": "schedule", "label": "Balance chart and payments by year", "on": true, "parts": ["repaid-break", "repaid-heading", "repaid-text", "balance", "payments"]}
+  ],
+  "parts": [
+    {"key": "cover", "piece": {"kind": "cover", "label": "{lender}", "title": "Loan proposal", "subtitle": "{client}", "figures": [["{amount}", "Loan amount"], ["{term}", "Time to repay"], ["{rate}", "Interest rate"]], "facts": [["Prepared for", "{client}"], ["Prepared by", "{officer}\n{lender}"], ["Date", "{offerDate}"], ["Offer open until", "{openUntil}"]]}},
+    {"key": "glance-break", "piece": {"kind": "pageBreak"}},
+    {"key": "glance-heading", "piece": {"kind": "heading", "level": 1, "text": "Our offer at a glance"}},
+    {"key": "glance-text", "piece": {"kind": "text", "text": "{lender} offers {client} a loan of {amount} over {term}."}},
+    {"key": "glance-figures", "piece": {"kind": "figures", "items": [{"value": "{amount}", "label": "Loan amount"}, {"value": "{rate}", "label": "Interest rate"}, {"value": "{term}", "label": "Time to repay"}]}},
+    {"key": "terms-heading", "piece": {"kind": "heading", "level": 2, "text": "Main terms"}},
+    {"key": "terms", "piece": {"kind": "facts", "rows": [["Borrower", "{client}"], ["Purpose", "{project}"], ["Loan amount", "{amount}"], ["Interest rate", "{rate}"], ["Time to repay", "{term}"], ["Offer open until", "{openUntil}"]]}},
+    {"key": "terms-payments", "piece": {"kind": "facts", "rows": [["Monthly payment", "{payment}"], ["First payment", "{firstPayment}"], ["Arrangement fee", "{fee}"]]}},
+    {"key": "terms-security", "piece": {"kind": "facts", "rows": [["Security", "[Say what secures the loan.]"]], "toConfirm": ["[Say what secures the loan.]"]}},
+    {"key": "need", "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "**What we need from you**\nSign the last page and send it back by **{openUntil}**."}},
+    {"key": "pays-break", "piece": {"kind": "pageBreak"}},
+    {"key": "pays-heading", "piece": {"kind": "heading", "level": 1, "text": "What the loan pays for"}},
+    {"key": "pays-text", "piece": {"kind": "text", "text": "The table shows each cost and who pays it."}},
+    {"key": "costs", "piece": {"kind": "table", "title": "Costs and who pays", "columns": ["Item", "This loan", "Your own money", "Total cost"], "rows": [["[item]", "[amount]", "[amount]", "[amount]"], ["[item]", "[amount]", "[amount]", "[amount]"], ["[item]", "[amount]", "[amount]", "[amount]"], ["Total", "[amount]", "[amount]", "[amount]"]], "attrs": {"align": ["left", "right", "right", "right"], "totalRow": true, "columnWidths": [46, 18, 18, 18]}, "sourceNote": "US dollars.", "toConfirm": ["[item]", "[amount]"]}},
+    {"key": "steps-heading", "piece": {"kind": "heading", "level": 2, "text": "From offer to payment"}},
+    {"key": "steps", "piece": {"kind": "table", "columns": ["When", "What happens"], "rows": [["**After you sign this proposal**", "We finish our checks and send you the loan agreement."], ["**Next**", "You sign the loan agreement."], ["**After that**", "The loan is paid out."]], "attrs": {"columnWidths": [34, 66]}}},
+    {"key": "history-break", "piece": {"kind": "pageBreak"}},
+    {"key": "history-heading", "piece": {"kind": "heading", "level": 1, "text": "Your business today"}},
+    {"key": "history-text", "piece": {"kind": "text", "text": "The table shows sales, costs and money left for each year."}},
+    {"key": "history-charts", "piece": {"kind": "columns", "attrs": {"widths": [50, 50]}, "parts": [[{"kind": "chart", "type": "bar", "title": "Sales by year", "unit": "US dollars", "categories": [], "series": [{"name": "Sales", "values": []}], "attrs": {"labels": true}}], [{"kind": "chart", "type": "bar", "title": "Money left by year", "unit": "US dollars", "categories": [], "series": [{"name": "Money left", "values": []}], "attrs": {"labels": true}}]]}},
+    {"key": "history-table", "piece": {"kind": "table", "title": "Three years of results", "columns": ["Each year", "Two years ago", "Last year", "This year"], "rows": [["Sales", "[amount]", "[amount]", "[amount]"], ["Costs", "[amount]", "[amount]", "[amount]"], ["Money left", "[amount]", "[amount]", "[amount]"]], "attrs": {"align": ["left", "right", "right", "right"], "totalRow": true, "columnWidths": [46, 18, 18, 18]}, "sourceNote": "US dollars.", "toConfirm": ["[amount]"]}},
+    {"key": "repaid-break", "piece": {"kind": "pageBreak"}},
+    {"key": "repaid-heading", "piece": {"kind": "heading", "level": 1, "text": "How the loan is repaid"}},
+    {"key": "repaid-text", "piece": {"kind": "text", "text": "Each payment covers the interest due and pays back part of the loan."}},
+    {"key": "balance", "piece": {"kind": "chart", "type": "line", "title": "What is left to repay", "unit": "US dollars", "categories": [], "series": [{"name": "Balance", "values": []}], "attrs": {"labels": "ends", "height": 34}}},
+    {"key": "payments", "piece": {"kind": "table", "title": "Payments by year", "columns": ["Year", "Payments", "Interest", "Paid off the loan", "Balance at year end"], "rows": [["[year]", "[amount]", "[amount]", "[amount]", "[amount]"], ["[year]", "[amount]", "[amount]", "[amount]", "[amount]"], ["[year]", "[amount]", "[amount]", "[amount]", "[amount]"], ["Total", "[amount]", "[amount]", "[amount]", ""]], "attrs": {"align": ["left", "right", "right", "right", "right"], "totalRow": true, "columnWidths": [20, 18, 18, 22, 22]}, "sourceNote": "US dollars.", "toConfirm": ["[year]", "[amount]"]}},
+    {"key": "next-break", "piece": {"kind": "pageBreak"}},
+    {"key": "next-heading", "piece": {"kind": "heading", "level": 1, "text": "Conditions and next steps"}},
+    {"key": "before-heading", "piece": {"kind": "heading", "level": 2, "text": "Before we pay out the loan"}},
+    {"key": "before", "piece": {"kind": "list", "ordered": false, "items": ["Our credit checks are complete.", "The loan agreement is signed."]}},
+    {"key": "not-a-commitment", "piece": {"kind": "text", "text": "This proposal is not a commitment to lend."}},
+    {"key": "ahead-heading", "piece": {"kind": "heading", "level": 2, "text": "Going ahead"}},
+    {"key": "ahead-text", "piece": {"kind": "text", "text": "Signing below tells us you want to go ahead on these terms. It does not yet bind you to take the loan."}},
+    {"key": "signatures", "piece": {"kind": "signature", "parties": [{"for": "{client}", "name": "", "role": ""}, {"for": "{lender}", "name": "{officer}", "role": ""}]}},
+    {"key": "questions", "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "**Questions about this proposal?**\nAsk {officer} at {lender}."}}
+  ]
+}

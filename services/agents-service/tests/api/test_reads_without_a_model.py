@@ -1,13 +1,12 @@
 """Started with no model key, every read answers from the database: a GET never answers 503 model_unavailable. Only
 a route that calls a model may refuse for want of one, so the review queue, the bell's count and every other list
-still load. One test per route, over every GET route without a path parameter, so a new read is covered when it is
-added."""
+still load. One sweep on one app, over every GET route without a path parameter, so a new read is covered when it is
+added; the failure names every route that broke."""
 
 from __future__ import annotations
 
 import asyncio
 
-import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -49,16 +48,23 @@ def _reads() -> list[str]:
     return reads
 
 
-@pytest.mark.parametrize("path", _reads())
-async def test_a_read_needs_no_model(keyless: AsyncClient, path: str) -> None:  # noqa: F811
-    async def status() -> tuple[int, str]:
+async def test_a_read_needs_no_model(keyless: AsyncClient) -> None:  # noqa: F811
+    async def status(path: str) -> tuple[int, str]:
         # Streamed, so a live event stream answers with its status line instead of holding the test open.
         async with keyless.stream("GET", path) as r:
             return r.status_code, "" if r.status_code != 503 else (await r.aread()).decode()[:300]
 
-    # A read that never answers is as broken as one that refuses.
-    code, body = await asyncio.wait_for(status(), timeout=10)
-    assert code != 503, f"{path}: {body}"
+    broken: list[str] = []
+    for path in _reads():
+        # A read that never answers, or raises, is as broken as one that refuses.
+        try:
+            code, body = await asyncio.wait_for(status(path), timeout=10)
+        except Exception as e:
+            broken.append(f"{path}: {type(e).__name__} {e}")
+            continue
+        if code == 503:
+            broken.append(f"{path}: {body}")
+    assert not broken, "\n".join(broken)
 
 
 async def test_the_review_queue_lists_with_a_stored_thread_and_no_model() -> None:

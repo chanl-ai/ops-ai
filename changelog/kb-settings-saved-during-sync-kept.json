@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Settings saved during a sync are kept", "description": "A site's settings saved, or a removed address let back in, while its sync runs are no longer undone when that sync ends.", "tag": "fix"}

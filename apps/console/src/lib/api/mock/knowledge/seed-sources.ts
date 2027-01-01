@@ -6,8 +6,8 @@ import { docByKey, FEATURED } from "./seed-documents"
 import { ago, daysAgo, inHours, inDays, seeded } from "./time"
 
 const defaultParsing: Source["parsing"] = { ocr: "off", tables: true, vision: false }
-const fileCleaning: Source["cleaning"] = { furniture: false, mainContent: false, siteRepeats: false, duplicates: "flag" }
-const webCleaning: Source["cleaning"] = { furniture: true, mainContent: true, siteRepeats: true, duplicates: "flag" }
+const fileCleaning: Source["cleaning"] = { furniture: false, mainContent: false, siteRepeats: false, duplicates: "flag", leaveOut: [] }
+const webCleaning: Source["cleaning"] = { furniture: true, mainContent: true, siteRepeats: true, duplicates: "flag", leaveOut: [] }
 
 /** An app source's `config` as kb-service answers it: the plugin and source it reads, its connection, and the values it was set up with. */
 const toolConfig = (plugin: string, source: string, connectionId: string | null, values: Record<string, unknown>, site: boolean | null = null): Source["config"] => ({
@@ -41,10 +41,11 @@ const ingest = (preset: IngestSettings["preset"], strategies: IngestStrategy[], 
   ...extra,
 })
 
-const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] = [
+const seedRows: Omit<Source, "kindLabel" | "feed" | "aiStepsWaiting" | "waitingHosts">[] = [
   {
     id: "src_hr_sharepoint",
     aiCeiling: 5,
+    trust: { level: 'normal', rules: [] },
     type: "sharepoint",
     kind: "tool",
     cleaning: fileCleaning,
@@ -87,6 +88,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
   {
     id: "src_eng_confluence",
     aiCeiling: 5,
+    trust: { level: 'normal', rules: [] },
     type: "confluence",
     kind: "tool",
     cleaning: fileCleaning,
@@ -128,6 +130,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
   {
     id: "src_github_docs",
     aiCeiling: 5,
+    trust: { level: 'normal', rules: [] },
     type: "github",
     kind: "tool",
     cleaning: fileCleaning,
@@ -169,6 +172,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
   {
     id: "src_contracts",
     aiCeiling: 5,
+    trust: { level: 'normal', rules: [] },
     type: "file",
     kind: "file",
     cleaning: fileCleaning,
@@ -206,6 +210,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
   {
     id: "src_pricing_crawl",
     aiCeiling: 5,
+    trust: { level: 'normal', rules: [] },
     type: "crawl",
     kind: "web",
     cleaning: webCleaning,
@@ -245,6 +250,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
   {
     id: "src_lending_policies",
     aiCeiling: 5,
+    trust: { level: 'normal', rules: [] },
     type: "file",
     kind: "file",
     cleaning: fileCleaning,
@@ -283,6 +289,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
   {
     id: "src_branch_faq",
     aiCeiling: 5,
+    trust: { level: 'normal', rules: [] },
     type: "text",
     kind: "file",
     cleaning: fileCleaning,
@@ -317,6 +324,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
   {
     id: "src_zendesk_draft",
     aiCeiling: 5,
+    trust: { level: 'normal', rules: [] },
     type: "zendesk",
     kind: "tool",
     cleaning: fileCleaning,
@@ -350,6 +358,7 @@ const seedRows: Omit<Source, "kindLabel" | "aiStepsWaiting" | "waitingHosts">[] 
   {
     id: "src_notion_product",
     aiCeiling: 5,
+    trust: { level: 'normal', rules: [] },
     type: "notion",
     kind: "tool",
     cleaning: fileCleaning,
@@ -398,7 +407,7 @@ const MOCK_KIND_LABEL: Partial<Record<Source["type"], string>> = {
   zendesk: "Zendesk help centre articles",
 }
 
-export const sources: Source[] = seedRows.map((s) => ({ ...s, kindLabel: MOCK_KIND_LABEL[s.type] ?? "App source", aiStepsWaiting: [], waitingHosts: [] }))
+export const sources: Source[] = seedRows.map((s) => ({ ...s, kindLabel: MOCK_KIND_LABEL[s.type] ?? "App source", feed: s.type === "file" || s.type === "text" ? ("uploaded" as const) : ("synced" as const), aiStepsWaiting: [], waitingHosts: [] }))
 
 // ---- Items ----------------------------------------------------------------
 
@@ -503,6 +512,10 @@ function mk(
     collection: src.collection,
     verified: rnd() > 0.85,
     queries30d: Math.floor(rnd() * rnd() * 120),
+    reviewDue: "",
+    state: "unverified",
+    staleReason: "",
+    openFlags: [],
     pageCount: mime === "application/pdf" ? 2 + Math.floor(rnd() * 40) : undefined,
     digest: "",
     // Repo paths and crawled pages are distinct documents even when titles repeat (copies per folder, translations).
@@ -708,7 +721,7 @@ export function buildItems(): Item[] {
   {
     const src = bySrc.src_branch_faq
     // Typed by a person: the stored owner is the user id kb-service keeps, the name is what the service reads for it.
-    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58, owner: "usr_branch_lead", ownerName: "Priya Nair" })
+    const it = mk(rnd, src, 0, "Branch FAQ", "Branch FAQ.md", "text/markdown", { metadata: { audience: "branch-staff" }, chunkCount: 58, owner: "usr_branch_lead", ownerName: "Priya Nair", typedBy: "usr_branch_lead", typedByName: "Priya Nair" })
     it.modifiedAt = daysAgo(6)
     out.push(it)
   }

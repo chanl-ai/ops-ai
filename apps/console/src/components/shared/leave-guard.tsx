@@ -6,16 +6,9 @@ import { useRouter } from 'next/navigation';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { buttonVariants } from '@/components/ui/button';
 import { useLeaveGuard } from '@/hooks/use-leave-guard';
+import { holdLeaving, leaves, type LeaveSave } from '@/lib/leave';
 
-/** How a page that saves itself stores its change before the person leaves (`useAutosave().leave`). */
-export interface LeaveSave {
-  /** Resolves once the save has ended: true when the change is stored. */
-  save: () => Promise<boolean>;
-  /** The change can be sent: it is valid, and nobody else saved first. */
-  canSave: boolean;
-  /** The last save of this change did not go through. */
-  failed: boolean;
-}
+export type { LeaveSave };
 
 const inside = (within: string | undefined, path: string) => !!within && (path === within || path.startsWith(`${within}/`));
 
@@ -28,11 +21,12 @@ const inside = (within: string | undefined, path: string) => !!within && (path =
  * The router has no way to hold a navigation, so the link's click is caught before the router sees it. The browser's
  * Back is held with one extra history entry, pushed the first time the page has unsaved text: Back lands on the page's
  * own entry, asks, and either steps on to the page before (saved or discarded) or puts the entry back (keep editing).
- * A button that navigates in code is not held. `within` names a path whose sub-pages share the form (a record's tabs, drawn
- * by one layout), so moving between them keeps the text and is not held. Each tab is a history entry, so Discard after
- * Back steps past every one of them: stopping on a tab would keep the text the person chose to drop.
+ * A move made in code is held only when it asks first (`heldByPage`). `within` names a path whose sub-pages share the
+ * form (a record's tabs, drawn by one layout), so moving between them keeps the text and is not held. Each tab is a
+ * history entry, so Discard after Back steps past every one of them: stopping on a tab would keep the text the person
+ * chose to drop. `param` names the query parameter that says what is being edited, so a link that drops it is held.
  */
-export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boolean; failed?: boolean; within?: string; autosave?: LeaveSave }) {
+export function LeaveGuard({ unsaved, failed, within, param, uploading, autosave }: { unsaved: boolean; failed?: boolean; within?: string; param?: string; /** What is still uploading ("picture"), which staying lets finish. */ uploading?: string; autosave?: LeaveSave }) {
   const router = useRouter();
   const [to, setTo] = React.useState<string | null>(null);
   const [backAsked, setBackAsked] = React.useState(false);
@@ -44,6 +38,8 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
       going.current = null;
     };
   }, []);
+  // What the last move asked for in place of going to its address, such as signing out.
+  const instead = React.useRef<(() => void) | null>(null);
   // Set as the dialog closes because the person is leaving, so Back's extra history entry is not put back.
   const leaving = React.useRef(false);
   useLeaveGuard(unsaved);
@@ -59,7 +55,7 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
   const ask = React.useCallback((target: string | null) => (target === null ? setBackAsked(true) : setTo(target)), []);
   const go = React.useCallback(
     (target: string | null) => {
-      if (target !== null) return router.push(target);
+      if (target !== null) return instead.current ? instead.current() : router.push(target);
       entry.current = false;
       window.history.back();
     },
@@ -108,22 +104,30 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
 
   React.useEffect(() => {
     if (!unsaved) return;
+    const holding = (href: string, then?: () => void) => {
+      const url = new URL(href, window.location.href);
+      // Another site is the browser's question; the same page (a tab, an anchor) keeps this form mounted.
+      if (!leaves(new URL(window.location.href), url, { within, param })) return false;
+      instead.current = then ?? null;
+      leave(`${url.pathname}${url.search}${url.hash}`);
+      return true;
+    };
     const hold = (e: MouseEvent) => {
       // A click that opens a new tab or window leaves this page as it is.
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const link = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[href]') : null;
       if (!link || (link.target && link.target !== '_self') || link.hasAttribute('download')) return;
-      const url = new URL(link.href, window.location.href);
-      // Another site is the browser's question; the same page (a tab, an anchor) keeps this form mounted.
-      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
-      if (inside(within, url.pathname)) return;
+      if (!holding(link.href)) return;
       e.preventDefault();
       e.stopPropagation();
-      leave(`${url.pathname}${url.search}${url.hash}`);
     };
     window.addEventListener('click', hold, true);
-    return () => window.removeEventListener('click', hold, true);
-  }, [unsaved, within, leave]);
+    const release = holdLeaving(holding);
+    return () => {
+      window.removeEventListener('click', hold, true);
+      release();
+    };
+  }, [unsaved, within, param, leave]);
 
   return (
     <AlertDialog
@@ -139,8 +143,8 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
     >
       <AlertDialogContent data-testid="leave-guard">
         <AlertDialogHeader>
-          <AlertDialogTitle>Discard changes?</AlertDialogTitle>
-          <AlertDialogDescription>{failed ? 'Your last change couldn’t be saved. Leaving now loses it.' : 'Your changes are not saved. Leaving now loses them.'}</AlertDialogDescription>
+          <AlertDialogTitle className="text-base">{uploading ? `The ${uploading} is still uploading` : 'Discard changes?'}</AlertDialogTitle>
+          <AlertDialogDescription>{uploading ? `Leaving now loses it. Wait until the ${uploading} is in, then leave.` : failed ? 'Your last change couldn’t be saved. Leaving now loses it.' : 'Your changes are not saved. Leaving now loses them.'}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           {autosave?.canSave && (
@@ -166,7 +170,7 @@ export function LeaveGuard({ unsaved, failed, within, autosave }: { unsaved: boo
             Discard changes
           </AlertDialogAction>
           {/* The dialog opens with this button in focus, so Enter stays on the page. */}
-          <AlertDialogCancel data-testid="leave-guard-keep">Keep editing</AlertDialogCancel>
+          <AlertDialogCancel data-testid="leave-guard-keep">{uploading ? 'Wait' : 'Keep editing'}</AlertDialogCancel>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

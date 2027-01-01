@@ -33,6 +33,7 @@ from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import an_object, json_object
 
 from ..activities.catalog import AgentDefinition
+from ..domain.turn_person import TURN_PERSON
 from ..graphs.common import MEMORY_TOOL
 from ..store.events import EventLog
 from ..store.memories import (
@@ -48,7 +49,6 @@ from ..store.memories import (
 )
 from .agent_registry import in_flight_agent
 from .auth import Principal
-from .child_runs import TURN_PERSON
 from .deps import Runtime
 from .engine_agents import KernelModels
 from .memory_safety import sensitive
@@ -661,6 +661,9 @@ class MemoryReads:
                 {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
             )
         ]
+
+    async def holds(self, agent_id: str) -> set[str]:
+        return {MEMORY_TOOL} if await self._agent(agent_id) is not None else set()
 
     async def run(self, arguments: Json) -> ToolOutcome:
         person = TURN_PERSON.get()

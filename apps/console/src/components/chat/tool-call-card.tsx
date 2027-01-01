@@ -9,21 +9,20 @@ import { useChatAgents } from '@/hooks/chat-queries';
 import { useChatRun } from '@/hooks/engine-queries';
 import { type ChatRunView, startedRun, type StartedRun } from '@/lib/chat-run';
 import { ms } from '@/lib/format';
+import { INTERNAL_SERVERS, teamLoginLines } from '@/lib/login-words';
 import { shown } from '@/lib/masked-values';
 import type { ToolCall } from '@/lib/types/chat';
 
 const SPECIALIST_PREFIX = 'agent__';
-// Servers that are the platform itself rather than an app: workflows, the ops cards and the agent's own tools
-// (search, memory), which run inside the agent.
-const INTERNAL_SERVERS = new Set(['workflows', 'Workflows', 'ops', 'kernel']);
 
 const stateOf = (call: ToolCall): ChatToolState => (call.status === 'running' ? 'running' : call.status === 'failed' ? 'failed' : call.status === 'waiting' ? 'gated' : 'success');
 
 /** One tool call: collapsed to its name and state, open to show where it ran, its input and its output. `askedFirst`:
- * the call waits for the person who asked, who is the reader (`you`) or somebody else (`asker`). */
-export function ToolCallCard({ call, askedFirst }: { call: ToolCall; askedFirst?: 'you' | 'asker' }) {
+ * the call waits for the person who asked, who is the reader (`you`) or somebody else (`asker`). `login`: whose login
+ * the call ran as is said here, for a row that stands alone in its reply. */
+export function ToolCallCard({ call, askedFirst, login }: { call: ToolCall; askedFirst?: 'you' | 'asker'; login?: boolean }) {
   const run = startedRun(call);
-  return run ? <RunCallCard call={call} run={run} /> : <PlainCallCard call={call} askedFirst={askedFirst} />;
+  return run ? <RunCallCard call={call} run={run} /> : <PlainCallCard call={call} askedFirst={askedFirst} login={login} />;
 }
 
 /** A call that started a workflow run: the run's own state, read with the person's rights and followed to its end. */
@@ -72,7 +71,7 @@ function RunResult({ result }: { result: NonNullable<ChatRunView['result']> }) {
   );
 }
 
-function PlainCallCard({ call, askedFirst }: { call: ToolCall; askedFirst?: 'you' | 'asker' }) {
+function PlainCallCard({ call, askedFirst, login }: { call: ToolCall; askedFirst?: 'you' | 'asker'; login?: boolean }) {
   const specialist = call.name.startsWith(SPECIALIST_PREFIX);
   // A specialist call is named for the agent asked; the reply carries its name, the chat agents list covers the
   // call while it runs.
@@ -89,8 +88,9 @@ function PlainCallCard({ call, askedFirst }: { call: ToolCall; askedFirst?: 'you
       {call.status === 'success' && `${app ? ' · ' : ''}${ms(call.durationMs)}`}
       {call.status === 'waiting' && call.gated && ` · Waiting for ${call.gated.reviewers} to approve it at ${call.gated.gate}. Nothing changes in ${app ?? 'the app'} until then.`}
       {call.status === 'waiting' && askedFirst && `${app ? ' · ' : ''}${askedFirst === 'you' ? 'Waiting for your approval' : 'Waiting for the person who asked to approve'}. Nothing changes in ${app ?? 'the app'} until then.`}
+      {login && teamLoginLines([call]).map((line) => <span key={line} className="block" data-testid="team-login-line">{line}</span>)}
     </>
   );
   const named = call.label ?? call.name;
-  return <ChatToolCall name={asked ? `Asking ${asked}` : app ? `${named} · ${app}` : named} state={stateOf(call)} input={call.input} output={call.output} error={call.status === 'failed' ? 'The tool call failed.' : undefined} detail={detail} />;
+  return <ChatToolCall name={asked ? `Asking ${asked}` : app ? `${named} · ${app}` : named} state={stateOf(call)} input={call.input} output={call.output} detail={detail} />;
 }

@@ -53,7 +53,7 @@ export function shouldSave(query: { queryKey: QueryKey; state: { status: string;
   if (!last || typeof last !== 'object' || Object.keys(last).length !== 1 || last.team !== team) return false;
   const root = String(key[0]);
   if (SESSION_ROOTS.has(root) || NEVER_ROOTS.has(root)) return false;
-  if (startsWith(key, ['files', 'preview-link']) || startsWith(key, ['engine', 'definition'])) return false;
+  if (startsWith(key, ['files', 'preview-link']) || startsWith(key, ['engine', 'definition']) || startsWith(key, ['written', 'item'])) return false;
   if (SINGLE_RUN.some((prefix) => startsWith(key, prefix))) {
     return FINISHED.has(String((query.state.data as { status?: unknown } | undefined)?.status));
   }

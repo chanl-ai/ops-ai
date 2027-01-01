@@ -18,7 +18,7 @@ Status: current. Every Python service writes one JSON object per line on stdout,
 | `service.name` | `configure_logging(service=...)` in the process's entry point |
 | `request_id` | The request's X-Request-Id when well formed, otherwise a minted `req_` id (`request_timing.py`); null outside a request |
 | `tenant_id`, `team_id` | The isolation context of the verified caller (`ops_store.isolation`); null in a loop, a seed or before sign-in |
-| `trace_id`, `span_id` | Only while an OpenTelemetry span is active; nothing in the repo starts one yet |
+| `trace_id`, `span_id` | Only while an OpenTelemetry span is active: the agent loop's spans, in a process with `OPS_TELEMETRY_ENDPOINT` set |
 | `exception` | The traceback, for `log.exception(...)` or `exc_info=` |
 | anything else | The call's keywords, or a standard-library record's `extra` |
 
@@ -96,4 +96,6 @@ Names are not masked: no pattern finds them. The fields the kit writes itself (`
 ## Not built
 
 An OTLP exporter: it would attach to the same root logger behind `OTEL_EXPORTER_OTLP_ENDPOINT`, and needs the
-formatter's processors so that redaction still applies. Trace spans and metrics are out of scope.
+formatter's processors so that redaction still applies. Metrics are out of scope. Trace spans leave
+through `ops_service_kit.telemetry` and the client a service passes as `Service.collector`
+([operations](../../architecture/operations.md#spans-to-a-collector)), never through the log lines.

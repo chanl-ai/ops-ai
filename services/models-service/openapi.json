@@ -60,6 +60,38 @@
       "AliasIn": {
         "additionalProperties": false,
         "properties": {
+          "cacheWritePerMillion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cachewritepermillion"
+          },
+          "cachedInputPerMillion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cachedinputpermillion"
+          },
           "clearedSensitivity": {
             "pattern": "^(public|internal|confidential|restricted)$",
             "title": "Clearedsensitivity",
@@ -146,6 +178,28 @@
       "AliasOut": {
         "additionalProperties": false,
         "properties": {
+          "cacheWritePerMillion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cachewritepermillion"
+          },
+          "cachedInputPerMillion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cachedinputpermillion"
+          },
           "clearedSensitivity": {
             "title": "Clearedsensitivity",
             "type": "string"
@@ -262,6 +316,38 @@
       "AliasVersionIn": {
         "additionalProperties": false,
         "properties": {
+          "cacheWritePerMillion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cachewritepermillion"
+          },
+          "cachedInputPerMillion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cachedinputpermillion"
+          },
           "clearedSensitivity": {
             "pattern": "^(public|internal|confidential|restricted)$",
             "title": "Clearedsensitivity",
@@ -747,6 +833,16 @@
             ],
             "title": "Aliasversion"
           },
+          "cacheWriteTokens": {
+            "default": 0,
+            "title": "Cachewritetokens",
+            "type": "integer"
+          },
+          "cachedInputTokens": {
+            "default": 0,
+            "title": "Cachedinputtokens",
+            "type": "integer"
+          },
           "cost": {
             "title": "Cost",
             "type": "string"
@@ -895,6 +991,21 @@
             "title": "Bykey",
             "type": "array"
           },
+          "byRun": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RunSpend"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `threadId`: the matching calls summed per run, across every page. Null without `threadId`: runs are not summed over a tenant's whole log.",
+            "title": "Byrun"
+          },
           "data": {
             "items": {
               "$ref": "#/components/schemas/CallOut"
@@ -1015,6 +1126,7 @@
         "additionalProperties": false,
         "properties": {
           "finish_reason": {
+            "description": "`stop`: the answer is whole. `tool_calls`: the model calls tools. `length`: ended before the answer was whole; its content can be cut short and a tool call in it is not run. `content_filter`: refused by the model or stopped by the provider's filter.",
             "enum": [
               "stop",
               "tool_calls",
@@ -1086,20 +1198,6 @@
         "additionalProperties": true,
         "description": "OpenAI's chat completion request. Fields this service does not read (temperature, tool_choice and the rest) are\nkept and forwarded to the provider.",
         "properties": {
-          "extra_body": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extra Body"
-          },
           "messages": {
             "items": {
               "additionalProperties": true,
@@ -1208,6 +1306,38 @@
               }
             ],
             "title": "Apiversion"
+          },
+          "cacheWritePerMillion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cachewritepermillion"
+          },
+          "cachedInputPerMillion": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cachedinputpermillion"
           },
           "endpoint": {
             "anyOf": [
@@ -1319,6 +1449,16 @@
           "prompt_tokens": {
             "title": "Prompt Tokens",
             "type": "integer"
+          },
+          "prompt_tokens_details": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PromptTokensDetails"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total_tokens": {
             "title": "Total Tokens",
@@ -2438,6 +2578,36 @@
         "title": "Pagination",
         "type": "object"
       },
+      "PromptTokensDetails": {
+        "additionalProperties": false,
+        "description": "What the provider reported of its prompt cache; a count it did not report is left out.",
+        "properties": {
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Tokens"
+          },
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cached Tokens"
+          }
+        },
+        "title": "PromptTokensDetails",
+        "type": "object"
+      },
       "ProviderCreated": {
         "additionalProperties": false,
         "properties": {
@@ -2839,6 +3009,34 @@
         "title": "RotateIn",
         "type": "object"
       },
+      "RunSpend": {
+        "additionalProperties": false,
+        "description": "One run's matching calls summed, whichever page they are on.",
+        "properties": {
+          "runId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run the calls named; null for the calls that named none.",
+            "title": "Runid"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/StepUsage",
+            "description": "The run's sums. `cost` and `cachedInputTokens` are always set here; `seconds` and `model` are null, since the call log keeps neither for a run."
+          }
+        },
+        "required": [
+          "runId",
+          "usage"
+        ],
+        "title": "RunSpend",
+        "type": "object"
+      },
       "SharedAliasOut": {
         "additionalProperties": false,
         "properties": {
@@ -2953,6 +3151,86 @@
           "status"
         ],
         "title": "SharedDefaultOut",
+        "type": "object"
+      },
+      "StepUsage": {
+        "additionalProperties": false,
+        "description": "What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from\nthe model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on\na reply from its run starting to finishing, model on a test turn as the alias it ran on.\n`unreported` counts the calls sent that came back with no token count, and is left out when there are none.",
+        "properties": {
+          "cachedInputTokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cachedinputtokens"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "inputTokens": {
+            "title": "Inputtokens",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "outputTokens": {
+            "title": "Outputtokens",
+            "type": "integer"
+          },
+          "seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seconds"
+          },
+          "unreported": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreported"
+          }
+        },
+        "required": [
+          "calls",
+          "inputTokens",
+          "outputTokens"
+        ],
+        "title": "StepUsage",
         "type": "object"
       },
       "ToolCall": {
@@ -4970,7 +5248,7 @@
     },
     "/v1/models/calls": {
       "get": {
-        "description": "The tenant's calls, newest first (`sortBy=createdAt` with `sortOrder`), and `byKey`: per key, how many\ncalls match and what they cost, across every page.",
+        "description": "The tenant's calls, newest first (`sortBy=createdAt` with `sortOrder`), and `byKey`: per key, how many\ncalls match and what they cost, across every page. With `threadId`, `byRun` sums the matching calls per run\nin the same read; without it `byRun` is null.",
         "operationId": "calls_list",
         "parameters": [
           {
@@ -5717,7 +5995,7 @@
                 }
               }
             },
-            "description": "Invalid request"
+            "description": "The request is not valid, or an image or file part is at an address the provider does not fetch itself (`content_address_not_fetched`)"
           },
           "401": {
             "content": {
@@ -5767,7 +6045,7 @@
                 }
               }
             },
-            "description": "Refused by a rule"
+            "description": "The request cannot be served as asked: for example, the alias's model takes no forced tool, or the tool is forced in the older `function_call` form on a Claude model (`forced_tool_not_supported`), or the model takes no answer in a set form (`answer_schema_not_supported`)"
           },
           "429": {
             "content": {

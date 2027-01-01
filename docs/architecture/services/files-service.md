@@ -8,6 +8,7 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 | What | Source |
 |---|---|
 | Every file byte: upload tickets, completion with type sniffing and sha256 dedupe per team, metadata, versions, references, legal holds, downloads, delete, the scan hook, each tenant's storage settings | `CLAUDE.md:5-9`; `docs/architecture/service-map.md:24` |
+| Written documents, decks and sheets: their parts, versions, saves and who may open them. Their text is database rows, and the item's `files` row has no stored object | `services/files-service/src/ops_files/written.py`, `store/written.py` |
 | Not what is read from a file: that is documents-service | `CLAUDE.md:12` |
 
 ## Contracts
@@ -25,6 +26,8 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 |---|---|
 | No other service writes bytes to storage; a new caller uses `ops_files_client` | `CLAUDE.md:61` |
 | Every file is the caller's team's; another team's file is missing on every route | `CLAUDE.md:62` |
+| A written document, a picture uploaded from it and a file made from it are their maker's alone inside the team. No general file route answers a written document; a service reaches one only with `files:letters` and the person it acts for | [roles and permissions](../roles-and-permissions.md) |
+| A change names the revision it read and answers `409 stale_piece` only when a part it names was written after it ([DA12](../standards/data-access.md#da12-a-write-states-the-state-it-expects)) | `written_routes.py` |
 | `DELETE /v1/files/{id}` is 409 while the file is referenced, held, retained or locked; downloads need a clean scan | `CLAUDE.md:63` |
 | A storage settings save probes with a write, read and delete of a small object and is refused naming the purpose on failure | `CLAUDE.md:64` |
 | Credentials are kept by name, sealed, never returned | `CLAUDE.md:65` |

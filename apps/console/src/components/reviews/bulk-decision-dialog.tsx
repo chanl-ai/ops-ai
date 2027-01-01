@@ -9,21 +9,10 @@ import { LoadingButton } from '@/components/shared/loading-button';
 import { RiskBadge } from '@/components/status-badges';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
+import { splitPicked } from '@/lib/bulk-picks';
 import type { Review, ReviewDecision } from '@/lib/types/domain';
 
 const VERB: Record<ReviewDecision, string> = { approved: 'Approve', rejected: 'Reject', returned: 'Return' };
-
-/**
- * Preview of which selected reviews the server will accept. It mirrors the server's rule (bulk approval
- * only for medium/low risk with a single approver) so the reviewer sees exclusions before confirming;
- * the server still decides and its skipped list is what gets reported.
- */
-export function bulkEligibility(r: Review, decision: ReviewDecision): string | null {
-  if (decision !== 'approved') return null;
-  if (r.risk === 'critical' || r.risk === 'high') return `${r.risk[0].toUpperCase()}${r.risk.slice(1)} risk needs an individual decision`;
-  if (r.policy.fourEyes) return 'Needs two approvers';
-  return null;
-}
 
 export function BulkDecisionDialog({
   open,
@@ -49,8 +38,7 @@ export function BulkDecisionDialog({
     }
   }, [open]);
 
-  const rows = reviews.map((r) => ({ r, excluded: bulkEligibility(r, decision) }));
-  const eligible = rows.filter((x) => !x.excluded).map((x) => x.r.id);
+  const { rows, eligible } = splitPicked(reviews, decision);
   const needsReason = decision !== 'approved';
 
   return (

@@ -28,6 +28,7 @@ from ops_email import ImapMailSource
 from ops_identity import Auth, dev_service_signer, install_auth
 from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
 from ops_policy import context_of
+from ops_service_kit.contract import response_checker
 from ops_service_kit.http import install_error_handlers
 from ops_service_kit.settings import Settings
 from ops_store.testing import held_by_request
@@ -117,6 +118,12 @@ def app_for(engine: AsyncEngine, environment: str = "dev", port: int = IMAP) -> 
     return app
 
 
+def client(app: FastAPI) -> httpx.AsyncClient:
+    """A client of `app` that fails on a reply its document does not list."""
+    hooks = {"response": [response_checker(app)]}
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools", event_hooks=hooks)
+
+
 @pytest.fixture
 async def env(engine: AsyncEngine, tenant: str) -> AsyncIterator[Env]:
     if not (listening(SMTP) and listening(IMAP)):
@@ -129,7 +136,7 @@ async def env(engine: AsyncEngine, tenant: str) -> AsyncIterator[Env]:
     vault = credentials()
     blob = await vault.put("app-password", context=context_of(tenant, SECRET))
     await SecretStore(engine).create(tenant, TEAM, SECRET, blob, actor="sam", at=now)
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app_for(engine)), base_url="http://tools") as c:
+    async with client(app_for(engine)) as c:
         yield Env(c, tenant, address, engine)
 
 
@@ -163,7 +170,7 @@ async def test_the_same_name_in_another_team_does_not_serve_this_team(env: Env) 
 async def test_plain_imap_is_refused_outside_dev(engine: AsyncEngine, tenant: str) -> None:
     app = app_for(engine, environment="production")
     conn = {"address": "a@bank.example", "provider": "imap", "host": HOST, "tls": False, "passwordSecret": SECRET}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://tools") as c:
+    async with client(app) as c:
         r = await c.post("/v1/mailboxes/read", json={"connection": conn, "now": True}, headers=headers(tenant))
     assert r.status_code == 422 and r.json()["error"]["code"] == "plain_imap_refused", r.text
 

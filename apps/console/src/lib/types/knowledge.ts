@@ -20,9 +20,9 @@ export type Sensitivity = 'internal' | 'confidential' | 'restricted';
 export type SourceType = 'file' | 'url' | 'crawl' | 'text' | 'push' | 'sharepoint' | 'confluence' | 'gdrive' | 'github' | 'notion' | 'zendesk' | 'salesforce' | 'tool';
 
 export type SourceStatus = 'active' | 'paused' | 'draft' | 'revoked';
-export type RunStatus = 'running' | 'success' | 'partial' | 'failed' | 'cancelled' | 'skipped';
+export type RunStatus = 'queued' | 'running' | 'success' | 'partial' | 'failed' | 'cancelled' | 'skipped';
 /** What started a run: a person (manual, full, retry), the schedule, or a settings save that rebuilds items. */
-export type RunTrigger = 'manual' | 'schedule' | 'full' | 'retry' | 'settings';
+export type RunTrigger = 'manual' | 'schedule' | 'full' | 'retry' | 'settings' | 'pushed';
 export type Weekday = 'mon' | 'tue' | 'wed' | 'thu' | 'fri' | 'sat' | 'sun';
 /** When a source syncs on its own; `tz` is an IANA time zone. */
 export type Schedule =
@@ -51,6 +51,8 @@ export interface CleaningSettings {
   siteRepeats: boolean;
   /** An item with the same cleaned text as another in a base it feeds: flag both and search the newer, or skip it. */
   duplicates: 'flag' | 'skip';
+  /** Texts a person left out: skipped wherever the source's documents hold the same words. */
+  leaveOut: string[];
 }
 
 /** What a source is: uploaded files, one website's pages, or another app's knowledge source. */
@@ -77,6 +79,21 @@ export interface Rule {
   value: string;
 }
 
+export type TrustLevel = 'high' | 'normal' | 'low';
+
+/** The trust of the documents whose path or address matches the pattern, or whose title contains the words. */
+export interface TrustRule {
+  field: 'path' | 'title';
+  value: string;
+  level: TrustLevel;
+}
+
+/** How far a source's documents are trusted; the first rule that matches a document gives it another level. */
+export interface SourceTrust {
+  level: TrustLevel;
+  rules: TrustRule[];
+}
+
 export interface MetadataMapping {
   key: string;
   /** `static:en` for a fixed value, `field:Dept` for a column at the source, `ai:product` to extract it with a model at ingest. */
@@ -96,6 +113,9 @@ type SourceNarrow = {
   waitingHosts: { host: string; runKey?: string | null }[];
   rules: Rule[];
   metadataMapping: MetadataMapping[];
+  /** What one sync or rebuild may spend on AI steps, in the price table's currency; the rest of the run goes on without them. */
+  aiCeiling: number;
+  trust: SourceTrust;
   titleFrom: 'source' | 'heading' | 'filename';
   permissions: Permissions;
   schedule: Schedule;
@@ -189,7 +209,7 @@ type ItemViewOnly = {
 };
 
 /** kb-service answers `duplicateOf` as the id of the item whose content this one repeats. */
-export type Item = Narrow<Reply<'sources_put_item'>['item'], ItemNarrow> & ItemViewOnly;
+export type Item = Narrow<NonNullable<Reply<'sources_put_item'>['item']>, ItemNarrow> & ItemViewOnly;
 
 /** A document as the knowledge base's Documents tab lists it. */
 /** What a document is, as kb-service names it for the Documents table's Type column and filter. */
@@ -208,8 +228,14 @@ export interface ItemDetail {
 
 /** What was read from an item's file, by section, each block with its places on the page (GET /v1/items/{id}/text). */
 export type ItemCard = Reply<'items_get_card'>;
+export type ItemFlag = NonNullable<Reply<'items_get'>['openFlags']>[number];
 export type ItemText = Reply<'items_get_text'>;
 export type ItemTextBlock = ItemText['sections'][number]['blocks'][number];
+/** One document split as its source is saved and with the settings tried. */
+export type SettingsPreview = Reply<'sources_preview_split'>;
+export type PreviewedChunk = SettingsPreview['then']['chunks'][number];
+/** The cleaning and split settings a preview tries over the saved ones. */
+export type SettingsTried = Pick<Body<'sources_preview_split'>, 'cleaning' | 'ingest'>;
 
 export type ItemWithDetail = Narrow<Reply<'items_get'>, ItemNarrow & { sourceType: SourceType; detail: ItemDetail; reading?: ItemReading | null; settingsUsed?: ItemSettingsUsed | null }> & ItemViewOnly;
 
@@ -231,6 +257,8 @@ export interface RunCounts {
   listed?: number;
   unchanged?: number;
   upserted?: number;
+  /** Changed documents put in Changes, where each waits for approval. */
+  waiting?: number;
   deleted?: number;
   failed?: number;
   skipped?: number;
@@ -265,6 +293,13 @@ export interface RetrievalSettings {
   threshold: number;
   /** Meaning floor: how close in meaning a piece must be. */
   meaningThreshold?: number;
+  /** At most this many of the chunks returned come from one document. */
+  chunksPerDocument?: number;
+  /** Scores by words and by meaning a chunk needs for the search to say it answers the question; under both it is a weak match. */
+  answerThreshold?: number;
+  answerMeaningThreshold?: number;
+  /** The lowest rerank score, of 10, a chunk is returned with. */
+  rerankThreshold?: number;
   /** Collections this base searches; empty means every collection. */
   scopeCollections?: string[];
   /** Date for `as_of`: only versions in force on it are searched. */
@@ -308,6 +343,8 @@ export interface SyncSettings {
   removedAtSource: 'remove' | 'keep';
   staleAfterDays: number;
   notifyOnFailure: boolean;
+  leaveOutOutdated: boolean;
+  keepUnansweredQuestions: boolean;
 }
 
 /** How a new source of the base splits; each source keeps its own copy (kb-service `sourceDefaults`). */
@@ -407,6 +444,8 @@ export interface Citation {
   title: string;
   section: string;
   page?: number;
+  /** The last page the passage reaches, only when it is later than `page`. */
+  pageEnd?: number | null;
   /** The cited piece counted from 1, as the document's pieces tab numbers it; absent for attached files and older answers. */
   pieceNumber?: number | null;
   /** How the cited page was read: text, ocr (text read from the page) or model; absent when the reading is not at hand. */
@@ -417,6 +456,10 @@ export interface Citation {
   fileId?: string;
   url?: string;
   precedenceNote?: string;
+  /** The cited document is verified and within its review date. */
+  verified?: boolean;
+  /** The cited document's review date has passed. */
+  reviewOverdue?: boolean;
   /** Past its review-by date; still served, flagged wherever the citation shows. */
   stale?: boolean;
   /** The source's connection was revoked, so this passage no longer updates from the source. */
@@ -437,6 +480,8 @@ export interface ScoredChunk {
   location: string;
   text: string;
   rejected: boolean;
+  /** The written answer cites this chunk. */
+  cited?: boolean;
   readBy?: string | null;
   version: string;
 }
@@ -460,6 +505,7 @@ export type PlaygroundAnswer = Narrow<Reply<'knowledge_bases_query'>, { shape: A
   trace?: RetrievalTrace;
 };
 
+export type LeftOutChunk = Reply<'knowledge_bases_query'>['leftOut'][number];
 export type SearchPassage = NonNullable<Reply<'knowledge_bases_query'>['passages']>[number];
 
 /** What a new source's previewed items would look like to the knowledge bases chosen for attachment (spec 5.15.10). */
@@ -526,7 +572,7 @@ export type SourceInput = Pick<Source, 'type' | 'name'> &
   };
 
 /** What a save may change. `values` are a website or app source's own settings, checked against what its plugin declares. */
-export type SourcePatch = Partial<Pick<Source, 'name' | 'collection' | 'owner' | 'sensitivity' | 'tags' | 'parsing' | 'cleaning' | 'ingest' | 'rules' | 'metadataMapping' | 'schedule'>> & {
+export type SourcePatch = Partial<Pick<Source, 'name' | 'collection' | 'owner' | 'sensitivity' | 'tags' | 'parsing' | 'cleaning' | 'ingest' | 'rules' | 'metadataMapping' | 'schedule' | 'aiCeiling' | 'trust'>> & {
   values?: Record<string, unknown>;
 };
 
@@ -576,7 +622,7 @@ export type SourceKindOption = Narrow<
   {
     type: 'file' | 'text' | 'push' | 'tool';
     kind: SourceKind;
-    cannotCreateCode?: 'connection_missing' | 'sign_in_not_team' | null;
+    cannotCreateCode?: 'connection_missing' | 'sign_in_not_team' | 'app_off' | null;
     inputs?: Record<string, SourceInputField>;
     defaults: SourceDefaults;
   }
@@ -584,6 +630,8 @@ export type SourceKindOption = Narrow<
 
 /** What a website or app source with these settings would take in, before anything is stored. */
 export type SourceKindPreview = Reply<'sources_preview'>;
+/** Who will read what is previewed; each has its own limit on a file's size. */
+export type PreviewReader = NonNullable<Body<'sources_preview'>['reader']>;
 
 /** What the AI steps of a source would cost, from a split of up to 20 of its items with no model called. */
 export type AiEstimate = Reply<'sources_estimate_ai_steps'>;
@@ -597,6 +645,16 @@ export interface QueryInput {
   question: string;
   /** Only pieces of this collection (the Test sheet's filter). */
   collection?: string;
+  /** Only pieces of these sources, of these documents, and of sources with any of these tags. */
+  sourceIds?: string[];
+  itemIds?: string[];
+  tags?: string[];
+  /** Only pieces whose metadata passes these, on top of the base's own filters. */
+  filters?: FilterGroup;
+  /** A keyword floor for this call, used only when it is above the saved one. */
+  threshold?: number;
+  /** A meaning floor for this call, used only when it is above the saved one. */
+  meaningThreshold?: number;
   /** Full settings for this call; omitted uses each knowledge base's saved settings. */
   settings?: RetrievalSettings;
   /** Fields that override the saved settings for this call only (workflow steps, chat). */
@@ -605,6 +663,8 @@ export interface QueryInput {
   runtime?: RuntimeValues;
   /** Answer as this staff member or role (see run-as.ts); omitted answers with the caller's own access. */
   runAsId?: string;
+  /** Settings this one call runs with in place of the saved ones; only a person who may edit the base may send it. */
+  trial?: { searchMode?: 'hybrid' | 'keyword' | 'meaning'; rerank?: boolean; answer?: boolean; limit?: number; threshold?: number; meaningThreshold?: number };
   /** Further knowledge bases to search with this one; their precedence rules apply after this one's. */
   alsoKbIds?: string[];
 }
@@ -615,8 +675,12 @@ export interface RetrieveInput extends Omit<QueryInput, 'alsoKbIds'> {
 }
 
 export type KbFilters = { health?: string[]; access?: string[] };
-export type SourceFilters = { type?: string[]; status?: string[]; schedule?: string[]; usedBy?: string[]; connectionId?: string[] };
-export type DocumentFilters = { sourceId?: string[]; status?: string[]; collection?: string[]; docType?: string[]; freshness?: string[]; sensitivity?: string[]; tags?: string[] };
+/** `notInKb` holds one base's id: the sources it does not read yet. */
+export type SourceFilters = { notInKb?: string[]; type?: string[]; status?: string[]; schedule?: string[]; usedBy?: string[]; connectionId?: string[] };
+export type DocumentFilters = { feed?: string[]; sourceId?: string[]; status?: string[]; collection?: string[]; docType?: string[]; freshness?: string[]; sensitivity?: string[]; tags?: string[]; state?: string[]; owner?: string[]; empty?: string[]; unowned?: string[]; needsCheck?: string[]; staleReason?: string[]; unused?: string[] };
+
+export type BulkDocumentsInput = { ids: string[]; action: 'verify' | 'owner' | 'review' | 'retire' | 'restore'; owner?: string; reviewDue?: string };
+export type BulkDocumentsResult = Reply<'items_bulk'>;
 export type ItemFilters = { status?: string[]; mime?: string[]; errorClass?: string[] };
 
 export type { HeldReason, IngestSettings, ItemVersionRow, VersionStatus } from './knowledge-ingest';
@@ -633,4 +697,26 @@ export interface WrittenItemInput {
   mime?: string;
 }
 
-export type WrittenItem = Narrow<Reply<'sources_put_item'>, { item: Item }>;
+export type WrittenItem = Narrow<Reply<'sources_put_item'>, { item: Item | null }>;
+
+export interface UnansweredQuestion {
+  id: string;
+  kbId: string;
+  question: string;
+  kind: 'unanswered' | 'reported';
+  origin: 'search' | 'withheld' | 'thumbs_down';
+  status: 'open' | 'solved' | 'discarded';
+  reasons: string[];
+  cited: { id: string; title: string }[];
+  count: number;
+  firstAsked: string;
+  lastAsked: string;
+  assignee: string | null;
+  solvedBy: string | null;
+  solvedAt: string | null;
+  fixed: { id: string; title: string } | null;
+}
+
+export type UnansweredFilters = { status?: UnansweredQuestion['status'][]; kind?: UnansweredQuestion['kind'][]; assignee?: string[] };
+
+export type UnansweredQuestionInput = { status?: UnansweredQuestion['status']; assignee?: string; fixedItemId?: string };

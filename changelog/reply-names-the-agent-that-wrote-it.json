@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Who answered in a chat",
+  "description": "Each new reply carries the name of the agent that wrote it, also after one agent hands the chat to another and after an approval.",
+  "tag": "fix"
+}

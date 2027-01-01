@@ -64,11 +64,38 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "items_bulk": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/items/bulk",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "items_clear_outdated": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/items/{item_id}/outdated",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
     "items_delete": {
         "body": None,
         "headers": [],
         "method": "DELETE",
         "path": "/v1/items/{item_id}",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_flag": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/items/{item_id}/flags",
         "pathParams": ["item_id"],
         "query": [],
         "stream": False,
@@ -97,7 +124,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/items/{item_id}/text",
         "pathParams": ["item_id"],
-        "query": ["page"],
+        "query": ["page", "removed"],
         "stream": False,
     },
     "items_list_chunks": {
@@ -109,6 +136,33 @@ OPERATIONS: dict[str, Operation] = {
         "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
+    "items_mark_outdated": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/items/{item_id}/outdated",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_restore": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/items/{item_id}/retired",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_retire": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/items/{item_id}/retired",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
     "items_set_owner": {
         "body": "json",
         "headers": [],
@@ -118,12 +172,66 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "items_set_review_by": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/items/{item_id}/review-by",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "items_settle_flag": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/knowledge-flags/{flag_id}",
+        "pathParams": ["flag_id"],
+        "query": [],
+        "stream": False,
+    },
     "items_verify": {
         "body": "json",
         "headers": [],
         "method": "POST",
         "path": "/v1/items/{item_id}/verify",
         "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_cancel": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/jobs/{job_id}/cancel",
+        "pathParams": ["job_id"],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_get": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/jobs/{job_id}",
+        "pathParams": ["job_id"],
+        "query": [],
+        "stream": False,
+    },
+    "jobs_list": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/jobs",
+        "pathParams": [],
+        "query": ["state", "kind", "team", "since", "search", "page", "pageSize"],
+        "stream": False,
+    },
+    "jobs_retry": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/jobs/{job_id}/retry",
+        "pathParams": ["job_id"],
         "query": [],
         "stream": False,
     },
@@ -163,6 +271,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "knowledge_bases_change": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/knowledge-unanswered/{question_id}",
+        "pathParams": ["question_id"],
+        "query": [],
+        "stream": False,
+    },
     "knowledge_bases_create": {
         "body": "json",
         "headers": [],
@@ -196,7 +313,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/knowledge-bases",
         "pathParams": [],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "query": ["templateId", "health", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "knowledge_bases_list_documents": {
@@ -209,6 +326,7 @@ OPERATIONS: dict[str, Operation] = {
             "page",
             "pageSize",
             "search",
+            "feed",
             "sourceId",
             "status",
             "collection",
@@ -216,7 +334,24 @@ OPERATIONS: dict[str, Operation] = {
             "freshness",
             "sensitivity",
             "tags",
+            "state",
+            "owner",
+            "empty",
+            "unowned",
+            "needsCheck",
+            "staleReason",
+            "unused",
+            "format",
         ],
+        "stream": False,
+    },
+    "knowledge_bases_list_unanswered": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/knowledge-bases/{kb_id}/unanswered",
+        "pathParams": ["kb_id"],
+        "query": ["page", "pageSize", "search", "status", "kind", "assignee"],
         "stream": False,
     },
     "knowledge_bases_lookups": {
@@ -235,6 +370,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/knowledge-bases/options",
         "pathParams": [],
         "query": ["search", "cursor", "limit", "ids"],
+        "stream": False,
+    },
+    "knowledge_bases_page_lookup": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/knowledge-bases/{kb_id}/pages/lookup",
+        "pathParams": ["kb_id"],
+        "query": ["title"],
         "stream": False,
     },
     "knowledge_bases_query": {
@@ -363,6 +507,15 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "sources_item_lookup": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/sources/{source_id}/items/lookup",
+        "pathParams": ["source_id"],
+        "query": ["title"],
+        "stream": False,
+    },
     "sources_kinds": {
         "body": None,
         "headers": [],
@@ -387,7 +540,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/sources",
         "pathParams": [],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "query": ["notInKb", "type", "status", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "sources_list_items": {
@@ -396,7 +549,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/sources/{source_id}/items",
         "pathParams": ["source_id"],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "query": ["status", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "sources_list_plugin": {
@@ -414,7 +567,7 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/sources/{source_id}/runs",
         "pathParams": ["source_id"],
-        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "query": ["status", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
         "stream": False,
     },
     "sources_list_tombstones": {
@@ -441,6 +594,15 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/sources/preview",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "sources_preview_split": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/sources/{source_id}/preview-split",
+        "pathParams": ["source_id"],
         "query": [],
         "stream": False,
     },
@@ -515,6 +677,10 @@ class Operations:
         "Background"
         return self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
+    def items_bulk(self, body: BulkIn) -> BulkOut:
+        "Bulk"
+        return self._t.call(SERVICE, OPERATIONS["items_bulk"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     def items_get(self, item_id: str) -> ItemWithDetail:
         "Get"
         return self._t.call(SERVICE, OPERATIONS["items_get"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -555,21 +721,90 @@ class Operations:
             None,
         )  # type: ignore[no-any-return]
 
+    def items_flag(self, item_id: str, body: FlagIn) -> ItemFlag:
+        "Flag"
+        return self._t.call(SERVICE, OPERATIONS["items_flag"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_mark_outdated(self, item_id: str, body: OutdatedIn) -> Item:
+        "Mark Outdated"
+        return self._t.call(SERVICE, OPERATIONS["items_mark_outdated"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_clear_outdated(self, item_id: str) -> Item:
+        "Clear Outdated"
+        return self._t.call(SERVICE, OPERATIONS["items_clear_outdated"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def items_set_owner(self, item_id: str, body: OwnerIn) -> Item:
         "Set Owner"
         return self._t.call(SERVICE, OPERATIONS["items_set_owner"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def items_get_text(self, item_id: str, *, page: int | None = None) -> ItemText:
+    def items_retire(self, item_id: str, body: RetireIn) -> Item:
+        "Retire"
+        return self._t.call(SERVICE, OPERATIONS["items_retire"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_restore(self, item_id: str) -> Item:
+        "Restore"
+        return self._t.call(SERVICE, OPERATIONS["items_restore"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def items_set_review_by(self, item_id: str, body: ReviewByIn) -> Item:
+        "Set Review By"
+        return self._t.call(SERVICE, OPERATIONS["items_set_review_by"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def items_get_text(self, item_id: str, *, page: int | None = None, removed: bool | None = None) -> ItemText:
         "Get Text"
-        return self._t.call(SERVICE, OPERATIONS["items_get_text"], {"item_id": item_id}, {"page": page}, {}, None)  # type: ignore[no-any-return]
+        return self._t.call(
+            SERVICE, OPERATIONS["items_get_text"], {"item_id": item_id}, {"page": page, "removed": removed}, {}, None
+        )  # type: ignore[no-any-return]
 
     def items_verify(self, item_id: str, body: VerifyIn) -> Item:
         "Verify"
         return self._t.call(SERVICE, OPERATIONS["items_verify"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def jobs_list(
+        self,
+        *,
+        state: list[str] | None = None,
+        kind: list[str] | None = None,
+        team: str | None = None,
+        since: str | None = None,
+        search: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> JobsPage:
+        "List"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["jobs_list"],
+            {},
+            {
+                "state": state,
+                "kind": kind,
+                "team": team,
+                "since": since,
+                "search": search,
+                "page": page,
+                "pageSize": page_size,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def jobs_get(self, job_id: str) -> JobOut:
+        "Get"
+        return self._t.call(SERVICE, OPERATIONS["jobs_get"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def jobs_cancel(self, job_id: str) -> JobOut:
+        "Cancel"
+        return self._t.call(SERVICE, OPERATIONS["jobs_cancel"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def jobs_retry(self, job_id: str) -> JobOut:
+        "Retry"
+        return self._t.call(SERVICE, OPERATIONS["jobs_retry"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     def knowledge_bases_list(
         self,
         *,
+        template_id: list[str] | None = None,
+        health: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -583,6 +818,8 @@ class Operations:
             OPERATIONS["knowledge_bases_list"],
             {},
             {
+                "templateId": template_id,
+                "health": health,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -647,6 +884,7 @@ class Operations:
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
+        feed: list[str] | None = None,
         source_id: list[str] | None = None,
         status: list[str] | None = None,
         collection: list[str] | None = None,
@@ -654,7 +892,15 @@ class Operations:
         freshness: list[str] | None = None,
         sensitivity: list[str] | None = None,
         tags: list[str] | None = None,
-    ) -> ListResultDocumentRow:
+        state: list[str] | None = None,
+        owner: list[str] | None = None,
+        empty: list[str] | None = None,
+        unowned: list[str] | None = None,
+        needs_check: list[str] | None = None,
+        stale_reason: list[str] | None = None,
+        unused: list[str] | None = None,
+        format: str | None = None,
+    ) -> DocumentList:
         "List Documents"
         return self._t.call(
             SERVICE,
@@ -664,6 +910,7 @@ class Operations:
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
+                "feed": feed,
                 "sourceId": source_id,
                 "status": status,
                 "collection": collection,
@@ -671,6 +918,14 @@ class Operations:
                 "freshness": freshness,
                 "sensitivity": sensitivity,
                 "tags": tags,
+                "state": state,
+                "owner": owner,
+                "empty": empty,
+                "unowned": unowned,
+                "needsCheck": needs_check,
+                "staleReason": stale_reason,
+                "unused": unused,
+                "format": format,
             },
             {},
             None,
@@ -684,15 +939,21 @@ class Operations:
         "Add Page"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_add_page"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def knowledge_bases_page_lookup(self, kb_id: str, *, title: str | None = None) -> TitleLookup:
+        "Page Lookup"
+        return self._t.call(
+            SERVICE, OPERATIONS["knowledge_bases_page_lookup"], {"kb_id": kb_id}, {"title": title}, {}, None
+        )  # type: ignore[no-any-return]
+
     def knowledge_bases_query(self, kb_id: str, body: QueryIn) -> PlaygroundAnswer:
         "Query"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_query"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    def knowledge_bases_refresh(self, kb_id: str) -> KnowledgeBase:
+    def knowledge_bases_refresh(self, kb_id: str) -> list[SyncRun]:
         "Refresh"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_refresh"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    def knowledge_bases_retry_failed(self, kb_id: str) -> KnowledgeBase:
+    def knowledge_bases_retry_failed(self, kb_id: str) -> list[SyncRun]:
         "Retry Failed"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_retry_failed"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
@@ -704,6 +965,34 @@ class Operations:
         "Detach Source"
         return self._t.call(
             SERVICE, OPERATIONS["knowledge_bases_detach_source"], {"kb_id": kb_id, "source_id": source_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def knowledge_bases_list_unanswered(
+        self,
+        kb_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        status: list[str] | None = None,
+        kind: list[str] | None = None,
+        assignee: list[str] | None = None,
+    ) -> ListResultQuestion:
+        "List Unanswered"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["knowledge_bases_list_unanswered"],
+            {"kb_id": kb_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "status": status,
+                "kind": kind,
+                "assignee": assignee,
+            },
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     def changes_list(
@@ -738,6 +1027,14 @@ class Operations:
         "Edit"
         return self._t.call(SERVICE, OPERATIONS["changes_edit"], {"change_id": change_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def items_settle_flag(self, flag_id: str, body: FlagStatusIn) -> ItemFlag:
+        "Settle Flag"
+        return self._t.call(SERVICE, OPERATIONS["items_settle_flag"], {"flag_id": flag_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def knowledge_bases_change(self, question_id: str, body: QuestionIn) -> Question:
+        "Change"
+        return self._t.call(SERVICE, OPERATIONS["knowledge_bases_change"], {"question_id": question_id}, {}, {}, body)  # type: ignore[no-any-return]
+
     def knowledge_bases_lookups(self) -> Lookups:
         "Lookups"
         return self._t.call(SERVICE, OPERATIONS["knowledge_bases_lookups"], {}, {}, {}, None)  # type: ignore[no-any-return]
@@ -749,6 +1046,9 @@ class Operations:
     def sources_list(
         self,
         *,
+        not_in_kb: str | None = None,
+        type: list[str] | None = None,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -762,6 +1062,9 @@ class Operations:
             OPERATIONS["sources_list"],
             {},
             {
+                "notInKb": not_in_kb,
+                "type": type,
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -817,6 +1120,7 @@ class Operations:
         self,
         source_id: str,
         *,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -830,6 +1134,7 @@ class Operations:
             OPERATIONS["sources_list_items"],
             {"source_id": source_id},
             {
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -845,9 +1150,19 @@ class Operations:
         "Put Item"
         return self._t.call(SERVICE, OPERATIONS["sources_put_item"], {"source_id": source_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    def sources_item_lookup(self, source_id: str, *, title: str | None = None) -> TitleLookup:
+        "Item Lookup"
+        return self._t.call(
+            SERVICE, OPERATIONS["sources_item_lookup"], {"source_id": source_id}, {"title": title}, {}, None
+        )  # type: ignore[no-any-return]
+
     def sources_pause(self, source_id: str) -> Source:
         "Pause"
         return self._t.call(SERVICE, OPERATIONS["sources_pause"], {"source_id": source_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def sources_preview_split(self, source_id: str, body: PreviewSplitIn) -> SplitPreview:
+        "Preview Split"
+        return self._t.call(SERVICE, OPERATIONS["sources_preview_split"], {"source_id": source_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     def sources_resume(self, source_id: str) -> Source:
         "Resume"
@@ -857,6 +1172,7 @@ class Operations:
         self,
         source_id: str,
         *,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -870,6 +1186,7 @@ class Operations:
             OPERATIONS["sources_list_runs"],
             {"source_id": source_id},
             {
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -916,6 +1233,10 @@ class AsyncOperations:
         "Background"
         return await self._t.call(SERVICE, OPERATIONS["health_background"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
+    async def items_bulk(self, body: BulkIn) -> BulkOut:
+        "Bulk"
+        return await self._t.call(SERVICE, OPERATIONS["items_bulk"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
     async def items_get(self, item_id: str) -> ItemWithDetail:
         "Get"
         return await self._t.call(SERVICE, OPERATIONS["items_get"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -956,21 +1277,90 @@ class AsyncOperations:
             None,
         )  # type: ignore[no-any-return]
 
+    async def items_flag(self, item_id: str, body: FlagIn) -> ItemFlag:
+        "Flag"
+        return await self._t.call(SERVICE, OPERATIONS["items_flag"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_mark_outdated(self, item_id: str, body: OutdatedIn) -> Item:
+        "Mark Outdated"
+        return await self._t.call(SERVICE, OPERATIONS["items_mark_outdated"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_clear_outdated(self, item_id: str) -> Item:
+        "Clear Outdated"
+        return await self._t.call(SERVICE, OPERATIONS["items_clear_outdated"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def items_set_owner(self, item_id: str, body: OwnerIn) -> Item:
         "Set Owner"
         return await self._t.call(SERVICE, OPERATIONS["items_set_owner"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def items_get_text(self, item_id: str, *, page: int | None = None) -> ItemText:
+    async def items_retire(self, item_id: str, body: RetireIn) -> Item:
+        "Retire"
+        return await self._t.call(SERVICE, OPERATIONS["items_retire"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_restore(self, item_id: str) -> Item:
+        "Restore"
+        return await self._t.call(SERVICE, OPERATIONS["items_restore"], {"item_id": item_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def items_set_review_by(self, item_id: str, body: ReviewByIn) -> Item:
+        "Set Review By"
+        return await self._t.call(SERVICE, OPERATIONS["items_set_review_by"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def items_get_text(self, item_id: str, *, page: int | None = None, removed: bool | None = None) -> ItemText:
         "Get Text"
-        return await self._t.call(SERVICE, OPERATIONS["items_get_text"], {"item_id": item_id}, {"page": page}, {}, None)  # type: ignore[no-any-return]
+        return await self._t.call(
+            SERVICE, OPERATIONS["items_get_text"], {"item_id": item_id}, {"page": page, "removed": removed}, {}, None
+        )  # type: ignore[no-any-return]
 
     async def items_verify(self, item_id: str, body: VerifyIn) -> Item:
         "Verify"
         return await self._t.call(SERVICE, OPERATIONS["items_verify"], {"item_id": item_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def jobs_list(
+        self,
+        *,
+        state: list[str] | None = None,
+        kind: list[str] | None = None,
+        team: str | None = None,
+        since: str | None = None,
+        search: str | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+    ) -> JobsPage:
+        "List"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["jobs_list"],
+            {},
+            {
+                "state": state,
+                "kind": kind,
+                "team": team,
+                "since": since,
+                "search": search,
+                "page": page,
+                "pageSize": page_size,
+            },
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def jobs_get(self, job_id: str) -> JobOut:
+        "Get"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_get"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def jobs_cancel(self, job_id: str) -> JobOut:
+        "Cancel"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_cancel"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def jobs_retry(self, job_id: str) -> JobOut:
+        "Retry"
+        return await self._t.call(SERVICE, OPERATIONS["jobs_retry"], {"job_id": job_id}, {}, {}, None)  # type: ignore[no-any-return]
+
     async def knowledge_bases_list(
         self,
         *,
+        template_id: list[str] | None = None,
+        health: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -984,6 +1374,8 @@ class AsyncOperations:
             OPERATIONS["knowledge_bases_list"],
             {},
             {
+                "templateId": template_id,
+                "health": health,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1048,6 +1440,7 @@ class AsyncOperations:
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
+        feed: list[str] | None = None,
         source_id: list[str] | None = None,
         status: list[str] | None = None,
         collection: list[str] | None = None,
@@ -1055,7 +1448,15 @@ class AsyncOperations:
         freshness: list[str] | None = None,
         sensitivity: list[str] | None = None,
         tags: list[str] | None = None,
-    ) -> ListResultDocumentRow:
+        state: list[str] | None = None,
+        owner: list[str] | None = None,
+        empty: list[str] | None = None,
+        unowned: list[str] | None = None,
+        needs_check: list[str] | None = None,
+        stale_reason: list[str] | None = None,
+        unused: list[str] | None = None,
+        format: str | None = None,
+    ) -> DocumentList:
         "List Documents"
         return await self._t.call(
             SERVICE,
@@ -1065,6 +1466,7 @@ class AsyncOperations:
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
+                "feed": feed,
                 "sourceId": source_id,
                 "status": status,
                 "collection": collection,
@@ -1072,6 +1474,14 @@ class AsyncOperations:
                 "freshness": freshness,
                 "sensitivity": sensitivity,
                 "tags": tags,
+                "state": state,
+                "owner": owner,
+                "empty": empty,
+                "unowned": unowned,
+                "needsCheck": needs_check,
+                "staleReason": stale_reason,
+                "unused": unused,
+                "format": format,
             },
             {},
             None,
@@ -1085,15 +1495,21 @@ class AsyncOperations:
         "Add Page"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_add_page"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def knowledge_bases_page_lookup(self, kb_id: str, *, title: str | None = None) -> TitleLookup:
+        "Page Lookup"
+        return await self._t.call(
+            SERVICE, OPERATIONS["knowledge_bases_page_lookup"], {"kb_id": kb_id}, {"title": title}, {}, None
+        )  # type: ignore[no-any-return]
+
     async def knowledge_bases_query(self, kb_id: str, body: QueryIn) -> PlaygroundAnswer:
         "Query"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_query"], {"kb_id": kb_id}, {}, {}, body)  # type: ignore[no-any-return]
 
-    async def knowledge_bases_refresh(self, kb_id: str) -> KnowledgeBase:
+    async def knowledge_bases_refresh(self, kb_id: str) -> list[SyncRun]:
         "Refresh"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_refresh"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
-    async def knowledge_bases_retry_failed(self, kb_id: str) -> KnowledgeBase:
+    async def knowledge_bases_retry_failed(self, kb_id: str) -> list[SyncRun]:
         "Retry Failed"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_retry_failed"], {"kb_id": kb_id}, {}, {}, None)  # type: ignore[no-any-return]
 
@@ -1105,6 +1521,34 @@ class AsyncOperations:
         "Detach Source"
         return await self._t.call(
             SERVICE, OPERATIONS["knowledge_bases_detach_source"], {"kb_id": kb_id, "source_id": source_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def knowledge_bases_list_unanswered(
+        self,
+        kb_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        status: list[str] | None = None,
+        kind: list[str] | None = None,
+        assignee: list[str] | None = None,
+    ) -> ListResultQuestion:
+        "List Unanswered"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["knowledge_bases_list_unanswered"],
+            {"kb_id": kb_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "status": status,
+                "kind": kind,
+                "assignee": assignee,
+            },
+            {},
+            None,
         )  # type: ignore[no-any-return]
 
     async def changes_list(
@@ -1139,6 +1583,16 @@ class AsyncOperations:
         "Edit"
         return await self._t.call(SERVICE, OPERATIONS["changes_edit"], {"change_id": change_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def items_settle_flag(self, flag_id: str, body: FlagStatusIn) -> ItemFlag:
+        "Settle Flag"
+        return await self._t.call(SERVICE, OPERATIONS["items_settle_flag"], {"flag_id": flag_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def knowledge_bases_change(self, question_id: str, body: QuestionIn) -> Question:
+        "Change"
+        return await self._t.call(
+            SERVICE, OPERATIONS["knowledge_bases_change"], {"question_id": question_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
     async def knowledge_bases_lookups(self) -> Lookups:
         "Lookups"
         return await self._t.call(SERVICE, OPERATIONS["knowledge_bases_lookups"], {}, {}, {}, None)  # type: ignore[no-any-return]
@@ -1150,6 +1604,9 @@ class AsyncOperations:
     async def sources_list(
         self,
         *,
+        not_in_kb: str | None = None,
+        type: list[str] | None = None,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1163,6 +1620,9 @@ class AsyncOperations:
             OPERATIONS["sources_list"],
             {},
             {
+                "notInKb": not_in_kb,
+                "type": type,
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1222,6 +1682,7 @@ class AsyncOperations:
         self,
         source_id: str,
         *,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1235,6 +1696,7 @@ class AsyncOperations:
             OPERATIONS["sources_list_items"],
             {"source_id": source_id},
             {
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1250,9 +1712,19 @@ class AsyncOperations:
         "Put Item"
         return await self._t.call(SERVICE, OPERATIONS["sources_put_item"], {"source_id": source_id}, {}, {}, body)  # type: ignore[no-any-return]
 
+    async def sources_item_lookup(self, source_id: str, *, title: str | None = None) -> TitleLookup:
+        "Item Lookup"
+        return await self._t.call(
+            SERVICE, OPERATIONS["sources_item_lookup"], {"source_id": source_id}, {"title": title}, {}, None
+        )  # type: ignore[no-any-return]
+
     async def sources_pause(self, source_id: str) -> Source:
         "Pause"
         return await self._t.call(SERVICE, OPERATIONS["sources_pause"], {"source_id": source_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def sources_preview_split(self, source_id: str, body: PreviewSplitIn) -> SplitPreview:
+        "Preview Split"
+        return await self._t.call(SERVICE, OPERATIONS["sources_preview_split"], {"source_id": source_id}, {}, {}, body)  # type: ignore[no-any-return]
 
     async def sources_resume(self, source_id: str) -> Source:
         "Resume"
@@ -1262,6 +1734,7 @@ class AsyncOperations:
         self,
         source_id: str,
         *,
+        status: list[str] | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1275,6 +1748,7 @@ class AsyncOperations:
             OPERATIONS["sources_list_runs"],
             {"source_id": source_id},
             {
+                "status": status,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,

@@ -46,6 +46,7 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | agents-service | `ops_agents.store.graphs` | `GraphStore` | CAS, TRANSACTION | `graph_runs`, `graph_threads`, `graph_versions` |
 | agents-service | `ops_agents.store.guardrails` | `GuardrailRegistry` | CAS, TRANSACTION | `registry_guardrail_versions`, `registry_guardrails` |
 | agents-service | `ops_agents.store.instruction_sections` | `InstructionSections` | CLOCK, TRANSACTION | `agent_instruction_sections` |
+| agents-service | `ops_agents.store.jobs` | `JobRunStore` | RLS, TRANSACTION | none |
 | agents-service | `ops_agents.store.journal` | `GraphJournal` | none | none |
 | agents-service | `ops_agents.store.leases` | `Leases` | CAS, CLOCK, LOCK | `thread_leases` |
 | agents-service | `ops_agents.store.mailboxes` | `MailboxStore` | CAS | `mailboxes` |
@@ -68,22 +69,25 @@ Every repository module, generated from the code; `make python-verify` fails whe
 | agents-service | `ops_agents.store.trigger_events` | `TriggerEvents` | none | `trigger_events` |
 | agents-service | `ops_agents.store.typed_records` | `VersionedRecords` | CAS, TRANSACTION | none |
 | agents-service | `ops_agents.store.waiting_files` | `WaitingFiles` | none | `batch_waiting_files` |
+| agents-service | `ops_agents.store.waiting_words` | `WaitingWords` | CAS, LOCK, TRANSACTION | none |
 | agents-service | `ops_agents.store.widget_deployments` | `WidgetDeployments` | CAS | `widget_deployments` |
 | agents-service | `ops_agents.store.widget_keys` | none: no repository class | | `widget_mint_key_audit`, `widget_mint_keys` |
 | agents-service | `ops_agents.store.widget_picker` | `WidgetPicker` | none | none |
 | agents-service | `ops_agents.store.widgets` | `WidgetRegistry` | CAS, TRANSACTION | `registry_widget_versions`, `registry_widgets` |
 | agents-service | `ops_agents.store.workflow_registry` | `WorkflowRegistry` | CAS | `registry_validations`, `registry_workflow_versions`, `registry_workflows` |
 | documents-service | `ops_documents.store.document_types` | none: no repository class | | `document_type_examples`, `document_type_samples`, `document_type_tests`, `document_type_versions`, `document_types` |
+| documents-service | `ops_documents.store.exports` | none: no repository class | | `documents_exports` |
 | documents-service | `ops_documents.store.extractions` | none: no repository class | | `documents_outbox`, `extraction_corrections`, `extractions` |
 | documents-service | `ops_documents.store.jobs` | none: no repository class | | `documents_heartbeats`, `documents_jobs` |
 | documents-service | `ops_documents.store.readings` | none: no repository class | | `documents_reading_files`, `documents_reading_pages`, `documents_readings` |
 | documents-service | `ops_documents.store.splits` | none: no repository class | | `file_splits`, `split_corrections`, `split_segments` |
 | documents-service | `ops_documents.store.template_copies` | none: no repository class | | `documents_template_copies` |
-| files-service | `ops_files.store.files` | `FilesStore` | TRANSACTION | `file_blobs`, `file_idempotency`, `file_legal_holds`, `file_references`, `file_versions`, `files`, `files_outbox` |
+| documents-service | `ops_documents.store.tries` | none: no repository class | | `document_type_tries`, `document_type_try_files` |
+| files-service | `ops_files.store.files` | `FilesStore` | TRANSACTION | `file_blobs`, `file_idempotency`, `file_legal_holds`, `file_references`, `file_versions`, `files`, `files_outbox`, `written_brands`, `written_items`, `written_made`, `written_saves`, `written_templates`, `written_threads`, `written_units`, `written_versions` |
 | files-service | `ops_files.store.read_requests` | none: no repository class | | `file_read_requests` |
 | files-service | `ops_files.store.settings` | none: no repository class | | `storage_credentials`, `storage_settings`, `storage_settings_audit` |
 | files-service | `ops_files.store.watches` | none: no repository class | | `file_watch_events`, `file_watches` |
-| kb-service | `ops_kb.store.knowledge` | `KnowledgeStore` | TRANSACTION | `kb_base_sources`, `kb_bases`, `kb_changes`, `kb_chunks`, `kb_item_cards`, `kb_item_versions`, `kb_items`, `kb_outbox`, `kb_rerank_scores`, `kb_retired_bases`, `kb_runs`, `kb_sources`, `kb_unit_vectors`, `kb_units` |
+| kb-service | `ops_kb.store.knowledge` | `KnowledgeStore` | TRANSACTION | `kb_base_sources`, `kb_bases`, `kb_changes`, `kb_chunks`, `kb_heartbeats`, `kb_item_cards`, `kb_item_flags`, `kb_item_versions`, `kb_items`, `kb_jobs`, `kb_outbox`, `kb_rerank_scores`, `kb_retired_bases`, `kb_runs`, `kb_sources`, `kb_unanswered`, `kb_unit_claims`, `kb_unit_vectors`, `kb_unit_words`, `kb_units`, `kb_usage_since` |
 | models-service | `ops_models.store.aliases` | `Aliases` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.budgets` | `Budgets` | CAS, TRANSACTION | none |
 | models-service | `ops_models.store.calls` | `KeySpend` | CAS, TRANSACTION | none |
@@ -178,7 +182,7 @@ catalogue's events are on the [tools service](../services/tools-service/overview
 | Store | Holds | Owner |
 |---|---|---|
 | PostgreSQL, main instance | Registry, versions, pointers, cases, reviews, journal, event log, outbox | Each service its own schema |
-| PostgreSQL with pgvector (built: the main instance, `kb_unit_vectors`; a separate instance is not needed yet) | Knowledge chunks and embeddings | kb-service |
+| The main database (built: `kb_unit_vectors`, with pgvector on PostgreSQL and `VECTOR(1536)` on SQL Server; a separate instance is not needed yet) | Knowledge chunks and embeddings | kb-service |
 | WORM object storage | Raw mail and attachments, evidence bundles, journal export, audit export | files-service |
 | Object storage (S3, Azure Blob, local) | Files referenced from state | files-service |
 
@@ -192,8 +196,17 @@ catalogue's events are on the [tools service](../services/tools-service/overview
 | Gateway call log | Kept with the journal; read by module owners | Designed |
 | Sign-ins in progress (`oauth_states`) | Expired rows go when the tenant starts its next sign-in; a state lives ten minutes | In code |
 | Connection audit | Grows with people's changes to connections, not with calls; kept with the audit log | Designed |
+| Records of written documents' saves (`written_saves`) | 7 days, by `files_retention` | In code |
+| Files made from a written document (downloads) | `written_export_keep_days` (30), by `files_retention`; a file in use or held stays | In code |
+| Download job rows (`documents_exports`) | Rows older than the same 30 days go when a team's next download is started; no timed pass | In code |
+| Written documents and their versions | Kept. Deleting one is not built | Designed |
 | Approval tokens | At rest in checkpoints and the run input; 15-minute TTL bounds their use | In code |
 | Chat messages | Retention class of the chat workflow | Designed |
+| Passages a newer version replaced, with their units, vectors and words | Deleted 30 days after they were replaced; a removed document's go at once | In code (`ops_kb.schedule`) |
+| Questions to fix (`kb_unanswered`) | Deleted 90 days after the question was last asked | In code (`expire_questions`) |
+| Notes on a document (`kb_item_flags`) | Kept as long as the document | In code |
+| Knowledge jobs (`kb_jobs`) | A sync's or rebuild's row goes with its source; no rule for a finished job of a source that stays | Partly in code |
+| Tries of a document type (`document_type_tries`, `document_type_try_files`) | Deleted 30 days after the try was asked for; a deleted file's values go with the file | In code (`ops_documents.store.tries`) |
 
 ## Growth facts
 

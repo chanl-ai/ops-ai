@@ -22,7 +22,8 @@ SERVER = "kernel"
 STATUSES = ("todo", "doing", "done", "blocked", "skipped")
 # The order a step moves in; blocked sits beside doing, as a paused step goes on from where it stopped.
 RANK = {"todo": 0, "doing": 1, "blocked": 1, "done": 2, "skipped": 2}
-FINISHED = ("done", "skipped")
+DONE = "done"
+FINISHED = (DONE, "skipped")
 MIN_STEPS, MAX_STEPS = 1, 7
 MAX_REPLANS = 2
 TITLE_CHARS = 120
@@ -44,6 +45,11 @@ RUN_FAILED, RUN_CANCELLED = "its run failed", "its run was cancelled"
 RUN_ENDINGS = (RUN_FAILED, RUN_CANCELLED)
 NOT_FINISHED, NOT_APPROVED = "not finished", "not approved"
 ENDINGS = (*RUN_ENDINGS, NOT_FINISHED, NOT_APPROVED)
+# The endings the next message does not go on from.
+OVER = (NOT_FINISHED, NOT_APPROVED)
+# What a step says that waits for another decision of a reply already decided on once, and once that one is made too:
+# the changes may end apart, so the step reads as neither done nor failed.
+AGAIN, BY_CARD = "waiting for another approval", "see the card of each change"
 # The steps shape's row keys: the runs a step started, by the ids of rows the tool's owner keeps (a workflow's runs),
 # what the step waits for, and the words drawn after its title, so they are read back as the note and not the title.
 RUN_IDS, ROW_WAITS, ROW_NOTE = "runIds", "waits", "note"
@@ -163,11 +169,9 @@ def finished(plan: Plan) -> bool:
 
 
 def current(plan: Plan) -> str | None:
-    """The step being worked: the one doing or blocked, else the first not finished."""
-    steps = plan["steps"]
-    live = next((s for s in steps if s["status"] in ("doing", "blocked")), None)
-    nxt = live or next((s for s in steps if s["status"] not in FINISHED), None)
-    return str(nxt["title"]) if nxt else None
+    """The title of the step being worked (`_live`)."""
+    live = _live(plan["steps"])
+    return str(live["title"]) if live else None
 
 
 def answer(plan: Plan) -> Json:
@@ -258,10 +262,52 @@ def _paused_for(step: PlanStep, waits: str, app: str | None) -> None:
         step["app"] = app
 
 
+def _over(step: PlanStep) -> bool:
+    """Whether the step ended without being done (`OVER`)."""
+    return step["status"] == "blocked" and step.get("note") in OVER
+
+
 def _live(steps: list[PlanStep]) -> PlanStep | None:
     """The step being worked: the one doing or blocked, else the first not finished."""
     live = next((s for s in steps if s["status"] in ("doing", "blocked")), None)
     return live or next((s for s in steps if s["status"] not in FINISHED), None)
+
+
+def waits_for_approval(plan: Plan) -> bool:
+    """Whether the step being worked waits for an approval. A plan stored before `waits` says it in its note."""
+    live = _live(plan["steps"])
+    if live is None or _over(live):
+        return False
+    return live.get("waits") == APPROVAL or (live["status"] == "blocked" and "waits" not in live)
+
+
+def waits_again(plan: Plan) -> bool:
+    """Whether the step being worked waits for a decision that is not the reply's first (`again`)."""
+    live = _live(plan["steps"])
+    return live is not None and live.get("note") == AGAIN
+
+
+def again(plan: Plan, runs: list[str]) -> Plan:
+    """The plan of a reply that paused once (`plan`, as it stood then) and now pauses for its next approval: the step
+    that waited still waits, as nothing says which step the next change is for. It names the `runs` that go on."""
+    steps = [s.copy() for s in plan["steps"]]
+    live = _live(steps)
+    if live is not None:
+        _paused_for(live, APPROVAL, None)
+        live["status"], live["note"] = "blocked", AGAIN
+        if runs:
+            live["runs"] = [*runs]
+    return {"title": plan["title"], "steps": steps}
+
+
+def settled(plan: Plan) -> Plan:
+    """The plan of a reply cut short once its approved change ran: that step done, and the next one not begun."""
+    steps = [s.copy() for s in plan["steps"]]
+    live = _live(steps)
+    if live is not None:
+        _worked(live)
+        live["status"] = "done"
+    return {"title": plan["title"], "steps": steps}
 
 
 def step_runs(plan: Plan) -> list[str]:
@@ -289,10 +335,10 @@ def run_did_not_finish(plan: Plan) -> bool:
     return live is not None and live["status"] == "blocked" and live.get("note") in RUN_ENDINGS
 
 
-def not_approved(plan: Plan) -> bool:
-    """Whether the step being worked is blocked because a person refused what it asked to do."""
+def over(plan: Plan) -> str | None:
+    """How a change of the step being worked ended that was not made (`OVER`), also while a run of the step goes on."""
     live = _live(plan["steps"])
-    return live is not None and live["status"] == "blocked" and live.get("note") == NOT_APPROVED
+    return note if live is not None and (note := live.get("note")) in OVER else None
 
 
 def account_of(plan: Plan) -> str | None:
@@ -301,9 +347,10 @@ def account_of(plan: Plan) -> str | None:
     return live.get("app") if live is not None and live.get("waits") == ACCOUNT else None
 
 
-def held(plan: Plan, waits: str | None = None, app: str | None = None) -> Plan:
+def held(plan: Plan, waits: str | None, app: str | None, lost: str | None) -> Plan:
     """The plan when the reply stops while a run of the step being worked goes on: the step is still being worked,
-    with what the reply waits for when it waits for a person too (`WAITS`)."""
+    with what the reply waits for when it waits for a person too (`WAITS`), else with how a change of the step that
+    was not made ended (`lost`), as the step ends so once its run does."""
     steps = [s.copy() for s in plan["steps"]]
     live = _live(steps)
     if live is not None:
@@ -311,12 +358,14 @@ def held(plan: Plan, waits: str | None = None, app: str | None = None) -> Plan:
         _worked(live)
         if waits:
             _paused_for(live, waits, app)
+        elif lost:
+            live["note"] = lost
     return {"title": plan["title"], "steps": steps}
 
 
 def ended(plan: Plan, why: str) -> Plan:
-    """The plan when a run of the step being worked did not finish: the step is blocked with how the run ended, and
-    no longer waits on its runs."""
+    """The plan when a run of the step being worked did not finish, or a change of it was not made: the step is
+    blocked with how that ended, and no longer waits on its runs."""
     steps = [s.copy() for s in plan["steps"]]
     live = _live(steps)
     if live is not None:
@@ -328,11 +377,11 @@ def ended(plan: Plan, why: str) -> Plan:
 
 def paused(plan: Plan, waits: str | None, app: str | None = None) -> Plan:
     """The plan when the turn stops before it finished: the step being worked is blocked, with what it waits for
-    (`WAITS`), or as not finished when it waits for nobody. An account with no `app` is not waited for in the next
-    reply (`from_part`)."""
+    (`WAITS`), or as not finished when it waits for nobody. A step that is over stays as it ended. An account with no
+    `app` is not waited for in the next reply (`from_part`)."""
     steps = [s.copy() for s in plan["steps"]]
     live = _live(steps)
-    if live is not None:
+    if live is not None and not _over(live):
         _worked(live)
         live["status"], live["note"] = "blocked", NOT_FINISHED
         if waits:
@@ -359,8 +408,7 @@ def ticked(plan: Plan) -> Plan:
     """The plan once its current step's reads are back: that step done (the first open one when none was started),
     the next open one doing."""
     steps = [s.copy() for s in plan["steps"]]
-    live = next((s for s in steps if s["status"] in ("doing", "blocked")), None)
-    live = live or next((s for s in steps if s["status"] == "todo"), None)
+    live = _live(steps)
     if live is not None:
         live["status"] = "done"
         _worked(live)
@@ -382,9 +430,9 @@ def closed(plan: Plan) -> Plan:
 
 
 def from_part(part: Json) -> Plan | None:
-    """A plan read back from its drawn part, for the next turn to go on with; None when it was finished, or ended by a
-    person who refused its step, or waits for an account and names no app, as a reply that answered without that app
-    leaves it: the next ask plans anew."""
+    """A plan read back from its drawn part, for the next turn to go on with; None when it was finished, a
+    step ended without success (`OVER`) or is told by the cards of its changes, or a step waits for an account and names
+    no app, as a reply that answered without that app leaves it: the next ask plans anew."""
     back = {"pending": "todo", "running": "doing", "done": "done", "failed": "blocked", WAITING: "blocked"}
     steps: list[PlanStep] = []
     for raw in json_list(part.get("data")):
@@ -405,7 +453,8 @@ def from_part(part: Json) -> Plan | None:
         steps.append(step)
     plan: Plan = {"title": str(json_object(part.get("hint")).get("title") or "Plan"), "steps": steps}
     left = any(s.get("waits") == ACCOUNT and "app" not in s for s in steps)
-    return None if not steps or finished(plan) or not_approved(plan) or left else plan
+    ended = any(_over(s) or s["title"].endswith(f": {BY_CARD}") for s in steps)
+    return None if finished(plan) or ended or left else plan
 
 
 def prompt(plan: Plan, waits: bool = False) -> str:

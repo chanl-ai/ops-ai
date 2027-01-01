@@ -113,13 +113,12 @@ async def reimport(
     hold = next((o for o in module["operations"] if o["name"] == HOLD), None)
     if hold is None:
         raise SystemExit(f"{HOLD} is not in the module or the document; nothing to approve")
-    # One approver from the team and a step-up although one person approves: a hold on funds. Whether the asker may
-    # approve is the Approvals · decide cell of their role.
+    # One approver from the team. Whether the asker may approve is the Approvals · decide cell of their role.
     wanted = {
         "approvers": 1,
         "approverTeam": hold_team,
         "requiresApproval": True,
-        "stepUp": True,
+        "stepUp": False,
     }
     if any(hold.get(k) != v for k, v in wanted.items()):
         module = data(await api.patch(f"/v1/tool-modules/{module_id}/operations/{hold['id']}", json=wanted))

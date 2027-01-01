@@ -6,7 +6,7 @@ read saw the reply's frames before it ended and its run after, a page reloaded i
 shown an empty conversation, a reply stopped after its process died goes on when it is recovered, and a worker that
 reaches a dead reply's queued turn after the person's next message was sent takes the conversation from the reply being
 written, or answers again after it, and a page following a reply is kept waiting for good on one whose process died,
-or let go while a quiet one is still being written."""
+or let go while a quiet one is still being written, or sent text that a later `replace` took back."""
 
 from __future__ import annotations
 
@@ -196,6 +196,40 @@ async def test_a_page_following_a_dead_reply_is_let_go_with_no_last_frame(databa
         assert ended, "the page is still following a reply whose process died"
         frames = following.result()
         assert [(f["event"], f["data"]["delta"]) for f in frames] == [("chat.text", HALF_WRITTEN)], frames
+
+
+async def test_a_reply_followed_again_sends_no_text_a_later_replace_took_back(database_url: str) -> None:
+    async with _platform(database_url) as client:
+        tid = await _start(client, OWNER)
+        done = (await _turn(client, tid, OWNER, {"message": {"content": QUESTION}}))[-1]["data"]
+        rt = _runtime(client)
+        await _writing(rt, tid)
+        assert rt.graph_store is not None
+        log = EventLog(rt.graph_store.engine)
+        written = [
+            {"type": "status", "phase": "writing"},
+            {"type": "text", "delta": HALF_WRITTEN},
+            {"type": "text", "delta": " 500 dollars."},
+            {"type": "replace", "text": "It is 500 dollars."},
+            {"type": "text", "delta": " Per day."},
+            {"type": "replace", "text": ""},
+            {"type": "text", "delta": " Ask your branch."},
+            {**done, "message": {**done["message"], "content": " Ask your branch."}},
+        ]
+        with tenant_scope("local"):
+            team = (await rt.graph_store.run(DEAD) or pytest.fail("the run is not stored")).team_id
+            seqs = [
+                (await log.append(thread_id=tid, team_id=team, run_id=DEAD, type_=f"chat.{w['type']}", data=w)).seq
+                for w in written
+            ]
+        # From the first replace: the text after it and before the second is not sent again.
+        frames = await _follow(client, tid, DEAD, seqs[3])
+        assert [(f["event"], f["data"].get("delta") or f["data"].get("text")) for f in frames] == [
+            ("chat.replace", ""),
+            ("chat.text", " Ask your branch."),
+            ("chat.done", None),
+        ], frames
+        assert [f["seq"] for f in frames] == seqs[5:], "a frame keeps its place in the log"
 
 
 async def test_a_page_follows_a_quiet_reply_past_the_wait_for_last_frames(

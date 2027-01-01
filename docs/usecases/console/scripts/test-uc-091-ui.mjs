@@ -55,7 +55,8 @@ await withUiStack(async (consoleUrl) => {
 
     // The panel offers only what the limits allow: no model picker for one model, a temperature range, added
     // instructions, and the one switchable tool.
-    await page.getByRole('button', { name: 'Thread settings' }).click();
+    await page.getByRole('button', { name: 'Chat actions' }).click();
+    await page.getByRole('menuitem', { name: 'Thread settings' }).click();
     const sheet = page.getByTestId('thread-settings');
     await sheet.getByRole('switch', { name: 'lookup_account' }).waitFor({ timeout: 30_000 });
     const offered = {

@@ -66,6 +66,8 @@ class RiskCitation(Out):
     page: int | None
     piece_number: int | None
     version: str
+    verified: bool | None = None
+    review_overdue: bool | None = None
     snippet: str
 
 
@@ -97,6 +99,8 @@ def _cite(c: KbCitation, corpus: str | None) -> RiskCitation:
         section=c.section,
         page=c.page,
         piece_number=c.piece_number,
+        verified=c.verified,
+        review_overdue=c.review_overdue,
         version=c.version,
         snippet=c.snippet,
     )

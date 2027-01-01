@@ -51,10 +51,17 @@ ACCOUNT = "CHQ-2219"
 
 
 def publish_bank_module(
-    gw: Any, run: int, *, approval: bool, team: dict[str, str] | None = None, security: dict[str, str] | None = None
+    gw: Any,
+    run: int,
+    *,
+    approval: bool,
+    step_up: bool = False,
+    team: dict[str, str] | None = None,
+    security: dict[str, str] | None = None,
 ) -> tuple[str, str, str]:
     """A tool module with a read (an account's balance) and a write (a hold on it) on the mock upstream, reviewed and
-    published. `approval` turns the write's own approval switch on, one approver. Returns (module id, read, write)."""
+    published. `approval` turns the write's own approval switch on, one approver, and `step_up` has the write ask that
+    approver to sign in again. Returns (module id, read, write)."""
     headers = team or {}
     read, write = f"get_account_{run}", f"freeze_account_{run}"
     made = data(
@@ -77,7 +84,8 @@ def publish_bank_module(
         ops = data(added)["operations"]
     if approval:
         op_id = first((o["id"] for o in ops if o["name"] == write), f"the module holds no operation {write}, only {[o['name'] for o in ops]}")
-        patched = gw.patch(f"/v1/tool-modules/{mid}/operations/{op_id}", json={"approvers": 1, "requiresApproval": True}, headers=headers)
+        policy = {"approvers": 1, "requiresApproval": True} | ({"stepUp": True} if step_up else {})
+        patched = gw.patch(f"/v1/tool-modules/{mid}/operations/{op_id}", json=policy, headers=headers)
         check("setup: the write's approval switch is on with one approver", patched.status_code == 200, patched.text[:200])
     data(gw.post(f"/v1/tool-modules/{mid}/reviews", json={"note": "main chains"}, headers=headers))
     if security is None:

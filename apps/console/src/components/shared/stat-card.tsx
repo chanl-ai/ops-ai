@@ -80,9 +80,9 @@ export function StatCard({
 
         {/* Value */}
         {showSkeleton ? (
-          <div className="mt-2 h-9 w-28 animate-pulse rounded-md bg-muted" />
+          <div className="mt-1 h-7 w-28 animate-pulse rounded-md bg-muted" />
         ) : (
-          <div className="mt-1 text-2xl font-semibold tabular-nums tracking-tight @[250px]/card:text-3xl">
+          <div className="mt-1 text-xl font-semibold tabular-nums tracking-tight">
             {value}
           </div>
         )}

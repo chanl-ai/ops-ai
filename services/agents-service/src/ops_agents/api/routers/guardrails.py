@@ -174,23 +174,24 @@ async def request_guardrail_publish(rt: Rt, me: Me, guardrail_id: str, body: Gua
         rt, area="guardrails", team_id=row.team_id, old=live.config if live else None, new=v.config
     )
     approved = not decision.review_required
-    req = await agent_registry(rt).open_request(
-        "guardrail",
-        guardrail_id,
-        body.version,
-        note=body.note,
-        by=me.actor,
-        body={
-            "guardrailId": guardrail_id,
-            "name": row.name,
-            "savedBy": v.saved_by,
-            "config": v.config,
-            **decision.record(),
-        },
-        approved=approved,
-    )
-    if approved:
-        await publish(rt, req, AUTO_APPROVED_BY)
+    async with reg.held(guardrail_id, v):  # a publish that fails leaves no approved request behind
+        req = await agent_registry(rt).open_request(
+            "guardrail",
+            guardrail_id,
+            body.version,
+            note=body.note,
+            by=me.actor,
+            body={
+                "guardrailId": guardrail_id,
+                "name": row.name,
+                "savedBy": v.saved_by,
+                "config": v.config,
+                **decision.record(),
+            },
+            approved=approved,
+        )
+        if approved:
+            await publish(rt, req, AUTO_APPROVED_BY)
     return ok(await view(rt, guardrail_id), 201)
 
 
@@ -226,6 +227,7 @@ async def delete_guardrail(rt: Rt, me: Me, _: Tx, guardrail_id: str) -> Response
     )
     if users := await pinned_by(rt, guardrail_id):
         raise Conflict(f"Pinned by {', '.join(users)}; unpin it first.", code="guardrail_pinned")
+    await guardrails(rt).hold(guardrail_id)
     await agent_registry(rt).withdraw_for_delete(
         "guardrail", guardrail_id, team=row.team_id, name=row.name, slug=row.slug, by=me.actor
     )

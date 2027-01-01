@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Two changes in one request are both asked about",
+  "description": "An agent that plans late is asked for its changes too: they come to you for approval, or the reply says they were not sent.",
+  "tag": "fix"
+}

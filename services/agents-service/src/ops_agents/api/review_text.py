@@ -124,12 +124,13 @@ def input_rows(args: Mapping[str, object]) -> list[dict[str, str]]:
 
 
 class CallWords(TypedDict):
-    """A call in words (describe_call): the action short, the action with its values, what approving it does, and its
-    values as rows."""
+    """A call in words (describe_call): the action short, the action with its values, what approving it does, what
+    running it does whatever the choice is named, and its values as rows."""
 
     label: str
     sentence: str
     consequence: str | None
+    does: str
     fields: list[dict[str, str]]
 
 
@@ -243,6 +244,7 @@ async def describe_call(
             "sentence": fill(words.title, values),
             # A card without a consequence line says what approving does by its operation's description.
             "consequence": words.consequence or (f"{said}." if said else None),
+            "does": f"{said}." if said else fill(words.title, values),
             "fields": [{"label": label, "value": value} for label, value in card_rows(words, values, named_by)],
         }
     # Every input is a row, as the approver decides on what is sent. The sentence leaves out what no person reads in it:
@@ -266,8 +268,15 @@ async def describe_call(
         "label": label,
         "sentence": sentence,
         "consequence": f"{said}." if said else None,
+        "does": f"{said}." if said else sentence,
         "fields": fields,
     }
+
+
+def under_choice(name: str, said: CallWords) -> str:
+    """What stands under the choice `name` that sends the call `said` words. A tool's card says what approving does,
+    which no other choice's line may say."""
+    return (said["consequence"] or said["sentence"]) if name == "approve" else said["does"]
 
 
 def question(*, options: list[str], first: Mapping[str, object] | None, customer: str, title: str) -> str:

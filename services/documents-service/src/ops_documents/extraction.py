@@ -21,7 +21,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from functools import partial
-from typing import Any, Protocol, TypedDict, cast
+from typing import Any, NamedTuple, Protocol, TypedDict, cast
 
 import httpx
 import regex
@@ -69,6 +69,7 @@ from ops_extract.shapes import Box, Check, DocumentKind, FieldDefinition, Layout
 from ops_files_client import FileInfo
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_ingest.reading import Reading, ReadingError, read
+from ops_ingest.reading.models import NO_WORDS
 from ops_pii import PLACEHOLDERS, holds_placeholder, mask
 from ops_service_kit import narrow
 from ops_service_kit.http import Json, JsonList, JsonValue
@@ -226,6 +227,8 @@ class ResolvedVersion(TypedDict):
     fields: list[Json]
     many: bool
     reviewBelow: float | None
+    # Each date field holds it too (`document_types.dated`); a new version that names none keeps this one.
+    dateOrder: str
     # The templates extraction tries: every one but those flagged for a rebuild.
     templates: list[Json]
     allTemplates: list[Json]
@@ -728,6 +731,26 @@ def review_below(request: Json) -> float | None:
     return None if request.get("reviewBelow") is None else required(request, "reviewBelow", float)
 
 
+class Asked(NamedTuple):
+    """What the first reader of a document is asked: its system text, its question and the schema of its answer."""
+
+    system: str
+    user: str
+    schema: Json
+
+
+def first_ask(
+    fields: list[FieldDefinition], texts: dict[int, str], *, many: bool, examples: list[Json], instructions: str | None
+) -> Asked:
+    """The first reader's ask over a document's pages. The one place it is put together: a read sends it, and a
+    document type's prompt shows it."""
+    return Asked(
+        prompt.SYSTEM + markdown.READER_NOTE,
+        prompt.user_prompt(fields, texts, many=many, examples=examples, instructions=instructions),
+        prompt.schema_for(fields, many=many),
+    )
+
+
 def told(row: ExtractionRow) -> str | None:
     """The type version's instructions the request carries, for every reader and the judge."""
     note = row.request.get("instructions")
@@ -791,6 +814,32 @@ def request_of(body: Json, *, saved: bool = False) -> Json:
         # A split segment's pages: only these reach the model, applied before maxPages.
         request["pages"] = list[JsonValue](page_list(body["pages"]))
     return request
+
+
+def version_body(t: ResolvedVersion, asked: Json | None = None) -> Json:
+    """The body of a read with a document type's version: its fields and options, and what the call that names it
+    (`asked`) sets for itself."""
+    asked = asked or {}
+    below, tier = asked.get("reviewBelow"), _called_tier(asked) or t.get("readingTier")
+    return {
+        "fields": [*t["fields"]],
+        "many": t["many"],
+        "ocr": asked.get("ocr"),
+        "reviewBelow": below if below is not None else t["reviewBelow"],
+        # The name travels with the read, so a workflow's Extract step records it on the file.
+        "documentType": {
+            "id": t["id"],
+            "version": t["version"],
+            **({"name": t["name"]} if t.get("name") else {}),
+        },
+        **({"classification": asked["classification"]} if asked.get("classification") else {}),
+        **({"templates": [*t["templates"]]} if t.get("templates") else {}),
+        **({"checks": [*t["checks"]]} if t.get("checks") else {}),
+        **({"pageImages": True} if t.get("pageImages") else {}),
+        **({"instructions": t["instructions"]} if t.get("instructions") else {}),
+        **({"readingTier": tier} if tier else {}),
+        **({"pages": asked["pages"]} if asked.get("pages") is not None else {}),
+    }
 
 
 def page_list(value: JsonValue) -> list[int]:
@@ -912,6 +961,11 @@ def _as_seen(answer: Json, row: ExtractionRow | None) -> Json:
     if row is None or not typed(row.request):
         return envelope(answer)
     return seen("Extraction", answer, protected([fields_of(row.request)]))
+
+
+def read_as_seen(row: ExtractionRow) -> Json:
+    """The read `row` holds as a person in a team that masks personal data reads it."""
+    return _as_seen(answer_of(row), row)
 
 
 def _refuse_placeholders(value: JsonValue, *, alone: bool = False) -> None:
@@ -1074,7 +1128,7 @@ class Extractor:
             raise InvalidRequestError(OWN_FIELDS_HIDDEN)
         # Checked first, so a refused call pays for no classification and writes no row.
         if _called_tier(body) == ACCURATE:
-            await self._accurate_allowed(who)
+            await self.accurate_allowed(who)
         if body.get("detect") and not body.get("documentTypeId") and not body.get("fields"):
             if idempotency_key is not None:
                 held = await self.store.held(_key_hash(who, idempotency_key))
@@ -1103,27 +1157,7 @@ class Extractor:
             version = body.get("version")
             if version is not None and (isinstance(version, bool) or not isinstance(version, int)):
                 raise InvalidRequestError("version is a whole number")
-            t = await self.types.resolve(who, str(body["documentTypeId"]), version)
-            below = body.get("reviewBelow")
-            body = {
-                "fields": [*t["fields"]],
-                "many": t["many"],
-                "ocr": body.get("ocr"),
-                "reviewBelow": below if below is not None else t["reviewBelow"],
-                # The name travels with the read, so a workflow's Extract step records it on the file.
-                "documentType": {
-                    "id": t["id"],
-                    "version": t["version"],
-                    **({"name": t["name"]} if t.get("name") else {}),
-                },
-                **({"classification": body["classification"]} if body.get("classification") else {}),
-                **({"templates": [*t["templates"]]} if t.get("templates") else {}),
-                **({"checks": [*t["checks"]]} if t.get("checks") else {}),
-                **({"pageImages": True} if t.get("pageImages") else {}),
-                **({"instructions": t["instructions"]} if t.get("instructions") else {}),
-                **({"readingTier": called or t.get("readingTier")} if called or t.get("readingTier") else {}),
-                **({"pages": body["pages"]} if body.get("pages") is not None else {}),
-            }
+            body = version_body(await self.types.resolve(who, str(body["documentTypeId"]), version), body)
         elif called:
             body = {**body, "readingTier": called}
         request = request_of(body, saved=saved)
@@ -1217,7 +1251,21 @@ class Extractor:
             return {"asked": asked, "used": ACCURATE}
         return {"asked": asked, "used": FAST, **({"reason": IMAGES_OFF} if asked == ACCURATE else {})}
 
-    async def _accurate_allowed(self, who: Who) -> None:
+    async def used_tier(self, who: Who, asked: str | None) -> str:
+        """The tier a read runs at when the call or the type version names `asked`; the team's for None."""
+        return str((await self._tier(who, asked))["used"])
+
+    def calls_of_a_read(self, *, many: bool) -> tuple[int, int]:
+        """The model calls one read of a file's fields makes when its readers agree and every check passes, and the
+        most it makes. Accurate adds one call a page, and a filled form or a matched template makes none of the
+        first. A read of several records has one reader and no re-read (`_asks`)."""
+        asks = 2 + max(int(r) for r in RETRIES)
+        if many:
+            return 1, asks
+        # The re-read of the fields a rule refused; then the second reader, its judge and the judge of a failed check.
+        return (2, asks + 4) if self.second_opinion else (1, asks + 1)
+
+    async def accurate_allowed(self, who: Who) -> None:
         """Refuses a call naming accurate: 400 where the team's pageImages policy is off, 503 where platform-service
         could not say, since the caller's request is not what is wrong then."""
         policy = self.page_image_policy
@@ -1374,7 +1422,7 @@ class Extractor:
         route's transaction is open."""
         await self.files.readable(who, file_id)
         rows, page = await self.store.for_file(who.team, file_id, params)
-        page["data"] = [_as_seen(answer_of(r), r) if masked else answer_of(r) for r in rows]
+        page["data"] = [read_as_seen(r) if masked else answer_of(r) for r in rows]
         return page
 
     async def correct(
@@ -1782,12 +1830,13 @@ class Extractor:
             if row is not None and row.status in ("queued", "running"):
                 # Every write of the read is fenced on the job: a worker that lost it saves nothing (LeaseLost).
                 with holding(Held(self.jobs.jobs, job)):
-                    await self._read(row, job.attempts)
+                    await self.read(row, job.attempts)
                 row = await self.store.get(job.key)
             ended = row is not None and row.status not in ("failed", "queued", "running")
             await self.jobs.jobs.finish(job, DONE if ended else FAILED, None if ended else "the extraction failed")
 
-    async def _read(self, row: ExtractionRow, tries: int) -> None:
+    async def read(self, row: ExtractionRow, tries: int) -> None:
+        """The row's file read and the row settled through the store, whatever happens; a busy model is raised."""
         try:
             who = Who(tenant_id=row.tenant_id, team=row.team, actor=row.asked_by)
             file = await self.files.readable(who, row.file_id)
@@ -1830,14 +1879,17 @@ class Extractor:
             return await self._row(row.tenant_id, row.id)
 
     async def page_texts(self, who: Who, file: FileInfo, *, ocr: bool = True) -> Pages:
-        """The file's pages as a read sees them, from its stored reading (a split's page digests)."""
-        return await self._pages(who, file, {"ocr": ocr})
+        """The file's pages for a split's page digests: its reading's text, and for a page with next to no text what a
+        model says is on it (Readings.pictures_told)."""
+        reading = await self._reading(who, file, {"ocr": ocr})
+        pages = _pages_of(reading)
+        told = {} if self.readings is None else await self.readings.pictures_told(who, file, reading)
+        return replace(pages, texts=pages.texts | told) if told else pages
 
     async def _pages(self, who: Who, file: FileInfo, request: Json) -> Pages:
         """The text the model reads, from the file's reading: titles, headings and each table cell on lines of their
         own, and each OCR'd word's confidence."""
-        reading = await self._reading(who, file, request)
-        return replace(page_text(layout_of(reading)), forms=tuple(reading.form_fields))
+        return _pages_of(await self._reading(who, file, request))
 
     async def _reading(self, who: Who, file: FileInfo, request: Json) -> Reading:
         settings = ocr_of(request.get("ocr"))
@@ -1933,14 +1985,11 @@ class Extractor:
                     return await self._row(tenant, eid)
         # Only the fields the form left empty are asked, so a value typed into the form is never read again from text.
         asking = [f for f in fields if f["key"] not in filled]
-        schema = prompt.schema_for(asking, many=many)
-        user = prompt.user_prompt(
-            asking, pages.texts, many=many, examples=await self._examples(row, asking), instructions=told(row)
-        )
+        examples = await self._examples(row, asking)
+        # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
+        system, user, schema = first_ask(asking, pages.texts, many=many, examples=examples, instructions=told(row))
         try:
-            # The first reader reads the Markdown alone; the pages go to the second reader and the judge.
             shown: list[page_images.PageImage] = []
-            system = prompt.SYSTEM + markdown.READER_NOTE
             answer = await self._asks(
                 row, system, user, schema, many=many, usage=usage, shown=shown, as_job=as_job, fields=asking
             )  # fmt: skip
@@ -1982,7 +2031,9 @@ class Extractor:
                 outcome, out = await self._ruled(row, out, pages, usage, floor, pictures=pictures, took=took)
             except CheckRejected as e:
                 return await self._fail(row, "check_rejected", str(e), {"details": [e.check]}, usage=usage)
-            outcome = result.marked(out, took, second_read.unsettled(reads))
+            # A page the vision model transcribed was read, whatever the reading made of it.
+            unread = pages.unread - pages.texts.keys()
+            outcome = result.marked(out, took, second_read.unsettled(reads), unread)
         if pages.layout is not None:
             out = boxes.with_boxes(out, pages.layout)
         out["path"] = PATH_MODEL
@@ -2627,6 +2678,11 @@ def _within_file(request: Json, pages: Pages) -> None:
         raise PageOutOfRangeError(f"{named} not in the file, which has {total}.")
 
 
+def _pages_of(reading: Reading) -> Pages:
+    unread = frozenset(p.number for p in reading.pages if p.source == "none" and p.unread_code != NO_WORDS)
+    return replace(page_text(layout_of(reading)), forms=tuple(reading.form_fields), unread=unread)
+
+
 def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:
     """The pages a read may send: the pages the request names, the first `maxPages` of them, then as many as fit under
     `maxTokens` (ops_contracts.readings, which a workflow's Full text trims with too). `readPages` when a limit applied
@@ -2647,9 +2703,13 @@ def _limited(pages: Pages, request: Json) -> tuple[Pages, Json]:
     layout = pages.layout if wanted is None or pages.layout is None else _layout_within(pages.layout, wanted)
     # A form field on a page the read may not send never fills a field: a segment's read would take its neighbour's.
     forms = tuple(f for f in pages.forms if f.page in texts)
+    # Of the pages nobody could read, those the read was to take: the segment's own, or up to where the limit fell.
+    last = max(keep, default=0)
+    unread = frozenset(n for n in pages.unread if (n <= last if wanted is None else n in wanted))
     limited = replace(
-        pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence, layout=layout, forms=forms
-    )
+        pages, texts=texts, ocr={n for n in pages.ocr if n in texts}, confidence=confidence, layout=layout, forms=forms,
+        unread=unread,
+    )  # fmt: skip
     return limited, answer
 
 

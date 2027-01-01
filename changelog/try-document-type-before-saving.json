@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Try a document type before you save it",
+  "description": "Try reads up to five files with your unsaved changes and shows each value beside the stored one, with the cost first. Nothing is saved.",
+  "tag": "new"
+}

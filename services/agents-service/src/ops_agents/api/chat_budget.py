@@ -11,6 +11,7 @@ checked here from the caller's token and then resume the paused turn under a res
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from decimal import Decimal
 from typing import Any, cast
 
@@ -18,7 +19,7 @@ from langgraph.types import Command
 
 from ops_access import can
 from ops_agents.activities.catalog import AgentDefinition
-from ops_agents.graphs.metering import budget_from
+from ops_agents.graphs.metering import budget_from, step_calls
 from ops_contracts.chat import BudgetAnswer
 from ops_metering import Budget
 from ops_service_kit.errors import Conflict, Forbidden, NotFound, Unprocessable
@@ -26,9 +27,10 @@ from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id, now_iso
 
 from ..store.events import EventLog
+from ..store.graphs import REPLY_KINDS
 from ..store.leases import LeaseHeldError
 from .auth import Principal, caller_of
-from .chat_threads import REPLY_KINDS, chat_row, owned_by, update_meta
+from .chat_threads import chat_row, owned_by, update_meta
 from .deps import Runtime
 from .runs import config, execute, graph_store, pending, resolve
 
@@ -78,6 +80,14 @@ def _budget_pause(snapshot: Any) -> tuple[str, Json] | None:
     return None
 
 
+def _paused_turn(snapshot: Any) -> str | None:
+    """The chat turn a budget pause stopped, when it stopped the turn's first step (`agent`): that step runs again from
+    its start under the turn's key, so its calls name the turn that asked and its writes and model calls keep their
+    keys. None for a pause after an approval: that step (`resume`) takes the turn from the state, it began under no
+    turn key, and a turn with two approvals would give two of them the same write keys."""
+    return snapshot.values.get("chat_turn") if "agent" in snapshot.next else None
+
+
 def _caps(b: Budget) -> Json:
     return {"maxCalls": b.max_calls, "maxCost": str(b.max_cost) if b.max_cost is not None else None}
 
@@ -109,9 +119,11 @@ async def run_answer(rt: Runtime, thread_id: str, run_id: str, resume: Json) -> 
     from . import chat_frames  # noqa: PLC0415 - chat_frames reads the conversation through modules that import this
 
     row, graph = await resolve(rt, thread_id)
+    turn = _paused_turn(await graph.aget_state(config(thread_id)))
     events = execute(rt, row, graph, graph_input=Command(resume=resume), run_id=run_id, kind="resume")
-    async for _ in chat_frames.resume_frames(rt, thread_id, run_id, events):
-        pass
+    with step_calls(turn) if turn else nullcontext():
+        async for _ in chat_frames.resume_frames(rt, thread_id, run_id, events):
+            pass
     await update_meta(rt, thread_id, lastMessageAt=now_iso())
 
 

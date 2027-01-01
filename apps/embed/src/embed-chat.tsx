@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { type LiveTurn, useAnswerBudget, useChatThread, useCreateThread, useLiveTurn, useMessageFeedback, useSendMessage } from '@/hooks/chat-queries';
 import type { ChatMessage, ChatThread } from '@/lib/types/chat';
+import { waitingOn } from '@/lib/waiting-on';
 
 /** Thread history with the in-flight turn spliced in, as the console chat shows it. */
 function visible(thread: ChatThread | undefined, live: LiveTurn | undefined): ChatMessage[] {
@@ -104,7 +105,7 @@ export function EmbedChat({ agentName, suggestions, person, error, canSignIn, th
       </Alert>
     </div>
   ) : (
-    <ChatConversation className="max-w-none px-3 py-4">
+    <ChatConversation className="max-w-none px-3 py-4" replying={streaming} waitingOn={waitingOn(messages)}>
       {messages.length === 0 && (
         <div className="flex flex-col gap-3 pt-6" data-testid="embed-welcome">
           <p className="text-sm">

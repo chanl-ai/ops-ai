@@ -102,7 +102,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | Id | Service | Title | Layers | Status | Deployed |
 |---|---|---|---|---|---|
 | uc-001 | agents-service | Chat turn with citation | api | passing |
-| uc-002 | agents-service | Write tool pauses and approval resumes with step-up | api, ui | passing |
+| uc-002 | agents-service | Write tool pauses and an approval resumes it | api, ui | passing |
 | uc-003 | agents-service | Simple workflow through the four thread calls | api | passing |
 | uc-004 | agents-service | Complex workflow with fan-out, grade loop, review pause and send | api | passing |
 | uc-005 | agents-service | A pause survives a restart | api | passing |
@@ -321,7 +321,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-609 | tools-service | A team reviews a plugin update before its tools change | api, ui | draft |
 | uc-590 | agents-service | A team installs a plugin's agent, skill, workflow and document type as its own copies, through the checks a person's create goes through | api, sdk, cli, ui | passing |
 | uc-605 | models-service | A team runs its agents on its own Azure OpenAI resource, set on Settings or at install, and calls stay in its region | api, cli, ui | passing |
-| uc-610 | agents-service | An agent with many tools finds the one it needs by searching, and runs it through the same checks | api | passing |
+| uc-610 | agents-service | An agent with many tools finds the one it needs by searching, and runs it through the same checks | api | current |
 | uc-613 | tools-service | An agent reads a team's file and a document's fields by its type, and never another team's | api, ui | api, ui passing |
 | uc-611 | tools-service | A developer builds a REST tool and runs it for real | api, sdk, ui | current |
 | uc-612 | tools-service | An install turns a feature on or off from its config | api, ui | passing |
@@ -346,7 +346,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-672 | documents-service | A scan, a half scan and a filled form are each read once by documents-service and cited from a knowledge base by the OCR'd page | api, sdk | passing |
 | uc-673 | agents-service | A scanned file attached in chat is read with OCR and reaches the agent whole | api, ui | passing |
 | uc-674 | tools-service | An app's page shows one state and its next action | ui | current |
-| uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk | passing |
+| uc-675 | kb-service | A website source keeps a knowledge base current, and answers cite it | api, sdk, cli | passing |
 | uc-676 | kb-service | Push knowledge from another system | api, sdk, cli, ui | passing | safe: api |
 | uc-677 | kb-service | Turn on rerank and query rewrite | api, sdk, cli, ui | passing |
 | uc-678 | kb-service | Take in SharePoint libraries and Confluence spaces | api, sdk, cli, ui | passing |
@@ -434,7 +434,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-954 | tools-service | Turning an app on again with each person signing in applies it | api | draft |
 | uc-956 | kb-service | Open a document beside the text read from it | api, cli, ui | passing |
 | uc-957 | kb-service | Open a deck or Word file as pages | api, cli, ui | passing |
-| uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | draft |
+| uc-984 | kb-service | Staff ask a knowledge base about real documents and get the fact, the page and a plain reason | api | current |
 | uc-958 | platform-service | A signed-in role reads its own profile | api | passing | safe |
 | uc-959 | agents-service | A test chat streams typed events and a turn can be stopped | api, sdk, ui | current |
 | uc-1330 | agents-service | A chat reply survives rare connection faults | ui | current |
@@ -464,7 +464,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-agents-6 | agents-service | A case record keeps its case number and account id readable and masks a person's own numbers | api | passing |
 | uc-agents-7 | agents-service | A Salesforce write waiting for approval is masked for a viewer and real for its approver | api | draft |
 | uc-993 | kb-service | Open one document in the sheet and on its page and read it the same | ui | draft |
-| uc-994 | kb-service | A document says what it is and what it claims | api | draft |
+| uc-994 | kb-service | A document says what it is and what it claims | api | current |
 | uc-995 | tools-service | A team is never offered another team's tool | api | passing |
 | uc-996 | tools-service | A tool asks first at once | api | draft |
 | uc-997 | documents-service | Split a loan packet and move a page | api | draft |
@@ -482,10 +482,48 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1010 | platform-service | A risk admin keeps a risk register | api, sdk, cli | draft |
 | uc-1011 | kb-service | Add Word forms and macro-enabled Office files | sdk | current |
 | uc-1012 | agents-service | Fair run turns | api | draft |
-| uc-1320 | documents-service | A masking team never reads a real number from a document | api, ui | current |
+| uc-1307 | kb-service | Try a search with other options before saving them | api | draft |
+| uc-1306 | kb-service | Add data in four ways without leaving the page | api, ui | draft |
+| uc-1400 | kb-service | See how far a sync is, what failed and try it again | api, ui | draft |
+| uc-1304 | kb-service | An app that starts with the stack syncs, changes and loses a page | api | draft |
+| uc-1312 | kb-service | Bring in Confluence and keep it current | api, sdk, ui | current |
+| uc-1313 | kb-service | Bring in Zendesk and keep it current | api, ui | draft |
+| uc-kb-1 | kb-service | A knowledge sync survives a stopped server | api, ui | draft | |
+| uc-kb-2 | kb-service | Keep a document's trust current | api, cli, ui | draft | |
+| uc-kb-3 | kb-service | Clean up a knowledge base's documents | api, cli, ui | draft | |
+| uc-kb-4 | kb-service | Search several knowledge bases in one call | api, sdk, cli, ui | draft | |
+| uc-kb-5 | kb-service | Work a knowledge base's unanswered questions | api, sdk, cli, ui | draft | |
+| uc-1240 | kb-service | Search says when nothing answers | api | draft |
+| uc-1241 | kb-service | An agent on all team knowledge bases declines an uncited answer | api | passing |
+| uc-1242 | kb-service | An agent narrows its knowledge search to one collection | api | passing |
+| uc-1200 | kb-service | Twelve awkward documents keep their text | api | failing |
+| uc-1201 | kb-service | A website page inside one form is indexed with its text | api | passing |
+| uc-1202 | kb-service | A page with a small article keeps its body text | api | passing |
+| uc-1203 | kb-service | An HTML table with merged cells answers with the right column | api | passing |
+| uc-1204 | kb-service | A cleaned page keeps a sentence that starts like boilerplate | api | passing |
+| uc-1205 | kb-service | A document emptied by cleaning says why | api | passing |
+| uc-1206 | kb-service | A numbered procedure answers with its step numbers | api | passing |
+| uc-1220 | kb-service | A bad source rule is refused and the source still syncs | api | draft |
+| uc-1221 | kb-service | A base with Table rows on answers a fee question from one row | api | draft |
+| uc-1222 | kb-service | A fixed-size source answers a question worded like a heading | api | draft |
+| uc-1223 | kb-service | A source moved to another collection is found by a condition on it | api | draft |
+| uc-1224 | kb-service | A condition on a mapped detail field narrows a search | api | draft |
+| uc-1260 | kb-service | A row on page two of a long PDF table answers under its column heading | api | passing |
+| uc-1261 | kb-service | A percent in a workbook answers as a percent | api | passing |
+| uc-1262 | kb-service | A filled PDF form is found by a condition on one of its fields | api | passing |
+| uc-1263 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | passing |
+| uc-1310 | knowledge | See a failed job and try it again from one page | api, sdk, cli, ui | current |
 | uc-1014 | agents-service | Chat gives the conversation the screen, on a laptop and on a phone | ui | draft |
 | uc-agents-8 | agents-service | An agent names its owner, sponsor and data class, and a team can require an owner to publish | api, ui | draft |
+| uc-1401 | kb-service | Set how a search chooses chunks and says nothing answers | api, sdk, cli | current |
+| uc-1402 | kb-service | Try a source's settings on one document before saving | api, sdk, ui | current |
+| uc-1320 | documents-service | A masking team never reads a real number from a document | api, ui | current |
 | uc-1015 | agents-service | A builder works on an agent's page with its limits and accounts | ui | current |
 | uc-1016 | agents-service | A builder opens every step type and reads only plain words | ui | current |
 | uc-1017 | agents-service | A workflow asks a person a question and goes on with the answer | sdk, cli | current |
 | uc-1321 | agents-service | Every publish decision is in the audit log | api, sdk, cli | current |
+| uc-1340 | agents-service | a reply that changes nothing says so | ui | passing |
+| uc-1341 | files-service | A box open on a document writes over nothing changed meanwhile | ui | current |
+| uc-1342 | files-service | Start a document from a template | api | current |
+| uc-1407 | files-service | Make a client's investment proposal as slides | api | current |
+| uc-1403 | documents-service | Try a document type before you save it | sdk, ui | current |

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Retry files on a new knowledge base",
+  "description": "When a new knowledge base is made but its files are not added, press Try again to add them without uploading twice.",
+  "tag": "improved"
+}

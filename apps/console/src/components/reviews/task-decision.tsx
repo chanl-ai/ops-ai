@@ -13,7 +13,8 @@ import { OptionDecisionForm } from '@/components/reviews/option-decision-form';
 import { ReviewDecisionForm } from '@/components/reviews/review-detail';
 import type { useReviewDecider } from '@/components/reviews/use-review-decider';
 import type { TaskView } from '@/components/tasks/task-regions';
-import type { Review } from '@/lib/types/domain';
+import { named } from '@/lib/call-rows';
+import type { Review, ReviewOption } from '@/lib/types/domain';
 
 type Decider = ReturnType<typeof useReviewDecider>;
 
@@ -89,6 +90,9 @@ export function TaskDecision({
   if (review.kind === 'model_validation')
     return <>{children({ choice: <ModelValidationDecisionForm review={review} currentUser={me} owners={owners} pending={pendingDecision} onDecide={onDecide} />, decide: null })}</>;
   const actions = view?.actions;
+  // With calls under several choices, the reader's yes may be of another one than Approve's.
+  const waits = (o: ReviewOption, typed: { inputs: Record<string, unknown>; reason: string }) =>
+    o.name === 'approve' && !named(review) && decider.waits(review, me, typed, !!o.inputs?.length) ? 'waiting for a second approver' : undefined;
   if (actions?.length)
     return (
       // A typed task decides by its type's actions, each posting its port.
@@ -98,6 +102,7 @@ export function TaskDecision({
         blocked={Object.fromEntries(
           actions.filter((a) => a.requires === 'key_fields_confirmed' || a.requires === 'required_fields_filled' || a.port === 'approve').map((a) => [a.port, approveBlock(view?.read, checks.confirmed, edits)]),
         )}
+        waits={waits}
         suggested={actions.find((a) => a.name === view?.suggested)?.port}
         pending={pendingOption}
         onDecide={onOption}
@@ -107,9 +112,9 @@ export function TaskDecision({
     );
   if (review.options?.length)
     return panel ? (
-      <OptionDecisionForm reviewId={review.id} options={review.options} pending={pendingOption} onDecide={onOption} layout="panel" parts={children} />
+      <OptionDecisionForm reviewId={review.id} options={review.options} waits={waits} pending={pendingOption} onDecide={onOption} layout="panel" parts={children} />
     ) : (
-      <>{children({ choice: null, decide: <OptionDecisionForm reviewId={review.id} options={review.options} pending={pendingOption} onDecide={onOption} /> })}</>
+      <>{children({ choice: null, decide: <OptionDecisionForm reviewId={review.id} options={review.options} waits={waits} pending={pendingOption} onDecide={onOption} /> })}</>
     );
   return (
     <>
@@ -137,6 +142,7 @@ export function TaskDecision({
           <ReviewDecisionForm
             review={review}
             currentUser={me}
+            waits={decider.waits(review, me)}
             pending={pendingDecision}
             layout={panel ? 'footer' : 'sheet'}
             approveBlocked={approveBlock(review.read, checks.confirmed, edits)}

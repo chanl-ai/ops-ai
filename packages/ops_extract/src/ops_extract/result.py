@@ -3,6 +3,7 @@ workflows read (`fields`, `needsReview`, `floor`, `schema`, and `records`/`count
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import Literal
 
 from ops_extract.checks import score
@@ -127,6 +128,8 @@ def scored(
 FOUND, NOT_ON_PAGE, JUDGED, DISAGREED, ONE_READER, REJECTED = (
     "found", "not_on_page", "judged", "disagreed", "one_reader", "rejected",
 )  # fmt: skip
+# Empty, on a read with a page nobody could read: the value may be on that page, so a person looks.
+PAGE_UNREAD = "page_unread"
 # Settled by a person: a value they put in, or one they checked and kept.
 CORRECTED, CONFIRMED = "corrected", "confirmed"
 
@@ -204,9 +207,16 @@ def flagged(results: Json) -> list[str]:
     return out
 
 
-def marked(out: Json, judged: set[str], unsettled: dict[str, str]) -> Status:
+def _unread_words(pages: Collection[int]) -> str:
+    named = ", ".join(str(n) for n in sorted(pages))
+    return f"Page {named} could not be read" if len(pages) == 1 else f"Pages {named} could not be read"
+
+
+def marked(out: Json, judged: set[str], unsettled: dict[str, str], unread: Collection[int] = ()) -> Status:
     """Each leaf's and cell's status (and why, when it is not found), the paths that need a person, and the summary:
-    counts per status, the checks that failed and each list's rows. `review` when any path needs a person."""
+    counts per status, the checks that failed and each list's rows. `review` when any path needs a person. `unread` are
+    the pages nobody could read: an empty field may be on one of them, while an empty cell's row is on a page that was
+    read. A read marked again after a person's change keeps the status it was given."""
     fields = json_object(out["fields"])
     counts: dict[str, int] = {}
     failed: list[str] = []
@@ -224,6 +234,11 @@ def marked(out: Json, judged: set[str], unsettled: dict[str, str]) -> Status:
             status = CORRECTED
         elif r.get("confirmed"):
             status = CONFIRMED
+        elif r.get("value") is None and unread and "[" not in path:
+            status, reason = PAGE_UNREAD, _unread_words(unread)
+            r["needsReview"] = True
+        elif r.get("value") is None and r.get("status") == PAGE_UNREAD:
+            status, reason = PAGE_UNREAD, str(r.get("reason") or "")
         elif r.get("value") is None:
             status = NOT_ON_PAGE
         else:

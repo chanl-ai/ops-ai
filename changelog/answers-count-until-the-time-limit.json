@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "An answer counts until the step's time limit",
+  "description": "A workflow step takes an answer given before its time limit, even when workers are behind. Whoever answers later is told it came too late.",
+  "tag": "fix"
+}

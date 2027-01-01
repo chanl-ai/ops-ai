@@ -1,0 +1,1 @@
+{"date": "2026-12-28", "title": "Stop during a tool ends the reply at once", "description": "A reply stopped while a tool runs ends when that tool does. The agent takes no further step.", "tag": "fix"}

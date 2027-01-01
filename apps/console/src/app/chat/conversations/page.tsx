@@ -71,7 +71,7 @@ function columns(a: Actions): ColumnDef<Row>[] {
         row.original.kbIds.length ? (
           <div className="flex max-w-64 flex-wrap gap-1">
             {row.original.kbIds.map((k, i) => (
-              <span key={k} className="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] whitespace-nowrap">
+              <span key={k} className="inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-xs whitespace-nowrap">
                 <KbDot color={a.colorOf(k)} className="size-2" /> {row.original.kbNames[i]}
               </span>
             ))}
@@ -98,7 +98,7 @@ function columns(a: Actions): ColumnDef<Row>[] {
       header: () => <span className="text-xs">State</span>,
       cell: ({ row }) => {
         const s = stateOf(row.original);
-        return <span className={cn('rounded-full border px-2 py-0.5 text-[11px]', s === 'archived' && 'bg-muted text-muted-foreground', s === 'pinned' && 'border-primary/30 bg-primary/10 text-primary')}>{STATE_LABEL[s]}</span>;
+        return <span className={cn('rounded-full border px-2 py-0.5 text-xs', s === 'archived' && 'bg-muted text-muted-foreground', s === 'pinned' && 'border-primary/30 bg-primary/10 text-primary')}>{STATE_LABEL[s]}</span>;
       },
       filterFn: facetFilterFn,
     },

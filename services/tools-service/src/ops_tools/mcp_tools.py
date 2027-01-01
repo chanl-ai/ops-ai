@@ -29,11 +29,14 @@ from ops_agent_kernel.ports import ToolOutcome
 from ops_identity import ACTING_FOR_HEADER, ActingForTokens, Principal, ServiceClient
 from ops_policy import Ed25519Signer
 from ops_service_kit.errors import ApiError
-from ops_service_kit.http import Json
+from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.logging import get_logger
 
 from .executor import Query
 from .modules.seed import WORKSPACE_TOOLS
 from .registry import Resolved, platform_operation
+
+log = get_logger("ops_tools.mcp_tools")
 
 TIMEOUT = 15.0
 # How the gateway runs an operation of this file (GatewayCalls.call with `run`); no registry module holds them.
@@ -328,8 +331,8 @@ class PlatformTools:
                     json=None if get else rest,
                 )
         except (httpx.HTTPError, ApiError) as e:
-            # Minting the acting-for token or reaching the service failed: nothing was made.
-            return _failed("SERVICE_UNAVAILABLE", 503, f"{o.service}-service did not answer: {type(e).__name__}")
+            # Minting the acting-for token or reaching the service failed, or its answer did not come in time.
+            return _no_answer("SERVICE_UNAVAILABLE", 503, f"{o.service}-service did not answer.", e)
         raw: Any = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         body = cast(Json, raw) if isinstance(raw, dict) else {"data": raw}
         if r.is_success:
@@ -341,7 +344,7 @@ class PlatformTools:
                 {o.wrap: out} if o.wrap else (cast(Json, out) if isinstance(out, dict) else {"result": out}),
             )
         err = cast(Json, body.get("error") or {})
-        return _failed(str(err.get("code") or r.status_code), r.status_code, str(err.get("message") or r.reason_phrase))
+        return _refused(err, r)
 
     async def start_workflow(self, workflow_id: str, args: Json, *, who: Principal, team: str) -> ToolOutcome:
         """Starts the live version of a workflow an MCP link picked, as the person: agents-service decides with
@@ -359,14 +362,14 @@ class PlatformTools:
                     json={"workflowId": workflow_id, "input": args, "mode": "live"},
                 )
         except (httpx.HTTPError, ApiError) as e:
-            return _failed("SERVICE_UNAVAILABLE", 503, f"agents-service did not answer: {type(e).__name__}")
+            return _no_answer("SERVICE_UNAVAILABLE", 503, "agents-service did not answer.", e)
         raw: Any = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         body = cast(Json, raw) if isinstance(raw, dict) else {}
         if r.is_success:
             started = cast(Json, body.get("data") or {})
             return ToolOutcome(True, {k: started.get(k) for k in ("runId", "workflowId", "version", "status")})
         err = cast(Json, body.get("error") or {})
-        return _failed(str(err.get("code") or r.status_code), r.status_code, str(err.get("message") or r.reason_phrase))
+        return _refused(err, r)
 
     async def _get(self, path: str, *, who: Principal, team: str, params: Json | None = None) -> Any:
         headers = self._headers(who, team, "agents", SKILLS_VIEW)
@@ -400,7 +403,7 @@ class PlatformTools:
         try:
             skills = await self._skills(who=who, team=team)
         except (httpx.HTTPError, ApiError) as e:
-            return _failed("SKILLS_UNREADABLE", _status(e), f"The team's skills could not be read: {type(e).__name__}")
+            return _no_answer("SKILLS_UNREADABLE", _status(e), "The team's skills could not be read.", e)
         return ToolOutcome(
             True,
             {
@@ -442,14 +445,12 @@ class PlatformTools:
                     json={"part": part, "inputs": args},
                 )
         except (httpx.HTTPError, ApiError) as e:
-            return _failed("SKILLS_UNREADABLE", _status(e), f"The team's skills could not be read: {type(e).__name__}")
+            return _no_answer("SKILLS_UNREADABLE", _status(e), "The team's skills could not be read.", e)
         raw: Any = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         body = cast(Json, raw) if isinstance(raw, dict) else {}
         if not r.is_success:
             err = cast(Json, body.get("error") or {})
-            return _failed(
-                str(err.get("code") or r.status_code), r.status_code, str(err.get("message") or r.reason_phrase)
-            )
+            return _refused(err, r)
         rendered = cast(Json, body.get("data") or {})
         return ToolOutcome(
             True,
@@ -487,8 +488,21 @@ def _prompt_names(
     return out
 
 
-def _failed(code: str, status: int, message: str) -> ToolOutcome:
-    return ToolOutcome(False, {"error": {"code": code, "status": status, "message": message}})
+def _failed(code: str, status: int, message: str, details: JsonValue = None) -> ToolOutcome:
+    error: Json = {"code": code, "status": status, "message": message}
+    return ToolOutcome(False, {"error": {**error, "details": details} if details else error})
+
+
+def _refused(err: Json, r: httpx.Response) -> ToolOutcome:
+    """A service's refusal as it gave it, its details with it: they hold what a caller needs to go on."""
+    code, message = str(err.get("code") or r.status_code), str(err.get("message") or r.reason_phrase)
+    return _failed(code, r.status_code, message, err.get("details"))
+
+
+def _no_answer(code: str, status: int, message: str, e: Exception) -> ToolOutcome:
+    """A call that got no answer to use. Its message is one a person reads; what went wrong is in the log."""
+    log.warning("platform_call_failed", code=code, status=status, error=type(e).__name__)
+    return _failed(code, status, message)
 
 
 def _status(e: Exception) -> int:

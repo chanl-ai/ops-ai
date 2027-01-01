@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "A forced tool is refused for more Claude models",
+  "description": "A forced tool, named by tool_choice or function_call, is answered 422 for each Claude model that refuses one.",
+  "tag": "fix"
+}

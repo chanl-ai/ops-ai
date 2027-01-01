@@ -176,9 +176,11 @@ OPS_FLAGS=mcp_gateway,tool_search
 | `agents_v2` | A workflow's agent step runs its agent's own loop, so a plan the agent's builder reviews pauses the step in Human Tasks. Off, every agent step runs as it did in 1.1.0 |
 | `risk_area` | The console shows the Risk area (portfolio, project hub, assessment draft) and platform-service answers its `/v1/risk` routes; off, both answer not found. Its data is a fictional sample until a stored source replaces it (`OPS_RISK_SOURCE`) |
 | `sample_settings` | The console pages that still show sample data: the settings pages Usage and cost, Notifications, Webhooks, Gate policies and My security, the Wiki and its collections, and the Model inventory under Evals. Off, they are hidden and their addresses answer not found |
+| `tool_rules` | An agent that repeats a tool call once in a reply gets the first result again and goes on with its other tools. At the third same call it answers with what it has, or at the fourth when it is a lookup that keeps failing. A lookup that failed because the app did not answer, could not be reached or had an error of its own is sent again when the agent repeats it, at most three times in all. A change is never sent twice by this rule. Off, the first repeat ends the agent's tool use for that reply |
 
 If `OPS_FLAGS` contains a name that Ops AI does not recognise, every service stops at start and lists the flags it
 knows. A misspelt flag therefore shows up at once, instead of leaving you to think a feature is on when it is not.
+Before you change versions, read [Feature flags and a change of version](https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/upgrade.md#feature-flags-and-a-change-of-version).
 
 ### Set the embedding model
 
@@ -187,7 +189,7 @@ Knowledge search by meaning needs one embedding model for the whole install. Two
 | Setting | Default | What it does |
 |---|---|---|
 | `OPS_EMBEDDING_ALIAS` | `bank-embed` | The model alias of kind embedding that knowledge is embedded with |
-| `OPS_EMBEDDING_WIDTH` | `1536` | The vector width. Above 1,998 every service refuses to start, because no vector index holds more |
+| `OPS_EMBEDDING_WIDTH` | `1536` | The vector width. Above 1,998 every service refuses to start, because no vector index holds more. On SQL Server the limit is 1,536, the width of its column |
 | `OPS_PROVIDER_EMBEDDING_MODEL_ID` | `text-embedding-3-small` on OpenAI, none elsewhere | The model the embedding alias calls when start-up creates it |
 
 Three things must be true before search by meaning works.
@@ -363,6 +365,16 @@ into the settings file, and keep every key you already have. Changing an existin
 
 On Fly staging, `apps.py secrets` and `apps.py one-secrets` add any missing key to the kept keys file themselves and
 leave the existing keys as they are.
+
+#### Feature flags and a change of version
+
+A service does not start on a flag name it does not know. `OPS_FLAGS` may therefore name only
+[flags](https://github.com/chanl-ai/ops-ai/blob/main/docs/deploy/install.md#turn-on-a-feature-flag) that every running service has. This holds for every flag.
+
+- **A new flag:** turn it on only after every service runs the new version.
+- **Going back a version:** first take each flag that the earlier version does not have out of `OPS_FLAGS`, and apply
+  the setting.
+- **A release that removes a flag:** take the flag out of `OPS_FLAGS` before you upgrade to that release.
 
 #### Upgrading to the agents v2 release
 

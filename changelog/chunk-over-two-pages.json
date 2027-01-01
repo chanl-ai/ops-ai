@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "A chunk over two pages is shown whole",
+  "description": "Opening a found chunk highlights every paragraph it covers, and says when it continues on the next page.",
+  "tag": "improved"
+}

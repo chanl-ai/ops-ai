@@ -13,10 +13,11 @@ create_app's `knowledge` (tests/knowledge_fixture.py).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, cast
+from typing import Protocol, cast, runtime_checkable
 
 from ops_agent_kernel.ports import KnowledgeUnavailableError
 from ops_agent_kernel.types import BaseAnswer, KnowledgeFound, Passage
+from ops_contracts.knowledge_answer import LaneSkipped, cut_short
 from ops_engine.ports import outside_call
 from ops_identity import ServiceCallError, ServiceClient, ServiceUnreachable
 from ops_service_kit.errors import ApiError
@@ -34,6 +35,7 @@ class KbRef:
     name: str
 
 
+@runtime_checkable
 class KnowledgeBases(Protocol):
     async def bases(self) -> list[KbRef]: ...
 
@@ -82,12 +84,18 @@ class KbService:
                 kb_id=str(p["kbId"]),
                 page=cast(int | None, p.get("page")),
                 piece_number=cast(int | None, p.get("pieceNumber")),
+                verified=bool(p.get("verified")) and not p.get("reviewOverdue"),
+                review_overdue=bool(p.get("reviewOverdue")),
             )
             for p in cast(list[Json], found["passages"])
         ]
         # Each base's answer settings, which the kernel applies to the answer written from these passages.
         answers = cast(dict[str, Json], found.get("answers") or {})
-        return KnowledgeFound(passages, {k: BaseAnswer.of(a) for k, a in answers.items()})
+        skipped = cast(list[LaneSkipped], cast(Json, found.get("lanes") or {}).get("skipped") or [])
+        rules = {k: BaseAnswer.of(a) for k, a in answers.items()}
+        # `noAnswer` is not passed on: every message is searched, and a model told that the matches are weak turns a
+        # request down. The bases' own answer rule decides what an uncited answer becomes.
+        return KnowledgeFound(passages, rules, cut_short=cut_short(row["reason"] for row in skipped))
 
 
 class NoKnowledgeService:

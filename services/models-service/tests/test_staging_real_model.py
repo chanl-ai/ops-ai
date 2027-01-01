@@ -6,11 +6,16 @@
 - a named key variable that is empty stops start-up naming it, rather than leaving chat on a key that is not there;
 - a staging database that already holds the embedding alias on the fake's model moves it to the real one, so
   knowledge search embeds with the model it was indexed under;
-- naming the fake explicitly (what use cases and walks do) still gives the fake and needs no key."""
+- naming the fake explicitly (what use cases and walks do) still gives the fake and needs no key;
+- an OPS_PRICES entry's cache prices never reach the alias, or an entry without them changes the digest start-up
+  compares, and every install's next start writes a new version of each shared alias; or a price below zero or not
+  a number is written and bills calls at it."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
+from decimal import Decimal
 
 import pytest
 import sqlalchemy as sa
@@ -18,7 +23,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_models.connection_settings import ModelConnectionSettings
-from ops_models.shared_default import SHARED_CONNECTION, write_shared_default
+from ops_models.shared_default import SHARED_CONNECTION, wanted, write_shared_default
 from ops_models.store import ProviderKeyStore, model_aliases, provider_connections
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.settings import Settings
@@ -46,6 +51,10 @@ REAL = {
     "OPS_PROVIDER_KEY_ENV": "OPENAI_API_KEY",
     "OPENAI_API_KEY": "sk-from-the-fly-secret",
 }
+PRICED = {"OPENAI_API_TYPE": "openai", "OPS_PROVIDER_MODEL_ID": "gpt-test-mini"}
+PLAIN_PRICE = {"input": "1.25", "output": "10"}
+# What an install on PRICED with `default` at PLAIN_PRICE holds in `written_from`.
+HELD_DIGEST = "e0f66ccac846791975b90145b0f9b6cbc8a83abfbd2576db1bc7b4de16b79386"
 FAKE = {
     "OPENAI_API_BASE": "http://127.0.0.1:8746/v1",
     "OPS_PROVIDER_MODEL_ID": "fake-chat",
@@ -139,3 +148,56 @@ async def test_naming_the_fake_explicitly_still_gives_the_fake_and_needs_no_key(
         q = sa.select(provider_connections.c.base_url, provider_connections.c.key_ref)
         row = (await c.execute(q.where(provider_connections.c.id == SHARED_CONNECTION))).one()
     assert tuple(row) == ("http://127.0.0.1:8746/v1", None)
+
+
+async def test_cache_prices_in_ops_prices_reach_the_alias_and_an_entry_without_them_keeps_its_digest(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    plain = _production().model_copy(update={"prices": {"default": PLAIN_PRICE}})
+    with_cache = {"default": {**PLAIN_PRICE, "cachedInput": "0.125", "cacheWrite": "1.5"}}
+    connection = _connection(monkeypatch, PRICED)
+    keys = ProviderKeyStore(engine, credential_store(plain))
+
+    async def serving() -> tuple[int, Decimal | None, Decimal | None]:
+        async with as_account(engine, SHARED_SCOPE) as c:
+            t = model_aliases.c
+            q = sa.select(t.version, t.cached_input_per_million, t.cache_write_per_million)
+            return tuple((await c.execute(q.where(t.name == "default", t.status == "current"))).one())
+
+    found = wanted(plain, connection)
+    assert found is not None and found.digest() == HELD_DIGEST, found
+    await write_shared_default(engine, plain, connection, keys)
+    assert await write_shared_default(engine, plain, connection, keys) is False, "the same settings wrote again"
+    version = (await serving())[0]
+
+    cached = plain.model_copy(update={"prices": with_cache})
+    assert await write_shared_default(engine, cached, connection, keys) is True
+    assert await write_shared_default(engine, cached, connection, keys) is False, "the same settings wrote again"
+    assert await serving() == (version + 1, Decimal("0.125"), Decimal("1.5"))
+
+    # Another setting changes and the entry names no cache price: the version start-up writes keeps the ones held.
+    dearer = plain.model_copy(update={"prices": {"default": {**PLAIN_PRICE, "output": "11"}}})
+    assert await write_shared_default(engine, dearer, connection, keys) is True
+    assert await serving() == (version + 2, Decimal("0.125"), Decimal("1.5")), "start-up erased a held cache price"
+
+    # A cached price above the input price is left out, where a route would refuse the save; the start still writes.
+    above = plain.model_copy(update={"prices": {"default": {**PLAIN_PRICE, "cachedInput": "9"}}})
+    assert await write_shared_default(engine, above, connection, keys) is True
+    assert await serving() == (version + 3, None, Decimal("1.5")), "the write price of the same model is kept"
+
+    # A price that cannot bill stops the start with the setting, the alias and the key named.
+    unbillable = [
+        ("cachedInput", "-1"),
+        ("cacheWrite", "NaN"),
+        ("input", "Infinity"),
+        ("output", "a lot"),
+        ("input", ""),
+    ]
+    for key, bad in unbillable:
+        with pytest.raises(ValidationError, match=f"OPS_PRICES.*default.*{key}"):
+            Settings(prices={"default": {**PLAIN_PRICE, key: bad}})
+    # A key no code reads does not stop it: an install may hold one. The start names it once in a warning.
+    slip = Settings(prices={"default": {**PLAIN_PRICE, "cachedInputPerMillion": "0.1"}})
+    caplog.set_level(logging.WARNING)
+    assert wanted(plain.model_copy(update={"prices": slip.prices}), connection) is not None
+    assert "ops_prices_unknown_key" in caplog.text and "cachedInputPerMillion" in caplog.text, caplog.text

@@ -5,12 +5,14 @@ No model client and no service: only text in and text out."""
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
-from typing import Protocol
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Protocol, TypedDict
+
+from .errors import CODES
 
 # A tag naming any data block, opening or closing, in any letter case or spacing: text inside one block must neither end
 # it nor start another, or words from a file or a passage would read to the model as outside the data.
-_BLOCK_TAG = re.compile(r"<(?=\s*/?\s*(?:knowledge|attachments)\b)", re.IGNORECASE)
+_BLOCK_TAG = re.compile(r"<(?=\s*/?\s*(?:knowledge|attachments|items)\b)", re.IGNORECASE)
 _MARKER = re.compile(r"\[(\d{1,2})\]")
 
 
@@ -32,11 +34,74 @@ def escape(content: str) -> str:
 
 def knowledge_block(passages: Sequence[BlockPassage], *, first: int = 1) -> str:
     """The passages numbered from `first`, the numbers an answer cites them by."""
+    return numbered_block(list(enumerate(passages, first)))
+
+
+def numbered_block(passages: Sequence[tuple[int, BlockPassage]]) -> str:
+    """The passages under the numbers given with them."""
     rows = [
-        f"[{i}] {escape(p.title)} — {escape(p.section)} (version {p.version}): {escape(p.text)}"
-        for i, p in enumerate(passages, first)
+        f"[{i}] {escape(p.title)} — {escape(p.section)} (version {p.version}): {escape(p.text)}" for i, p in passages
     ]
     return "<knowledge>\n" + "\n".join(rows) + "\n</knowledge>"
+
+
+# What a model is told when kb-service says none of a search's passages answers the question: with passages listed, with
+# none, and with a part of the search missing, which never says that the knowledge bases hold no answer.
+WEAK_MATCHES = (
+    "The passages listed are weak matches for this question. Answer from one only if it states the answer; otherwise "
+    "say the knowledge bases do not hold it."
+)
+NOTHING_ANSWERS = (
+    "Nothing in the knowledge bases answers this question. Any passages listed are weak matches: do not answer from "
+    "them."
+)
+PART_NOT_SEARCHED = (
+    "Part of the knowledge search did not run ({parts}), so what answers this question may have been missed. {then}"
+)
+_WEAK_THEN = (
+    "The passages listed are weak matches: answer from one only if it states the answer; otherwise say the search was "
+    "incomplete, not that the knowledge bases hold no answer."
+)
+_NONE_THEN = (
+    "Any passages listed are weak matches: do not answer from them, and say the search was incomplete, not that the "
+    "knowledge bases hold no answer."
+)
+_PARTS = {"keyword": "search by words", "meaning": "search by meaning"}
+# A lane that did run and matched no passage at all; kb-service lists it as skipped.
+_RAN_EMPTY = "no_candidates"
+
+
+class LaneSkipped(TypedDict):
+    """One row of a search reply's `lanes.skipped`: a part of the search that did not run, and why."""
+
+    lane: str
+    reason: str
+
+
+def cut_short(reasons: Iterable[str]) -> bool:
+    """Whether a part of a search did not run for a reason that passes by itself (the `reason` of its `lanes.skipped`
+    rows), so finding nothing does not yet show that the bases hold no answer. An embedding model an admin has to set up
+    (no model, no key, a spent budget) does not cut a search short: every search runs without that part until then."""
+    return any(why == "words_not_ready" or _passes(why) for why in reasons)
+
+
+def _passes(why: str) -> bool:
+    """Whether the model's refusal in `embedding_unavailable: <code>` may be gone at the next search, by the one error
+    table; a code the table does not hold (the search's own `timeout`) may be."""
+    lane, _, code = why.partition(": ")
+    return lane == "embedding_unavailable" and (code not in CODES or CODES[code].retryable)
+
+
+def search_note(no_answer: bool, skipped: Sequence[LaneSkipped], *, listed: bool) -> str:
+    """What to tell a model beside a search's passages, from the reply's `noAnswer` and its `lanes.skipped`
+    rows, and whether it `listed` any passage; empty when a passage answers."""
+    if not no_answer:
+        return ""
+    missed = [row["lane"] for row in skipped if row["reason"] != _RAN_EMPTY]
+    if not missed:
+        return WEAK_MATCHES if listed else NOTHING_ANSWERS
+    parts = ", ".join(_PARTS.get(lane, lane) for lane in missed)
+    return PART_NOT_SEARCHED.format(parts=parts, then=_WEAK_THEN if listed else _NONE_THEN)
 
 
 def cited_numbers(text: str) -> list[int]:
@@ -119,15 +184,27 @@ def with_markers(text: str, markers: str) -> str:
 
 
 def refusal_only(text: str) -> str:
-    """The sentences of a refusal that say what was not found, without markers. The rest of a refusal restates passages
-    that did not answer the question, uncited, so it is left out."""
-    kept = [s for s in _sentences(without_markers(text)) if _refuses(s)]
+    """The sentences of a refusal that say what was not found, and its questions to the person, without markers. The
+    rest of a refusal restates passages that did not answer the question, uncited, so it is left out."""
+    kept = [s for s in _sentences(without_markers(text)) if _refuses(s) or s.rstrip("*_ ").endswith("?")]
     return " ".join(kept) if kept else without_markers(text)
 
 
 def without_markers(text: str) -> str:
     """`text` with its [n] citation markers taken out."""
     return re.sub(r"\s*\[\d+\]", "", text)
+
+
+def renumbered(text: str, now: Mapping[int, int | None]) -> str:
+    """`text` with each marker [n] that `now` names changed to its number there, or taken out when that is None."""
+
+    def sub(m: re.Match[str]) -> str:
+        n = int(m.group(2))
+        if n not in now:
+            return m.group(0)
+        return "" if now[n] is None else f"{m.group(1)}[{now[n]}]"
+
+    return re.sub(r"(\s*)\[(\d{1,2})\]", sub, text)
 
 
 def withholds(shape: str, withhold_uncited: bool) -> bool:
@@ -139,13 +216,17 @@ def withholds(shape: str, withhold_uncited: bool) -> bool:
 _ASK_MAX = 160
 
 
+def sentences_of(text: str) -> list[str]:
+    """The sentences of a reply, line by line, with no closing emphasis marks."""
+    return [s.rstrip("*_ ") for line in text.splitlines() if line.strip() for s in _sentences(line)]
+
+
 def only_asks(text: str) -> bool:
     """Whether every sentence of `text` is a short question with no figure in it. Such a reply states nothing, so it
     has nothing to cite: an agent asking which account or client the person means is kept, and a claim followed by
     "Anything else?", a list of facts above a question, or a figure phrased as a question ("Did you know a wire costs
     30.00?") is not."""
-    lines = [line for line in text.splitlines() if line.strip()]
-    sentences = [s.rstrip("*_ ") for line in lines for s in _sentences(line)]
+    sentences = sentences_of(text)
     return bool(sentences) and all(
         s.endswith("?") and len(s) <= _ASK_MAX and not re.search(r"\d", s) for s in sentences
     )

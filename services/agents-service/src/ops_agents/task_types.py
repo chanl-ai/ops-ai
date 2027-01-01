@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Literal, TypedDict, cast
 
@@ -233,6 +233,34 @@ def with_words(record: Json, params: Json, words: dict[str, str]) -> Json:
         if whole and said and _at(params, whole.group(1)) in (None, ""):
             params = _put(params, whole.group(1), said)
     return params
+
+
+class ChoiceParts(TypedDict):
+    """What a step's choice sets on the action that leads to it, in place of the type's: the button's `label`, when the
+    type's would say the wrong thing; the `inputs` of the call it sends, None when it sends none of its own; and whether
+    that call needs the decision's `reason`."""
+
+    label: str | None
+    inputs: JsonList | None
+    reason: bool
+
+
+def with_choices(record: Json, actions: list[Json], choices: Mapping[str, ChoiceParts]) -> list[Json]:
+    """`actions`, as `bind` gives them, with what each one's choice sets. A type that words an action by a param is a
+    general one, and its button speaks of its usual call (Send, Do not send); one with a fixed line was written for its
+    workflow, and keeps its label."""
+    out: list[Json] = []
+    for declared, action in zip(cast(TaskTypeRecord, record).get("actions") or [], actions, strict=True):
+        own: Json = {}
+        if choice := choices.get(str(action["port"])):
+            if choice["label"] and _PLACE.fullmatch(str(declared.get("consequence") or "")):
+                own["label"] = choice["label"]
+            if choice["inputs"] is not None:
+                own["inputs"] = choice["inputs"]
+            if choice["reason"]:
+                own["reason"] = "required"
+        out.append({**action, **own})
+    return out
 
 
 def _fallbacks(record: TaskTypeRecord, params: Json) -> Json:

@@ -928,6 +928,255 @@ def _change_body(name: str | None, values: dict[str, Any] | None) -> dict[str, A
     return {k: v for k, v in (("name", name), ("values", values)) if v is not None}
 
 
+# A download still being made.
+_MAKING = ("preparing", "checking")
+
+
+def _save_body(name: str, description: str | None, confirm: bool, replaces: dict[str, Any] | None) -> dict[str, Any]:
+    body: dict[str, Any] = {"name": name, "description": description, "replaces": replaces}
+    return {**{k: v for k, v in body.items() if v is not None}, **({"confirm": True} if confirm else {})}
+
+
+class WrittenTemplates:
+    """The team's templates for documents, decks and sheets. `load` needs the right to manage templates."""
+
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+
+    def get(self, template_id: str, *, version: int | None = None) -> dict[str, Any]:
+        found = self._raw.files.files_get_template(template_id, version=version)
+        return cast(dict[str, Any], found)
+
+    def compose(self, template_id: str, **choices: Any) -> dict[str, Any]:
+        """The body of a new document from this template; `title`, `fields`, `options` and `version` choose it.
+        Nothing is saved: `written.from_template` composes and makes it in one call."""
+        return cast(dict[str, Any], self._raw.files.files_compose_template(template_id, choices))
+
+    def load(self, templates: list[dict[str, Any]]) -> dict[str, Any]:
+        """Adds templates that travel as files; loading the same ones again keeps them."""
+        return cast(dict[str, Any], self._raw.files.files_import_templates({"templates": templates}))
+
+    def delete(self, template_id: str, *, version: int | None = None) -> None:
+        self._raw.files.files_delete_template(template_id, version=version)
+
+    def list(self, **query: Any) -> list[dict[str, Any]]:
+        """Every template the team has; `search` and `kind` narrow them."""
+        return _every(self._raw.files.files_list_templates, **query)
+
+
+class AsyncWrittenTemplates:
+    """The team's templates; see `WrittenTemplates`."""
+
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+
+    async def get(self, template_id: str, *, version: int | None = None) -> dict[str, Any]:
+        found = await self._raw.files.files_get_template(template_id, version=version)
+        return cast(dict[str, Any], found)
+
+    async def compose(self, template_id: str, **choices: Any) -> dict[str, Any]:
+        return cast(dict[str, Any], await self._raw.files.files_compose_template(template_id, choices))
+
+    async def load(self, templates: list[dict[str, Any]]) -> dict[str, Any]:
+        return cast(dict[str, Any], await self._raw.files.files_import_templates({"templates": templates}))
+
+    async def delete(self, template_id: str, *, version: int | None = None) -> None:
+        await self._raw.files.files_delete_template(template_id, version=version)
+
+    async def list(self, **query: Any) -> list[dict[str, Any]]:
+        return await _every_async(self._raw.files.files_list_templates, **query)
+
+
+class Written:
+    """Documents, decks and sheets made of pieces, stored in Files. Each piece says what it is in `kind` and each
+    edit what it does in `op`. Only a signed-in person writes one; an API key and a service token are refused."""
+
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+        self.templates = WrittenTemplates(raw)
+
+    def create(
+        self,
+        title: str,
+        *,
+        kind: str = "document",
+        pieces: list[dict[str, Any]] | None = None,
+        idempotency_key: str | None = None,
+        **fields: Any,
+    ) -> dict[str, Any]:
+        """A new item at revision 1. With `idempotency_key` a repeat answers the same item, and the call is
+        retried."""
+        body = {"kind": kind, "title": title, "pieces": pieces or [], **fields}
+        return cast(dict[str, Any], self._raw.files.files_create_written(body, idempotency_key=idempotency_key))
+
+    def get(self, document_id: str, *, revision: int | None = None) -> dict[str, Any]:
+        return cast(dict[str, Any], self._raw.files.files_get_written(document_id, revision=revision))
+
+    def edit(self, document_id: str, ops: list[dict[str, Any]], *, base_revision: int, **fields: Any) -> dict[str, Any]:
+        """Applies every edit or none; `stale_piece` when a piece one names was written since `base_revision`. Name
+        a `turnId` or a `sittingId`, one of the two."""
+        body = {"baseRevision": base_revision, "ops": ops, **fields}
+        return cast(dict[str, Any], self._raw.files.files_edit_written(document_id, body))
+
+    def delete(self, document_id: str) -> None:
+        """Puts it in Deleted, from where `undelete` brings it back."""
+        self._raw.files.files_delete_written(document_id)
+
+    def undelete(self, document_id: str) -> dict[str, Any]:
+        return cast(dict[str, Any], self._raw.files.files_undelete_written(document_id))
+
+    def undo(self, document_id: str, turn_id: str, *, base_revision: int) -> dict[str, Any]:
+        """Takes back the edits sent under one `turnId`."""
+        body = {"baseRevision": base_revision}
+        return cast(dict[str, Any], self._raw.files.files_undo_written_turn(document_id, turn_id, body))
+
+    def from_template(self, template_id: str, *, idempotency_key: str | None = None, **choices: Any) -> dict[str, Any]:
+        """A new document from a template; `title`, `fields`, `options` and `version` choose it. With
+        `idempotency_key` a repeat answers the same document."""
+        body = self._raw.files.files_compose_template(template_id, choices)
+        made = self._raw.files.files_create_written(body, idempotency_key=idempotency_key)
+        return cast(dict[str, Any], made)
+
+    def save_as_template(
+        self,
+        document_id: str,
+        name: str,
+        *,
+        description: str | None = None,
+        confirm: bool = False,
+        replaces: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Keeps the document as a template, with its facts emptied; `literal_values` names where one is still typed,
+        and `confirm` saves it anyway."""
+        body = _save_body(name, description, confirm, replaces)
+        return cast(dict[str, Any], self._raw.files.files_save_as_template(document_id, body))
+
+    def exports(self, document_id: str) -> dict[str, Any]:
+        """The formats it can be downloaded in, the downloads made, and what is still to fill in."""
+        return cast(dict[str, Any], self._raw.documents.written_list_exports(document_id))
+
+    def export(
+        self,
+        document_id: str,
+        format: str,
+        *,
+        version: int | None = None,
+        wait: float = 0,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Starts a download as `docx`, `pdf`, `pptx` or `xlsx`. With `wait` (seconds), waits for the file to be made;
+        `status` says where it stands, and `download` fetches a `ready` one."""
+        body = {"format": format, **({} if version is None else {"version": version})}
+        made = self._raw.documents.written_start_export(document_id, body, idempotency_key=idempotency_key)
+        deadline = time.monotonic() + wait
+        while made["status"] in _MAKING and time.monotonic() < deadline:
+            time.sleep(1)
+            made = self._raw.documents.written_get_export(document_id, made["exportId"])
+        return cast(dict[str, Any], made)
+
+    def download(self, document_id: str, export_id: str) -> bytes:
+        """The bytes of a made file."""
+        return cast(bytes, self._raw.files.files_read_written_export(document_id, export_id))
+
+    def list(self, **query: Any) -> list[dict[str, Any]]:
+        """The team's items, the last written first; `search`, `kind` and `owner` narrow them."""
+        return _every(self._raw.files.files_list_written, **query)
+
+
+class AsyncWritten:
+    """Documents, decks and sheets made of pieces; see `Written`."""
+
+    def __init__(self, raw: Any) -> None:
+        self._raw = raw
+        self.templates = AsyncWrittenTemplates(raw)
+
+    async def create(
+        self,
+        title: str,
+        *,
+        kind: str = "document",
+        pieces: list[dict[str, Any]] | None = None,
+        idempotency_key: str | None = None,
+        **fields: Any,
+    ) -> dict[str, Any]:
+        body = {"kind": kind, "title": title, "pieces": pieces or [], **fields}
+        return cast(dict[str, Any], await self._raw.files.files_create_written(body, idempotency_key=idempotency_key))
+
+    async def get(self, document_id: str, *, revision: int | None = None) -> dict[str, Any]:
+        return cast(dict[str, Any], await self._raw.files.files_get_written(document_id, revision=revision))
+
+    async def edit(
+        self, document_id: str, ops: list[dict[str, Any]], *, base_revision: int, **fields: Any
+    ) -> dict[str, Any]:
+        body = {"baseRevision": base_revision, "ops": ops, **fields}
+        return cast(dict[str, Any], await self._raw.files.files_edit_written(document_id, body))
+
+    async def delete(self, document_id: str) -> None:
+        """Puts it in Deleted, from where `undelete` brings it back."""
+        await self._raw.files.files_delete_written(document_id)
+
+    async def undelete(self, document_id: str) -> dict[str, Any]:
+        return cast(dict[str, Any], await self._raw.files.files_undelete_written(document_id))
+
+    async def undo(self, document_id: str, turn_id: str, *, base_revision: int) -> dict[str, Any]:
+        """Takes back the edits sent under one `turnId`."""
+        body = {"baseRevision": base_revision}
+        return cast(dict[str, Any], await self._raw.files.files_undo_written_turn(document_id, turn_id, body))
+
+    async def from_template(
+        self, template_id: str, *, idempotency_key: str | None = None, **choices: Any
+    ) -> dict[str, Any]:
+        """A new document from a template; `title`, `fields`, `options` and `version` choose it. With
+        `idempotency_key` a repeat answers the same document."""
+        body = await self._raw.files.files_compose_template(template_id, choices)
+        made = await self._raw.files.files_create_written(body, idempotency_key=idempotency_key)
+        return cast(dict[str, Any], made)
+
+    async def save_as_template(
+        self,
+        document_id: str,
+        name: str,
+        *,
+        description: str | None = None,
+        confirm: bool = False,
+        replaces: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Keeps the document as a template, with its facts emptied; `literal_values` names where one is still typed,
+        and `confirm` saves it anyway."""
+        body = _save_body(name, description, confirm, replaces)
+        return cast(dict[str, Any], await self._raw.files.files_save_as_template(document_id, body))
+
+    async def exports(self, document_id: str) -> dict[str, Any]:
+        """The formats it can be downloaded in, the downloads made, and what is still to fill in."""
+        return cast(dict[str, Any], await self._raw.documents.written_list_exports(document_id))
+
+    async def export(
+        self,
+        document_id: str,
+        format: str,
+        *,
+        version: int | None = None,
+        wait: float = 0,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        """Starts a download as `docx`, `pdf`, `pptx` or `xlsx`. With `wait` (seconds), waits for the file to be made;
+        `status` says where it stands, and `download` fetches a `ready` one."""
+        body = {"format": format, **({} if version is None else {"version": version})}
+        made = await self._raw.documents.written_start_export(document_id, body, idempotency_key=idempotency_key)
+        deadline = time.monotonic() + wait
+        while made["status"] in _MAKING and time.monotonic() < deadline:
+            await asyncio.sleep(1)
+            made = await self._raw.documents.written_get_export(document_id, made["exportId"])
+        return cast(dict[str, Any], made)
+
+    async def download(self, document_id: str, export_id: str) -> bytes:
+        """The bytes of a made file."""
+        return cast(bytes, await self._raw.files.files_read_written_export(document_id, export_id))
+
+    async def list(self, **query: Any) -> list[dict[str, Any]]:
+        return await _every_async(self._raw.files.files_list_written, **query)
+
+
 class Watches:
     """The team's watched folders (Files > Watched folders): an app's folders a team copies into Files, one entry per
     source file with a version per change. Adding, changing, checking and deleting one needs watches.manage (Admin

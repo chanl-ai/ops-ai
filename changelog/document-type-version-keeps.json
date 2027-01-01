@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "New document type versions keep every setting",
+  "description": "Saving a new version keeps the date order, key fields, field rules and list columns. Types that hold a list can be saved again.",
+  "tag": "fix"
+}

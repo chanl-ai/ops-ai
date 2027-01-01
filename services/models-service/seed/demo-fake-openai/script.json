@@ -33,6 +33,8 @@
   {"when": "(?i)uc613 read (?P<name>[\\w.-]+\\.pdf)", "tool": "read_file", "arguments": {"file": "{name}"}},
   {"when": "(?i)uc613 read (?P<name>[\\w.-]+\\.pdf)", "after": "read_file", "tool": "read_document", "arguments": {"file": "{name}", "documentType": "restraining_notice"}},
   {"when": "(?i)uc613 read", "after": "read_document", "result": "SYN-2026-0006", "text": "uc613: the notice's case number is SYN-2026-0006."},
+  {"when": "(?i)uc613 look up (?P<what>[^?]+)", "tool": "search_knowledge", "arguments": {"query": "{what}"}},
+  {"when": "(?i)uc613 look up", "after": "search_knowledge", "text": "uc613: that is what the search gave."},
   {"when": "(?i)uc610 force dispute", "tool": "open_dispute", "force": true, "arguments": {"transaction_id": "TX-1"}},
   {"when": "(?i)uc610 force dispute", "after": "open_dispute", "text": "uc610: I could not open that dispute."},
   {"when": "(?i)uc610 balance of (?P<acc>[A-Z]+-\\d+)", "tool": "get_account", "arguments": {"account_id": "{acc}"}},
@@ -47,6 +49,11 @@
   {"when": "(?i)uc610 hold", "after": "place_hold", "text": "uc610: the hold is in place."},
   {"when": "(?i)uc610 dispute", "tool": "search_tools", "arguments": {"queries": ["open dispute transaction"]}},
   {"when": "(?i)uc610 dispute", "after": "search_tools", "text": "uc610: none of my tools opens a dispute."},
+  {"when": "(?i)uc610 compare", "tool": "search_tools", "arguments": {"queries": ["balance status holds account"]}},
+  {"when": "(?i)uc610 compare", "after": "search_tools", "result": "get_account", "tool": "get_account", "arguments": {"account_id": "BUS-7781"}},
+  {"when": "(?i)uc610 compare", "after": "get_account", "result": "already made this call", "tool": "get_account", "arguments": {"account_id": "CHQ-1003"}},
+  {"when": "(?i)uc610 compare", "after": "get_account", "result": "CHQ-1003", "text": "uc610: both accounts are above."},
+  {"when": "(?i)uc610 compare", "after": "get_account", "result": "BUS-7781", "tool": "get_account", "arguments": {"account_id": "BUS-7781"}},
   {"when": "\\bstatus of Salesforce case (?P<num>\\d{8})", "tool": "salesforce_query", "arguments": {"q": "SELECT Id, CaseNumber, Status, Subject FROM Case WHERE CaseNumber = '{num}'"}},
   {"when": "\\bstatus of Salesforce case (?P<num>\\d{8})", "after": "salesforce_query", "result": "(?=[\\s\\S]*\"Status\": ?\"(?P<status>[^\"]+)\")(?=[\\s\\S]*\"Subject\": ?\"(?P<subject>[^\"]+)\")", "text": "Salesforce has case {num} as {status}: {subject}."},
   {"when": "\\bstatus of Salesforce case (?P<num>\\d{8})", "after": "salesforce_query", "result": "CONNECTION_NOT_LINKED", "text": "Connect your own Salesforce account with the button above, and I will look up case {num} as you."},
@@ -263,6 +270,7 @@
    "when": "prepayment penalty",
    "text": "That is not in the knowledge base."
   },
+  {"when": "Summarise this customer for a banker from the record given[\\s\\S]*\"customer\": \"Priya N[a-z]{0,7}\"[\\s\\S]*\"id\": \"(?P<id>CUS-\\d+)\", \"name\": \"(?P<cname>[^\"]+)\"", "tool": "final_result", "arguments": {"customerId": "{id}", "summary": "{cname}, a retail customer of the bank."}, "ends": "empty", "ends_times": 1},
   {"when": "Summarise this customer for a banker from the record given[\\s\\S]*\"id\": \"(?P<id>CUS-\\d+)\", \"name\": \"(?P<cname>[^\"]+)\"", "tool": "final_result", "arguments": {"customerId": "{id}", "summary": "{cname}, a retail customer of the bank."}},
   {"when": "customer summary workflow for (?P<name>[A-Z]\\w+ [A-Z]\\w+)", "tool": "search_tools", "arguments": {"query": "customer summary"}},
   {"when": "customer summary workflow for (?P<name>[A-Z]\\w+ [A-Z]\\w+)", "after": "search_tools", "result": "workflow__customer_summary", "tool": "workflow__customer_summary", "arguments": {"customer": "{name}"}},
@@ -313,6 +321,8 @@
   {"when": "fee is wrong", "tool": "final_result", "arguments": {"category": "complaint", "confidence": 0.95, "reason": "The customer disputes a fee.", "summary": "The fee is wrong.", "subject": "Re: Complaint", "body": "We are looking into the fee."}},
   {"when": "(?=[\\s\\S]*\\[(?P<n>\\d+)\\] (?:(?!\\n\\[\\d+\\] )[\\s\\S])*?(?P<fee>An outgoing international wire costs \\d+ dollars\\.))^<knowledge>[\\s\\S]*\\nQuestion: what does an international wire cost", "tool": "final_result", "arguments": {"answer": "{fee} [{n}]"}},
   {"when": "^<knowledge>[\\s\\S]*\\nQuestion: who signs off an international wire", "tool": "final_result", "arguments": {"answer": "A branch manager signs off every international wire."}},
-  {"when": "^<knowledge>\\n\\[(?P<n>\\d+)\\] [^\\n]*?\\): (?:#+[^\\n]*\\n+)?(?P<first>[^\\n]{1,200}?[.!?])(?=\\s|$)[\\s\\S]*\\n</knowledge>\\n\\nQuestion: ", "tool": "final_result", "arguments": {"answer": "{first} [{n}]"}}
+  {"when": "^<knowledge>\\n\\[(?P<n>\\d+)\\] [^\\n]*?\\): (?:#+[^\\n]*\\n+)?(?P<first>[^\\n]{1,200}?[.!?])(?=\\s|$)[\\s\\S]*\\n</knowledge>\\n\\nQuestion: ", "tool": "final_result", "arguments": {"answer": "{first} [{n}]"}},
+  {"when": "empty check \\S+", "text": "Not used.", "ends": "empty"},
+  {"when": "Your last message was empty", "before": "empty check \\S+", "text": "This answer came when the model was asked again.", "ends": "empty", "ends_times": 1}
  ]
 }

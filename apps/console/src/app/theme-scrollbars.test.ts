@@ -14,7 +14,8 @@ function rule(selector: string): string {
 // Without color-scheme the browser cannot tell which palette the page uses, so Windows Chrome and Edge draw scrollbars
 // from the OS theme.
 test('light theme declares color-scheme: light', () => {
-  assert.match(rule(':root'), /color-scheme:\s*light\s*;/);
+  // A document's sheet shares the light theme's rule, so it stays light in a dark console.
+  assert.match(rule(':root,\n.light-page'), /color-scheme:\s*light\s*;/);
 });
 
 test('dark theme declares color-scheme: dark', () => {

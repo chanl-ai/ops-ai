@@ -26,11 +26,12 @@ from ops_identity import (
 from ops_service_kit.errors import ApiError
 from ops_service_kit.http import Json, JsonValue
 
+from .document_tools import CallOrigin
 from .egress import EgressDenied
 from .file_tools import FileTools
 from .knowledge_tools import KnowledgeGrant, KnowledgeSearch
 from .modules.review_events import APPLY_ACCESS, APPLY_RISK_REVIEW
-from .modules.seed import FILE_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, WORKSPACE_TOOL_NAMES
+from .modules.seed import DOCUMENT_TOOL_NAMES, FILE_TOOL_NAMES, KNOWLEDGE_TOOL_NAMES, WORKSPACE_TOOL_NAMES
 
 if TYPE_CHECKING:
     from .mcp_tools import PlatformTools
@@ -72,6 +73,15 @@ class ToolCaller:
     # Whose rights a file read is checked with when it is not `acting_for`: the person or key that calls directly, or
     # the person a code run was started for.
     reader: Principal | None = None
+    # The chat thread and turn and the run the call belongs to, from its run context.
+    thread: str | None = None
+    turn: str | None = None
+    run: str | None = None
+    # The agent acting, the message its reply answers and which of its document starts in that reply this is.
+    act: str | None = None
+    message: str | None = None
+    nth: int | None = None
+    only: Json | None = None
 
     def reads_as(self) -> Principal | None:
         """Whose rights a knowledge file is opened with. None only for a service acting for nobody (a schedule), which
@@ -94,6 +104,7 @@ class ToolCaller:
         acting_for: ActingForPerson | None = None,
         grant: KnowledgeGrant | None = None,
         reader: Principal | None = None,
+        run_context: Json | None = None,
     ) -> ToolCaller:
         """From an ops_identity Principal; a tenant is required, never defaulted. A service that names no grant is
         given none, so a caller that forgets to say what it was given searches nothing."""
@@ -102,6 +113,7 @@ class ToolCaller:
         if reader is None and isinstance(p, Principal) and p.kind != "service":
             # Their own verified rights, which the `acting_for` a console run names them with does not carry.
             reader = p
+        at = run_context or {}
         return cls(
             tenant_id=str(p.tenant_id),
             team_id=p.team_id,
@@ -112,6 +124,13 @@ class ToolCaller:
             scopes=tuple(str(x) for x in (getattr(p, "scopes", None) or ())) if str(p.kind) == "service" else (),
             grant=grant if grant is not None or str(p.kind) != "service" else KnowledgeGrant(),
             reader=reader,
+            thread=cast("str | None", at.get("thread")),
+            turn=cast("str | None", at.get("turn")),
+            run=cast("str | None", at.get("run")),
+            act=cast("str | None", at.get("act")),
+            message=cast("str | None", at.get("message")),
+            nth=cast("int | None", at.get("nth")),
+            only=cast("Json | None", at.get("only")),
         )
 
 
@@ -156,10 +175,10 @@ class LocalToolRunner:
         address)` is the sender of a named mailbox of the caller's team (mailboxes.MailboxSenders), used when
         send_reply names `mailbox`. `cases` is agents-service, where open_case opens a case in the caller's team.
         `file_tools` reads the caller's team's files and documents through documents-service, a knowledge base's file
-        only when whoever is behind the call may read knowledge; `knowledge` searches its knowledge bases
-        through kb-service. `workspace` runs the Workspace app's tools (mcp_tools.WORKSPACE) as
-        the person the call acts for. `platform` is platform-service, as this service with `risk:manage`, where
-        apply_risk_review hands an AI Risk review's decision back."""
+        only when whoever is behind the call may read knowledge, and makes, reads and edits documents as the person
+        asking; `knowledge` searches its knowledge bases through kb-service. `workspace` runs the Workspace app's
+        tools (mcp_tools.WORKSPACE) as the person the call acts for. `platform` is platform-service, as this service
+        with `risk:manage`, where apply_risk_review hands an AI Risk review's decision back."""
         self.tools = LocalToolExecutor(catalog)
         self.mail = mail
         self.mailbox_sender = mailbox_sender
@@ -190,11 +209,25 @@ class LocalToolRunner:
             return ToolOutcome(True, {"status": "sent", "reference": reference})
         if tool == "open_case":
             return await self._open_case(arguments, key, caller)
-        if tool in FILE_TOOL_NAMES:
+        if tool in (*FILE_TOOL_NAMES, *DOCUMENT_TOOL_NAMES):
             if self.file_tools is None:
                 return ToolOutcome(False, {"error": "This tools-service reads no files: documents-service is not set."})
             return await self.file_tools.run(
-                tool, cast(Json, arguments), tenant=caller.tenant_id, team=caller.team_id, person=caller.reads_as()
+                tool,
+                cast(Json, arguments),
+                tenant=caller.tenant_id,
+                team=caller.team_id,
+                person=caller.reads_as(),
+                origin=CallOrigin(
+                    key,
+                    caller.thread,
+                    caller.turn,
+                    caller.run,
+                    act=caller.act,
+                    message=caller.message,
+                    nth=caller.nth,
+                    only=caller.only,
+                ),
             )
         if tool in KNOWLEDGE_TOOL_NAMES:
             if self.knowledge is None:

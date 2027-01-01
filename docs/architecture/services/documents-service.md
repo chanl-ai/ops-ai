@@ -8,6 +8,7 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 | What | Source |
 |---|---|
 | What is read from a file: readings (once per team, shared), extractions with value, confidence, page and quote, corrections, classification, document types with versions, samples and templates | `CLAUDE.md:5-10`; `docs/architecture/service-map.md:25` |
+| Downloads of written documents: the Word file of one version, made as a queued job for the person who asked. PDF is not offered yet | `services/documents-service/src/ops_documents/exports.py` |
 | Never file bytes | `CLAUDE.md:10-12` |
 
 ## Contracts
@@ -15,6 +16,7 @@ Status: current. Facts come from the code and docs cited on each line. Working r
 | Contract | Fact | Source |
 |---|---|---|
 | Files | Reads bytes through files-service as the caller's team; a file the team cannot see is 404, an unscanned one refused | `CLAUDE.md:10-12`; `docs/architecture/service-map.md:48` |
+| Acting for a person | A download job asks platform-service for a 60-second acting-for token for Files and reads the document, its pictures and hands the file back as that person | `exports.py`; [roles and permissions](../roles-and-permissions.md) |
 | Models | Classify, extract and the one re-read of failed fields through models-service on its own key | `docs/architecture/service-map.md:49` |
 | Platform | Reads the workspace floor and the team's `pageImages` policy live; unreadable counts as off | `docs/architecture/service-map.md:50` |
 | Events out | `extraction.corrected`, `extraction.finished`, `extraction.read`, `reading.finished`, `reading.failed`, `split.finished` | `docs/architecture/service-map.md` (events table); `docs/services/documents-service/overview.md` (`extraction.finished`) |

@@ -54,7 +54,7 @@ async def stack(url: str) -> AsyncIterator[AsyncClient]:
     try:
         if url.startswith("postgresql"):
             await emptied(engine)
-        async with started(engine, settings, FakeGraphModels(), auth=auth) as (_, client):
+        async with started(engine, settings, FakeGraphModels(), auth=auth, checked=True) as (_, client):
             yield client
     finally:
         await engine.dispose()
@@ -216,7 +216,7 @@ async def reviewed(url: str) -> AsyncIterator[tuple[AsyncClient, Any]]:
     try:
         if url.startswith("postgresql"):
             await emptied(engine)
-        async with started(engine, settings, FakeGraphModels(), auth=auth) as (app, client):
+        async with started(engine, settings, FakeGraphModels(), auth=auth, checked=True) as (app, client):
             yield client, app.state.runtime
     finally:
         await engine.dispose()

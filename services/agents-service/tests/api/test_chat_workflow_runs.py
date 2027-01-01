@@ -19,8 +19,10 @@ import pytest
 from httpx import AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 
+from ops_agent_kernel.ports import ToolOutcome
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, last_user_text, system_text, tool_names
 from ops_agent_kernel.types import TurnRequest, TurnResult
+from ops_agents.activities.tools import LocalToolExecutor
 from ops_agents.api import child_runs
 from ops_agents.api.deps import Runtime
 from ops_agents.graphs import agent_wrapper
@@ -31,7 +33,7 @@ from ops_service_kit.settings import Settings
 from tests import conftest
 from tests.api.test_engine_workflow_tool import publish
 from tests.api.test_workflow_call_next_message import ENDS, worked
-from tests.conftest import SEED, FakeGraphModels, empty_engine, sse_events, started
+from tests.conftest import SEED, FakeGraphModels, decide, empty_engine, sse_events, started
 from tests.engine.test_wait_and_reminders import REVIEW, flow
 from tests.unit.test_plan_tool import plan_call
 
@@ -251,8 +253,8 @@ async def test_a_call_cut_off_by_the_reply_time_limit_is_stored_as_started_and_m
     c, rt = desk
     thread = await chat(c)
 
-    async def short(node: str, req: TurnRequest, *rest: Any) -> TurnResult:
-        return await kernel_turn(node, replace(req, deadline_seconds=1.5), *rest)
+    async def short(node: str, req: TurnRequest, *rest: Any, **named: Any) -> TurnResult:
+        return await kernel_turn(node, replace(req, deadline_seconds=1.5), *rest, **named)
 
     with monkeypatch.context() as limited:
         # The reply may take 1.5 seconds and its call waits 30 for a run nobody works: the limit ends the wait.
@@ -270,9 +272,52 @@ async def test_a_call_cut_off_by_the_reply_time_limit_is_stored_as_started_and_m
     await assert_the_same_call_meets(c, rt, model, thread, found[0][0])
 
 
-@pytest.mark.parametrize("ends", ["finishes", "fails"])
+def plan_of(message: dict[str, Any]) -> list[tuple[str, str]]:
+    """The steps of the plan a message draws."""
+    parts = cast(list[dict[str, Any]], message.get("parts") or [])
+    return [(r["title"], r["state"]) for p in parts if p["id"] == "wp_plan" for r in p["data"]]
+
+
+async def test_a_step_whose_change_failed_is_settled_by_the_message_after_its_run_ended(
+    desk: Desk, model: Lines, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unanswered(_self: LocalToolExecutor, _tool: str, _arguments: Json, **_: Any) -> ToolOutcome:
+        return ToolOutcome(False, {"error": {"code": "UPSTREAM_TIMEOUT", "message": "No answer."}})
+
+    monkeypatch.setattr(LocalToolExecutor, "execute", unanswered)
+    c, rt = desk
+    thread = await chat(c)
+    model.then(CALL, [WRITE], "It did not go through.")
+    await say(c, thread, "Make the report, then send it.")
+    await decide(c, thread)
+    steps = [plan_of((await messages(c, thread))[-1])]
+    for text in ("Is it done?", "And now?"):
+        model.then("Here is where it stands.")
+        await say(c, thread, text)
+        steps.append(plan_of((await messages(c, thread))[-1]))
+        await worked(rt)
+    going = [("Step 1: not finished", "running"), ("Step 2", "pending")]
+    assert steps == [going, going, [("Step 1: not finished", "failed"), ("Step 2", "pending")]], steps
+
+
+@pytest.mark.parametrize(
+    ("ends", "decisions", "wanted"),
+    [
+        ("finishes", ["approved"], ("Step 1", "done")),
+        ("fails", ["approved"], ("Step 1: its run failed", "failed")),
+        ("finishes", ["rejected"], ("Step 1: not approved", "failed")),
+        ("finishes", ["approved", "rejected"], None),
+    ],
+    ids=["it finished", "it failed", "it finished, then a decline", "it finished before the second of two decisions"],
+)
 async def test_a_run_that_ended_while_the_reply_waited_for_an_approval_is_read_when_it_goes_on(
-    ends: str, database_url: str, model: Lines, monkeypatch: pytest.MonkeyPatch
+    ends: str,
+    *,
+    decisions: list[str],
+    wanted: tuple[str, str] | None,
+    database_url: str,
+    model: Lines,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = Settings(database_url=database_url, seed_dir=SEED)
     async with empty_engine(database_url) as engine, started(engine, settings, FakeGraphModels()) as (app, c):
@@ -282,19 +327,17 @@ async def test_a_run_that_ended_while_the_reply_waited_for_an_approval_is_read_w
         monkeypatch.setattr(child_runs, "ENGINE_WAIT_SECONDS", 0.0)
         hold(rt, AGENT, f"workflow:{WORKFLOW}")
         thread = await chat(c)
-        model.then(CALL, [WRITE], "Answered.")
-        url, _ = card(await say(c, thread, "Make the report, then send it."), "approval")
+        other = ToolCall(WRITE.name, {**WRITE.arguments, "document": "photo ID"})
+        model.then(CALL, [WRITE, other][: len(decisions)], "Answered.")
+        await say(c, thread, "Make the report, then send it.")
+        for decision in decisions[:-1]:
+            await decide(c, thread, decision)
         await worked(rt)
         [(_, status)] = await runs(rt)
         assert status == {"finishes": "succeeded", "fails": "failed"}[ends], status
-        approved = await c.post(f"/chat/threads/{thread}{url}", json={"type": "approve"})
-        assert approved.status_code == 200, approved.text
-        after = (await messages(c, thread))[-1]
-    plans = [p for p in cast(list[dict[str, Any]], after.get("parts") or []) if p["id"] == "wp_plan"]
-    assert plans, f"the reply after the approval shows no plan: {after}"
-    step: dict[str, Any] = plans[-1]["data"][0]
-    wanted = {"finishes": "done", "fails": "failed"}[ends]
-    assert step["state"] == wanted, f"step 1 does not show how its run ended ({status}): {plans[-1]['data']}"
+        await decide(c, thread, decisions[-1])
+        after = plan_of((await messages(c, thread))[-1])
+    assert after[:1] == ([wanted] if wanted else []), f"the plan after the last decision, its run {status}: {after}"
 
 
 # What the next message's call is, as (a worker ended the run before it, its inputs, the runs there are after it).

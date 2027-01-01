@@ -17,6 +17,7 @@ from ..store.engine import EngineTransactions
 from .actors import NamedActors, actors, started_by_of
 from .deps import Runtime
 from .engine_runs import first_run, runs_above
+from .review_answers import Given, given_on
 from .review_text import describe_calls
 from .run_story import (
     CHANNEL_FIELDS,
@@ -146,10 +147,12 @@ class FeedReads:
     seen: set[str]
     kid_names: dict[str, str]
     events: list[CaseEventRecord]
+    given: dict[str, list[Given]]
 
     def raws(self) -> list[str]:
         """Everyone the lines and the case's own timeline mention, raw."""
         raws = [a for r in self.runs for a in actors_in(r, self.steps[str(r["id"])])]
+        raws += [a["by"] for answers in self.given.values() for a in answers]
         return (
             raws + [e.by for e in self.events] + [str(e.detail.get("after")) for e in self.events if e.kind == "field"]
         )
@@ -157,8 +160,8 @@ class FeedReads:
 
 async def feed_reads(rt: Runtime, row: CaseRecord, runs: list[Json], *, scope: Any) -> FeedReads:
     """The reads of `feed`: a fixed number whatever the number of runs: their steps, their versions, the runs they
-    started and the case's events. `runs` are the case's runs in its team (CaseLinks.runs); a key scoped to one workflow
-    reads that workflow's runs only."""
+    started, the approvals given on them and the case's events. `runs` are the case's runs in its team
+    (CaseLinks.runs); a key scoped to one workflow reads that workflow's runs only."""
     team = str(row.team_id)
     tx = EngineTransactions(rt.db)
     store = RunStore(tx)
@@ -189,7 +192,8 @@ async def feed_reads(rt: Runtime, row: CaseRecord, runs: list[Json], *, scope: A
         c.id: (v.name if (v := kid_versions.get((c.workflow_id, c.version))) else "") or c.workflow_id for c in kids
     }
     events = await CaseStore(rt.db).events(str(row.id))
-    return FeedReads(runs, steps, pinned, nodes, calls, started, seen, kid_names, events)
+    given = await given_on(rt.db, list(steps))
+    return FeedReads(runs, steps, pinned, nodes, calls, started, seen, kid_names, events, given)
 
 
 async def feed_view(
@@ -219,6 +223,7 @@ async def feed_view(
             team=team_name,
             calls={k.split("|", 1)[1]: v for k, v in described.items() if k.startswith(f"{rid}|")},
             who=who,
+            approvals=reads.given,
             started={cid: label for cid, label in reads.started[rid] if cid in reads.seen},
             started_names=reads.kid_names,
         )

@@ -346,6 +346,9 @@ async def test_a_page_picture_goes_at_the_files_own_level_when_the_source_says_l
 async def test_a_reading_resumed_mid_file_keeps_its_limit(make: Make) -> None:
     model = Seeing(crash_at=2)
     s = make(Models(), Floor(), pictures=PictureReading(model, Policy(), per_file=2))
+    readings = s.extractor.readings
+    assert readings is not None
+    readings.jobs.retry_s = (0.0,)  # the wait before the second try is test_job_outcomes.py's
     async with s.client as c:
         fid = await s.stored(pdf("picture", "picture", "picture"), name="deck.pdf", mime="application/pdf")
         body = await read_all(s, c, fid)  # stops on page 2 with page 1 kept, then carries on from page 2

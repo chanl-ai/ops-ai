@@ -1,17 +1,21 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'streamdown/styles.css';
+@import './sheet.css';
+@import './slide.css';
 
 /* Streamdown (the chat's markdown renderer) styles with Tailwind classes inside its bundle. */
 @source '../../node_modules/streamdown/dist/*.js';
 /* Build output is never a source: a use-case run's dist dir (OPS_CONSOLE_DIST_DIR) holds garbled class-like bytes. */
 @source not '../../.next*';
 
-@custom-variant dark (&:is(.dark *));
+/* `.light-page` is a document's sheet: it keeps the light colours when the console is dark. */
+@custom-variant dark (&:is(.dark *):not(:where(.light-page *)));
 
 /* Token structure adapted from the shared component library's preview theme; hues shifted from a
    warm palette to the demo brand green (oklch 0.55 0.15 150). */
-:root {
+:root,
+.light-page {
   color-scheme: light;
   --background: oklch(0.985 0.003 150);
   --foreground: oklch(0.24 0.02 155);
@@ -232,6 +236,64 @@
    row's and the last tabs ran out of it. */
 .page-tabs-row [data-slot='tabs-list'] > * {
   flex: none;
+}
+
+/* What a newer version changed in an open document (lib/written/fresh.ts): a tint over 3.6s (200ms in, held 3s, 400ms
+   out), and a label and a line at the left that stay. The room above is for the page's and the editor's bars, which stay over the top, and the label. */
+@keyframes written-tint {
+  0%, 100% { background-color: transparent; }
+  5.5%, 89% { background-color: color-mix(in oklab, var(--primary) 12%, transparent); }
+}
+.written-tint {
+  animation: written-tint 3.6s both;
+}
+[data-changed] {
+  position: relative;
+  scroll-margin-block-start: 10rem;
+}
+[data-changed]::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: -0.75rem;
+  width: 2px;
+  background: var(--primary);
+}
+[data-changed]::before {
+  content: 'Changed';
+  position: absolute;
+  top: -0.625rem;
+  right: 0;
+  font-size: 0.625rem;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--primary);
+}
+/* A header or footer cuts what reaches past it (pages.ts `band`), and gives the paper's margins where it has them. */
+[data-zone][data-changed]::after {
+  left: calc(var(--mark-left, 0.75rem) - 0.75rem);
+}
+/* Over a cover's colour the label is still read, on a patch of paper: the first page's header or footer, and the cover
+   itself, whose colour is drawn above its box (sheet.css) and on sheets reaches up to the paper's edge. */
+[data-zone][data-changed]::before,
+[data-cover][data-changed]::before {
+  z-index: 2;
+  padding: 0.125rem 0.25rem;
+  border-radius: 0.125rem;
+  background: var(--doc-paper);
+}
+[data-zone][data-changed]::before {
+  top: 0;
+  right: var(--mark-right, 1rem);
+}
+[data-paged] [data-cover][data-changed]::before {
+  top: calc(0.5rem - var(--cover-top));
+}
+@media (prefers-reduced-motion: reduce) {
+  .written-tint {
+    animation: none;
+    background-color: color-mix(in oklab, var(--primary) 12%, transparent);
+  }
 }
 
 /* Scrollbars follow the theme. `color-scheme` (set on :root and .dark above) tells the browser which palette to use for

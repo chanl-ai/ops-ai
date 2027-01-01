@@ -28,12 +28,48 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "files_change_template": {
+        "body": "json",
+        "headers": [],
+        "method": "PATCH",
+        "path": "/v1/files/written/templates/{template_id}",
+        "pathParams": ["template_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_compare_written_version": {
+        "body": None,
+        "headers": ["x-acting-for"],
+        "method": "GET",
+        "path": "/v1/files/written/{document_id}/versions/{version}/changes",
+        "pathParams": ["document_id", "version"],
+        "query": ["against", "include"],
+        "stream": False,
+    },
     "files_complete_upload": {
         "body": None,
         "headers": [],
         "method": "POST",
         "path": "/v1/files/uploads/{file_id}/complete",
         "pathParams": ["file_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_compose_template": {
+        "body": "json",
+        "headers": ["x-acting-for"],
+        "method": "POST",
+        "path": "/v1/files/written/templates/{template_id}/compose",
+        "pathParams": ["template_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_create_template": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/files/written/templates",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -46,12 +82,39 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "files_create_written": {
+        "body": "json",
+        "headers": ["Idempotency-Key", "x-acting-for"],
+        "method": "POST",
+        "path": "/v1/files/written",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
     "files_delete": {
         "body": None,
         "headers": [],
         "method": "DELETE",
         "path": "/v1/files/{file_id}",
         "pathParams": ["file_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_delete_template": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/files/written/templates/{template_id}",
+        "pathParams": ["template_id"],
+        "query": ["version"],
+        "stream": False,
+    },
+    "files_delete_written": {
+        "body": None,
+        "headers": [],
+        "method": "DELETE",
+        "path": "/v1/files/written/{document_id}",
+        "pathParams": ["document_id"],
         "query": [],
         "stream": False,
     },
@@ -73,12 +136,30 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "files_edit_written": {
+        "body": "json",
+        "headers": ["x-acting-for"],
+        "method": "POST",
+        "path": "/v1/files/written/{document_id}/edits",
+        "pathParams": ["document_id"],
+        "query": [],
+        "stream": False,
+    },
     "files_get": {
         "body": None,
         "headers": [],
         "method": "GET",
         "path": "/v1/files/{file_id}",
         "pathParams": ["file_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_get_brand": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/files/written/brand",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -97,6 +178,60 @@ OPERATIONS: dict[str, Operation] = {
         "method": "GET",
         "path": "/v1/files/{file_id}/read-requests/{key}",
         "pathParams": ["file_id", "key"],
+        "query": [],
+        "stream": False,
+    },
+    "files_get_template": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/files/written/templates/{template_id}",
+        "pathParams": ["template_id"],
+        "query": ["version"],
+        "stream": False,
+    },
+    "files_get_template_source": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/files/written/templates/{template_id}/source",
+        "pathParams": ["template_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_get_turn_changes": {
+        "body": None,
+        "headers": ["x-acting-for"],
+        "method": "GET",
+        "path": "/v1/files/written/{document_id}/turns/{turn_id}/changes",
+        "pathParams": ["document_id", "turn_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_get_written": {
+        "body": None,
+        "headers": ["x-acting-for"],
+        "method": "GET",
+        "path": "/v1/files/written/{document_id}",
+        "pathParams": ["document_id"],
+        "query": ["version", "pieces", "outline", "revision"],
+        "stream": False,
+    },
+    "files_get_written_changes": {
+        "body": None,
+        "headers": ["x-acting-for"],
+        "method": "GET",
+        "path": "/v1/files/written/{document_id}/changes",
+        "pathParams": ["document_id"],
+        "query": ["since"],
+        "stream": False,
+    },
+    "files_import_templates": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/files/written/templates/import",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -127,6 +262,42 @@ OPERATIONS: dict[str, Operation] = {
         ],
         "stream": False,
     },
+    "files_list_templates": {
+        "body": None,
+        "headers": ["x-acting-for"],
+        "method": "GET",
+        "path": "/v1/files/written/templates",
+        "pathParams": [],
+        "query": ["kind", "page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
+    "files_list_written": {
+        "body": None,
+        "headers": ["x-acting-for"],
+        "method": "GET",
+        "path": "/v1/files/written",
+        "pathParams": [],
+        "query": ["kind", "owner", "ids", "threadId", "deleted", "page", "pageSize", "search", "sortBy", "sortOrder"],
+        "stream": False,
+    },
+    "files_list_written_turns": {
+        "body": None,
+        "headers": ["x-acting-for"],
+        "method": "GET",
+        "path": "/v1/files/written/turns",
+        "pathParams": [],
+        "query": ["ids"],
+        "stream": False,
+    },
+    "files_list_written_versions": {
+        "body": None,
+        "headers": ["x-acting-for"],
+        "method": "GET",
+        "path": "/v1/files/written/{document_id}/versions",
+        "pathParams": ["document_id"],
+        "query": ["page", "pageSize", "search", "sortBy", "sortOrder", "ids"],
+        "stream": False,
+    },
     "files_options": {
         "body": None,
         "headers": [],
@@ -145,12 +316,75 @@ OPERATIONS: dict[str, Operation] = {
         "query": [],
         "stream": False,
     },
+    "files_read_written_context": {
+        "body": "json",
+        "headers": ["x-acting-for"],
+        "method": "POST",
+        "path": "/v1/files/written/context",
+        "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "files_read_written_export": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/files/written/{document_id}/exports/{export_id}/content",
+        "pathParams": ["document_id", "export_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_redo_written_turn": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/files/written/{document_id}/turns/{turn_id}/redo",
+        "pathParams": ["document_id", "turn_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_replace_template": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/files/written/templates/{template_id}",
+        "pathParams": ["template_id"],
+        "query": [],
+        "stream": False,
+    },
     "files_request_read": {
         "body": "json",
         "headers": ["Idempotency-Key"],
         "method": "POST",
         "path": "/v1/files/{file_id}/read-requests",
         "pathParams": ["file_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_restore_written": {
+        "body": "json",
+        "headers": ["x-acting-for"],
+        "method": "POST",
+        "path": "/v1/files/written/{document_id}/restore",
+        "pathParams": ["document_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_save_as_template": {
+        "body": "json",
+        "headers": ["x-acting-for"],
+        "method": "POST",
+        "path": "/v1/files/written/{item_id}/save-as-template",
+        "pathParams": ["item_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_save_brand": {
+        "body": "json",
+        "headers": [],
+        "method": "PUT",
+        "path": "/v1/files/written/brand",
+        "pathParams": [],
         "query": [],
         "stream": False,
     },
@@ -169,6 +403,24 @@ OPERATIONS: dict[str, Operation] = {
         "method": "POST",
         "path": "/v1/files/legal-hold",
         "pathParams": [],
+        "query": [],
+        "stream": False,
+    },
+    "files_undelete_written": {
+        "body": None,
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/files/written/{document_id}/undelete",
+        "pathParams": ["document_id"],
+        "query": [],
+        "stream": False,
+    },
+    "files_undo_written_turn": {
+        "body": "json",
+        "headers": [],
+        "method": "POST",
+        "path": "/v1/files/written/{document_id}/turns/{turn_id}/undo",
+        "pathParams": ["document_id", "turn_id"],
         "query": [],
         "stream": False,
     },
@@ -467,6 +719,322 @@ class Operations:
             SERVICE, OPERATIONS["files_put_content"], {"file_id": file_id}, {}, {"content-type": content_type}, None
         )  # type: ignore[no-any-return]
 
+    def files_list_written(
+        self,
+        *,
+        kind: list[str] | None = None,
+        owner: str | None = None,
+        ids: list[str] | None = None,
+        thread_id: str | None = None,
+        deleted: bool | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        x_acting_for: str | None = None,
+    ) -> WrittenList:
+        "List Written"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_list_written"],
+            {},
+            {
+                "kind": kind,
+                "owner": owner,
+                "ids": ids,
+                "threadId": thread_id,
+                "deleted": deleted,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+            },
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def files_create_written(
+        self, body: WrittenIn, *, idempotency_key: str | None = None, x_acting_for: str | None = None
+    ) -> WrittenItem:
+        "Create Written"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_create_written"],
+            {},
+            {},
+            {"Idempotency-Key": idempotency_key, "x-acting-for": x_acting_for},
+            body,
+        )  # type: ignore[no-any-return]
+
+    def files_get_brand(self) -> BrandOut:
+        "Get Brand"
+        return self._t.call(SERVICE, OPERATIONS["files_get_brand"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def files_save_brand(self, body: BrandSave) -> BrandOut:
+        "Save Brand"
+        return self._t.call(SERVICE, OPERATIONS["files_save_brand"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def files_read_written_context(self, body: ContextIn, *, x_acting_for: str | None = None) -> WrittenContext:
+        "Read Written Context"
+        return self._t.call(
+            SERVICE, OPERATIONS["files_read_written_context"], {}, {}, {"x-acting-for": x_acting_for}, body
+        )  # type: ignore[no-any-return]
+
+    def files_list_templates(
+        self,
+        *,
+        kind: list[str] | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+        x_acting_for: str | None = None,
+    ) -> TemplateList:
+        "List Templates"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_list_templates"],
+            {},
+            {
+                "kind": kind,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def files_create_template(self, body: TemplateWrite) -> TemplateOne:
+        "Create Template"
+        return self._t.call(SERVICE, OPERATIONS["files_create_template"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def files_import_templates(self, body: TemplatesImport) -> TemplatesImported:
+        "Import Templates"
+        return self._t.call(SERVICE, OPERATIONS["files_import_templates"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def files_get_template(self, template_id: str, *, version: int | None = None) -> TemplateOne:
+        "Get Template"
+        return self._t.call(
+            SERVICE, OPERATIONS["files_get_template"], {"template_id": template_id}, {"version": version}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def files_replace_template(self, template_id: str, body: TemplateReplace) -> TemplateOne:
+        "Replace Template"
+        return self._t.call(SERVICE, OPERATIONS["files_replace_template"], {"template_id": template_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def files_change_template(self, template_id: str, body: TemplateChange) -> TemplateOne:
+        "Change Template"
+        return self._t.call(SERVICE, OPERATIONS["files_change_template"], {"template_id": template_id}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def files_delete_template(self, template_id: str, *, version: int | None = None) -> TemplateDeleted:
+        "Delete Template"
+        return self._t.call(
+            SERVICE, OPERATIONS["files_delete_template"], {"template_id": template_id}, {"version": version}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def files_compose_template(self, template_id: str, body: ComposeIn, *, x_acting_for: str | None = None) -> Composed:
+        "Compose Template"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_compose_template"],
+            {"template_id": template_id},
+            {},
+            {"x-acting-for": x_acting_for},
+            body,
+        )  # type: ignore[no-any-return]
+
+    def files_get_template_source(self, template_id: str) -> TemplateSource:
+        "Get Template Source"
+        return self._t.call(
+            SERVICE, OPERATIONS["files_get_template_source"], {"template_id": template_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    def files_list_written_turns(self, *, ids: str | None = None, x_acting_for: str | None = None) -> WrittenTurns:
+        "List Written Turns"
+        return self._t.call(
+            SERVICE, OPERATIONS["files_list_written_turns"], {}, {"ids": ids}, {"x-acting-for": x_acting_for}, None
+        )  # type: ignore[no-any-return]
+
+    def files_get_written(
+        self,
+        document_id: str,
+        *,
+        version: int | None = None,
+        pieces: str | None = None,
+        outline: bool | None = None,
+        revision: int | None = None,
+        x_acting_for: str | None = None,
+    ) -> WrittenItem:
+        "Get Written"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_get_written"],
+            {"document_id": document_id},
+            {"version": version, "pieces": pieces, "outline": outline, "revision": revision},
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def files_delete_written(self, document_id: str) -> WrittenDeleted:
+        "Delete Written"
+        return self._t.call(SERVICE, OPERATIONS["files_delete_written"], {"document_id": document_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def files_get_written_changes(
+        self, document_id: str, *, since: int | None = None, x_acting_for: str | None = None
+    ) -> WrittenChanges:
+        "Get Written Changes"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_get_written_changes"],
+            {"document_id": document_id},
+            {"since": since},
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def files_edit_written(
+        self, document_id: str, body: WrittenEditIn, *, x_acting_for: str | None = None
+    ) -> WrittenEdited:
+        "Edit Written"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_edit_written"],
+            {"document_id": document_id},
+            {},
+            {"x-acting-for": x_acting_for},
+            body,
+        )  # type: ignore[no-any-return]
+
+    def files_read_written_export(self, document_id: str, export_id: str) -> Any:
+        "Read Written Export"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_read_written_export"],
+            {"document_id": document_id, "export_id": export_id},
+            {},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def files_restore_written(
+        self, document_id: str, body: RestoreIn, *, x_acting_for: str | None = None
+    ) -> WrittenRestored:
+        "Restore Written"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_restore_written"],
+            {"document_id": document_id},
+            {},
+            {"x-acting-for": x_acting_for},
+            body,
+        )  # type: ignore[no-any-return]
+
+    def files_get_turn_changes(self, document_id: str, turn_id: str, *, x_acting_for: str | None = None) -> TurnChanges:
+        "Get Turn Changes"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_get_turn_changes"],
+            {"document_id": document_id, "turn_id": turn_id},
+            {},
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def files_redo_written_turn(self, document_id: str, turn_id: str, body: WrittenBase) -> WrittenUndone:
+        "Redo Written Turn"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_redo_written_turn"],
+            {"document_id": document_id, "turn_id": turn_id},
+            {},
+            {},
+            body,
+        )  # type: ignore[no-any-return]
+
+    def files_undo_written_turn(self, document_id: str, turn_id: str, body: WrittenBase) -> WrittenUndone:
+        "Undo Written Turn"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_undo_written_turn"],
+            {"document_id": document_id, "turn_id": turn_id},
+            {},
+            {},
+            body,
+        )  # type: ignore[no-any-return]
+
+    def files_undelete_written(self, document_id: str) -> WrittenUndeleted:
+        "Undelete Written"
+        return self._t.call(SERVICE, OPERATIONS["files_undelete_written"], {"document_id": document_id}, {}, {}, None)  # type: ignore[no-any-return]
+
+    def files_list_written_versions(
+        self,
+        document_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+        x_acting_for: str | None = None,
+    ) -> ListResultVersionRow:
+        "List Written Versions"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_list_written_versions"],
+            {"document_id": document_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def files_compare_written_version(
+        self,
+        document_id: str,
+        version: int,
+        *,
+        against: str | None = None,
+        include: str | None = None,
+        x_acting_for: str | None = None,
+    ) -> Any:
+        "Compare Written Version"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_compare_written_version"],
+            {"document_id": document_id, "version": version},
+            {"against": against, "include": include},
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    def files_save_as_template(
+        self, item_id: str, body: SaveAsTemplate, *, x_acting_for: str | None = None
+    ) -> TemplateOne:
+        "Save As Template"
+        return self._t.call(
+            SERVICE,
+            OPERATIONS["files_save_as_template"],
+            {"item_id": item_id},
+            {},
+            {"x-acting-for": x_acting_for},
+            body,
+        )  # type: ignore[no-any-return]
+
     def files_get(self, file_id: str) -> FileDetail:
         "Get"
         return self._t.call(SERVICE, OPERATIONS["files_get"], {"file_id": file_id}, {}, {}, None)  # type: ignore[no-any-return]
@@ -752,6 +1320,336 @@ class AsyncOperations:
         "Put Content"
         return await self._t.call(
             SERVICE, OPERATIONS["files_put_content"], {"file_id": file_id}, {}, {"content-type": content_type}, None
+        )  # type: ignore[no-any-return]
+
+    async def files_list_written(
+        self,
+        *,
+        kind: list[str] | None = None,
+        owner: str | None = None,
+        ids: list[str] | None = None,
+        thread_id: str | None = None,
+        deleted: bool | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        x_acting_for: str | None = None,
+    ) -> WrittenList:
+        "List Written"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_list_written"],
+            {},
+            {
+                "kind": kind,
+                "owner": owner,
+                "ids": ids,
+                "threadId": thread_id,
+                "deleted": deleted,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+            },
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def files_create_written(
+        self, body: WrittenIn, *, idempotency_key: str | None = None, x_acting_for: str | None = None
+    ) -> WrittenItem:
+        "Create Written"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_create_written"],
+            {},
+            {},
+            {"Idempotency-Key": idempotency_key, "x-acting-for": x_acting_for},
+            body,
+        )  # type: ignore[no-any-return]
+
+    async def files_get_brand(self) -> BrandOut:
+        "Get Brand"
+        return await self._t.call(SERVICE, OPERATIONS["files_get_brand"], {}, {}, {}, None)  # type: ignore[no-any-return]
+
+    async def files_save_brand(self, body: BrandSave) -> BrandOut:
+        "Save Brand"
+        return await self._t.call(SERVICE, OPERATIONS["files_save_brand"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def files_read_written_context(self, body: ContextIn, *, x_acting_for: str | None = None) -> WrittenContext:
+        "Read Written Context"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_read_written_context"], {}, {}, {"x-acting-for": x_acting_for}, body
+        )  # type: ignore[no-any-return]
+
+    async def files_list_templates(
+        self,
+        *,
+        kind: list[str] | None = None,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+        x_acting_for: str | None = None,
+    ) -> TemplateList:
+        "List Templates"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_list_templates"],
+            {},
+            {
+                "kind": kind,
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def files_create_template(self, body: TemplateWrite) -> TemplateOne:
+        "Create Template"
+        return await self._t.call(SERVICE, OPERATIONS["files_create_template"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def files_import_templates(self, body: TemplatesImport) -> TemplatesImported:
+        "Import Templates"
+        return await self._t.call(SERVICE, OPERATIONS["files_import_templates"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def files_get_template(self, template_id: str, *, version: int | None = None) -> TemplateOne:
+        "Get Template"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_get_template"], {"template_id": template_id}, {"version": version}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def files_replace_template(self, template_id: str, body: TemplateReplace) -> TemplateOne:
+        "Replace Template"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_replace_template"], {"template_id": template_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def files_change_template(self, template_id: str, body: TemplateChange) -> TemplateOne:
+        "Change Template"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_change_template"], {"template_id": template_id}, {}, {}, body
+        )  # type: ignore[no-any-return]
+
+    async def files_delete_template(self, template_id: str, *, version: int | None = None) -> TemplateDeleted:
+        "Delete Template"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_delete_template"], {"template_id": template_id}, {"version": version}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def files_compose_template(
+        self, template_id: str, body: ComposeIn, *, x_acting_for: str | None = None
+    ) -> Composed:
+        "Compose Template"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_compose_template"],
+            {"template_id": template_id},
+            {},
+            {"x-acting-for": x_acting_for},
+            body,
+        )  # type: ignore[no-any-return]
+
+    async def files_get_template_source(self, template_id: str) -> TemplateSource:
+        "Get Template Source"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_get_template_source"], {"template_id": template_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def files_list_written_turns(
+        self, *, ids: str | None = None, x_acting_for: str | None = None
+    ) -> WrittenTurns:
+        "List Written Turns"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_list_written_turns"], {}, {"ids": ids}, {"x-acting-for": x_acting_for}, None
+        )  # type: ignore[no-any-return]
+
+    async def files_get_written(
+        self,
+        document_id: str,
+        *,
+        version: int | None = None,
+        pieces: str | None = None,
+        outline: bool | None = None,
+        revision: int | None = None,
+        x_acting_for: str | None = None,
+    ) -> WrittenItem:
+        "Get Written"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_get_written"],
+            {"document_id": document_id},
+            {"version": version, "pieces": pieces, "outline": outline, "revision": revision},
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def files_delete_written(self, document_id: str) -> WrittenDeleted:
+        "Delete Written"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_delete_written"], {"document_id": document_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def files_get_written_changes(
+        self, document_id: str, *, since: int | None = None, x_acting_for: str | None = None
+    ) -> WrittenChanges:
+        "Get Written Changes"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_get_written_changes"],
+            {"document_id": document_id},
+            {"since": since},
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def files_edit_written(
+        self, document_id: str, body: WrittenEditIn, *, x_acting_for: str | None = None
+    ) -> WrittenEdited:
+        "Edit Written"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_edit_written"],
+            {"document_id": document_id},
+            {},
+            {"x-acting-for": x_acting_for},
+            body,
+        )  # type: ignore[no-any-return]
+
+    async def files_read_written_export(self, document_id: str, export_id: str) -> Any:
+        "Read Written Export"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_read_written_export"],
+            {"document_id": document_id, "export_id": export_id},
+            {},
+            {},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def files_restore_written(
+        self, document_id: str, body: RestoreIn, *, x_acting_for: str | None = None
+    ) -> WrittenRestored:
+        "Restore Written"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_restore_written"],
+            {"document_id": document_id},
+            {},
+            {"x-acting-for": x_acting_for},
+            body,
+        )  # type: ignore[no-any-return]
+
+    async def files_get_turn_changes(
+        self, document_id: str, turn_id: str, *, x_acting_for: str | None = None
+    ) -> TurnChanges:
+        "Get Turn Changes"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_get_turn_changes"],
+            {"document_id": document_id, "turn_id": turn_id},
+            {},
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def files_redo_written_turn(self, document_id: str, turn_id: str, body: WrittenBase) -> WrittenUndone:
+        "Redo Written Turn"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_redo_written_turn"],
+            {"document_id": document_id, "turn_id": turn_id},
+            {},
+            {},
+            body,
+        )  # type: ignore[no-any-return]
+
+    async def files_undo_written_turn(self, document_id: str, turn_id: str, body: WrittenBase) -> WrittenUndone:
+        "Undo Written Turn"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_undo_written_turn"],
+            {"document_id": document_id, "turn_id": turn_id},
+            {},
+            {},
+            body,
+        )  # type: ignore[no-any-return]
+
+    async def files_undelete_written(self, document_id: str) -> WrittenUndeleted:
+        "Undelete Written"
+        return await self._t.call(
+            SERVICE, OPERATIONS["files_undelete_written"], {"document_id": document_id}, {}, {}, None
+        )  # type: ignore[no-any-return]
+
+    async def files_list_written_versions(
+        self,
+        document_id: str,
+        *,
+        page: int | None = None,
+        page_size: int | None = None,
+        search: str | None = None,
+        sort_by: str | None = None,
+        sort_order: str | None = None,
+        ids: list[str] | None = None,
+        x_acting_for: str | None = None,
+    ) -> ListResultVersionRow:
+        "List Written Versions"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_list_written_versions"],
+            {"document_id": document_id},
+            {
+                "page": page,
+                "pageSize": page_size,
+                "search": search,
+                "sortBy": sort_by,
+                "sortOrder": sort_order,
+                "ids": ids,
+            },
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def files_compare_written_version(
+        self,
+        document_id: str,
+        version: int,
+        *,
+        against: str | None = None,
+        include: str | None = None,
+        x_acting_for: str | None = None,
+    ) -> Any:
+        "Compare Written Version"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_compare_written_version"],
+            {"document_id": document_id, "version": version},
+            {"against": against, "include": include},
+            {"x-acting-for": x_acting_for},
+            None,
+        )  # type: ignore[no-any-return]
+
+    async def files_save_as_template(
+        self, item_id: str, body: SaveAsTemplate, *, x_acting_for: str | None = None
+    ) -> TemplateOne:
+        "Save As Template"
+        return await self._t.call(
+            SERVICE,
+            OPERATIONS["files_save_as_template"],
+            {"item_id": item_id},
+            {},
+            {"x-acting-for": x_acting_for},
+            body,
         )  # type: ignore[no-any-return]
 
     async def files_get(self, file_id: str) -> FileDetail:

@@ -1,4 +1,4 @@
-// uc-613 An agent reads a team's file and a document's fields by its type, ui layer: step 5 of
+// uc-613 An agent reads a team's file and a document's fields by its type, ui layer: steps 5 and 6 of
 // docs/usecases/tools-service/an-agent-reads-a-team-file.md. withUiStack's demo stack: tools-service reads
 // through the run's files-service and documents-service, and the demo fake-OpenAI's uc613 rules have the agent call
 // read_file, then read_document with the restraining notice type, then answer. Signed in as James, a builder of
@@ -15,6 +15,8 @@ const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const files = `http://127.0.0.1:${FILES_PORT}`;
 const JAMES = 'j.richardson@harborpine.example';
 const PRIYA = 'p.shah@harborpine.example';
+// A chat-only member of team_ops (services/platform-service/seed/people.json), without knowledge.view.
+const LENA = 'l.brandt@harborpine.example';
 const PASSWORD = 'northfield-demo';
 const AGENT = 'ag_advisor';
 const NAME = 'notice-uc613.pdf';
@@ -97,6 +99,47 @@ await withUiStack(
           /read_document|Read document|Document types/i.test(labels),
         { calls, labels: labels.slice(0, 300), text: String(last?.content).slice(0, 200), fileId, granted, offered },
       );
+      // Step 6: a search the agent makes itself says which knowledge base it searched and lists what it found, or says
+      // that it found nothing.
+      const about = await data(await fetch(`${agents}/chat/threads`, { method: 'POST', headers: J, body: JSON.stringify({ agentId: AGENT, kbIds: ['kb_retail_products'] }) }), 'thread on a knowledge base');
+      await page.goto(`${consoleUrl}/chat/${about.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const lookUp = async (what, on = page) => {
+        await on.getByRole('textbox', { name: 'Message' }).fill(`uc613 look up ${what}?`);
+        const asked = armed(on.waitForResponse((r) => r.request().method() === 'POST' && /\/v1\/threads\/[^/]+\/runs\/stream$/.test(r.url()), { timeout: 120_000 }));
+        await on.getByRole('button', { name: 'Send', exact: true }).click();
+        await replyDone(await asked, 120_000);
+        return on.getByTestId('searched-knowledge').last().innerText({ timeout: 15_000 }).catch(() => '');
+      };
+      const hit = await lookUp('the interest rate on Savings Plus');
+      await page.getByTestId('searched-knowledge').last().click({ timeout: 5_000 }).catch(() => undefined);
+      const found = await page.getByTestId('searched-document').last().innerText({ timeout: 5_000 }).catch(() => '');
+      await page.screenshot({ path: join(SHOTS, 'searched-1440.png'), fullPage: true });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({ path: join(SHOTS, 'searched-390.png') });
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      await page.setViewportSize({ width: 1440, height: 1000 });
+      const counted = await page.getByText('Passages', { exact: true }).count();
+      const note = () => page.getByText(/^(The knowledge searched did not support|The documents found)/).last().innerText({ timeout: 5_000 }).catch(() => '');
+      const noted = await note();
+      const miss = await lookUp('zeppelin mooring');
+      const missNoted = await note();
+      const said = (await data(await fetch(`${agents}/chat/threads/${about.id}`, { headers: J }), 'thread read')).messages;
+      check('6 a search the agent makes names the knowledge base and a document it found, or says it found nothing', hit === `Searched ${about.kbNames?.[0]}` && !!found && counted === 0 && wide <= 0 && /^Searched .*, nothing found$/.test(miss) && noted === 'The documents found did not give an answer.' && missNoted === 'The knowledge searched did not support an answer.', { hit, found, counted, wide, miss, noted, missNoted, base: about.kbNames, calls: said.flatMap((m) => (m.toolCalls ?? []).map((c) => [c.name, c.status, JSON.stringify(c.output).slice(0, 120)])) });
+      const L = as(await tokenFor(LENA));
+      const hers = await data(await fetch(`${agents}/chat/threads`, { method: 'POST', headers: L, body: JSON.stringify({ agentId: AGENT, kbIds: [] }) }), 'chat of a reader without the right');
+      const lena = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+      lena.on('pageerror', (e) => errors.push(e.message));
+      await lena.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await lena.getByLabel('Email').fill(LENA);
+      await lena.getByLabel('Password').fill(PASSWORD);
+      await lena.getByRole('button', { name: /^Sign in/ }).first().click();
+      await lena.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
+      await lena.goto(`${consoleUrl}/chat/${hers.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      const plain = await lookUp('the interest rate on Savings Plus', lena);
+      await lena.waitForTimeout(1500);
+      const log = await lena.getByRole('log').innerText();
+      await lena.screenshot({ path: join(SHOTS, 'searched-no-right-1440.png') });
+      check('6 a reader who may not view knowledge is told of the search and no name', plain === 'Searched the knowledge' && !/Retail/.test(log), { plain, log: log.slice(0, 400) });
       check('no page errors', errors.length === 0, errors.slice(0, 3));
     } finally {
       await browser.close();

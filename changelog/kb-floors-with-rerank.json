@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Search finds answers just under the floor",
+  "description": "With re-ranking on, a chunk under the keyword or meaning floor comes back when the ranking model scores it 6 or more.",
+  "tag": "improved"
+}

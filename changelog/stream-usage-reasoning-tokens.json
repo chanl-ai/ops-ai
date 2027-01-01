@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "A streamed reply reports its reasoning tokens",
+  "description": "On an OpenAI-compatible connection, a stream's last chunk carries the provider's completion_tokens_details, its reasoning token count included.",
+  "tag": "fix"
+}

@@ -50,6 +50,8 @@ export function AppPageView({ appId }: { appId: string }) {
   const [setUp, setSetUp] = React.useState(false);
   // The one Connect: a window that asks the auth config, what it leaves open, test or live and team or mine.
   const [connecting, setConnecting] = React.useState(false);
+  // The team account whose keys are being replaced: an app that signs in with keys has no sign-in window to open.
+  const [rekeying, setRekeying] = React.useState<string | null>(null);
   // ?tab= opens a tab from a link elsewhere (the agent tool picker sends people to Tools).
   const [tab, setTab] = React.useState<string | null>(useSearchParams().get('tab'));
   // The Accounts tab, filtered to one auth config from that config's account count.
@@ -131,6 +133,7 @@ export function AppPageView({ appId }: { appId: string }) {
 
   const signIn = (account: 'self' | 'team', accountId = conn?.id) => {
     if (!accountId) return;
+    if (account === 'team' && all?.kinds.find((k) => k.id === (card.authKind ?? card.plugin?.kinds[0]))?.signsIn === false) return setRekeying(accountId);
     // Opened in the click, before the call that starts the sign-in, so a pop-up blocker lets it through.
     const w = signInWindow.open(card.name, card.logo);
     if (!w) return;
@@ -232,6 +235,15 @@ export function AppPageView({ appId }: { appId: string }) {
           mode="edit"
           open
           onOpenChange={(o) => !o && (setSetUp(false), void app.refetch())}
+        />
+      )}
+      {rekeying && (
+        <ConnectSystemDialog
+          // The plugin's own form edits its default account; any other account has the fields of its sign-in kind.
+          target={card.kind === 'plugin' && card.plugin && rekeying === card.connectionId ? { kind: 'plugin', card } : { kind: 'account', account: { appId, accountId: rekeying } }}
+          mode="reconnect"
+          open
+          onOpenChange={(o) => !o && (setRekeying(null), void app.refetch())}
         />
       )}
       {connecting &&

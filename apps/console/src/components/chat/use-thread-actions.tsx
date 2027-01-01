@@ -3,6 +3,8 @@
 import { toast } from 'sonner';
 
 import { StepUpCancelled, useStepUpGate } from '@/components/auth/reauth-dialog';
+import { ASK_TOOL } from '@/components/chat/question-card';
+import { waitsForSameAnswer } from '@/components/reviews/decision-toast';
 import { type useChatThread, useDecideFromChat, useMessageFeedback, useSendMessage, useWidgetAction } from '@/hooks/chat-queries';
 import type { MessageFeedback, WidgetAction } from '@/lib/types/chat';
 
@@ -18,9 +20,6 @@ const OUT_OF_DATE: Record<string, string> = {
   already_answered: 'This question was already answered.',
   run_not_waiting: 'This run no longer waits.',
 };
-
-/** The built-in tool an agent asks the person a question with; its card is answered once, by the asker. */
-const ASK_TOOL = 'ask_person';
 
 export function useThreadActions(threadId: string | undefined, thread: ReturnType<typeof useChatThread>) {
   const feedback = useMessageFeedback();
@@ -68,20 +67,24 @@ export function useThreadActions(threadId: string | undefined, thread: ReturnTyp
         const fresh = (await thread.refetch()).data?.messages.find((m) => m.id === messageId)?.widgets?.find((x) => x.id === widgetId);
         const second = fresh?.kind === 'approval' && fresh.state === 'awaiting_second';
         toast.success(action.type === 'reject' ? `Rejected ${target.reviewId}` : second ? `Your approval is recorded on ${target.reviewId}` : `Approved ${target.reviewId}`, {
-          description: second ? 'A second reviewer must also approve it.' : 'The decision is on the review and in the audit trail.',
+          description: second ? waitsForSameAnswer() : 'The decision is on the review and in the audit trail.',
         });
         return;
       }
       const w = await widgetAction.mutateAsync({ threadId, messageId, widgetId, action });
-      if (w.kind === 'form' && w.tool === ASK_TOOL && w.result) {
+      // By the card that was answered as well as the one that came back: a question's answer is never a notice.
+      if (w.kind === 'form' && (w.tool === ASK_TOOL || (target?.kind === 'form' && target.tool === ASK_TOOL))) {
         // The agent's question: the answer goes back as the person's next message, and the agent carries on from it.
         await thread.refetch();
-        void chat.send(threadId, { content: w.result });
+        if (w.result) void chat.send(threadId, { content: w.result });
         return;
       }
       if (w.kind === 'form' && w.result) toast.success(w.result);
     } catch (e) {
       if (e instanceof StepUpCancelled) return;
+      // A question's card says what was wrong with an answer where the answer is.
+      const asked = thread.data?.messages.find((m) => m.id === messageId)?.widgets?.find((x) => x.id === widgetId);
+      if (asked?.kind === 'form' && asked.tool === ASK_TOOL && (e as { status?: number }).status === 400) throw e;
       const code = (e as { code?: string }).code ?? '';
       // The service's own words for a decision already on its way (or a reply still running).
       const outOfDate = code === 'run_active' ? (e as Error).message : OUT_OF_DATE[code];

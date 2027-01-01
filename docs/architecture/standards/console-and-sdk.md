@@ -53,18 +53,13 @@ services never shows sample data, never falls back to the mock on an error, and 
 tenant.
 Why: sample data on a real screen reads as real data.
 
-Today (`apps/console/src/components/auth/login-form.tsx:73`): the sample bank's name as product copy.
-
-```tsx
-<AuthHeading title="Welcome back" description="Sign in to Harbor & Pine Ops AI" />
-```
-
-The audit counted eight such places, and `lib/api/index.ts:44` serves the mock for any area whose service URL is unset.
+Today: `lib/api/index.ts:44` serves the mock for any area whose service URL is unset. A screen that names the install
+reads its own name (`useBrand` and `useProductName`, `apps/console/src/hooks/queries.ts`), or says Ops AI when it has none.
 
 Pattern (`apps/console/src/lib/api/mock/`): the one place fixtures live.
 
-Check: `apps/console/scripts/check-standards.mjs` rules 1 and 20. Needed: a ratchet on the sample tenant's name outside
-`mock/` and `seed/`, at zero once branding comes from settings.
+Check: `apps/console/scripts/check-standards.mjs` rules 1, 20 and 32 (the sample company's name outside the mock and
+tests, except as an example in a field).
 
 ## UI4 Lists page on the server through the shared parameters
 
@@ -143,6 +138,7 @@ Rule: a settings page lists its groups in a sidebar (`SettingsNavLayout`) on the
 right; below 1024 px the groups become a row that scrolls sideways.
 Why: decided 2026-12-22. A person sees every group at once and keeps their place while the settings scroll.
 
-Today: `SettingsNavLayout` is not in the console yet.
+Today: a knowledge base's and a source's Settings tabs use `SettingsNavLayout`
+(`components/shared/setting/settings-nav-layout.tsx`). Other settings pages do not yet.
 
-Check: no check yet. Needed: a UI use case that walks a settings page above and below 1024 px.
+Check: `uc-096` ui step 6a chooses a group at 1440 and 390 px and reads that it is marked and in view.

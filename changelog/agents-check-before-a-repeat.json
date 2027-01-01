@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "An agent checks before it repeats a change", "description": "When a change is still running or its end is not known, the agent says that it may have been made and checks first.", "tag": "fix"}

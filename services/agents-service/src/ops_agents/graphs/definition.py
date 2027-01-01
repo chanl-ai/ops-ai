@@ -21,6 +21,7 @@ import hashlib
 import operator
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from typing import Annotated, Any, Literal, NotRequired, TypedDict, cast, get_type_hints
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -31,7 +32,7 @@ from langgraph.types import Send, interrupt
 from pydantic import BaseModel, ConfigDict
 
 from ops_agent_kernel.ports import ToolOutcome, searching
-from ops_agent_kernel.types import Resume, TurnRequest
+from ops_agent_kernel.types import Resume
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.gateway import step_grant
 from ops_agents.activities.tool_directory import CatalogTools
@@ -41,6 +42,7 @@ from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json, new_id
 from ops_service_kit.logging import get_logger
 
+from .agent_wrapper import AgentState, still_readable
 from .common import (
     FILE_TOOLS,
     GraphDeps,
@@ -55,6 +57,7 @@ from .common import (
     reply_call,
 )
 from .sla import HumanSettings, review_loop, seconds
+from .turn_requests import Bases, Differences, TurnIds, turn_request
 
 NodeKind = Literal[
     "agent",
@@ -737,15 +740,13 @@ def compile_definition(
                 # The case so far is the turn's input: the email, then what the previous agent step wrote.
                 earlier = state.get("draft")
                 text = _email_text(state["email"]) + (f"\n\nPrevious step:\n{earlier}" if earlier else "")
-                req = TurnRequest(
-                    turn_id=new_id("turn"),
-                    run_id=new_id("run"),
+                req = turn_request(
                     settings=deps.catalog.settings_for(pinned, deps.model_alias),
                     tools=await agent_grants(deps, pinned),
-                    transcript=[],
-                    user_turn=text,
-                    kb_ids=pinned.default_kb_ids,
-                    all_team_knowledge=pinned.all_team_knowledge,
+                    ask=text,
+                    ids=TurnIds(turn_id=new_id("turn"), run_id=new_id("run")),
+                    bases=Bases(pinned.default_kb_ids, pinned.all_team_knowledge),
+                    differ=Differences(),
                 )
                 result = await kernel_turn(nid, req, deps.ports, deps.meter, deps.model_alias)
                 pending = interrupt_to_state(result.interrupt) if result.interrupt else None
@@ -799,18 +800,26 @@ def compile_definition(
         async def resume(state: WorkflowState) -> Json:
             dec = state.get("agent_decision") or {}
             approved = dec.get("decision") == "approved"
-            req = TurnRequest(
-                turn_id=new_id("turn"),
-                run_id=new_id("run"),
+            tools, bases = await agent_grants(deps, pinned), pinned.default_kb_ids
+            paused = interrupt_from_state(state.get("pending") or {})
+            # The step as a chat's first message: the pinned agent's own bases, and nothing said before it.
+            alone = cast(AgentState, {"kb_ids": bases, "message": "", "history": []})
+            kept = await still_readable(
+                deps, alone, pinned, paused.history, offered={t.name for t in tools}, bases=bases
+            )
+            req = turn_request(
                 settings=deps.catalog.settings_for(pinned, deps.model_alias),
-                tools=await agent_grants(deps, pinned),
-                kb_ids=pinned.default_kb_ids,
-                all_team_knowledge=pinned.all_team_knowledge,
-                resume=Resume(
-                    interrupt=interrupt_from_state(state.get("pending") or {}),
-                    decision="approved" if approved else "rejected",
-                    reason=cast("str | None", dec.get("reason")),
-                    approval_token=(approval_token(dec) or "approval:policy") if approved else None,
+                tools=tools,
+                ask="",
+                ids=TurnIds(turn_id=new_id("turn"), run_id=new_id("run")),
+                bases=Bases(bases, pinned.all_team_knowledge),
+                differ=Differences(
+                    resume=Resume(
+                        interrupt=replace(paused, history=kept),
+                        decision="approved" if approved else "rejected",
+                        reason=cast("str | None", dec.get("reason")),
+                        approval_token=(approval_token(dec) or "approval:policy") if approved else None,
+                    )
                 ),
             )
             result = await kernel_turn(f"{nid}__resume", req, deps.ports, deps.meter, deps.model_alias)

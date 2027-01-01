@@ -64,7 +64,7 @@ box-sync: ## Make the box's checkout the same files and commit as this tree (cha
 	@[ -n "$${NAME:-}" ] || { echo "make box-sync: name the box, e.g. NAME=ops-ai-box-2"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh sync "$$NAME"
 
-box-dev: ## Serve the box's console from the dev server (a polling file watcher) at the local address and forward nothing yet; box-open forwards it [refused while the box is held by another owner or busy]
+box-dev: ## Serve the box's console from the dev server (a polling file watcher) at the local address and forward nothing yet; box-open forwards it; BUILT=1 serves a production build there instead (fast pages, for trying the app; run it again after a change) [refused while the box is held by another owner or busy]
 	@[ -n "$${NAME:-}" ] || { echo "make box-dev: name the box, e.g. NAME=ops-ai-box-2"; exit 2; }
 	@bash $(ROOT)/scripts/sprite-lane.sh dev "$$NAME"
 

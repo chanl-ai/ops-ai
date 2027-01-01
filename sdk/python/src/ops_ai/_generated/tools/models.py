@@ -197,6 +197,13 @@ class CheckedCredential(TypedDict, closed=True):
     status: Literal["ok", "failed"]
 
 
+class ChosenPart(TypedDict, closed=True):
+    after: NotRequired[str | None]
+    documentId: str
+    notDocuments: NotRequired[list[str] | None]
+    pieces: NotRequired[list[str] | None]
+
+
 class CodeCallIn(TypedDict, closed=True):
     input: NotRequired[dict[str, Any]]
     tool: str
@@ -528,7 +535,9 @@ class KindField(TypedDict, closed=True):
 
 
 class KnowledgeSourceView(TypedDict, closed=True):
+    appState: NotRequired[str | None]
     changesTool: NotRequired[str | None]
+    completeListDays: NotRequired[int]
     connectionId: str | None
     connectionStatus: str | None
     deletedTool: str | None
@@ -909,8 +918,13 @@ class RunContext(TypedDict, closed=True):
     accounts: NotRequired[dict[str, str] | None]
     act: NotRequired[str | None]
     environment: NotRequired[Literal["test", "live"] | None]
+    message: NotRequired[str | None]
+    nth: NotRequired[int | None]
+    only: NotRequired[ChosenPart | None]
+    run: NotRequired[str | None]
     step: NotRequired[str | None]
     thread: NotRequired[str | None]
+    turn: NotRequired[str | None]
 
 
 class RunContextOption(TypedDict, closed=True):
@@ -1364,14 +1378,6 @@ class TryPlanRequest(TypedDict, closed=True):
     url: str
 
 
-class ValidationError(TypedDict):
-    ctx: NotRequired[dict[str, Any]]
-    input: NotRequired[Any]
-    loc: list[str | int]
-    msg: str
-    type: str
-
-
 class VersionRef(TypedDict, closed=True):
     digest: str
     version: str
@@ -1386,6 +1392,10 @@ class WaitIn(TypedDict, closed=True):
 
 class WaitOut(TypedDict, closed=True):
     changed: bool
+
+
+class WrittenTurnIds(TypedDict, closed=True):
+    turnIds: list[str]
 
 
 class OpsToolsAppSignedIn(TypedDict, closed=True):
@@ -1520,6 +1530,8 @@ class ApprovalIn(TypedDict, closed=True):
     binding: ApprovalBindingIn
     environment: NotRequired[str | None]
     input: dict[str, JsonValue]
+    run: NotRequired[str | None]
+    turn: NotRequired[str | None]
 
 
 class AuthKind(TypedDict, closed=True):
@@ -1762,6 +1774,11 @@ class EnvelopeWaitOut(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeWrittenTurnIds(TypedDict, closed=True):
+    data: WrittenTurnIds
+    success: Literal[True]
+
+
 class EnvelopeListAccountChoice(TypedDict, closed=True):
     data: list[AccountChoice]
     success: Literal[True]
@@ -1825,10 +1842,6 @@ class GrantableOperation(TypedDict, closed=True):
     stepUp: NotRequired[bool]
     testAccount: NotRequired[bool]
     title: NotRequired[str | None]
-
-
-class HTTPValidationError(TypedDict):
-    detail: NotRequired[list[ValidationError]]
 
 
 class ImportOperationsIn(TypedDict, closed=True):
@@ -2122,6 +2135,7 @@ class SecretMeta(TypedDict, closed=True):
 class SystemPlugin(TypedDict, closed=True):
     fixed: list[str]
     kinds: list[str]
+    labels: NotRequired[dict[str, str]]
     platformApp: bool
     scopes: list[Permission]
     settings: list[PluginSetting]

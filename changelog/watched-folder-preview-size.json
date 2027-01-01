@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "A watched folder's preview names files too large",
+  "description": "The preview marks a file over 25 MB as one a watched folder leaves out. For knowledge the limit is 50 MB.",
+  "tag": "fix"
+}

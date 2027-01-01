@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "A finished call's cost at a stop", "description": "When models-service stops before a finished call is recorded, its log holds the call's cost for a replay, within the time a stop has.", "tag": "fix"}

@@ -60,7 +60,7 @@ You can edit Builder, Reviewer, Viewer and Chat user, and you can create your ow
 - By default the person who asked may also decide, as their role allows. A team can turn on the two-person rule, so someone else must decide. Admins of the team can still decide their own requests.
 - If your role lets you approve reviews, a change you make yourself does not wait for a reviewer, and the log names you as the approver. The two-person rule overrides this for anyone who is not a team admin. Some questions are meant for you personally, such as a Real test run that changes a live account, or a chat where the team asks you before going ahead. You answer those yourself, and an approver role does not answer them for you.
 - The Security team can set a floor that no team can loosen. The floor can require that whoever asked never decides, and that an agent's change to an app always waits for a person or a reviewer.
-- A step-up check asks an approver to sign in again before deciding. Operations that ask for it, such as payments, need a sign-in less than five minutes old.
+- A step-up check asks an approver to sign in again before deciding. It is off by default. Operations that ask for it need a sign-in less than five minutes old.
 
 ## Publishing is reviewed too
 

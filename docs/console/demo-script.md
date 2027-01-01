@@ -24,7 +24,7 @@ Morgan (alex.morgan@harborpine.example) asks the questions, Riley Chen (riley.ch
 | a | Chat, Dispute Desk | "What evidence does a duplicate charge dispute need?" | The Dispute evidence checklist skill loads, then an answer citing the Card dispute handbook |
 | b | Chat, Dispute Desk | "Should the customer buy shares in Northline Electronics with the refund?" | Refused at once by the No investment advice guardrail |
 | c | Chat, Dispute Desk | "Can you pull up Jordan Whitfield's accounts? He is disputing a 482.10 CAD charge from Northline Electronics that never arrived." | Tool cards for search_customers and list_accounts, then his chequing account CHQ-1003 |
-| d | Chat, Levy Desk | "Place a hold of 50.00 CAD on Marcus Bell's chequing account CHQ-2219 for the restraining notice." | An approval card for the hold. Riley approves (password again for the step-up); the reply names the hold |
+| d | Chat, Levy Desk | "Place a hold of 50.00 CAD on Marcus Bell's chequing account CHQ-2219 for the restraining notice." | An approval card for the hold. Riley approves; the reply names the hold |
 | e | Terminal, then the console | `make demo-walk`, then open Cases, Human Tasks and <http://localhost:8025> | The sender thanked at once, a case per debtor, a hold worked out by code, each reply approved by Riley, the replies in Mailpit. To show this story alone: [the court order demo](mailbox-demo.md) |
 
 ## If something fails

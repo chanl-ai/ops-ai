@@ -12,8 +12,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from collections.abc import Generator, Mapping, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
+from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
 from ops_access import can
@@ -29,7 +28,8 @@ from ops_service_kit.ids import input_hash, new_id, now_iso
 from ops_service_kit.logging import get_logger
 from ops_store.retry import try_again
 
-from ..activities.gateway import TEST
+from ..activities.gateway import TEST, on_its_own_thread, outside_the_turn
+from ..domain.turn_person import TURN_PERSON
 from ..store.engine import DatabaseError, EngineTransactions
 from ..store.events import EventLog
 from ..store.graphs import StoredThread
@@ -49,11 +49,6 @@ if TYPE_CHECKING:
 
 log = get_logger("ops_agents.api.child_runs")
 
-# The person a chat turn runs for. A workflow or an agent that an agent holds as a tool is offered and started only
-# when that person may reach it: the turn's authority is the person's rights and the agent's grants together. A turn
-# with no person follows `refused_with_no_person`.
-TURN_PERSON: ContextVar[Principal | None] = ContextVar("ops_turn_person", default=None)
-
 
 def turn_email() -> str:
     """The email of the person the running turn acts for, empty when it acts for nobody. The one answer for its
@@ -61,6 +56,9 @@ def turn_email() -> str:
     (RUN_PERSON), else the person whose request runs it."""
     person = TURN_PERSON.get()
     return run_email() or (person_email(person) if person is not None else "")
+
+
+PERSON_REQUIRED = "person_required"
 
 
 def refused_with_no_person(parent: StoredThread | None, team: str | None, what: str) -> ApiError | None:
@@ -74,7 +72,7 @@ def refused_with_no_person(parent: StoredThread | None, team: str | None, what: 
     if parent.meta_object().get("chat"):
         return Forbidden(
             f"This conversation's person is not known to this turn, so it does not reach {what}; ask again.",
-            code="person_required",
+            code=PERSON_REQUIRED,
         )
     if team and team != parent.team_id:
         return Forbidden(
@@ -82,6 +80,12 @@ def refused_with_no_person(parent: StoredThread | None, team: str | None, what: 
             code="other_team",
         )
     return None
+
+
+def lacks_only_a_person(refused: ApiError | None) -> bool:
+    """Whether what the turn was `refused` (None: it was not) is refused for want of its person alone, so the agent
+    itself still holds it."""
+    return refused is None or refused.code == PERSON_REQUIRED
 
 
 @contextmanager
@@ -224,7 +228,7 @@ ENGINE_POLL_SECONDS = 0.25
 ENGINE_AT_REST = (*TERMINAL, "waiting", "stuck")
 
 # What the agent reads with a run that has not ended, by what the run waited for. Kept in the call's output, first,
-# because later messages read that output from a line cut at its end (chat_history.read_line): in the past tense, since
+# because later messages may be sent only the start of that output (chat_history._shortened): in the past tense, since
 # the run may have ended by then, and with what the agent must not do before the rest.
 STILL_GOING = (
     "Do not start it again. The workflow run was still going when this call returned, with no result yet, and it may "
@@ -394,7 +398,7 @@ def _started_by(parent_meta: Json) -> str:
     return f"{email} via {agent}" if email else agent
 
 
-async def run_child(rt: Runtime, thread_id: str, graph_input: Json, *, run_id: str) -> None:
+async def run_child(rt: Runtime, thread_id: str, graph_input: Json, *, run_id: str, own_calls: bool = False) -> None:
     """Runs a child thread (a workflow or a specialist's turn) to its end or its first pause, inside the parent's tool
     call. A retried parent turn meets the child's existing run and reads its outcome instead of starting it again."""
     store = graph_store(rt)
@@ -409,8 +413,9 @@ async def run_child(rt: Runtime, thread_id: str, graph_input: Json, *, run_id: s
         return
     await store.set_thread_status(thread_id, "busy", now_iso(), generation=generation)
     row, graph = await resolve(rt, thread_id)
-    async for _ in execute(rt, row, graph, graph_input=graph_input, run_id=run_id, kind="input"):
-        pass
+    with on_its_own_thread(thread_id, run_id, generation) if own_calls else nullcontext():
+        async for _ in execute(rt, row, graph, graph_input=graph_input, run_id=run_id, kind="input"):
+            pass
 
 
 class ChildRuns:
@@ -447,7 +452,16 @@ class ChildRuns:
         return (version, stored.digest) if version is not None and stored else None
 
     async def offers(self, granted: list[str]) -> list[ToolGrant]:
-        out: list[ToolGrant] = []
+        # One the person may not start is not offered to the agent on their behalf.
+        return [grant for grant, refused in await self._grants(granted) if refused is None]
+
+    async def holds(self, granted: list[str]) -> set[str]:
+        return {g.name for g, _ in await self._grants(granted)}
+
+    async def _grants(self, granted: list[str]) -> list[tuple[ToolGrant, ApiError | None]]:
+        """The workflows of `granted` that can start and that the turn is not refused, each with the refusal it gets for
+        having no person, if any."""
+        out: list[tuple[ToolGrant, ApiError | None]] = []
         rows = {r["id"]: r for r in await published_workflows(self.rt)}
         v2 = {r["workflow_id"]: r for r in await engine_workflows(self.rt)}
         parent_thread_id = _parent_thread_id()
@@ -455,32 +469,31 @@ class ChildRuns:
             workflow = name.removeprefix(GRANTED_AS)
             row = rows.get(workflow)
             owner = (row or v2.get(workflow) or {}).get("team_id")
-            if await self._refused_for_person(workflow, owner, parent_thread_id) is not None:
-                continue  # the person may not start it, so the agent is not offered it on their behalf
+            refused = await self._refused_for_person(workflow, owner, parent_thread_id)
+            if not lacks_only_a_person(refused):
+                continue
             if row is None and workflow in v2:
-                out.append(
-                    ToolGrant(
-                        name=called_as("workflow", workflow),
-                        server="workflows",
-                        description=engine_tool_description(v2[workflow]),
-                        access="workflow",
-                        input_schema=engine_input_schema(
-                            narrow.an_object(v2[workflow]["definition"] or {}, "workflow definition")
-                        ),
-                    )
+                grant = ToolGrant(
+                    name=called_as("workflow", workflow),
+                    server="workflows",
+                    description=engine_tool_description(v2[workflow]),
+                    access="workflow",
+                    input_schema=engine_input_schema(
+                        narrow.an_object(v2[workflow]["definition"] or {}, "workflow definition")
+                    ),
                 )
+                out.append((grant, refused))
                 continue
             if row is None or await self._published(workflow) is None:
                 continue  # unpublished, paused or unknown: the agent is not offered it
-            out.append(
-                ToolGrant(
-                    name=called_as("workflow", workflow),
-                    server="workflows",
-                    description=workflow_tool_description(row),
-                    access="workflow",
-                    input_schema=EMAIL_SCHEMA,
-                )
+            grant = ToolGrant(
+                name=called_as("workflow", workflow),
+                server="workflows",
+                description=workflow_tool_description(row),
+                access="workflow",
+                input_schema=EMAIL_SCHEMA,
             )
+            out.append((grant, refused))
         return out
 
     async def run(
@@ -693,7 +706,9 @@ class ChildRuns:
         return run_outcome(run)
 
     async def _run(self, thread_id: str, graph_input: Json, *, run_id: str) -> None:
-        await run_child(self.rt, thread_id, graph_input, run_id=run_id)
+        # A workflow's run is read by its team, so it does not act in the asker's chat turn. A helper agent does.
+        with outside_the_turn():
+            await run_child(self.rt, thread_id, graph_input, run_id=run_id, own_calls=True)
 
     async def _outcome(self, workflow: str, thread_id: str) -> ToolOutcome:
         _, graph = await resolve(self.rt, thread_id)

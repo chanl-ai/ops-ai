@@ -24,6 +24,7 @@ from ops_agent_kernel.types import (
     PromptFragment,
     RanCall,
     Resume,
+    TokenUsage,
     ToolGrant,
     TurnRequest,
     TurnResult,
@@ -104,15 +105,17 @@ async def test_a_reply_that_says_it_cannot_answer_cites_nothing_though_it_ends_i
     assert not any(isinstance(e, CitationsReady) for e in events)
 
 
-async def test_a_refusal_keeps_only_the_sentence_that_says_what_is_not_found() -> None:
+@pytest.mark.parametrize("asks", ["", " Which portal do you mean?"], ids=["no question", "a question back"])
+async def test_a_refusal_keeps_only_what_is_not_found_and_what_it_asks(asks: str) -> None:
     said = (
         "The knowledge base does not say who approves refunds on the new billing portal [1]. "
-        "It notes that refunds move to the event queue in March, approved by Dana Whitfield."
+        f"It notes that refunds move to the event queue in March, approved by Dana Whitfield.{asks}"
     )
     endpoint = model_on(lambda messages, tools: Reply(said, []))
     req = TurnRequest("t1", "th1", SETTINGS, [], user_turn="Who approves refunds?", kb_ids=["kb_people"])
     _, result = await run(req, KernelPorts(model=endpoint, tools=RecordingTools(), knowledge=FixedKnowledge([LIMITS])))
-    assert result.text == "The knowledge base does not say who approves refunds on the new billing portal.", result.text
+    missing = "The knowledge base does not say who approves refunds on the new billing portal."
+    assert result.text == f"{missing}{asks}", result.text
 
 
 @pytest.mark.parametrize(
@@ -141,6 +144,8 @@ async def test_gated_write_ends_turn_without_running() -> None:
     _, result = await run(req, ports(tools))
     assert result.status == "interrupted"
     assert tools.calls == []
+    # Two calls: one refused for want of a plan, then the plan with the call.
+    assert result.usage == TokenUsage(input_tokens=20, output_tokens=10, requests=2), "what it spent before the pause"
     assert result.interrupt is not None
     pending = result.interrupt.pending_call
     assert pending.input["wireId"] == "W-88213"
@@ -256,6 +261,7 @@ async def test_a_turn_stopped_at_the_step_limit_says_so_not_the_tool_budget() ->
     _, result = await run(req, KernelPorts(model=looping_model(), tools=RecordingTools(), knowledge=FixedKnowledge([])))
     assert result.status == "completed" and result.stop_reason == "max_steps", result
     assert "step limit" in result.text and "most tool calls" not in result.text
+    assert result.usage == TokenUsage(input_tokens=30, output_tokens=15, requests=3), "what it spent before the limit"
 
 
 async def test_an_agent_capped_at_one_model_call_a_reply_is_offered_no_tool_and_answers_in_text() -> None:
@@ -542,6 +548,40 @@ async def test_a_turn_run_again_after_its_review_answers_the_write_it_sent_befor
     _, done = await run(again, KernelPorts(model=model("b"), tools=tools, knowledge=FixedKnowledge([])))
     assert done.status == "completed", done
     assert [c[0] for c in tools.calls] == ["note_case", "place_wire_hold"], "a write sent before the pause ran again"
+
+
+async def test_a_turn_run_again_after_its_review_checks_the_app_and_sends_the_approved_write() -> None:
+    # The step reads the wire, notes it, reads it again to check, then stops at a held write. Run again with that write
+    # approved, the note is answered from its record, and the check after it still reaches the app.
+    look = replace(HOLD, name="get_wire", description="Read a wire", access="read", requires_approval=False)
+    note = replace(HOLD, name="note_case", description="Note the case", requires_approval=False)
+    steps: list[tuple[str, Json]] = [
+        ("get_wire", {"wireId": "W-1"}),
+        ("note_case", {"reason": "Holding W-1"}),
+        ("get_wire", {"wireId": "W-1"}),
+        ("place_wire_hold", {"wireId": "W-1"}),
+    ]
+
+    def model(fresh: str) -> ModelEndpoint:
+        def script(messages: list[Json], tools: list[Json]) -> Answer:
+            answered = sum(1 for m in messages if m.get("role") == "tool")
+            if answered == len(steps) or steps[answered][0] not in tool_names(tools):
+                return "Done with what I was offered."
+            tool, arguments = steps[answered]
+            return Reply(tool_calls=[ToolCall(tool, arguments, id=f"{fresh}-{answered}")])
+
+        return model_on(script)
+
+    before, after = RecordingTools(), RecordingTools()
+    asked = TurnRequest("run1:step:1", "th1", SETTINGS, [look, note, HOLD], user_turn="Hold wire W-1", loop=SINGLE)
+    _, first = await run(asked, ports_on(model("a"), before))
+    assert first.interrupt is not None and [c[0] for c in before.calls] == ["get_wire", "note_case", "get_wire"], first
+    gated = first.interrupt.pending_call
+    ran = [RanCall(r.key, r.tool, r.input_hash, r.output) for r in first.tool_calls if r.tool == "note_case"]
+    again = replace(asked, approved_calls=[ApprovedCall(gated.key, gated.input_hash, "tok")], ran_calls=ran)
+    _, done = await run(again, ports_on(model("b"), after))
+    assert [(c[0], c[3]) for c in after.calls] == [("get_wire", None), ("get_wire", None), ("place_wire_hold", "tok")]
+    assert done.status == "completed", done
 
 
 async def test_a_write_answered_from_its_record_is_not_refused_by_a_spent_tool_budget() -> None:

@@ -3,6 +3,7 @@ import type { Review } from '@/lib/types/domain';
 import type { DefinitionView, EngineRunDetail } from '@/lib/types/engine';
 import type { CardFact, CardStatus, CardStep, OpsCardRef, OpsCardSpec } from '@/lib/types/ops-card';
 
+import { approvalsSoFar, waitsForAnother } from './approvals.ts';
 import { callRows, type CallRow, named, sends, shownChoices } from './call-rows.ts';
 import { dateTime, money } from './format.ts';
 
@@ -51,7 +52,7 @@ const fits = (rows: CallRow[]) => rows.length <= 12 && rows.every((f) => !f.labe
 
 export function taskDecision(r: Review): TaskDecision {
   if (!['pending', 'in_review'].includes(r.status)) return 'decided';
-  if (!r.canDecide) return 'open-only';
+  if (!r.canDecide || waitsForAnother(r)) return 'open-only';
   // Options, a read to correct or conditions to attach need the task's own page.
   if ((r.options && r.options.length > 0) || r.read?.editable || r.kind === 'model_validation') return 'open-only';
   return fits(callRows(r)) ? 'buttons' : 'open-only';
@@ -64,13 +65,15 @@ const DECIDED: Record<string, { word: string; tone: CardStatus['tone'] }> = {
 };
 
 export function taskCard(r: Review): OpsCardSpec {
-  const decision = taskDecision(r);
   const done = DECIDED[r.status];
   const status: CardStatus = done
     ? { text: r.decidedBy ? `${done.word} by ${r.decidedBy}` : done.word, tone: done.tone }
-    : decision === 'buttons'
-      ? { text: 'Waiting for you', tone: 'warning' }
-      : { text: `Waiting for ${r.policy?.reviewers ?? 'a reviewer'}`, tone: 'neutral' };
+    : waitsForAnother(r)
+      ? { text: 'Waiting for a second approver', tone: 'neutral' }
+      : r.canDecide
+        ? { text: 'Waiting for you', tone: 'warning' }
+        : { text: `Waiting for ${r.decidingTeam?.name ?? r.policy?.reviewers ?? 'a reviewer'}`, tone: 'neutral' };
+  const approvals = done ? null : approvalsSoFar(r);
   // Choices that send calls of their own are named, since the values of one are not what another sends; once one is
   // taken, the values are its own and its name stands with them.
   const taken = named(r) ? shownChoices(r).find((o) => sends(o) && o.name === r.option) : undefined;
@@ -94,6 +97,7 @@ export function taskCard(r: Review): OpsCardSpec {
         // A workflow step's proposal is the data it carries, not words; only a sentence is shown, and not beside
         // the rows of the call it words. A read's says how many fields are left to check, which no row does.
         ((!rows.length && !several) || r.read) && r.proposal && !/^\s*[[{]/.test(r.proposal) && { label: 'Proposed', value: r.proposal },
+        approvals && { label: 'Approvals', value: approvals },
         r.decidedAt && { label: 'Decided', value: dateTime(r.decidedAt) },
         !r.decidedAt && r.createdAt && { label: 'Asked', value: dateTime(r.createdAt) },
       ])],

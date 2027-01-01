@@ -39,14 +39,22 @@ PAGES_FIRST = (
     # An old binary Word file has no text reader; drawn, it reads like a PDF, and undrawn it fails as an old format.
     "application/msword",
 )  # fmt: skip
+# Drawn for the viewer only: a knowledge read reads these from their own content, which names a workbook's sheets and
+# marks a web page's furniture and main content. A drawing keeps neither.
+OWN_CONTENT = ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "text/html")
 PURPOSE = "knowledge_rendition"
 # The words of a paragraph matched against a drawn page's text to find the page it is on.
 MATCH_CHARS = 60
+# When no page has those words in that order (a table's wrapped cells are drawn a line of each at a time), the page
+# holding this share of them is taken, for a block of at least this many different words: fewer are on many pages.
+MATCH_SHARE = 0.8
+MATCH_WORDS = 4
 WHOLE_PAGE = [0.0, 0.0, 1.0, 1.0]
 # files-service scans a drawn PDF like any file; a reading waits this long for the verdict before trying again later.
 SCAN_WAIT_S = 120.0
 SCAN_POLL_S = 2.0
 _SPACE = re.compile(r"\s+")
+_WORD = re.compile(r"\w+")
 
 
 # The worker's answers for a file it will never draw (too large, not a Word file or deck, no PDF came out): the file
@@ -214,24 +222,40 @@ def page_texts(pdf: bytes) -> list[str] | None:
 def on_pages(mime: str, pages: list[Page], texts: list[str]) -> list[Page]:
     """The reading's pages as they are drawn. A deck's slide N is page N, so each block gets its slide's whole-page
     box. A Word file has no pages of its own: each block goes to the first drawn page, from the last block's on, whose
-    text holds its opening words (a block not found stays on the page before it), with a whole-page box."""
+    text holds its opening words, in their order or else most of them in any order, with a whole-page box. A block
+    found on no page is marked `unplaced`, with no box, and keeps its place in the reading order beside the block
+    before it; how many were is logged."""
     if mime == PPTX or not texts:
         return [_boxed(p) for p in pages]
     blocks = [b for p in pages for b in p.blocks]
     placed: dict[int, list[Block]] = {n: [] for n in range(1, len(texts) + 1)}
-    at = 1
+    words = [set(_WORD.findall(t)) for t in texts]
+    at, missed = 1, 0
     for block in blocks:
-        probe = _squeeze(block.text)[:MATCH_CHARS]
+        text = _squeeze(block.text)
+        probe = text[:MATCH_CHARS]
         found = next((n for n in range(at, len(texts) + 1) if probe and probe in texts[n - 1]), None)
+        found = found or _holding_most(text, words, at)
+        missed += found is None
         at = found or at
-        placed[at].append(block)
+        placed[at].append(block.model_copy(update={"unplaced": found is None}))
+    if missed:
+        log.warning("rendition_blocks_unplaced", extra={"blocks": len(blocks), "unplaced": missed, "pages": len(texts)})
     out: list[Page] = []
     for number, on_page in placed.items():
-        renumbered = [
-            b.model_copy(update={"id": f"p{number}.b{i}", "order": i, "box": WHOLE_PAGE}) for i, b in enumerate(on_page)
-        ]
+        renumbered = [b.model_copy(update={"id": f"p{number}.b{i}", "order": i}) for i, b in enumerate(on_page)]
         out.append(_boxed(Page(number=number, source="text", text=page_text(renumbered), blocks=renumbered)))
     return out
+
+
+def _holding_most(text: str, pages: list[set[str]], start: int) -> int | None:
+    """The first page from `start` on that holds the most of the block's opening words, None when none holds enough."""
+    cut = text.find(" ", MATCH_CHARS)
+    opening = set(_WORD.findall(text if cut < 0 else text[:cut]))
+    if len(opening) < MATCH_WORDS:
+        return None
+    share, page = max((len(opening & pages[n - 1]) / len(opening), -n) for n in range(start, len(pages) + 1))
+    return -page if share >= MATCH_SHARE else None
 
 
 NOT_DRAWN = "A slide of pictures only; its pictures are not described, as decks are not drawn as pages here."
@@ -246,11 +270,12 @@ def undrawn(mime: str, page: Page) -> Page:
 
 
 def _boxed(page: Page) -> Page:
-    """The page with whole-page boxes; a page with no text (a picture slide) reads as unread, so a model may describe
-    it from its drawn picture."""
+    """The page with whole-page boxes, none for a block found on no page; a page with no text (a picture slide) reads
+    as unread, so a model may describe it from its drawn picture."""
     if not page.text.strip():
         return page.model_copy(update={"source": "none", "blocks": []})
-    return page.model_copy(update={"blocks": [b.model_copy(update={"box": WHOLE_PAGE}) for b in page.blocks]})
+    boxed = [b.model_copy(update={"box": None if b.unplaced else WHOLE_PAGE}) for b in page.blocks]
+    return page.model_copy(update={"blocks": boxed})
 
 
 def _squeeze(text: str) -> str:

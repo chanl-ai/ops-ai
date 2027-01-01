@@ -65,3 +65,7 @@ test('when the permissions request fails, a refusal is worded for a member inste
   assert.equal((r as { pending?: boolean }).pending, undefined);
   assert.match(r.text, /Ask an admin/);
 });
+
+test('a message under a code with no wording here is not shown', () => {
+  assert.doesNotMatch(modelRefusal('something_new', false, 'key sk-test is over its limit')!.text, /sk-test|limit/);
+});

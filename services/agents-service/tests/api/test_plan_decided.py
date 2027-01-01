@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import pytest
 
+from ops_agent_kernel.contract import DECLINED
 from ops_agent_kernel.testing import Answer, Reply, ToolCall, tool_names, trailing_tool_results
 from ops_agents.activities.catalog import SpecLoop
 from ops_agents.api import hitl_facade
@@ -21,7 +22,7 @@ from tests.engine.test_lifecycle_rights import ADMIN, VIEWER
 
 
 def _plans_then_reads(messages: list[Json], offered: list[Json]) -> Answer:
-    if any("Maria Lopez" in r or "rejected" in r for r in trailing_tool_results(messages)):
+    if any("Maria Lopez" in r or r.startswith(DECLINED) for r in trailing_tool_results(messages)):
         return "Done."
     if "plan" in tool_names(offered):
         return Reply(tool_calls=[ToolCall("plan", SCRIPTED_PLAN)])

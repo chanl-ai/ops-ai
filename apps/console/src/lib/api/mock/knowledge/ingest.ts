@@ -1,8 +1,8 @@
 import type { Item, KnowledgeBase, MetadataMapping, ParsingSettings, Rule, Source } from '@/lib/types/knowledge';
-import type { IngestSettings, IngestStrategy, PreviewChunk, SampleDocument, SplitCounts, SplitPreview, SplitPreviewInput, TableColumn } from '@/lib/types/knowledge-ingest';
+import type { IngestSettings, IngestStrategy, PreviewChunk, SplitCounts, TableColumn } from '@/lib/types/knowledge-ingest';
 
 import { ApiError } from '../../contract';
-import { docByKey, FEATURED, SAMPLES, SEED_DOCUMENTS, type SeedDocument } from './seed-documents';
+import { docByKey, FEATURED, type SeedDocument } from './seed-documents';
 
 /** Steps that call a model at ingest and so need the knowledge owner's approval. */
 export const AI_STRATEGIES: IngestStrategy[] = ['topic', 'faq'];
@@ -397,56 +397,4 @@ export function govern(items: Item[], sources: Source[], kbs: KnowledgeBase[]) {
     s.itemsIndexed = own.filter((it) => it.status === 'indexed' || it.status === 'partial').length;
     s.itemsFailed = own.filter((it) => it.status === 'failed').length;
   }
-}
-
-// ---- samples and preview ---------------------------------------------------
-
-export function listSamples(sources: Source[], sourceId?: string): SampleDocument[] {
-  const rows = SAMPLES.map((s) => {
-    const doc = docByKey(s.key)!;
-    return { s, doc };
-  });
-  const own = sourceId ? rows.filter((r) => r.s.sourceId === sourceId) : [];
-  const ordered = [...own, ...rows.filter((r) => !own.includes(r))];
-  return ordered.map(({ s, doc }) => ({
-    id: s.key,
-    title: s.version ? `${doc.title} ${s.version}` : doc.title,
-    sourceName: sources.find((x) => x.id === s.sourceId)?.name ?? s.sourceName,
-    format: doc.format,
-    version: s.version,
-    effectiveDate: s.effectiveDate,
-    columns: doc.table?.columns,
-  }));
-}
-
-/** Values a sample shows for `field:` mappings, as the connected app would supply them. */
-const SAMPLE_FIELDS = (doc: SeedDocument): Record<string, string> => ({
-  Dept: 'Card Services',
-  Owner: doc.docClass === 'playbook' ? 'Fraud Strategy' : 'Card Services',
-  Space: 'FRAUD',
-  Label: 'fraud-strategy',
-  'Effective date': '2026-07-01',
-  'Filename prefix': doc.title.split(' — ')[0],
-  'URL path segment 2': doc.metadata?.product ?? 'overview',
-  'Path segment 2': 'models',
-  'Product line': doc.metadata?.product ?? '',
-});
-
-export function previewSplit(input: SplitPreviewInput): SplitPreview {
-  const doc = SEED_DOCUMENTS.find((d) => d.key === input.sampleId);
-  if (!doc) throw new ApiError('That sample document no longer exists. Choose another.', 404);
-  validateIngest(input.ingest);
-  const fields = SAMPLE_FIELDS(doc);
-  const meta: Record<string, string> = { doc_class: doc.docClass };
-  for (const m of input.metadataMapping ?? []) {
-    if (!m.key.trim()) continue;
-    if (m.from.startsWith('static:')) meta[m.key] = m.from.slice(7);
-    else if (m.from.startsWith('field:')) meta[m.key] = fields[m.from.slice(6)] ?? '';
-    else if (m.from.startsWith('ai:')) meta[m.key] = extractWithAi(m.from.slice(3) || m.key, { title: doc.title, effectiveDate: '2026-07-01', metadata: { doc_class: doc.docClass } }) ?? '';
-  }
-  // The preview runs AI steps so they can be judged before anyone approves them.
-  const res = splitDocument(doc, input.ingest, input.parsing, meta, true);
-  const aiExtract = (input.metadataMapping ?? []).filter((m) => m.from.startsWith('ai:')).length;
-  if (aiExtract) res.counts.modelCalls += 1;
-  return { sampleId: doc.key, title: doc.title, strategies: input.ingest.strategies, ...res };
 }

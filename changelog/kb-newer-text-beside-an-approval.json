@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Newer text is kept when a change is approved",
+  "description": "Approving a change while a sync reads newer text of the same document no longer drops that text: it is applied or offered next.",
+  "tag": "fix"
+}

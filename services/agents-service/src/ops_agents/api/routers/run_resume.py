@@ -4,8 +4,8 @@ its result, and the run carries on.
 No person calls it: the bearer token is the step's own resume token (api/engine_resume.py), bound to the run, step,
 pass, interrupt and team, so it resumes that one pause and nothing else. 401 for a token this service did not sign or
 one that expired, 404 for a run its team does not see, 409 `already_resumed` once the pause has been resumed (by
-another answer, its event or its time limit), 409 `not_answered_by_link` for a step other than Wait for or Ask, which
-goes on waiting.
+another answer, its event or its time limit), 409 `run_not_waiting` when the time limit has passed and the run has
+not left the step yet, 409 `not_answered_by_link` for a step other than Wait for or Ask, which goes on waiting.
 """
 
 from __future__ import annotations
@@ -23,7 +23,16 @@ from ops_store import isolation
 
 from ...store.engine import EngineTransactions
 from ..deps import Runtime, runtime
-from ..engine_resume import BadResumeToken, ResumeClaim, answered_with, answers_by_link, read_token, resumed
+from ..engine_resume import (
+    TOO_LATE,
+    BadResumeToken,
+    ResumeClaim,
+    TimeLimitPassedError,
+    answered_with,
+    answers_by_link,
+    read_token,
+    resumed,
+)
 from ..envelope import ok
 
 router = APIRouter(prefix="/v1/runs")
@@ -91,7 +100,10 @@ async def resume_step(
     answer: Json = {"callback": body.model_dump()}
     if current and not await answers_by_link(DefinitionStore(tx), run):
         raise Conflict("Only a Wait for or Ask step is answered through a link.", code="not_answered_by_link")
-    went_on = current and await resumed(rt.db, run.id, run.team_id, waiting, answer, source="callback")
+    try:
+        went_on = current and await resumed(rt.db, run.id, run.team_id, waiting, answer, source="callback")
+    except TimeLimitPassedError as e:
+        raise Conflict(TOO_LATE, code="run_not_waiting") from e
     if not went_on and not await answered_with(rt.db, run_id, claim.interrupt_id, answer):
         raise Conflict("This step was already resumed.", code="already_resumed")
     return ok({"runId": run_id, "status": "queued"}, status=202)

@@ -5,6 +5,7 @@ import type { CasesApi } from './cases-contract';
 import type { ChannelsApi } from './channels-contract';
 import type { SchedulesApi } from './schedules-contract';
 import type { EngineApi } from './engine-contract';
+import type { JobsApi } from './jobs-contract';
 import type { ChatApi } from './chat-contract';
 import type { KnowledgeApi } from './knowledge-contract';
 import type { KnowledgeChangesApi } from './knowledge-changes-contract';
@@ -43,6 +44,7 @@ import type { McpLinksApi } from './mcp-links-contract';
 import type { AgentPrompt, AgentPublishCheck, BriefDraft } from '@/lib/types/references';
 import type { ReferencesApi } from './references-contract';
 import type { WikiApi } from './wiki-contract';
+import type { WrittenApi } from './written-contract';
 import type {
   Agent,
   AgentGovernanceChange,
@@ -173,6 +175,8 @@ export interface OpsApi {
   };
   /** The workflow runner: node types, v2 definitions and their runs. */
   engine: EngineApi;
+  /** Background jobs of every service (platform-service's /v1/jobs). */
+  jobs: JobsApi;
   /** Channels > Email: the team's mailboxes. */
   channels: ChannelsApi;
   schedules: SchedulesApi;
@@ -209,7 +213,7 @@ export interface OpsApi {
     assign(ids: string[], assignee?: string): Promise<BulkResult>;
     /** The requester takes back a waiting publish request. 403 for anyone else, 409 once it is decided. */
     withdraw(id: string): Promise<Review>;
-    /** Approving calls that need two approvers needs `stepUpToken` from a re-authentication in the last 5 minutes; one covers the batch. */
+    /** Approving calls set to ask for a step-up needs `stepUpToken` from a re-authentication in the last 5 minutes; one covers the batch. */
     bulkDecide(ids: string[], decision: ReviewDecision, reason?: string, opts?: { stepUpToken?: string; approvalIds?: Record<string, string> }): Promise<BulkResult>;
   };
   policies: {
@@ -251,6 +255,7 @@ export interface OpsApi {
   connections: ConnectionsApi;
   integrations: IntegrationsApi;
   files: FilesApi;
+  written: WrittenApi;
   templates: TemplatesApi;
   prompts: PromptsApi;
   skills: SkillsApi;

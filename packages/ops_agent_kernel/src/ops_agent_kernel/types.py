@@ -6,6 +6,7 @@ replay, trace context) are left out rather than stubbed; each lands with its ser
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, NotRequired, TypedDict
 
@@ -17,6 +18,19 @@ from ops_service_kit.http import Json
 Access = Literal["read", "write", "workflow"]
 LoopKind = Literal["auto", "single", "plan_execute", "supervisor", "swarm", "workflow", "evaluator", "long_running"]
 ModeName = Literal["direct", "plan", "helpers", "sandbox"]
+# What a model request of a reply is for. The purpose it is billed under (X-Call-Purpose) is another thing: a
+# correction is billed as a check.
+Kind = Literal["turn", "closing", "check", "correction", "summary"]
+
+
+@dataclass(frozen=True)
+class Piece:
+    """One part of a model request: which it is, whether the model gets it whole, and its estimated size."""
+
+    id: str
+    kind: Literal["instructions", "message", "result", "passages", "memory", "tail"]
+    state: Literal["sent", "trimmed", "withheld"]
+    tokens: int
 
 
 @dataclass(frozen=True)
@@ -212,8 +226,8 @@ class AgentSettings:
     max_builtin_calls: int | None = MAX_BUILTIN_CALLS
     # Granted tools offered on every step even when the rest hide behind search_tools (the agent's pinned tools).
     pinned_tools: frozenset[str] = frozenset[str]()
-    # Check the finished answer with no model call (answer_check.py): an error code, a stray last word, a question
-    # after reads that all succeeded, uncited knowledge. A defect gets one correction call naming it.
+    # Check the finished answer with no model call (answer_check.py): an error code, a stray last word, an offer to
+    # try again after lookups that all failed, uncited knowledge. A defect gets one correction call naming it.
     end_check: bool = False
     # More granted tools than this and they are searched for, not all offered; 0 means always search. None is
     # off, every tool offered: the install flag tool_search is off by default.
@@ -221,6 +235,9 @@ class AgentSettings:
     # With tool search on, granted schemas estimated past this many tokens are searched for at any count; None: no
     # budget, the count alone decides.
     tool_search_tokens: int | None = None
+    # On, a call made in two steps of one reply leaves the tools open and the third closes them; a lookup that failed
+    # in a way that may pass is sent in three steps at most (tool_runner.repeat). Off, the second call closes them.
+    tool_rules: bool = False
     # A caller's temperature within the agent's limits; None leaves the model's default.
     temperature: float | None = None
     # Checked before and after the answer by a classification call; none means today's path, no extra call.
@@ -260,10 +277,24 @@ class ToolGrant:
     # Whether a write waits for a person's approval: the gateway registry's flag for the operation, raised by the team's
     # toolWritesNeedApproval policy. Required unless the registry says otherwise, so a grant built without it pauses.
     requires_approval: bool = True
+    # What it writes opens beside the chat for the person, who can undo it there: its result is drawn as no card, and
+    # it needs no plan first, unless the team made it wait for approval.
+    opens_beside: bool = False
 
     @property
     def gated(self) -> bool:
         return self.access not in ("read", "workflow") and self.requires_approval
+
+    @property
+    def writes_beside(self) -> bool:
+        """Whether a call of it changes what is open beside the chat."""
+        return self.opens_beside and self.access != "read"
+
+    @property
+    def read_anew(self) -> bool:
+        """Every read goes to the system: the person types in what it reads while the chat goes on, so an earlier
+        result may be out of date at any time. The tool budget still counts and ends the reads."""
+        return self.opens_beside and self.access == "read"
 
 
 @dataclass(frozen=True)
@@ -278,6 +309,9 @@ class Passage:
     page: int | None = None
     # The piece's number as the document's pieces tab shows it (kb-service derives it); none for an attached file.
     piece_number: int | None = None
+    # The document is verified and within its review date; its review date has passed.
+    verified: bool = False
+    review_overdue: bool = False
 
 
 @dataclass(frozen=True)
@@ -311,18 +345,84 @@ class BaseAnswer:
 
 
 class KnowledgeFound(list[Passage]):
-    """A knowledge search's passages, best first, with each searched base's answer settings by id in search order. A
-    plain list of passages is a search whose bases set no answer rule."""
+    """A knowledge search's passages, best first, with each searched base's answer settings by id in search order.
+    `cut_short` when a part of the search did not run (`ops_contracts.knowledge_answer.cut_short`). A plain list of
+    passages is a whole search whose bases set no answer rule."""
 
-    def __init__(self, passages: list[Passage], answers: dict[str, BaseAnswer] | None = None) -> None:
+    def __init__(
+        self,
+        passages: list[Passage],
+        answers: dict[str, BaseAnswer] | None = None,
+        *,
+        cut_short: bool = False,
+    ) -> None:
         super().__init__(passages)
+        self.cut_short = cut_short
         self.answers: dict[str, BaseAnswer] = dict(answers or {})
 
 
 @dataclass(frozen=True)
+class DataBlock:
+    """Data a caller puts before the person's message, between `<tag>` and `</tag>`. The kernel says after `about`
+    that it is data and not instructions. The caller escapes `lines`, so text in one cannot close the block."""
+
+    tag: str
+    about: str
+    use: str
+    lines: Sequence[str]
+
+
+@dataclass(frozen=True)
+class Question:
+    """A question whose choices the caller supplies and names. The kernel offers `grant` as a built-in; a call of it
+    that `ask` answers with a card ends the turn, the card kept on the call's view under `view`."""
+
+    grant: ToolGrant
+    view: str
+    # The model's arguments and a name for this run's call: (the card, None), or (None, what the model is to fix).
+    ask: Callable[[Json, str], Awaitable[tuple[Json | None, str | None]]]
+    # What a change listed in the same model step is told instead of running.
+    held: str
+
+
+@dataclass(frozen=True)
+class PastCall:
+    """A tool call an earlier reply made and what it answered. `approved`: a person approved it before it ran, which
+    the model is told with the result; False also when that is not known."""
+
+    name: str
+    input: Json
+    output: Any
+    approved: bool = False
+
+
+# How much of a cited passage's text is stored with the reply that cites it.
+CITED_CHARS = 280
+
+
+@dataclass(frozen=True)
+class PastSource:
+    """A source an earlier reply cited as [n]: its document, and how the cited passage's text starts (CITED_CHARS).
+    `found`: that start as a passage, when it was found beside the question and may be sent again; None for one a call
+    brought, which its call carries, and for one this turn may not be sent."""
+
+    n: int
+    document_id: str
+    snippet: str
+    found: Passage | None = None
+
+
+@dataclass(frozen=True)
 class TranscriptMessage:
+    """An earlier message. For a reply, `calls` are the calls the model is sent again, each with its result, before
+    the text, and `sources` what its [n] markers named: the numbers of another turn, which this turn's replace.
+    `calls_withheld`: it made a call that this turn's agent may not be sent again."""
+
     role: Literal["user", "assistant"]
     content: str
+    calls: tuple[PastCall, ...] = ()
+    sources: tuple[PastSource, ...] = ()
+    calls_withheld: bool = False
 
 
 @dataclass(frozen=True)
@@ -359,6 +459,9 @@ class Interrupt:
     # A pause that belongs to another turn this call ran, a helper agent's on its own thread ({threadId,
     # interruptId}): deciding it decides that turn's call, and this turn goes on once that one has answered.
     nested: Json | None = None
+    # What the paused turn's person may not use (TurnRequest.withheld), read with their rights. The resumed turn is told
+    # the same: the only person its request has is the one who decided. Empty on a pause stored without it.
+    withheld: list[str] = field(default_factory=list[str])
 
 
 @dataclass(frozen=True)
@@ -434,7 +537,7 @@ class TurnRequest:
     transcript: list[TranscriptMessage] = field(default_factory=list[TranscriptMessage])
     user_turn: str | None = None
     # What knowledge search uses when it is not the whole user turn (a workflow agent step searches the prompt,
-    # not the mapped input JSON whose names and ids drown the handbook terms).
+    # not the mapped input JSON whose names and ids drown the handbook terms). Empty: nothing to search for.
     search_text: str | None = None
     kb_ids: list[str] = field(default_factory=list[str])
     # The agent's "all team knowledge bases" option: its search_knowledge calls may search every base of its team.
@@ -460,8 +563,6 @@ class TurnRequest:
     # On-match skills an earlier turn of the conversation loaded ({skillId, version, name, matched}): this turn keeps
     # them loaded with their bodies in the system prompt, so a follow-up does not load them again.
     carried_skills: list[Json] = field(default_factory=list[Json])
-    # What earlier turns of the conversation read, one line each, so a follow-up answers from them, not a new read.
-    earlier_reads: list[str] = field(default_factory=list[str])
     # A plan an earlier turn left unfinished (a Connect card paused it): this turn goes on from its first open step.
     carried_plan: Json | None = None
     # The running-skill record the reply before this one returned (TurnResult.run): this turn goes on at its step.
@@ -486,6 +587,15 @@ class TurnRequest:
     asker: str | None = None
     # The line that tells the model the date, last in the system prompt; None says nothing about it.
     today: str | None = None
+    # One line of the caller's about this moment, after the date in the instructions; None says nothing.
+    now_line: str | None = None
+    # What the caller has the model read before the person's message; None for nothing.
+    data: DataBlock | None = None
+    # A question the model may ask in place of answering, offered when the turn has an `asker`.
+    question: Question | None = None
+    # Given the grants, the calls made and the reply's text: what the model is sent back with once, or None to take
+    # the reply. Not asked of a resumed turn.
+    check_reply: Callable[[Mapping[str, ToolGrant], Iterable[ToolCallRecord], str], str | None] | None = None
 
 
 @dataclass
@@ -505,6 +615,10 @@ class ToolCallRecord:
     cached: bool = False
     # Whose login of the app the call ran as, from the tool's outcome; None for a call with no account.
     signed_in: Json | None = None
+    # A call of a tool that writes what is open beside the chat (ToolGrant.writes_beside).
+    writes_beside: bool = False
+    # Sent, with no answer back: the turn ended first, or the call raised. What it was doing may still happen.
+    unanswered: bool = False
     # `ToolOutcome.not_ended`: what the call started and names here had not ended.
     not_ended: str | None = None
 
@@ -518,11 +632,13 @@ class CitationRef:
 @dataclass(frozen=True)
 class TokenUsage:
     """Tokens and provider requests one turn used. Zero when the turn failed before the model answered: a failed
-    provider call is not reported back with its usage."""
+    provider call is not reported back with its usage. `cached_input_tokens` is the part of `input_tokens` the
+    provider read from its prompt cache, and None when no call reported that count."""
 
     input_tokens: int = 0
     output_tokens: int = 0
     requests: int = 0
+    cached_input_tokens: int | None = None
 
 
 @dataclass
@@ -550,6 +666,9 @@ class TurnResult:
     tool_calls: list[ToolCallRecord]
     citations: list[CitationRef]
     no_answer: bool = False
+    # A knowledge search of the turn did not run, or ran in part: with `no_answer`, it is not yet known whether the
+    # bases hold the answer.
+    search_unfinished: bool = False
     interrupt: Interrupt | None = None
     error: str | None = None
     # Set when the model endpoint refused the call (models-service's rate limit, budget, clearance or alias): its

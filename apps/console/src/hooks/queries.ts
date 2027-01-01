@@ -50,6 +50,8 @@ export const qk = {
 export const useOverview = () => useTeamQuery({ queryKey: qk.overview, queryFn: api.overview.get, staleTime: 30_000 });
 /** The demo brand from the console's env, when one is set. */
 export const useBrand = () => brand;
+/** What the product is called to someone not signed in yet: the install's name with Ops AI, or Ops AI alone. */
+export const useProductName = () => (brand.name ? `${brand.name} Ops AI` : 'Ops AI');
 
 export const useLookups = () => useTeamQuery({ queryKey: qk.lookups, queryFn: api.lookups.get, staleTime: 5 * 60_000 });
 

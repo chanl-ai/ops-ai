@@ -100,6 +100,7 @@ State is saved after every node by the checkpointer, so a pause survives a resta
 | Seed directory | `OPS_SEED_DIR` | `services/agents-service/seed/` in dev; unset outside dev, so production starts empty. Tests name `tests/fixtures/seed/` |
 | Seeded agents | `OPS_AGENTS_SEED_FILE` | `chat_agents.json` in the seed directory |
 | Tool search (install flag `tool_search`) | `OPS_FLAGS` naming `tool_search`; `OPS_TOOL_SEARCH_ABOVE` | off. On, an agent with more granted tools than `OPS_TOOL_SEARCH_ABOVE` (default 30; 0 means always; at most 120), or whose schemas pass `OPS_TOOL_SEARCH_TOKENS` (default 12000, estimated at 4 characters a token), is sent none of their schemas: the kernel's tool search (`ops_agent_kernel/search.py`, the same word scoring as `search_tools`) reveals the ones the model finds, which it then calls by their own name through the same approval, sign-in, budget and audit. An agent's pinned tools (Always offer on its Tools tab) stay in every request: in name order, each one that still fits the token budget and keeps the offered tools, with `search_knowledge`, at or under `OPS_TOOL_SEARCH_ABOVE`. A pin past either limit is deferred and found by `search_tools` like any other grant; the run trace does not mark it. A name outside the grants is recorded as a failed call with server `none` and nothing is sent (uc-610) |
+| Repeated tool calls (install flag `tool_rules`) | `OPS_FLAGS` naming `tool_rules` | off: the second call of a tool with the same input in one reply is answered from the first, and the agent is offered no system tool after it. On, a call made in a second model step leaves the tools open and one made in a third closes them; equal calls of one step count once (`ops_agent_kernel/tool_runner.py`, `repeat`). A read that failed because the app did not answer, could not be reached or had an error of its own (`may_pass` in `api/error_words.py`) is sent again, in three steps at most, and the fourth closes the tools; any other failure, such as a missing sign-in, a rate limit or a 4xx answer but 408, counts like a result. A read made before a change to the same app does not count. A change is never sent again by this rule. The count starts again after a pause. The agent that drafts agents follows the flag too |
 
 Values carry the `OPS_` prefix because a shared secret store may already define `DATABASE_URL` for another
 service. Without a model key the service starts, `/health` reports the missing key and sending a message returns 503.
@@ -115,8 +116,8 @@ package, which agents-service will host.
 |---|---|
 | `GET /runs?view&workflowId&state&queue&parent&search&page&pageSize` | Workflow threads as `RunRow`s with view counts and facets; chat threads excluded; `parent` lists one thread's child cases |
 | `GET /runs/{id}` | One `RunRow` with its node steps for the run sheet, its `parentThreadId`, and `children` with each child's current outcome |
-| `GET /reviews?view&…`, `GET /reviews/{id}` | Paused review steps and recorded decisions as `Review`s. A case review's title is the case subject; `amount` is the proposed call's amount, null while choices that send different amounts wait; `options` declares each option's call, editable inputs and whether it asks a step-up; `calls` and `error` carry the case's proposals and the last failed call; `slaMinutes` is null when the step set no SLA. A row paused before declarations existed stores option names; they are resolved against the thread's pinned version (the declaration belongs to the workflow version, not the row), and a name the version no longer declares lists the review with `optionsError` and refuses that decision, never a 500 |
-| `POST /reviews/{id}/decision` | Records the decision (keyed by the interrupt id), then resumes the thread under a run id derived from it. A failed resume leaves the decision standing and a repeat retries it once. A step with options takes `decision: <option>` and `inputs`, validated against the option's declaration, and is recorded as approved with `option`. A step-up token is needed when the chosen call's policy asks for one (`stepUp`, which two approvers imply); `returned` is refused |
+| `GET /reviews?view&…`, `GET /reviews/{id}` | Paused review steps and recorded decisions as `Review`s. A case review's title is the case subject; `amount` is the proposed call's amount, null while a workflow run's choices that send different amounts wait, or while only one named choice sends a call; `options` declares each option's call, editable inputs and whether it asks a step-up; `calls` and `error` carry the case's proposals and the last failed call; `slaMinutes` is null when the step set no SLA. A row paused before declarations existed stores option names; they are resolved against the thread's pinned version (the declaration belongs to the workflow version, not the row), and a name the version no longer declares lists the review with `optionsError` and refuses that decision, never a 500 |
+| `POST /reviews/{id}/decision` | Records the decision (keyed by the interrupt id), then resumes the thread under a run id derived from it. A failed resume leaves the decision standing and a repeat retries it once. A step with options takes `decision: <option>` and `inputs`, validated against the option's declaration, and is recorded as approved with `option`. A step-up token is needed when the chosen call's policy or the workspace asks for one (`stepUp`); `returned` is refused |
 | `POST /reviews/bulk-decision`, `POST /reviews/assign` | Bulk decide per id; assignment reports every id skipped until `ops_hitl` owns it |
 
 A read no model reply answered pauses a review whose read carries `reason` (`{code, message, cause, tries}`) with every
@@ -162,6 +163,13 @@ of the seeded ones in `seed/task_types.json` and `seed/case_types.json`, made on
 saves and publishes its own with `workflows.create`, `edit` and `publish`; no team reads another team's types. An
 Open case step names one with `caseType`; the case pins its newest published version, and a type with none takes the
 error port (`case_type_unknown`). uc-251 runs it end to end.
+
+## Jobs
+
+`GET /v1/jobs` (`api/routers/jobs.py`, `store/jobs.py`) lists the acting team's workflow runs in the record every
+service answers its background jobs in (`ops_service_kit.jobs`), newest first. Waiting, running and stuck runs are always
+listed, finished ones for 30 days or from `since`. `team=all` needs `activity.view` in every team.
+`POST /v1/jobs/{id}/retry` is the run's redrive when it failed and its retry when it is stuck; `/cancel` is the run's own.
 
 ## Activity
 
@@ -274,7 +282,8 @@ builds a JSON Schema per port from the type (Email received, Open case, End), th
 fields; a tool's response schema, which tools-service keeps from an OpenAPI import, else infers from the example
 response). A closed shape (`additionalProperties: false`) lists every key; an open one lets more arrive.
 `GET /v1/workflows/definitions/{id}/versions/{version}/shapes` serves them per saved version (`api/step_shapes.py`), and
-validate and save warn `unknown_output_field` where a mapping reads a field a step's closed shapes never output.
+validate and save warn `unknown_output_field` where a mapping reads a field a step's closed shapes never output, and
+`unknown_tool_input` where a tool step sends an input its tool does not take, which a publish then refuses.
 `ops_engine/tests/test_output_shapes.py` runs every built type's executor on fake ports and holds what it writes to its
 declared shape; uc-401.
 
@@ -402,7 +411,7 @@ attachment, and the message carries its `fil_` id. agents-service keeps no copy 
 | Each turn reads every file attached in the thread, this message's first, through files-service as the person's team, and its text from the file's reading in documents-service (OCR auto), the reading the read_file tool and a knowledge base use; its pages go to the model whole within the turn's 24,000 characters, in the attachments block | `api/chat_attachments.py` |
 | The agent is told each file's name and id in an `<attachments>` data block, and the text it could read arrives as passages it cites by page, within 24,000 characters a turn (`activities/attachments.TURN_TEXT_CHARS`) | `ops_agent_kernel.context.attachments_block`, `graphs/agent_wrapper.py` |
 | A file named on the message that the team does not hold is 404. A file no longer in Files, not cleared by the scan, with no text, or still being read after 20 seconds is told to the agent with the reason; for a file on this message the reply also ends with that reason in words, and with "Only part of ... was read" when the text was cut | `api/chat_attachments.py` |
-| An agent searches only its own knowledge bases (decision D19): grounding reads the thread's bases, and the kernel narrows every `search_knowledge` call to them (the bases the model named among them, else all of them; none, and the call is answered without reaching the tool) and drops any `allTeamKnowledgeBases` the model sends. The agent's `allTeamKnowledgeBases` option, off by default and on for the Ops Assistant, makes the kernel set that flag itself. The tool refuses a call that names no base and does not ask for the whole team's, so a workflow step names its bases or asks on purpose. An eval case's `context.collections` is cut to the bases the agent's limits allow (`api/agent_test.py`), so a case never searches a base the agent was not given. How many passages return is each base's own setting (`chunkLimit`), not the caller's | `ops_agent_kernel/kernel.py` (`_own_knowledge`), `activities/knowledge.py` |
+| An agent searches only its own knowledge bases (decision D19): grounding reads the thread's bases, and the kernel narrows every `search_knowledge` call to them (the bases the model named among them, else all of them; none, and the call is answered without reaching the tool) and drops any `allTeamKnowledgeBases` the model sends. The agent's `allTeamKnowledgeBases` option, off by default and on for the Ops Assistant, makes the kernel set that flag itself. The tool refuses a call that names no base and does not ask for the whole team's, so a workflow step names its bases or asks on purpose. An eval case's `context.collections` is cut to the bases the agent's limits allow (`api/agent_test.py`), so a case never searches a base the agent was not given. How many passages return is each base's own setting (`chunkLimit`) unless the call gives a `limit` of 1 to 20; a call may also narrow the search to one `collection` of sources and to metadata `filters`. The tool's result carries each searched base's answer settings (`answers`), on a search of the whole team's bases too, so the kernel withholds an uncited answer as each base asks | `ops_agent_kernel/tool_runner.py` (`_own_knowledge`), `activities/knowledge.py` |
 | Only a knowledge reader chooses a chat's bases: `kbIds` on `POST /v1/chat/threads` (a non-empty list) and on `PATCH /v1/chat/threads/{id}` needs `knowledge.view` in the person's team, else 403 `role_required` before any base is looked up, so the refusal names none. A chat user chats on the agent's own bases, and `GET /v1/chat/agents` gives them no `kbs` or `defaultKbIds` | `api/routers/chat.py` (`_require_choosing_kbs`, `agents`) |
 | A citation of an attached file carries `fileId`, so the console opens it in Files; a knowledge passage's citation opens its knowledge item | `graphs/common.py`, `components/chat/citation-popover.tsx` |
 | The conversation records no reference on the file, so the person can delete it in Files; the message keeps its name, and a later turn tells the agent it is no longer in Files | `api/chat_attachments.py` |
@@ -414,12 +423,49 @@ the agents host's disk). Those rows were not moved to files-service: their bytes
 reads. A thread that named one keeps its name, and a later turn tells the agent it is no longer in Files. Proof:
 `tests/api/test_chat_attachments.py`, uc-620 steps 6-11 (step 7 deletes an attached file).
 
+## The question card
+
+`ask_person` sends a question and 1 to 6 fields: `text`, `textarea`, `number`, `date`, `select`, `multi` or `boolean`.
+Answers are text: `Yes` or `No`, `YYYY-MM-DD`, digits with an optional decimal point, and the options of a `multi` one
+to a line. The route refuses a choice that was not offered and a number or date that does not read (400), naming the
+field. Only the person asked answers. The line their next message sends names nobody: the one value, or
+`Label: value` for each filled field, or `I don't know yet`. Who answered stays on the `question_answered` event.
+Proof: `tests/api/test_ask_person.py`.
+
+## Which document or part was meant
+
+In a chat that has documents and a person in it, the agent holds `ask_which_one` beside `ask_person`. It sends a
+question and 2 to 6 choices, each a document id and, for one part of it, a part id. The server makes each label from
+the document as it reads now for the person asking, so a document that is not in the chat, one they may not read and a
+part that is not there are refused to the model. The reply ends at the question, which is kept on the message
+(`question`) and sent as the `question` event. A document edit, a helper agent or a workflow called in the same model
+step does not run; reading tools do. A later message is
+told the question and the ids of its choices.
+
+The next message may carry `answer`, a `questionId` with a `choiceId` or a `text`. Only the person asked gives it,
+once (409 `already_answered`). A choice is read again as that person: one that is gone or may no longer be read is
+422 `choice_gone` and shows as `unavailable: gone`. A choice taken becomes the open document and, if it names one,
+the chosen part. The other documents the question offered are refused to that reply's edits; documents it did not
+name are not limited. An answer in words sets no limit. An answer cannot be sent with `selection`, `regenerate` or
+`edit` (422).
+Code: `graphs/which_one.py` (the kernel offers it and ends the reply, `types.Question`), `api/chat_answer.py`; proof: `tests/api/test_chat_which_one.py` and
+`test_chat_which_answered.py`.
+
+## A reply that changed a document
+
+A reply that saved a document carries `documentChanged: true`. Such a reply is not written again, because its change
+would be made twice: a `regenerate` of it, an `edit` of a message above it and its retry answer 409
+`changed_document`, and "Think harder" alone after it is an ordinary message. Whether a reply saved anything is read
+from Files through tools-service (`GET /v1/written-turns`), for every attempt at the same message, and is read again
+at the time of the request. Only a reply that called a document write or a helper is asked about. If it cannot be read, replacing such a reply answers 503.
+Code: `api/routers/chat.py`; proof: `tests/api/test_chat_changed_document.py`.
+
 ## Testing an agent and its replies
 
 | Part | Detail |
 |---|---|
 | Test thread | `POST /chat/threads` with `test: true` runs the agent's newest version, draft included; with `testVersion` a saved version instead, which is how the test panel's Compare asks two versions one question. Test threads are left out of counts and memory. A helper agent or a workflow a test chat starts runs as a test too, also after an approval, a timer or a restart. |
-| Reply usage | Each reply in a thread carries `usage`: model calls, tokens, cost and seconds, joined from the model call records and the run's start and finish. |
+| Reply usage | Each reply in a thread carries `usage`: model calls, tokens, cached input tokens, cost and seconds, from the model gateway's call list summed per run (`byRun` of `GET /v1/models/calls?threadId&outcome=ok`, one request a thread read, each row's `usage` read as `StepUsage`; `GatewayBudgets.totals_by_run`) and the run's start and finish. The runs list and the trace header read the same sums. A model step in the trace, and a test turn's `usage`, take `cachedInputTokens` from what the kernel's calls reported (`TokenUsage.cached_input_tokens`, journalled in the `turn` event beside its `usage`, whose fields a version without the count can read, and on each `model_call` record; a `turn` event that holds the count inside `usage` is read too; test: `tests/unit/test_turn_usage_across_versions.py`). `cachedInputTokens` is null where the count is not known: a conversation's total, a step none of whose calls reported it; 0 says the provider read nothing from its cache. The call log stores 0 for a call whose provider reported no count, so a reply can show 0 where its model step shows null. A step that resumed after a pause, an error, a deadline or a closing answer at the budget carries only the numbers of the calls made after the resume, or none, while the reply's numbers come from the call log and hold every call. A call list that answers no `byRun` leaves a reply without `usage` (tests: `tests/api/test_turns_through_models_service.py`, `tests/api/test_test_threads.py`). |
 | Who may decide | Every review step pauses for a click, also in a run started by someone who may decide it. A review step's `requestedBy` names who asked for a decision when the run's starter did not (an event a service reported); they decide unless the team's two-person rule is on and they are not an Admin of the team, as the starter does. |
 | Task assist | A typed task's assist is recorded pending at the pause and written beside it by its own prompt port, gated by `taskAssist` alone; a stopping worker waits for it. |
 

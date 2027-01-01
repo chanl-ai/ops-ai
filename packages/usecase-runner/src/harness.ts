@@ -1342,8 +1342,9 @@ async function uiStack<T>(body: (consoleUrl: string, stack: Stack) => Promise<T>
         // What still runs in a team, read before a team is deleted or the workspace closed.
         OPS_AGENTS_URL: `http://127.0.0.1:${AGENTS_PORT}`,
         // The risk area's projects and Policy library are knowledge bases; with risk_source stored, platform-service
-        // refuses to start without it.
+        // refuses to start without it. The Jobs page also lists documents-service's jobs, under the same rule.
         OPS_KB_URL: `http://127.0.0.1:${KB_PORT}`,
+        OPS_DOCUMENTS_URL: `http://127.0.0.1:${DOCUMENTS_PORT}`,
         ...(stack.mailDir
           ? {
               OPS_PLATFORM_PUBLIC_URL: `http://127.0.0.1:${PLATFORM_PORT}`,

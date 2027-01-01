@@ -67,7 +67,10 @@ An AI step or an agent step sends its run out by the `error` port, with no retry
 | The reply does not fit the output schema | `schema_error` |
 | The reply was cut off at the model's length limit | `reply_cut_off` |
 | The provider's content filter stopped the reply | `reply_filtered` |
-| The model declined, or sent nothing, when the step asked for structured output | `reply_empty` |
+| The model sent nothing, or declined a step that asks for structured output | `reply_empty` |
+| The model declined an agent step that asks for no structured output | `reply_declined` |
+
+An agent step that asks for no structured output asks the model once more when it sends nothing, and fails if nothing comes again. Join a step to `error` that says what should happen then: no version of a workflow can be made while nothing follows it.
 
 Each failed step records the model alias it asked for and the model that answered, so you can tell whether the alias fell back to another model. For `schema_error` the message also quotes the first 200 characters of the reply, which usually shows whether the model answered in prose or with the wrong fields. Where your team masks personal data in AI steps ([Data handling and masking](../security/data-handling-and-masking.md)), the quoted text is masked as well.
 

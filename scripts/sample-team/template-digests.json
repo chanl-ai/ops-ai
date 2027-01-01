@@ -1,0 +1,33 @@
+{
+  "board-memo": {
+    "1": "56d3ddd7b339cde1545e4b1da1b852b8cdae5fd4a849bc13120bd3855934fee8"
+  },
+  "campaign-brief": {
+    "1": "bc5199d811c22afae77ac1df22669f2be3b8469e871a883954c257b472069a61"
+  },
+  "care-plan": {
+    "1": "648b77351f9336eb580f2d89281bb225975089e15a144bc57b4da0c133e76a56"
+  },
+  "client-welcome-letter": {
+    "1": "232bd734341a10e6c760b8726d6bcd8bb6aaea16694b589fe3494e4939ed3177",
+    "2": "a960c2c339b17d80a693eceb6d7027f28c925e3f1e6201b2af3df91f16508479"
+  },
+  "investment-proposal": {
+    "1": "bed63b5e04773d76777bb7855fc3696e171b8982b315db7f5529c7e88f050660",
+    "2": "1c60142abfc309e47152eb2f639085fcd123f4289b26d4bf34b6e8c2fec72c2b"
+  },
+  "loan-proposal": {
+    "1": "7b427cfad15a2c620546012dc0d4fc9df8c77acffadb1c011a83187ef8c54004",
+    "2": "a56b22d4d014bfb6aa589d4c06c7f8e277302f2f1f0713408fed14a593f735e7",
+    "3": "9bbd8fe3a0cc671c4241190b5017f67be5eaf5b69d54f84c21c87a1590cdf900",
+    "4": "92a19770d1bee9364e0a82de95ee9d4aeb8f9b66fab52b12f820bae39d55e5b2",
+    "5": "86e12a9ae466ff358e64ad8203fc09db704102a557516e1748e1d6c4e71e3680"
+  },
+  "monthly-report": {
+    "1": "d858b493eebc3677d5abd1929456af511093fb10ad620d6ed4e44d2b0365f143"
+  },
+  "project-quote": {
+    "1": "dbdedce07199f5bbc72b40182497e6f8e4ce67f3ec13e2e4ff8252b952060c15",
+    "2": "1a51c0662d6f86c877dfcb3e9fdf5500d7a795c1e426bc2593397c44c43fe5e9"
+  }
+}

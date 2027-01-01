@@ -24,9 +24,9 @@ from ops_service_kit.narrow import an_object
 
 from ..activities.tool_directory import ToolsUnavailable
 from ..domain.accounts import chosen_accounts
+from ..domain.turn_person import TURN_PERSON
 from ..store.team_defaults import TeamDefaults
 from .agent_registry import live_agent
-from .child_runs import TURN_PERSON
 from .deps import Runtime
 from .runs import graph_store
 

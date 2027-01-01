@@ -79,11 +79,11 @@ await withUiStack(
       check('each answer streams in as its shape with the default renderer; the declared rows beat an inferred series', JSON.stringify(live) === JSON.stringify({ record: ['fields'], rows: ['table', 'table', 'table'], series: ['line'], metric: ['stat'] }), live);
 
       const tx = widget('rows').first();
-      const titled = (await tx.getAttribute('aria-label')) === 'transactions';
+      const titled = (await tx.getAttribute('aria-label')) === 'Transactions';
       const paged = (await tx.locator('tbody tr').count()) === 10 && (await tx.getByText('Page 1 of 2').count()) === 1;
       // The unit is its own muted span beside the value, spaced by margin, so the text reads 3cases.
       const stat = /^3\s*cases$/.test((await widget('metric').locator('[data-slot="card-title"]').innerText().catch(() => '')).trim());
-      check('the transactions table is titled from its key and paged; the metric shows its value and unit', titled && paged && stat, { titled, paged, stat });
+      check('the transactions table is titled from its key, in words, and paged; the metric shows its value and unit', titled && paged && stat, { titled, paged, stat });
 
       const profileCard = page.getByTestId('chat-tool-call').filter({ hasText: 'Account profile' });
       const cards = await page.getByTestId('chat-tool-call').count();

@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 from sqlalchemy.exc import DBAPIError
 
-from ops_documents import extraction, job_runner
+from ops_documents import extraction
 
 from .conftest import OPS, Make
 from .test_extractions import NOTICE, Floor, Models, extract
@@ -92,10 +92,10 @@ async def test_thirty_files_asked_at_once_are_read_two_at_a_time_and_all_finish(
 async def test_a_file_that_cannot_be_read_is_tried_no_more_than_the_job_limit_however_often_it_is_asked_for(
     make: Make, monkeypatch: pytest.MonkeyPatch, error: Exception, unasked: int
 ) -> None:
-    monkeypatch.setattr(job_runner, "RETRY_S", 0.0)
     monkeypatch.setattr(extraction, "SYNC_BYTES", 10)  # read by the job loop, as a workflow's large files are
     model = Down(error)
     s = make(model, Floor())
+    s.extractor.jobs.retry_s = (0.0,)
     key = {**OPS, "Idempotency-Key": "run_1:read:invoice"}
     async with s.client as c, s.app.router.lifespan_context(s.app):
         fid = await s.stored(NOTICE)

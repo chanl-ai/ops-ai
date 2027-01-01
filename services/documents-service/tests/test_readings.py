@@ -2,13 +2,17 @@
 after the reader changed; another team given the reading of a file it cannot see; a scan read inside the request, or
 never reported when it ends; a long read starting over after a restart; one team's bulk upload holding up another's;
 OCR missing with nothing saying so; a reading kept after the last file holding its bytes is deleted; a file with no
-reader failing without a reason; and the layout routes drifting from the reading they are drawn from."""
+reader failing without a reason; an OpenDocument or rich text file refused where no converter runs, or
+its headings and tables lost; every page of a long PDF lost because measuring it outlasts one page's limit; and
+the layout routes drifting from the reading they are drawn from."""
 
 from __future__ import annotations
 
 import io
 import logging
 import shutil
+import subprocess
+import time
 from pathlib import Path
 from typing import Any, cast
 
@@ -28,7 +32,8 @@ from ops_documents.store.readings import ReadingRow
 from ops_files_client.testing import FakeFilesService
 from ops_identity import dev_service_signer
 from ops_identity.testing import TEST_TOKEN_TTL_S, service_token
-from ops_ingest.reading import READER_VERSION, ReadingError, open_file, read
+from ops_ingest.reading import READER_VERSION, ReadingError, open_file, read, version_of
+from ops_ingest.reading.pdf import PdfFile
 from ops_store import isolation
 
 from .conftest import OPS, Make, tenant_outbox
@@ -89,7 +94,7 @@ async def test_a_second_read_of_the_same_bytes_reads_nothing(make: Make, content
         layout = await c.post("/v1/documents/layout", json={"fileId": fid, "ocr": True}, headers=OPS)
     body = first.json()["data"]
     assert first.status_code == 200 and body["status"] == "done", first.text
-    assert body["pages"][0]["text"].startswith("Invoice INV-2207") and body["readerVersion"] == READER_VERSION
+    assert body["pages"][0]["text"].startswith("Invoice INV-2207") and body["readerVersion"] == version_of("text/plain")
     assert again.json()["data"]["pages"] == body["pages"] and layout.status_code == 200
     assert content_reads == [fid], "read once; the second ask and the layout come from the stored reading"
 
@@ -191,6 +196,35 @@ async def test_a_long_read_carries_on_from_its_next_page_after_a_restart(
     assert done["status"] == "done" and [p["number"] for p in done["pages"]] == list(range(1, 9)), done
 
 
+@pytest.mark.parametrize(("page_s", "status"), [(1.0, "done"), (0.0, "failed")])
+async def test_a_pdf_slow_to_measure_is_read_whole_or_fails_once_with_the_reason(
+    make: Make, monkeypatch: pytest.MonkeyPatch, page_s: float, status: str
+) -> None:
+    real = PdfFile._measure  # pyright: ignore[reportPrivateUsage]
+
+    def slow(self: PdfFile) -> Any:
+        if self._sizes is None:  # pyright: ignore[reportPrivateUsage]
+            time.sleep(1.2)
+        return real(self)
+
+    monkeypatch.setattr(PdfFile, "_measure", slow)
+    monkeypatch.setattr(readings_module, "MEASURE_PAGE_S", page_s, raising=False)
+    s = make(Models(), Floor())
+    readings = s.extractor.readings
+    assert readings is not None
+    readings.page_timeout_s = 0.6
+    async with s.client as c:
+        fid = await s.stored(pages_pdf(8), name="policy.pdf", mime="application/pdf")
+        await ask(c, fid)
+        await readings.drain()
+        got = (await c.get(f"/v1/documents/readings/{fid}", headers=OPS)).json()["data"]
+    assert got["status"] == status, got
+    if status == "failed":
+        assert got["error"]["code"] == "too_slow", got
+    else:
+        assert [p["source"] for p in got["pages"]] == ["text"] * 8, got
+
+
 class _Entered:
     def __init__(self, cm: Any, reader: Any) -> None:
         self.cm, self.reader = cm, reader
@@ -263,6 +297,45 @@ async def test_a_file_with_no_reader_fails_with_its_reason(make: Make) -> None:
     assert "bundle" not in body["error"]["message"], body
 
 
+def pandoc_file(folder: Path, ext: str, html: str) -> bytes:
+    if shutil.which("pandoc") is None:
+        pytest.fail("this test needs pandoc")
+    page, file = folder / "page.html", folder / f"policy.{ext}"
+    page.write_text(html)
+    subprocess.run(["pandoc", str(page), "-s", "-o", str(file)], check=True)
+    return file.read_bytes()
+
+
+@pytest.mark.parametrize(
+    ("ext", "mime"), [("odt", "application/vnd.oasis.opendocument.text"), ("rtf", "application/rtf")]
+)
+async def test_an_opendocument_or_rich_text_file_is_read_with_no_converter(
+    make: Make, tmp_path: Path, ext: str, mime: str
+) -> None:
+    """The heading's words are ones the HTML reader takes for a banner when they name an element, so a heading read as
+    page furniture fails here too."""
+    data = pandoc_file(
+        tmp_path,
+        ext,
+        "<h1>Cookie policy</h1><p>Cookies are kept for 30 days.</p>"
+        "<table><tr><th>Kind</th><th>Days</th></tr><tr><td>Session</td><td>1</td></tr></table>",
+    )
+    s = make(Models(), Floor())
+    async with s.client as c:
+        body = (await ask(c, await s.stored(data, name=f"policy.{ext}", mime=mime))).json()["data"]
+        cut = await s.stored(data[: len(data) // 2], name=f"cut.{ext}", mime=mime)
+        short = (await ask(c, cut)).json()["data"]
+    assert body["status"] == "done", body
+    blocks = [b for p in body["pages"] for b in p["blocks"]]
+    heading = next(b for b in blocks if b["kind"] == "heading")
+    assert (heading["text"], heading["furniture"]) == ("Cookie policy", False), heading
+    assert any(b["text"] == "Cookies are kept for 30 days." for b in blocks), blocks
+    table = next(b for b in blocks if b["kind"] == "table")
+    assert [cell["text"] for cell in table["cells"]] == ["Kind", "Days", "Session", "1"], table
+    if ext == "odt":
+        assert (short["status"], short["error"]["code"]) == ("failed", "unreadable_file"), short
+
+
 async def test_reading_events_go_to_kb_and_agents_and_extraction_events_to_agents(engine: AsyncEngine) -> None:
     """kb-service indexes a file once its reading ends; agents-service wakes a Full text step parked on it."""
     sent: dict[str, list[str]] = {"agents": [], "kb": []}
@@ -293,6 +366,17 @@ async def test_the_layout_is_drawn_from_the_reading(make: Make) -> None:
         reading = (await c.get(f"/v1/documents/readings/{fid}", params={"ocr": "off"}, headers=OPS)).json()["data"]
     assert before is None and page["blocks"] == layout["blocks"], page
     assert layout["blocks"][0]["text"] == reading["pages"][0]["blocks"][0]["text"], (layout, reading)
+    assert "unreadReason" not in layout["pages"][0], layout["pages"]
+
+
+async def test_the_layout_says_why_a_page_was_not_read(make: Make) -> None:
+    s = make(Models(), Floor())
+    async with s.client as c:
+        fid = await s.stored(SCANNED.read_bytes(), name="scan.pdf", mime="application/pdf")
+        layout = (await c.post("/v1/documents/layout", json={"fileId": fid}, headers=OPS)).json()["data"]
+        reading = (await c.get(f"/v1/documents/readings/{fid}", params={"ocr": "off"}, headers=OPS)).json()["data"]
+    said = [p.get("unreadReason") for p in layout["pages"]]
+    assert said and all(said) and said == [p["unreadReason"] for p in reading["pages"]], (layout["pages"], said)
 
 
 async def test_a_failed_background_reading_is_logged_with_its_reason_but_not_the_files_name(

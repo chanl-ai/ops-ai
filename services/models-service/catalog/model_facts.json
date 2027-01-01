@@ -1,0 +1,64 @@
+{
+ "about": "Kept by hand; scripts/sync_catalog.py never writes this file. Each model's facts are laid over the model of the same id in models.json, or are a whole model that snapshot does not hold yet. A fact left out keeps the snapshot's value; forcedTool and answerSchema left out leave the fact to the model list LiteLLM ships with. Every entry names the pages it was read from.",
+ "providers": {
+  "anthropic": {
+   "claude-opus-5-6": {
+    "source": "https://platform.claude.com/docs/en/models/opus-5-6/overview (price, limits, images, thinking); https://platform.claude.com/docs/en/models/opus-5-6/migration-guide#request-requirements (forced tool and sampling settings return 400); https://platform.claude.com/docs/en/build-with-claude/structured-outputs (answer schema)",
+    "facts": {
+     "name": "Claude Opus 5.6",
+     "context": 1000000,
+     "output": 128000,
+     "images": true,
+     "reasoning": true,
+     "toolCall": true,
+     "inputPerMillion": 4,
+     "outputPerMillion": 20,
+     "temperature": false,
+     "forcedTool": false,
+     "answerSchema": true
+    }
+   },
+   "claude-sonnet-5-6": {
+    "source": "https://platform.claude.com/docs/en/models/sonnet-5-6/overview (price, limits, images, thinking); https://platform.claude.com/docs/en/models/sonnet-5-6/migration-guide#request-requirements (forced tool and sampling settings return 400); https://platform.claude.com/docs/en/build-with-claude/structured-outputs (answer schema)",
+    "facts": {
+     "name": "Claude Sonnet 5.6",
+     "context": 1000000,
+     "output": 128000,
+     "images": true,
+     "reasoning": true,
+     "toolCall": true,
+     "inputPerMillion": 2,
+     "outputPerMillion": 10,
+     "temperature": false,
+     "forcedTool": false,
+     "answerSchema": true
+    }
+   },
+   "claude-opus-5-5": {
+    "source": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use (a forced tool returns 400)",
+    "facts": {
+     "forcedTool": false
+    }
+   },
+   "claude-sonnet-5-5": {
+    "source": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use (a forced tool returns 400)",
+    "facts": {
+     "forcedTool": false
+    }
+   },
+   "claude-fable-5-1": {
+    "source": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use (a forced tool returns 400)",
+    "facts": {
+     "forcedTool": false
+    }
+   },
+   "claude-fable-5-2": {
+    "source": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools#forcing-tool-use (a forced tool returns 400); https://platform.claude.com/docs/en/build-with-claude/structured-outputs (answer schema: the page lists claude-fable-5-2 as a supported model)",
+    "facts": {
+     "forcedTool": false,
+     "answerSchema": true
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,18 @@
+[project]
+name = "ops-office"
+version = "0.1.0"
+description = "Office files made from written items, with no storage and no web framework"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = ["ops-contracts", "ops-document-model", "python-pptx>=1.0.2", "lxml>=5", "pillow>=10"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ops_office"]
+
+[tool.uv.sources]
+ops-contracts = { workspace = true }
+ops-document-model = { workspace = true }

@@ -1,0 +1,189 @@
+{
+  "about": [
+    "How a {name} field in written text is read. The server's reader and the screen's run these same cases.",
+    "A name is [a-z][A-Za-z0-9_]{0,39}. One left-to-right scan reads fields together with the marks, and \\{ or \\} is a typed brace.",
+    "A value is plain text put in after the marks are read. A link's address is never filled.",
+    "In runs, a field run has `field`, and `missing` when the document has no value: its text is then the mark as written.",
+    "Before comparing, join neighbouring runs that are not fields and have the same bold, italic and link.",
+    "days is how the date a header or footer prints reads, by the document's paper size: US paper as the US writes it."
+  ],
+  "days": [
+    { "size": "A4", "day": "2026-12-28", "says": "28 December 2026" },
+    { "size": "Letter", "day": "2026-12-28", "says": "December 28, 2026" },
+    { "size": "Legal", "day": "2027-01-04", "says": "January 4, 2027" }
+  ],
+  "cases": [
+    {
+      "name": "a field takes its value",
+      "text": "Hello {client}.",
+      "fields": { "client": "Alder Street Bakery" },
+      "runs": [{ "text": "Hello " }, { "text": "Alder Street Bakery", "field": "client" }, { "text": "." }]
+    },
+    {
+      "name": "a field keeps the marks around it",
+      "text": "Sign by **{openUntil}**",
+      "fields": { "openUntil": "January 29" },
+      "runs": [{ "text": "Sign by " }, { "text": "January 29", "bold": true, "field": "openUntil" }]
+    },
+    {
+      "name": "a typed brace is not a field",
+      "text": "Write \\{client\\} here",
+      "fields": { "client": "Alder" },
+      "runs": [{ "text": "Write {client} here" }]
+    },
+    {
+      "name": "an escaped backslash leaves the field",
+      "text": "\\\\{client}",
+      "fields": { "client": "Alder" },
+      "runs": [{ "text": "\\" }, { "text": "Alder", "field": "client" }]
+    },
+    {
+      "name": "a field with no value is shown as written",
+      "text": "Ref {reference}",
+      "fields": {},
+      "runs": [{ "text": "Ref " }, { "text": "{reference}", "field": "reference", "missing": true }]
+    },
+    {
+      "name": "what is not a name stays as typed",
+      "text": "{Client} { client } {1a} {} {a-b} {open",
+      "fields": { "client": "Alder" },
+      "runs": [{ "text": "{Client} { client } {1a} {} {a-b} {open" }]
+    },
+    {
+      "name": "a name longer than 40 characters stays as typed",
+      "text": "{abcdefghijklmnopqrstuvwxyzabcdefghijklmno}",
+      "fields": {},
+      "runs": [{ "text": "{abcdefghijklmnopqrstuvwxyzabcdefghijklmno}" }]
+    },
+    {
+      "name": "a value's marks and fields are not read",
+      "text": "{note}",
+      "fields": { "note": "**not bold** {client} [x](https://x.test)" },
+      "runs": [{ "text": "**not bold** {client} [x](https://x.test)", "field": "note" }]
+    },
+    {
+      "name": "an underscore in a name ends no emphasis",
+      "text": "_see {open_until} now_",
+      "fields": { "open_until": "May 3" },
+      "runs": [
+        { "text": "see ", "italic": true },
+        { "text": "May 3", "italic": true, "field": "open_until" },
+        { "text": " now", "italic": true }
+      ]
+    },
+    {
+      "name": "a field in a link's words is filled",
+      "text": "[{client}](https://x.test)",
+      "fields": { "client": "Alder" },
+      "runs": [{ "text": "Alder", "link": "https://x.test", "field": "client" }]
+    },
+    {
+      "name": "a link's address is never filled",
+      "text": "[site](https://x.test/{client})",
+      "fields": { "client": "Alder" },
+      "runs": [{ "text": "site", "link": "https://x.test/{client}" }]
+    },
+    {
+      "name": "a backslash the screen keeps as typed",
+      "text": "C:\\*.txt and a\\_b",
+      "fields": {},
+      "runs": [{"text": "C:\\*.txt and a\\_b"}]
+    },
+    {
+      "name": "a string with a field reads its escapes as escapes",
+      "text": "Dear {client}, see file\\_name.",
+      "fields": { "client": "Alder" },
+      "runs": [{ "text": "Dear " }, { "text": "Alder", "field": "client" }, { "text": ", see file_name." }]
+    },
+    {
+      "name": "a field beside an escaped bracket and an open brace",
+      "text": "{x}\\]a{",
+      "fields": {},
+      "runs": [{ "text": "{x}", "field": "x", "missing": true }, { "text": "]a{" }]
+    },
+    {
+      "name": "escaped marks that would otherwise mean something",
+      "text": "\\*a\\* and \\{b",
+      "fields": {},
+      "runs": [{"text": "*a* and {b"}]
+    },
+    {
+      "name": "bold italic alone",
+      "text": "***one***",
+      "fields": {},
+      "runs": [{"text": "one", "bold": true, "italic": true}]
+    },
+    {
+      "name": "bold ending before italic",
+      "text": "_**one** two_",
+      "fields": {},
+      "runs": [{"text": "one", "bold": true, "italic": true}, {"text": " two", "italic": true}]
+    },
+    {
+      "name": "italic ending before bold",
+      "text": "***one* two**",
+      "fields": {},
+      "runs": [{"text": "one", "bold": true, "italic": true}, {"text": " two", "bold": true}]
+    },
+    {
+      "name": "italic beginning inside bold",
+      "text": "**one *two***",
+      "fields": {},
+      "runs": [{"text": "one ", "bold": true}, {"text": "two", "bold": true, "italic": true}]
+    },
+    {
+      "name": "bold beginning inside italic",
+      "text": "*one **two***",
+      "fields": {},
+      "runs": [{"text": "one ", "italic": true}, {"text": "two", "bold": true, "italic": true}]
+    },
+    {
+      "name": "bold italic ending in a typed backslash",
+      "text": "***a\\\\***",
+      "fields": {},
+      "runs": [{"text": "a\\", "bold": true, "italic": true}]
+    },
+    {
+      "name": "bold italic after a typed backslash",
+      "text": "\\ ***b***",
+      "fields": {},
+      "runs": [{"text": "\\ "}, {"text": "b", "bold": true, "italic": true}]
+    },
+    {
+      "name": "bold italic across the two lines of a cell",
+      "text": "***one\ntwo***",
+      "fields": {},
+      "runs": [{"text": "one\ntwo", "bold": true, "italic": true}]
+    },
+    {
+      "name": "bold italic on each line of a cell",
+      "text": "***one***\n***two***",
+      "fields": {},
+      "runs": [{"text": "one", "bold": true, "italic": true}, {"text": "\n"}, {"text": "two", "bold": true, "italic": true}]
+    },
+    {
+      "name": "bold written with underscores",
+      "text": "__strong__ words",
+      "fields": {},
+      "runs": [{"text": "strong", "bold": true}, {"text": " words"}]
+    },
+    {
+      "name": "a link whose address has brackets",
+      "text": "[page](https://x.test/a_(b))",
+      "fields": {},
+      "runs": [{"text": "page", "link": "https://x.test/a_(b)"}]
+    },
+    {
+      "name": "an open bracket before a link",
+      "text": "[1 [site](https://x.test)",
+      "fields": {},
+      "runs": [{"text": "[1 "}, {"text": "site", "link": "https://x.test"}]
+    },
+    {
+      "name": "bold italic touching the words on both sides",
+      "text": "a***one***b",
+      "fields": {},
+      "runs": [{"text": "a"}, {"text": "one", "bold": true, "italic": true}, {"text": "b"}]
+    }
+  ]
+}

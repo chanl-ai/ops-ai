@@ -10,6 +10,7 @@ stays shown until then. The split's `revision` moves only when a partition is sa
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Literal, TypedDict
 
@@ -20,7 +21,9 @@ from ops_documents.store.columns import JSON_TEXT
 from ops_documents.store.extractions import PENDING, RevisionChangedError, extractions, service_outbox
 from ops_documents.store.metadata import RECOVER_PENDING, ROLE, SYSTEM_ROLE, metadata
 from ops_service_kit.http import Json, Out
+from ops_service_kit.listing import ListParams
 from ops_store import isolation
+from ops_store.listing import ListPage, list_page
 from ops_store.outbox import add
 from ops_store.rows import one, rows
 from ops_store.schema import TENANT_SCOPED, team_owned
@@ -64,6 +67,8 @@ file_splits = sa.Table(
     sa.UniqueConstraint("tenant_id", "key_hash", name="uq_file_splits_key"),
     sa.Index("ix_file_splits_status", "status"),
     sa.Index("ix_file_splits_file", "tenant_id", "file_id"),
+    # The jobs list's order within a team (store/jobs_page.py).
+    sa.Index("ix_file_splits_team_asked", "tenant_id", "team", "asked_at", "id"),
     info={**TENANT_SCOPED, **team_owned("team")},
 )
 
@@ -234,6 +239,11 @@ class SplitsStore(Store):
 
     async def segments(self, split_id: str) -> list[SegmentRow]:
         """The split's segments in page order, each with the status of its pending read (one query)."""
+        return (await self.segments_of([split_id]))[split_id]
+
+    async def segments_of(self, split_ids: Sequence[str]) -> dict[str, list[SegmentRow]]:
+        """`segments` of each split named, in one query; a split with none has an empty list."""
+        out: dict[str, list[SegmentRow]] = {i: [] for i in split_ids}
         g, e = split_segments.c, extractions.c
         query = (
             sa.select(*SEGMENT_COLUMNS, e.status.label("pending_status"))
@@ -243,11 +253,24 @@ class SplitsStore(Store):
                     sa.and_(e.tenant_id == g.tenant_id, e.id == g.pending_extraction_id, team_visible(extractions)),
                 )
             )
-            .where(g.tenant_id == isolation.tenant(), g.split_id == split_id, team_visible(split_segments))
-            .order_by(g.ordinal)
+            .where(g.tenant_id == isolation.tenant(), g.split_id.in_(out), team_visible(split_segments))
+            .order_by(g.split_id, g.ordinal)
         )
         async with self.tx() as c:
-            return await rows(c, query, SegmentRow)
+            for s in await rows(c, query, SegmentRow):
+                out[s.split_id].append(s)
+        return out
+
+    async def for_file(self, team: str, file_id: str, params: ListParams) -> tuple[list[SplitRow], ListPage]:
+        """One page of the team's splits of one file on the shared list contract, newest first; the rows, and the page
+        whose `data` the caller fills."""
+        s = file_splits.c
+        query = sa.select(*SPLIT_ROW).where(
+            s.tenant_id == isolation.tenant(), s.team == team, s.file_id == file_id, team_visible(file_splits)
+        )
+        async with self.tx() as c:
+            page = await list_page(c, query, params, search=[s.asked_by, s.status], default_sort=s.asked_at.desc())
+        return [SplitRow.model_validate(r) for r in page["data"]], page
 
     async def start(self, split_id: str) -> bool:
         """Marks a queued or running split running; False when it already finished."""

@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 import httpx
-from fastapi import APIRouter, FastAPI, Header
+from fastapi import APIRouter, FastAPI, Header, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from pydantic import Field
@@ -19,13 +19,15 @@ from starlette.types import Receive, Scope, Send
 
 from ops_access import Access, can
 from ops_contracts.data_class import DataClass
-from ops_identity import ACTING_FOR_NO_PERSON, Auth, CurrentService, Principal, install_auth
+from ops_identity import ACTING_FOR_NO_PERSON, Auth, CurrentService, Principal, install_auth, principal_of
+from ops_identity.acting_for import refused as acting_for_refused
 from ops_identity.fastapi import Tx
 from ops_policy import input_hash
 from ops_service_kit.background import BackgroundHealthOut
-from ops_service_kit.errors import Unprocessable
+from ops_service_kit.errors import Forbidden, Unprocessable
 from ops_service_kit.flags import Flags
 from ops_service_kit.http import (
+    ITEM_STREAM,
     Envelope,
     In,
     Json,
@@ -61,7 +63,7 @@ from .connections.account_events import connected_key_parts
 from .egress import EgressPolicy, egress_client
 from .environments import RunKind
 from .executor import Executor, HttpExecutor
-from .gateway_calls import API, WRITES, CallRequest, GatewayCalls, Outcome, Refused, team_refusal
+from .gateway_calls import API, WRITES, Allowed, CallRequest, GatewayCalls, Outcome, Refused, team_refusal
 from .held_hosts import install_held_hosts
 from .knowledge_tools import KnowledgeGrant
 from .mcp_server import McpAdapter
@@ -70,6 +72,7 @@ from .modules.directory import Directory, Sees
 from .modules.policy import OwnRequests, WriteApprovals, approves_own_writes
 from .modules.service import ModuleService
 from .opa import POLICY_FILE, OpaClient, PolicyMismatchError, policy_hash, registered_identities
+from .plugins.carrier import Carrier, ItemStream
 from .plugins.executor import PluginExecutor
 from .plugins.host import PluginHost
 from .registry import GrantableRow, Resolved, ToolRegistry
@@ -81,7 +84,17 @@ from .store.mcp_links import McpLinks
 from .store.mocks import MockStore
 from .store.modules import Module
 from .store.rate_windows import RateWindows
-from .tools import ToolRunner
+from .tools import LocalToolRunner, ToolRunner
+
+
+class ChosenPart(In):
+    """The part of a document a chat message is about: its parts, or the part new ones go after."""
+
+    document_id: str = Field(min_length=1, max_length=64)
+    pieces: list[str] | None = Field(default=None, max_length=5000)
+    after: str | None = Field(default=None, min_length=1, max_length=64)
+    # Documents a question offered and the person did not take: no edit of them in this reply.
+    not_documents: list[str] | None = Field(default=None, max_length=20)
 
 
 class RunContext(In):
@@ -90,6 +103,15 @@ class RunContext(In):
     thread: str | None = None
     step: str | None = None
     act: str | None = None
+    # The chat turn and the run the call belongs to, recorded with a document's write; nothing else stands in for them.
+    turn: str | None = None
+    run: str | None = None
+    # The person's message a reply answers, and which of the acting agent's document starts in that reply this is,
+    # from 1. With both, a start made again for the message goes on in the document the first one made.
+    message: str | None = Field(default=None, min_length=1, max_length=200)
+    nth: int | None = Field(default=None, ge=1)
+    # What an edit of one document is held to; files-service judges it. Never from the model's input.
+    only: ChosenPart | None = None
     # The kind of run the call is made in: live runs send production, everything else test. Absent is test,
     # so a caller that does not say never reaches a live account's write unseen.
     environment: RunKind | None = None
@@ -123,6 +145,12 @@ class SignedInIn(In):
     key: str = Field(min_length=3, max_length=300)
     # The refusal's `after`: only a sign-in at or after it counts.
     after: datetime
+
+
+class WrittenTurnIds(Out):
+    """The replies, of those asked about, that saved a document of the person asked for."""
+
+    turn_ids: list[str]
 
 
 class SignedInResult(Out):
@@ -188,7 +216,7 @@ class GrantableOperation(Out):
     reviewer_role: str | None = None
     source: str = "team"
     approvers: int
-    # Approving asks for a step-up: set on the operation, or two approvers.
+    # Approving asks for a step-up: set on the operation, off by default.
     step_up: bool = False
     # The declared result shape (x-ops-shape), which agents-service's shaper prefers when the data fits it.
     output_shape: str | None = None
@@ -264,7 +292,11 @@ def as_response(outcome: Outcome) -> JSONResponse:
         body = error_body(outcome.status, outcome.code, "; ".join(outcome.reasons))
         body["error"]["details"] = {"callId": outcome.call_id, "reasons": outcome.reasons, **outcome.details}
         return JSONResponse(body, status_code=outcome.status)
+    return ok(call_answer(outcome))
 
+
+def call_answer(outcome: Allowed) -> Json:
+    """What a call that ran answers."""
     data: Json = {
         "callId": outcome.call_id,
         "decision": "allow",
@@ -277,7 +309,7 @@ def as_response(outcome: Outcome) -> JSONResponse:
     if outcome.signed_in is not None:
         signed = outcome.signed_in
         data["signedIn"] = {"whose": signed["whose"], "login": signed["login"], "app": signed["app"]}
-    return ok(data)
+    return data
 
 
 _TEAM_PATH = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -683,18 +715,34 @@ def create_gateway_app(
         fresh = token is not None and token.refused_at is None and _utc(token.refreshed_at) >= _utc(body.after)
         return ok(SignedInResult(signed_in=fresh).model_dump(by_alias=True))
 
-    @app.post("/v1/calls", tags=["gateway"], response_model=Envelope[CallResult], responses=error_responses())
-    async def call(  # pyright: ignore[reportUnusedFunction]
-        body: CallIn,
+    @app.get(
+        "/v1/written-turns", tags=["gateway"], response_model=Envelope[WrittenTurnIds], responses=error_responses()
+    )
+    async def written_turns(  # pyright: ignore[reportUnusedFunction]
         caller: CurrentService,
-        x_lease_generation: Annotated[int | None, Header()] = None,
+        ids: Annotated[str, Query(min_length=1, max_length=20_000)],
         x_acting_for: Annotated[str | None, Header()] = None,
     ) -> JSONResponse:
-        """Off the request transaction: the gateway asks OPA, then runs the tool against its system, and records the
-        call in short transactions of its own around that."""
-        # Whom the call acts for comes only from the token platform-service signed for the calling service.
-        acting = await resolved_auth.identity.acting_for(x_acting_for, caller) if x_acting_for else None
-        request = CallRequest(
+        """Internal (service token, `tools:view`): which of the replies `ids`, a comma-separated list, saved a
+        document of the person the call acts for. agents-service asks before it replaces a reply, so an edit is not
+        applied twice. Not a tool: no model calls it."""
+        can(caller, "tools", "view", what="what a reply changed")
+        if not x_acting_for:
+            raise acting_for_refused("the call names no person")
+        if caller.team_id is None:
+            raise Forbidden("What a reply changed is read in a team.", code="team_required")
+        acting = await resolved_auth.identity.acting_for(x_acting_for, caller)
+        if not isinstance(runner, LocalToolRunner) or runner.file_tools is None:
+            return ok(WrittenTurnIds(turn_ids=[]).model_dump(by_alias=True))
+        asked = [i for i in dict.fromkeys(ids.split(",")) if i]
+        person = principal_of(acting, caller.tenant_id)
+        wrote = await runner.file_tools.written.wrote(asked, caller.tenant_id, caller.team_id, person)
+        return ok(WrittenTurnIds(turn_ids=wrote).model_dump(by_alias=True))
+
+    async def asked(body: CallIn, caller: Principal, acting_for: str | None) -> CallRequest:
+        """The call a service sent. Whom it acts for comes only from the token platform-service signed for it."""
+        acting = await resolved_auth.identity.acting_for(acting_for, caller) if acting_for else None
+        return CallRequest(
             tool=body.tool,
             input=body.input,
             key=body.key,
@@ -705,8 +753,48 @@ def create_gateway_app(
             if body.context
             else None,
         )
+
+    @app.post("/v1/calls", tags=["gateway"], response_model=Envelope[CallResult], responses=error_responses())
+    async def call(  # pyright: ignore[reportUnusedFunction]
+        body: CallIn,
+        caller: CurrentService,
+        x_lease_generation: Annotated[int | None, Header()] = None,
+        x_acting_for: Annotated[str | None, Header()] = None,
+    ) -> JSONResponse:
+        """Off the request transaction: the gateway asks OPA, then runs the tool against its system, and records the
+        call in short transactions of its own around that."""
+        request = await asked(body, caller, x_acting_for)
         found = await calls.call(caller, request, generation=x_lease_generation, channel=API, sees=team_view(caller))
         return as_response(found)
+
+    @app.post(
+        "/v1/calls/stream",
+        tags=["gateway"],
+        response_model=Envelope[CallResult],
+        responses={200: {"content": {ITEM_STREAM: {}}}, **error_responses()},
+    )
+    async def stream_call(  # pyright: ignore[reportUnusedFunction]
+        body: CallIn,
+        caller: CurrentService,
+        x_acting_for: Annotated[str | None, Header()] = None,
+    ) -> Response:
+        """Internal (service token): POST /v1/calls for a source's fetch whose file is passed on as it arrives. Only a
+        service that syncs sources (`knowledge:run`). A file comes as one line of JSON, the call's answer with the
+        item's fields and its `size`, then that many bytes; an answer that ends sooner broke off. A fetch that carries
+        no file apart, or fails, answers as POST /v1/calls does. Off the request transaction, as a call."""
+        can(caller, "knowledge", "run", what="a source's file")
+        request = await asked(body, caller, x_acting_for)
+        carrier = Carrier()
+        try:
+            found = await calls.call(caller, request, channel=API, sees=team_view(caller), carrier=carrier)
+            size = carrier.size_of(found.output) if isinstance(found, Allowed) else None
+        except BaseException:
+            await carrier.close()
+            raise
+        if size is None or isinstance(found, Refused):
+            await carrier.close()
+            return as_response(found)
+        return ItemStream(call_answer(found), carrier, size)
 
     @app.post("/v1/calls/decide", tags=["gateway"], response_model=Envelope[DecideResult], responses=error_responses())
     async def decide(  # pyright: ignore[reportUnusedFunction]

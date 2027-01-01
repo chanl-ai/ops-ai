@@ -14,6 +14,7 @@ import re
 import time
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Sequence
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
@@ -48,6 +49,7 @@ from ops_files.service import (
     FileMissingError,
     FilesError,
     InvalidUploadError,
+    ItemDeletedError,
     NotDownloadableError,
     RetentionChangeError,
     TypeNotAllowedError,
@@ -70,10 +72,19 @@ from ops_files.settings import (
     UnknownCredentialError,
 )
 from ops_files.store import StaleVersionError, reachable
-from ops_files.tenant_files import HoldRefusedError, TenantFiles, Who
+from ops_files.tenant_files import HoldRefusedError, IdempotencyConflictError, TenantFiles, Who
 from ops_files.watch_uses import WatchUses
-from ops_identity import Auth, CurrentCaller, CurrentPrincipal, CurrentService, install_auth
-from ops_identity.fastapi import Tx
+from ops_identity import (
+    ActingPerson,
+    Auth,
+    CurrentCaller,
+    CurrentPrincipal,
+    CurrentService,
+    install_auth,
+    principal_of,
+)
+from ops_identity.acting_for import refused as acting_for_refused
+from ops_identity.fastapi import Tx, acting_person
 from ops_service_kit.background import BackgroundHealthOut
 from ops_service_kit.errors import ApiError, Conflict, Forbidden, NotFound, Unprocessable, ValidationFailed
 from ops_service_kit.http import (
@@ -164,6 +175,10 @@ def _status(e: FilesError | HoldRefusedError | ObjectLockedError) -> ApiError:
     if isinstance(e, ObjectLockedError):
         # Storage's own retention or legal hold refused the change, behind the service's checks; never a 500.
         return Conflict(message, code="locked_in_storage")
+    if isinstance(e, ItemDeletedError):
+        deleted = NotFound("This document was deleted.")
+        deleted.code = "item_deleted"
+        return deleted
     if isinstance(e, FileMissingError):
         return NotFound("File")
     if isinstance(e, DeleteNotAllowedError | EditNotAllowedError):
@@ -174,6 +189,8 @@ def _status(e: FilesError | HoldRefusedError | ObjectLockedError) -> ApiError:
         return UnsupportedType(message)
     if isinstance(e, NotDownloadableError):
         return Locked(message)
+    if isinstance(e, IdempotencyConflictError):
+        return Conflict(message, details=e.details)
     if isinstance(e, (UploadVerificationError, UploadMissingError, UploadStateError, DeleteRefusedError)):
         return Conflict(message)
     if isinstance(e, RetentionChangeError):
@@ -198,6 +215,19 @@ def service_scope(action: str, *, services_only: bool = False, team_reads: bool 
     return Depends(mark)
 
 
+def person_scope() -> Any:
+    """Opens a written document's route to a service holding `files:letters` only for the person its call acts for
+    (`X-Acting-For`): `who` answers that person, so their own cells decide and they are the one recorded, never the
+    service."""
+
+    def mark(request: Request, acting: ActingPerson) -> None:
+        request.state.files_service_action = "letters"
+        request.state.files_as_person = True
+        request.state.files_acting_for = acting
+
+    return Depends(mark)
+
+
 def _reads(request: Request) -> None:
     request.state.files_reads = True
 
@@ -210,7 +240,8 @@ READS = Depends(_reads)
 
 async def who(p: CurrentCaller, request: Request) -> Who:
     """The caller. A service acts in the team and tenant its signed token names; a team in a query or body is never
-    read. A person acts in the team their sign-in selected."""
+    read. A person acts in the team their sign-in selected. On a `person_scope` route a service's caller is the person
+    its verified acting-for token names, in the call's own tenant and team."""
     action: str | None = getattr(request.state, "files_service_action", None)
     if p.kind == "service":
         if action is None:
@@ -222,8 +253,13 @@ async def who(p: CurrentCaller, request: Request) -> Who:
             raise Forbidden(f"This service token does not hold the files:{action} scope.", code="scope_required")
         if not p.team_id:
             raise Forbidden("A service token for a team's files names that team.", code="team_required")
-        can(p, "files", action, team=p.team_id, what="a file")
-        return Who(tenant_id=p.tenant_id, team=p.team_id, actor=p.sub)
+        if not getattr(request.state, "files_as_person", False):
+            can(p, "files", action, team=p.team_id, what="a file")
+            return Who(tenant_id=p.tenant_id, team=p.team_id, actor=p.sub)
+        # files:letters is a service scope with no cell, read from the token above; the person's cells decide.
+        if (acting := request.state.files_acting_for) is None:
+            raise acting_for_refused("the call names no person")
+        p = principal_of(acting, p.tenant_id)
     if getattr(request.state, "files_services_only", False):
         raise Forbidden("Only a service records this.", code="scope_required")
     if not p.team_id:
@@ -315,7 +351,7 @@ def create_files_app(
         app.add_middleware(
             CORSMiddleware,
             allow_origins=list(cors_origins),
-            allow_methods=["GET", "POST", "PUT", "DELETE"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
             allow_headers=["Content-Type", "Accept", "Authorization", "X-API-Key", "X-Team-Id", "Idempotency-Key"],
             expose_headers=["Content-Disposition"],
             max_age=600,
@@ -514,15 +550,26 @@ def create_files_app(
         "/{file_id}/content", response_class=StreamingResponse, dependencies=[service_scope("view", team_reads=False)]
     )
     async def get_content(  # pyright: ignore[reportUnusedFunction]
-        file_id: str, who: Caller, version: Annotated[int | None, Query(ge=1)] = None
+        file_id: str,
+        *,
+        who: Caller,
+        caller: CurrentCaller,
+        request: Request,
+        version: Annotated[int | None, Query(ge=1)] = None,
+        x_acting_for: Annotated[str | None, Header(alias="X-Acting-For", include_in_schema=False)] = None,
     ) -> StreamingResponse:
         """A clean file's bytes: the proxy download for people, and the read agent runs, knowledge ingest and tool
         fixtures use with a service token. `version` reads an earlier version once its own scan is clean."""
+        # documents-service drawing a person's document opens that person's own private pictures, and nothing else
+        # the header would not.
+        drawing = caller.kind == "service" and caller.sub == "service:documents" and "files:letters" in caller.scopes
+        if drawing and (person := await acting_person(request, caller, x_acting_for)):
+            who = replace(who, pictures_of=person.sub)
         # Not on Tx: the file's rows are read in the request's one transaction, closed before the first byte is read
         # from storage, so a slow download holds no connection (tests/test_request_transactions.py).
         async with isolation.request_transaction():
             detail, chunks = await files.open_content(who, file_id, version=version)
-        return await _stream(detail, chunks)
+        return await stream_file(detail, chunks)
 
     @public.delete("/{file_id}", name="delete", status_code=204, response_class=Response)
     async def delete_file(file_id: str, who: Caller) -> Response:  # pyright: ignore[reportUnusedFunction]
@@ -608,8 +655,22 @@ def create_files_app(
         detail = await files.remove_reference(who, file_id, type=ref_type, ref_id=ref_id)
         return ok(detail.model_dump(mode="json", by_alias=True))
 
+    # Imported here: the watches and written routes read this module's `who`, so they load once it has.
+    from ops_files.store.brands import BrandStore  # noqa: PLC0415
+    from ops_files.store.templates import TemplateStore  # noqa: PLC0415
+    from ops_files.written_brand_routes import written_brand_router  # noqa: PLC0415
+    from ops_files.written_export_routes import written_export_router  # noqa: PLC0415
+    from ops_files.written_history_routes import written_history_router  # noqa: PLC0415
+    from ops_files.written_routes import written_router  # noqa: PLC0415
+    from ops_files.written_template_routes import written_template_router  # noqa: PLC0415
+
+    # Before the by-id routes, so GET /v1/files/written is not read as a file called "written".
+    app.include_router(written_brand_router(files, BrandStore(engine)), responses=errors)
+    app.include_router(written_template_router(files, TemplateStore(engine)), responses=errors)
+    app.include_router(written_router(files), responses=errors)
+    app.include_router(written_history_router(files), responses=errors)
+    app.include_router(written_export_router(files), responses=errors)
     app.include_router(public)
-    # Imported here: the watches routes read this module's `who`, so they load once it has.
     from ops_files.store import WatchesStore  # noqa: PLC0415
     from ops_files.watch_routes import watches_router  # noqa: PLC0415
 
@@ -710,7 +771,7 @@ def _settings_router(settings: StorageSettings) -> APIRouter:
     return router
 
 
-async def _stream(detail: FileDetail, chunks: AsyncIterator[bytes]) -> StreamingResponse:
+async def stream_file(detail: FileDetail, chunks: AsyncIterator[bytes]) -> StreamingResponse:
     """The bytes with their length. The first chunk is read before the answer starts: a stored object that is gone
     raises only on the first read, and once the headers are out the connection can only be cut, which a browser reports
     as a length mismatch with no status."""

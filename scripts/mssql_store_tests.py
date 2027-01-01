@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The store tests ci.yml's `store-mssql` job runs on PostgreSQL and SQL Server, kept in scripts/mssql-store-tests.json.
+"""The store tests ci.yml's `store-mssql` job runs on SQL Server, kept in scripts/mssql-store-tests.json.
 
   mssql_store_tests.py units                  the job's matrix as JSON: the shared packages, then each service
   mssql_store_tests.py files <service> [i/n]  that service's test files, one line, or those of one of its shards
@@ -22,9 +22,10 @@ def services() -> dict[str, list[str]]:
     return json.loads(DATA.read_text(encoding="utf-8"))["services"]
 
 
-# A service whose files take too long for one job runs as this many, each with its own SQL Server. platform-service's
-# took 21 to 31 minutes as one (measured 2026-12).
-SHARDS = {"platform-service": 3}
+# A service whose files take too long for one job runs as this many, each with its own SQL Server. As one job,
+# platform-service's took 21 to 31 minutes and agents-service's 16, and kb-service's were at 66% when the job's 45
+# minutes ended (measured 2026-12).
+SHARDS = {"agents-service": 2, "kb-service": 3, "platform-service": 3}
 
 
 def units() -> list[dict[str, str]]:

@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 # folder rather than by a relative import.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from bank_auth import router as auth_router  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
+from lending import app as lending_app  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
 from wealth import app as wealth_app  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
 from workplace import app as workplace_app  # pyright: ignore[reportMissingImports, reportUnknownVariableType]
 
@@ -41,6 +42,8 @@ app.include_router(auth_router)  # pyright: ignore[reportUnknownArgumentType]
 app.mount("/wealth", wealth_app)  # pyright: ignore[reportUnknownArgumentType]
 # The advisor's calendar and mail, the same way: its own document at /workplace/openapi.json.
 app.mount("/workplace", workplace_app)  # pyright: ignore[reportUnknownArgumentType]
+# The loan records, the same way: their own document at /lending/openapi.json.
+app.mount("/lending", lending_app)  # pyright: ignore[reportUnknownArgumentType]
 
 
 # Declared as a security scheme so the OpenAPI document names it, as a real bank's would; the importer turns the
@@ -179,6 +182,15 @@ CUSTOMERS["CUS-1004"] = Customer(
     ssnLast4="1815",
     accountIds=[],
 )
+CUSTOMERS["CUS-1005"] = Customer(
+    id="CUS-1005",
+    name="Juniper Lane Bakery LLC",
+    email="office@juniperlane.example",
+    segment="small business",
+    address="31 Juniper Lane, Portland ME 04101",
+    ssnLast4="2768",
+    accountIds=["BUS-3390"],
+)
 ACCOUNTS = {
     "CHQ-2219": Account(
         id="CHQ-2219", customerId="CUS-1001", type="chequing", currency="CAD", balance=2140.55, status="open"
@@ -195,6 +207,9 @@ ACCOUNTS = {
     ),
     "BUS-7781": Account(
         id="BUS-7781", customerId="CUS-1002", type="business chequing", currency="CAD", balance=48210.90, status="open"
+    ),
+    "BUS-3390": Account(
+        id="BUS-3390", customerId="CUS-1005", type="business chequing", currency="USD", balance=186400.00, status="open"
     ),
 }
 TRANSACTIONS = [

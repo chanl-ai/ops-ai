@@ -74,8 +74,7 @@ with agent_step_stack("uc966") as s:
     refused = s.api.post(f"/reviews/{task.get('id')}/decision", json={"decision": "approved"}, headers=builder)
     check("5 the person who started the run may not approve its write (403)", refused.status_code == 403 and not holds(s.bank), (refused.status_code, refused.text[:200]))
 
-    token = s.accounts.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=approver).json()["data"]["token"]
-    approved = s.api.post(f"/reviews/{task.get('id')}/decision", json={"decision": "approved", "stepUpToken": token}, headers=approver)
+    approved = s.api.post(f"/reviews/{task.get('id')}/decision", json={"decision": "approved"}, headers=approver)
     done = until(lambda: (d := run_detail(s.api, first, builder)).get("status") in ENDED and d, timeout=90) or {}
     check(
         "6 the reviewer approves and the run ends with the write applied once",
@@ -87,8 +86,7 @@ with agent_step_stack("uc966") as s:
     until(lambda: run_detail(s.api, second, builder).get("status") in ("waiting", *ENDED), timeout=90)
     again = until(lambda: queue(second), timeout=15) or []
     why = "The account is under review, do not freeze it."
-    token = s.accounts.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=approver).json()["data"]["token"]
-    rejected = s.api.post(f"/reviews/{again[0].get('id') if again else 'none'}/decision", json={"decision": "rejected", "reason": why, "stepUpToken": token}, headers=approver)
+    rejected = s.api.post(f"/reviews/{again[0].get('id') if again else 'none'}/decision", json={"decision": "rejected", "reason": why}, headers=approver)
     ended = until(lambda: (d := run_detail(s.api, second, builder)).get("status") in ENDED and d, timeout=90) or {}
     check(
         "7 a rejected write stops the run with the reviewer's reason and never reaches the bank",

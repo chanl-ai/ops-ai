@@ -1,0 +1,1 @@
+{"date": "2026-12-29", "title": "A stream you close ends at the provider at once", "description": "When you close a streamed reply, or the model gateway stops while sending it, the provider's stream ends and the charge is recorded right away.", "tag": "fix"}

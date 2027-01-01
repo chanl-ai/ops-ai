@@ -35,7 +35,7 @@ from ops_email import (
 from ops_email.outbound import implicit_tls
 from ops_identity import CurrentService, ServiceCallError, ServiceClient
 from ops_service_kit.errors import Forbidden, Unprocessable
-from ops_service_kit.http import Envelope, In, Json, JsonList, JsonValue, Out, ok
+from ops_service_kit.http import Envelope, In, Json, JsonList, JsonValue, Out, error_responses, ok
 from ops_service_kit.logging import get_logger
 from ops_service_kit.settings import Settings
 
@@ -282,7 +282,7 @@ def mailboxes_router(
     graph: GraphClients | None = None,
 ) -> APIRouter:
     """`graph` gives the egress-checked Graph client for a tenant; without it Microsoft 365 mailboxes are not read."""
-    r = APIRouter(prefix="/v1/mailboxes", tags=["mailboxes"])
+    r = APIRouter(prefix="/v1/mailboxes", tags=["mailboxes"], responses=error_responses())
     gmail_host = settings.gmail_imap_host
     tokens = GraphTokens(settings.graph_login_url, settings.graph_url)
     cursors = cursor_key(settings.secrets_key.get_secret_value())

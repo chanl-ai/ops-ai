@@ -21,10 +21,10 @@ export function openLink(link: DownloadLink, name: string) {
   toast.success(`Downloading ${name}`, { description: `Link expires in ${minutes(link.ttlSeconds)}.` });
 }
 
-/** Download through the Files API. Disabled with the reason while a file is quarantined or still scanning. */
-export function FileDownloadButton({ fileId, name, blocked, size = 'sm', variant = 'outline', label = 'Download', onIssued }: { fileId: string; name: string; blocked?: string; size?: 'sm' | 'icon'; variant?: 'outline' | 'ghost'; label?: string; onIssued?: (link: DownloadLink) => void }) {
+/** Asks for a file's signed link and opens it; a failure is said in a toast. */
+export function useFileDownload(onIssued?: (link: DownloadLink) => void) {
   const download = useDownloadFile();
-  const go = async () => {
+  const go = async (fileId: string, name: string) => {
     try {
       const link = await download.mutateAsync(fileId);
       openLink(link, name);
@@ -33,6 +33,13 @@ export function FileDownloadButton({ fileId, name, blocked, size = 'sm', variant
       toast.error(`Couldn’t download ${name}`, { description: (e as Error).message });
     }
   };
+  return { go, isPending: download.isPending };
+}
+
+/** Download through the Files API. Disabled with the reason while a file is quarantined or still scanning. */
+export function FileDownloadButton({ fileId, name, blocked, size = 'sm', variant = 'outline', label = 'Download', onIssued }: { fileId: string; name: string; blocked?: string; size?: 'sm' | 'icon'; variant?: 'outline' | 'ghost'; label?: string; onIssued?: (link: DownloadLink) => void }) {
+  const download = useFileDownload(onIssued);
+  const go = () => void download.go(fileId, name);
   if (size === 'icon')
     return (
       <Button variant={variant} size="icon" className="size-7" onClick={go} disabled={!!blocked || download.isPending} aria-label={`Download ${name}`} title={blocked ?? `Download ${name}`}>

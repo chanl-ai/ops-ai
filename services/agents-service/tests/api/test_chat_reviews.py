@@ -63,7 +63,7 @@ async def test_a_chat_write_approval_is_listed_in_reviews_with_where_it_came_fro
     row = next((r for r in rows if r["id"] == thread), None)
     assert row is not None, [r["id"] for r in rows]
     assert row["origin"] == {"kind": "chat", "threadId": thread, "agentName": "Card Dispute Resolver"}
-    assert row["title"] == "Run request_document for Card Dispute Resolver"
+    assert row["title"] == "Request document for Card Dispute Resolver"
     assert row["status"] == "pending"
 
 

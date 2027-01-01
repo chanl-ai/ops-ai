@@ -1,6 +1,7 @@
 """The retention process: once an hour it deletes released knowledge snapshots whose days have passed (the classes
-counted from release) and watched-folder events older than 90 days. Other classes' deletes on their date are planned
-and not run here."""
+counted from release), downloads of written documents past theirs, watched-folder events older than 90 days, and
+records of written documents' saves older than 7 days. Other classes' deletes on their date are planned and not run
+here."""
 
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ async def keep_purging(files: TenantFiles, stop: asyncio.Event | None = None, *,
     async def purge(_tx: background.Tx, _now: float) -> int:
         # Looked up on each pass, and dated by the files' own clock, as the deletes it makes are.
         swept = await WatchesStore(files.engine).sweep_events(datetime.now(UTC) - EVENTS_KEPT)
-        return await files.purge_released() + swept
+        return await files.purge_released() + await files.forget_saves() + swept
 
     background.give_pass(KEY, purge, service="files")
     await background.run_sweep(KEY, stop=stop or asyncio.Event(), every_s=every_s)

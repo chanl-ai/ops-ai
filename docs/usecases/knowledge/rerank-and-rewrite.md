@@ -80,7 +80,7 @@ Expected: passages, `rerank.ran` and no `rewrite`.
 
 ### 2. Turn rerank on
 
-The owner turns rerank on with the model alias `default`. The Playground's query now follows the model's 0 to 10 scores and says it reranked.
+The owner turns rerank on with the model alias `default`. The Playground's query now follows the model's 0 to 10 scores and says it reranked; a passage scored under 1 is left out.
 
 ```python tab="Python" tab-group="language"
 ops.raw.kb.knowledge_bases_update(payments["id"], {"retrieval": {"rerank": True, "queryModel": "default"}})
@@ -88,7 +88,7 @@ ops.raw.kb.knowledge_bases_update(payments["id"], {"retrieval": {"rerank": True,
 ranked = ops.raw.kb.knowledge_bases_query(payments["id"], {"question": "domestic wire"})
 assert ranked["rerank"]["ran"] is True
 assert ranked["passages"][0]["title"] == "Wire fees" and ranked["passages"][0]["reranked"] == 9
-assert ranked["passages"][-1]["reranked"] == 0
+assert "reranked" not in ranked["passages"][-1] and ranked["rerank"]["dropped"] == 0
 ```
 
 ```ts tab="TypeScript"
@@ -103,16 +103,16 @@ const ranked = (await ops.raw.kb.knowledge_bases_query({
 })) as Record<string, any>;
 assert.equal(ranked.rerank.ran, true);
 assert.deepEqual([ranked.passages[0].title, ranked.passages[0].reranked], ['Wire fees', 9]);
-assert.equal(ranked.passages.at(-1).reranked, 0);
+assert.deepEqual([ranked.passages.at(-1).reranked ?? null, ranked.rerank.dropped], [null, 0]);
 ```
 
 ```bash tab="CLI"
 opsai kb set "$PAYMENTS" --rerank on --query-model default --json > /dev/null
 opsai kb search "$PAYMENTS" "domestic wire" --json \
-  | jq -e '.rerank.ran == true and .passages[0].title == "Wire fees" and .passages[0].reranked == 9 and .passages[-1].reranked == 0'
+  | jq -e '.rerank.ran == true and .passages[0].title == "Wire fees" and .passages[0].reranked == 9 and (.passages[-1] | has("reranked") | not) and .rerank.dropped == 0'
 ```
 
-Expected: `rerank.ran`; Wire fees first, scored 9; the other page scored 0.
+Expected: `rerank.ran`; Wire fees first, scored 9; the other page, which the scripted model's reply leaves out, follows with no score. A page the model scores under 1 is dropped and counted in `rerank.dropped`, 0 here.
 
 ### 3. Turn rerank off
 
@@ -204,11 +204,13 @@ await assert.rejects(
 ```
 
 ```bash tab="CLI"
-if opsai kb set "$PAYMENTS" --rewrite expand --json 2> refused.txt; then exit 1; fi
+# opsai takes only off and rewrite for --rewrite, so the service's refusal is shown with an instruction that is too long.
+if opsai kb set "$PAYMENTS" --rewrite-instructions "$(printf 'x%.0s' $(seq 1001))" --json 2> refused.txt; then exit 1; fi
 grep -q invalid_retrieval refused.txt
 ```
 
-Expected: refused with `invalid_retrieval`.
+Expected: refused with `invalid_retrieval`. `opsai kb set --rewrite` takes only `off` and `rewrite`, so the command line
+shows the same refusal with a rewrite instruction over 1,000 characters.
 
 ## What proves it
 
@@ -224,7 +226,7 @@ The console steps run in their own script, since a browser cannot run the code a
 | # | Step | Expected |
 |---|---|---|
 | 1 | Knowledge, Payments, Retrieval tab: turn Rerank on, name alias `default`, save | One PATCH with `rerank: true` |
-| 2 | Playground: ask "domestic wire" | The trace says Reranked 2 on default and shows a Reranked column with 9 of 10 first |
+| 2 | Playground: ask "domestic wire" | The trace says a model re-ordered 2 passages on default and shows a Rerank score of 10 column with 9 first |
 
 ![The Retrieval tab with Rerank on, 1440 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-677-retrieval-rerank-1440.png)
 ![The same tab, 390 wide](https://opsai.chanl.ai/docs/usecases/knowledge/media/uc-677-retrieval-rerank-390.png)

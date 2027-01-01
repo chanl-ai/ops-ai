@@ -2,8 +2,9 @@
 
 import * as React from 'react';
 import Link from 'next/link';
-import { AlertTriangle, Brain, ChevronRight, Copy, ListTree, Paperclip, Pencil, RefreshCw, SearchX, ShieldAlert, Square, ThumbsDown, ThumbsUp, Users } from 'lucide-react';
+import { AlertTriangle, Brain, ChevronRight, Copy, FileX2, ListTree, Paperclip, Pencil, RefreshCw, SearchX, ShieldAlert, Sparkles, Square, ThumbsDown, ThumbsUp, Users } from 'lucide-react';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { FormField } from '@/components/shared/form-field';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -20,15 +21,21 @@ import { modelRefusal, refusalReader } from '@/lib/model-refusals';
 import { failureKindWords } from '@/lib/failure-words';
 import { codeOf } from '@chanl-ai/ops-ai';
 import { inviteAnswer } from '@/lib/invite-answer';
+import { knowledgeSearch, searchedLine } from '@/lib/knowledge-search';
 import { foldedLine, orderReply, partOf } from '@/lib/reply-order';
 import { teamLoginLines } from '@/lib/login-words';
 import { shown, shownMasked } from '@/lib/masked-values';
+import { startedRun } from '@/lib/chat-run';
+import { toKind } from '@/lib/widgets/kinds';
 import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib/types/chat';
 import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
+import { cn } from '@/lib/utils';
 
 import { CitationPopover, SourcesList, type OpenDocument } from './citation-popover';
+import { DocumentCard, DocumentLineInReply, DocumentsInChat } from './document-card';
 import { OpsCallCards, opsCards } from './ops-call-cards';
 import { InviteCard } from './invite-card';
+import { KnowledgeSearchLine } from './knowledge-search-line';
 import { ToolCallCard } from './tool-call-card';
 import { AccountChoiceCard, AppOffCard, ConnectionRequiredCard, accountChoice, appOffForTeam, connectionRequired } from './connection-required-card';
 import { MemorySuggestion } from '@/components/memory/memory-suggestion';
@@ -36,10 +43,13 @@ import { rememberedLine } from '@/components/memory/remembered-line';
 import { SkillChip } from '@/components/chat/skill-menu';
 import { Suggestion, Suggestions } from '@/components/ai-elements/suggestion';
 import { LayoutWidget } from './widget-layout';
+import { isQuestion } from './question-card';
 import { HandoffDivider, splitAtHandoffs, TurnBlocksView } from './turn-blocks';
+import { pickRenderer } from './widget-registry';
 import { WidgetView } from './widget-view';
 import { ChatWidgetView } from './widgets';
 import { wasNotRun } from '@/lib/tool-calls';
+import { isWrite, savedNothing, unchangedWhy, writtenIn } from '@/lib/written/in-chat';
 
 const FEEDBACK_REASONS = ['Wrong answer', 'Missing from the knowledge base', 'Cited the wrong document', 'Tool returned the wrong data', 'Not what I asked'];
 
@@ -56,16 +66,17 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
           rows={3}
           autoFocus
           aria-label="Edit message"
+          placeholder="Your message"
+          data-testid="chat-message-edit"
           onKeyDown={(e) => {
             if (e.key === 'Escape') setEditing(false);
           }}
         />
         <div className="flex justify-end gap-2">
-          <Button variant="outline" size="sm" onClick={() => setEditing(false)}>
+          <ChatButton variant="outline" onClick={() => setEditing(false)}>
             Cancel
-          </Button>
-          <Button
-            size="sm"
+          </ChatButton>
+          <ChatButton
             disabled={!draft.trim() || draft.trim() === message.content}
             onClick={() => {
               onEdit?.(draft.trim());
@@ -73,7 +84,7 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
             }}
           >
             Save and resend
-          </Button>
+          </ChatButton>
         </div>
         <p className="text-right text-xs text-muted-foreground">Everything after this message is replaced by the new answer.</p>
       </div>
@@ -81,8 +92,8 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
   return (
     <div className="flex flex-col items-end gap-1">
       {message.attachments?.map((a) => (
-        <Link key={a.fileId} href={`/data/files/${encodeURIComponent(a.fileId)}`} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:underline" data-testid="chat-message-attachment">
-          <Paperclip className="size-3" /> {a.name} · {bytes(a.size)}
+        <Link key={a.fileId} href={`/data/files/${encodeURIComponent(a.fileId)}`} className="inline-flex max-w-[85%] items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:underline" data-testid="chat-message-attachment">
+          <Paperclip className="size-3 shrink-0" /> <span className="min-w-0 wrap-anywhere">{a.name} · {bytes(a.size)}</span>
         </Link>
       ))}
       <ChatBubble
@@ -114,11 +125,23 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
   );
 }
 
+/** The way from a reply to the run that wrote it. */
+function RunTrace({ href }: { href: string }) {
+  return (
+    <ChatButton asChild variant="outline" className="w-fit">
+      <Link href={href} data-testid="run-trace">
+        <ListTree className="size-3.5" /> Run trace
+      </Link>
+    </ChatButton>
+  );
+}
+
 export function AssistantMessage({
   message: given,
   phaseLabel,
   streaming,
   readOnly,
+  arriving,
   noAnswerHint,
   onOpenDocument,
   onCopy,
@@ -131,6 +154,7 @@ export function AssistantMessage({
   runTraceHref,
   budgetCard,
   byline,
+  skills,
   onOpenMemory,
   cardsReadOnly,
   followUps,
@@ -147,6 +171,8 @@ export function AssistantMessage({
   phaseLabel?: string;
   streaming?: boolean;
   readOnly?: boolean;
+  /** Read-only only until this reply ends: the person may then act on its cards. */
+  arriving?: boolean;
   noAnswerHint?: React.ReactNode;
   onOpenDocument: OpenDocument;
   onCopy: (text: string) => void;
@@ -165,6 +191,8 @@ export function AssistantMessage({
   budgetCard?: React.ReactNode;
   /** Names the agent that wrote this reply, shown once a conversation has had more than one agent. */
   byline?: string;
+  /** The skills this reply used, said behind the quiet line; always-on ones are left to the reply's details. */
+  skills?: ChatMessage['skills'];
   /** Opens What I remember from the line saying what this reply saved; absent in someone else's chat. */
   onOpenMemory?: () => void;
 }) {
@@ -182,11 +210,15 @@ export function AssistantMessage({
     return c ? <CitationPopover citation={c} onOpenDocument={onOpenDocument} onOpenTrace={message.trace && onOpenTrace ? () => onOpenTrace(message.trace!) : undefined} /> : null;
   };
   const settled = !streaming && !phaseLabel;
+  // A knowledge base also holds back an answer that cites none of its passages, so the reply's own search may have found some.
+  const foundDocuments = !!message.toolCalls?.some((c) => !!knowledgeSearch(c)?.documents.length);
+  // The server says this for an ask about a chosen part; for the rest the reply's own calls say it.
+  const unchanged = message.documentUnchanged || savedNothing(message);
   // A refused model call reads by its code, worded for whether this reader manages settings; live and on reload alike.
   // Undefined while permissions load; the wording then waits rather than guessing the reader is a member. A failed
   // permissions request never answers, so it reads as a member rather than leaving the placeholder up.
   const managesSettings = refusalReader(useCan('settings', 'manage'), useMyPermissions().isError);
-  const refusal = message.error ? modelRefusal(message.errorCode, managesSettings) : undefined;
+  const refusal = message.error ? modelRefusal(message.errorCode, managesSettings, message.error) : undefined;
   // Kind and retryable from the stream's error event; on reload from the stored code, through the one code table.
   const failed = message.error ? codeOf(message.errorCode) : undefined;
   const failKind = message.errorKind ?? failed?.kind ?? 'internal';
@@ -194,19 +226,33 @@ export function AssistantMessage({
   // again instead, when its failure is one that clears.
   const mayRegenerate = message.errorRetryable ?? failed?.retryable ?? false;
   // A listed refusal has its own words for the reader; anything else is worded by its kind, never by its exception text.
-  const failText = message.pageError?.text ?? (refusal && !refusal.code ? refusal.text : `${failureKindWords(failKind, 'reply')}.`);
+  const failText = message.pageError?.text ?? (refusal && (refusal.own || !refusal.code) ? refusal.text : `${failureKindWords(failKind, 'reply')}.`);
   // What the reply suggests keeping asks its own line; what it kept, or anyone else's suggestion, is told in one line.
   const suggested = (message.remembered ?? []).filter((r) => r.status === 'suggested' && !!r.value);
   const kept = (message.remembered ?? []).filter((r) => !suggested.includes(r));
-  const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c) || !!inviteAnswer(c);
+  const isCard = (c: ToolCall) => !!c.gated || !!connectionRequired(c) || !!appOffForTeam(c) || !!accountChoice(c) || !!opsCards(c) || !!inviteAnswer(c) || !!startedRun(c);
+  // What the reply wrote is a card of its own, and the calls that wrote it are not listed as steps.
+  const written = React.useContext(DocumentsInChat) ? writtenIn(message) : [];
   // An invite's card says its result in words, in place of the part the reply drew for the call.
   const invites = new Set((message.toolCalls ?? []).filter((c) => inviteAnswer(c)).map((c) => partOf(c.id)));
-  const ordered = orderReply((message.toolCalls ?? []).filter((c) => !wasNotRun(c)), (message.parts ?? []).filter((p) => !invites.has(p.id)), isCard);
   // A call its app asks about first waits for the person who asked, as the card under it does.
   const ownAnswer = message.widgets?.find((w) => w.kind === 'approval' && w.askFirst && w.state === 'pending');
   const askedFirst = ownAnswer?.kind === 'approval' ? (ownAnswer.canDecide === false ? 'asker' : 'you') : undefined;
+  // What asks the person something, or what the reply wrote, comes first; its tables and charts back that up.
+  const asked = !!message.widgets?.some((w) => w.kind === 'form' && isQuestion(w));
+  const aside = written.length > 0 || asked;
+  const used = (skills ?? []).filter((s) => s.how !== 'always' && s.matched !== 'Always on');
+  const isRecord = (p: MessagePart) => !isLayoutPart(p) && toKind(pickRenderer(p), p.hint).type === 'entity';
+  const drawn = (message.parts ?? []).filter((p) => !invites.has(p.id));
+  // A record behind a question or a document only backs it up: it waits behind the quiet line.
+  const records = aside ? drawn.filter(isRecord) : [];
+  const calls = (message.toolCalls ?? []).filter((c) => !wasNotRun(c) && !(written.length && isWrite(c)));
+  const ordered = orderReply(calls, drawn.filter((p) => !records.includes(p)), isCard, used.length > 0 || records.length > 0);
+  // Whose login ran: behind the quiet line, or in the row of a call that stands alone.
+  const isRow = (c: ToolCall) => !isCard(c) || (!!c.gated && !startedRun(c));
+  const logins = teamLoginLines(ordered.folded.concat(ordered.shown.filter((c) => !isRow(c))));
   const renderPart = (p: MessagePart) =>
-    isLayoutPart(p) ? <LayoutWidget key={p.id} part={p} onReply={readOnly ? undefined : onReply} /> : <WidgetView key={p.id} part={p} />;
+    isLayoutPart(p) ? <LayoutWidget key={p.id} part={p} onReply={readOnly ? undefined : onReply} /> : <WidgetView key={p.id} part={p} aside={aside} />;
 
   return (
     <div className="group flex flex-col gap-2">
@@ -215,11 +261,16 @@ export function AssistantMessage({
           {byline}
         </span>
       )}
-      {/* The plan first, the plain calls folded into one quiet line under it, then the cards, then the text. Calls the
+      {/* The plan first, then one quiet line that opens to the skill, the plain calls and whose login they ran as, then
+          the cards, then the text. Calls the
           reply's limits stopped before they ran did nothing; the call log still lists them. */}
       {message.turn && <TurnBlocksView turn={message.turn} stopped={!!message.stopped} planShown={!!ordered.plan} />}
       {ordered.plan && renderPart(ordered.plan)}
-      {ordered.folded.length > 0 && <FoldedCalls calls={ordered.folded} askedFirst={askedFirst} />}
+      {(ordered.folded.length > 0 || used.length > 0 || records.length > 0 || logins.length > 0) && (
+        <HowItWent calls={ordered.folded} beside={ordered.shown} askedFirst={askedFirst} skills={used} logins={logins} onOpenDocument={onOpenDocument}>
+          {records.map(renderPart)}
+        </HowItWent>
+      )}
       {ordered.shown.map((c) => {
         const cards = opsCards(c);
         const need = connectionRequired(c);
@@ -230,16 +281,15 @@ export function AssistantMessage({
         if (choice) return <AccountChoiceCard key={c.id} call={c} choice={choice} onReply={readOnly ? undefined : onReply} />;
         const invite = inviteAnswer(asGiven(c));
         if (invite) return <InviteCard key={c.id} call={c} answer={invite} asker={asker} />;
-        return cards ? <OpsCallCards key={c.id} call={c} cards={cards} readOnly={cardsReadOnly} /> : <ToolCallCard key={c.id} call={c} askedFirst={askedFirst} />;
+        const search = knowledgeSearch(c);
+        if (search) return <KnowledgeSearchLine key={c.id} search={search} onOpenDocument={onOpenDocument} />;
+        return cards ? <OpsCallCards key={c.id} call={c} cards={cards} readOnly={cardsReadOnly} /> : <ToolCallCard key={c.id} call={c} askedFirst={askedFirst} login />;
       })}
-      {teamLoginLines(ordered.folded.concat(ordered.shown)).map((line) => (
-        <p key={line} className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="team-login-line">
-          <Users className="mt-0.5 size-3 shrink-0" aria-hidden />
-          <span className="min-w-0 break-words">{line}</span>
-        </p>
+      {written.map((w, i) => (
+        <DocumentLineInReply key={w.id ?? i} item={w} turnId={message.turnId} />
       ))}
       {message.widgets?.map((w) => (
-        <ChatWidgetView key={w.id} widget={w} onAction={readOnly || !onWidgetAction ? undefined : (a) => onWidgetAction(w.id, a)} />
+        <ChatWidgetView key={w.id} widget={w} onAction={readOnly || !onWidgetAction ? undefined : (a) => onWidgetAction(w.id, a)} arriving={arriving} />
       ))}
       {ordered.parts.map(renderPart)}
 
@@ -262,29 +312,32 @@ export function AssistantMessage({
       ) : message.content ? (
         <ChatResponse text={message.content} renderCitation={renderCitation} streaming={streaming} citations={cites.length} />
       ) : null}
+      {written.map((w) => w.id && <DocumentCard key={w.id} item={w} />)}
 
-      {/* A reply with no matching passage is often a full answer (a question back, a plan), so it keeps its
-          formatting; the missing match is a note under it. */}
+      {/* Set when nothing matched and when a base withheld an uncited answer over chunks that did match, so the note
+          claims neither. Such a reply is often a full answer (a question back, a plan) and keeps its formatting. */}
       {message.noAnswer && settled && (
         <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <SearchX className="size-3.5 shrink-0" />
-          <span>No knowledge passage matched this question.</span>
-          {noAnswerHint}
+          <span>{foundDocuments ? 'The documents found did not give an answer.' : 'The knowledge searched did not support an answer.'}</span>
+          {!foundDocuments && noAnswerHint}
         </div>
       )}
 
       {settled && cites.length > 0 && <SourcesList citations={cites} onOpenDocument={onOpenDocument} />}
       {settled && message.trace && onOpenTrace && (
-        <button type="button" onClick={() => onOpenTrace(message.trace!)} className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
-          <ListTree className="size-3" /> How this was found · {message.trace.candidates.filter((c) => c.outcome === 'returned').length} of {message.trace.searched} passages
+        <ChatButton type="button" variant="outline" className="h-auto min-h-7 w-fit max-w-full py-1 text-left whitespace-normal" onClick={() => onOpenTrace(message.trace!)}>
+          <ListTree /> How this was found · {message.trace.candidates.filter((c) => c.outcome === 'returned').length} of {message.trace.searched} passages
           {message.trace.precedence.length ? ` · ${message.trace.precedence.length} precedence ${message.trace.precedence.length === 1 ? 'decision' : 'decisions'}` : ''}
-        </button>
+        </ChatButton>
       )}
 
-      {settled && runTraceHref && (
-        <Link href={runTraceHref} className="flex w-fit items-center gap-1 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" data-testid="run-trace">
-          <ListTree className="size-3" /> Run trace
-        </Link>
+      {/* A reply with no row of actions (it failed, or wrote nothing) still shows where to look. Not under a question on a
+          phone: nothing hides there without a mouse, so an interview would have this row after every question. */}
+      {settled && runTraceHref && (message.error || !message.content) && (
+        <div className={message.error ? undefined : cn('-mt-1 -mb-3 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100', asked && 'max-md:hidden')}>
+          <RunTrace href={runTraceHref} />
+        </div>
       )}
 
       {settled && onReply && !readOnly && !!followUps?.length && (
@@ -300,9 +353,9 @@ export function AssistantMessage({
           <Brain className="size-3" />
           {rememberedLine(kept)}
           {onOpenMemory && (
-            <button type="button" onClick={onOpenMemory} className="underline-offset-4 hover:text-foreground hover:underline" data-testid="open-memory">
+            <ChatButton type="button" variant="outline" onClick={onOpenMemory} data-testid="open-memory">
               What I remember
-            </button>
+            </ChatButton>
           )}
         </p>
       ) : null}
@@ -319,9 +372,9 @@ export function AssistantMessage({
         // Present only for a reader the roles grid lets view the audit: what the guardrail kept or took back.
         <Collapsible data-testid="guardrail-audit">
           <CollapsibleTrigger asChild>
-            <Button variant="link" size="sm" className="h-auto px-0 text-xs text-muted-foreground">
+            <ChatButton variant="outline">
               <ShieldAlert className="size-3" /> Audit: what the guardrail {message.guardrailAudit.some((a) => a.kind === 'retracted') ? 'took back' : 'kept back'}
-            </Button>
+            </ChatButton>
           </CollapsibleTrigger>
           <CollapsibleContent className="space-y-2 pt-1">
             {message.guardrailAudit.map((a, i) => (
@@ -342,14 +395,25 @@ export function AssistantMessage({
 
       {message.stopped && settled && (
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Square className="size-3" /> Stopped. The answer above is what arrived before you stopped it.
+          <Square className="size-3" /> {message.content.trim() ? 'Stopped. The answer above is what arrived before you stopped it.' : 'Stopped.'}
+        </p>
+      )}
+
+      {(unchanged || message.documentUnchangedReason) && settled && (
+        <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="reply-document-unchanged">
+          <FileX2 className="size-3 shrink-0" aria-hidden />
+          <span>
+            {unchanged && 'No change made to the document'}
+            {unchanged && message.documentUnchangedReason && '. '}
+            {unchangedWhy(message.documentUnchangedReason)}
+          </span>
         </p>
       )}
 
       {message.error && settled && (
         <Alert variant="destructive">
           <AlertTriangle className="size-4" />
-          <AlertTitle>{message.pageError?.title ?? 'The answer stopped part-way'}</AlertTitle>
+          <AlertTitle>{message.pageError?.title ?? (message.content.trim() || message.widgets?.length || ordered.plan || ordered.parts.length || ordered.shown.some(isCard) ? 'The answer stopped part-way' : 'No answer came')}</AlertTitle>
           <AlertDescription className="space-y-2">
             {refusal?.pending ? (
               <Skeleton className="h-4 w-3/4" data-testid="reply-error-loading" />
@@ -364,19 +428,18 @@ export function AssistantMessage({
             )}
             <div className="flex flex-wrap gap-2">
               {refusal?.fixAt && (
-                <Button size="sm" variant="outline" className="border-destructive/40 text-foreground" asChild>
+                <ChatButton variant="outline" className="border-destructive/40 text-foreground" asChild>
                   <Link href={refusal.fixAt}>Open Model providers</Link>
-                </Button>
+                </ChatButton>
               )}
               {!readOnly && (message.canRetry ? onRetry : mayRegenerate && onRegenerate) && (
-                <Button
-                  size="sm"
+                <ChatButton
                   variant="outline"
                   className="border-destructive/40 text-foreground"
                   onClick={message.canRetry ? onRetry : onRegenerate}
                 >
                   <RefreshCw className="size-3.5" /> Retry
-                </Button>
+                </ChatButton>
               )}
             </div>
           </AlertDescription>
@@ -384,7 +447,7 @@ export function AssistantMessage({
       )}
 
       {settled && !message.error && message.content && (
-        <div className="flex flex-wrap items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
+        <div className="-mt-1 -mb-3 flex flex-wrap items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
           <ChatAction label="Copy" onClick={() => onCopy(message.content.replace(/\s?\[\^?\d+\]/g, ''))}>
             <Copy className="size-3.5" />
           </ChatAction>
@@ -407,6 +470,7 @@ export function AssistantMessage({
               </ChatAction>
             </>
           )}
+          {runTraceHref && <RunTrace href={runTraceHref} />}
         </div>
       )}
       {readOnly && message.feedback && (
@@ -450,7 +514,7 @@ export function AssistantMessage({
             ))}
           </RadioGroup>
           <FormField id="fb-comment" label="Details" optional>
-            <Textarea id="fb-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="The playbook was updated to v5.1 last week" />
+            <Textarea id="fb-comment" data-testid="chat-feedback-comment" rows={2} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="e.g. The playbook was updated to v5.1 last week" />
           </FormField>
         </div>
       </DialogShell>
@@ -458,17 +522,51 @@ export function AssistantMessage({
   );
 }
 
-/** A run of plain calls as one quiet line ("3 steps · Salesforce") that opens to their rows. */
-function FoldedCalls({ calls, askedFirst }: { calls: ToolCall[]; askedFirst?: 'you' | 'asker' }) {
+const HOW: Record<string, string> = { picked: 'picked by you', carried: 'carried from the reply before', loaded: 'loaded for this question', started: 'started for this question', always: 'always on' };
+
+/**
+ * How a reply came about, as one quiet line ("3 steps · Salesforce") that opens to the skills it used, its plain calls,
+ * the records behind it and whose login ran. With no plain call the line names the calls drawn as cards, or the skill.
+ */
+function HowItWent({ calls, beside, askedFirst, skills, logins, onOpenDocument, children }: { calls: ToolCall[]; beside: ToolCall[]; askedFirst?: 'you' | 'asker'; skills: NonNullable<ChatMessage['skills']>; logins: string[]; onOpenDocument: OpenDocument; children?: React.ReactNode }) {
+  const counted = calls.length ? calls : beside;
+  const searches = counted.flatMap((c) => knowledgeSearch(c) ?? []);
+  const searched = searchedLine(searches, useCan('knowledge', 'view') === true);
+  // The searches are said in words, so their server is not one of the systems named.
+  const steps = foldedLine(counted.map((c) => (knowledgeSearch(c) ? { server: '' } : c)));
+  const how = !searches.length ? steps : searches.length === counted.length ? searched : `${steps} · ${searched}`;
   return (
     <Collapsible className="group/fold">
-      <CollapsibleTrigger className="flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground" data-testid="folded-calls">
+      <CollapsibleTrigger className="flex w-fit items-center gap-1 text-left text-xs text-muted-foreground hover:text-foreground" data-testid="folded-calls">
         <ChevronRight className="size-3 transition-transform group-data-[state=open]/fold:rotate-90" aria-hidden />
-        {foldedLine(calls)}
+        {counted.length || !skills.length ? how : `Skill: ${[...new Set(skills.map((s) => s.name))].join(', ')}`}
       </CollapsibleTrigger>
       <CollapsibleContent className="mt-2 flex flex-col gap-2">
-        {calls.map((c) => (
-          <ToolCallCard key={c.id} call={c} askedFirst={askedFirst} />
+        {skills.length > 0 && (
+          <ul className="flex flex-col gap-1 text-xs text-muted-foreground" data-testid="used-skills">
+            {skills.map((s) => (
+              <li key={`${s.skillId}/${s.part ?? ''}`} className="flex min-w-0 items-start gap-1.5">
+                <Sparkles className="mt-0.5 size-3 shrink-0" aria-hidden />
+                <span className="min-w-0 break-words">
+                  Used skill <span className="font-medium text-foreground">{s.name}</span>
+                  {s.part ? ` · ${s.part.replace(/-/g, ' ')}` : ''} v{s.version}
+                  {s.how && HOW[s.how] ? `, ${HOW[s.how]}` : ''}
+                  {s.inputs && Object.keys(s.inputs).length ? ` · ${Object.entries(s.inputs).map(([k, v]) => `${k}: ${v}`).join(' · ')}` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {calls.map((c) => {
+          const search = knowledgeSearch(c);
+          return search ? <KnowledgeSearchLine key={c.id} search={search} listed onOpenDocument={onOpenDocument} /> : <ToolCallCard key={c.id} call={c} askedFirst={askedFirst} />;
+        })}
+        {children}
+        {logins.map((line) => (
+          <p key={line} className="flex items-start gap-1.5 text-xs text-muted-foreground" data-testid="team-login-line">
+            <Users className="mt-0.5 size-3 shrink-0" aria-hidden />
+            <span className="min-w-0 break-words">{line}</span>
+          </p>
         ))}
       </CollapsibleContent>
     </Collapsible>

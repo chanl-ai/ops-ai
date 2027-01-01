@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -11,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store import DefinitionStore
-from ops_engine.store.tables import engine_definitions, engine_runs
+from ops_engine.store.tables import engine_definitions, engine_runs, engine_steps
 from tests.api.test_action_roles import live_run, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
 from tests.engine.test_lifecycle import definition
 from tests.engine.test_lifecycle_rights import BUILDER, TENANT, unowned_live
@@ -92,6 +94,38 @@ async def test_a_stuck_run_waiting_at_a_removed_step_is_not_moved_onto_live(stac
             await conn.execute(sa.select(engine_runs.c.status, engine_runs.c.version).where(engine_runs.c.id == run_id))
         ).one()
     assert (row.status, row.version) == ("stuck", 1), row
+
+
+@pytest.mark.parametrize("renamed", [False, True], ids=["changed", "renamed"])
+async def test_a_redrive_onto_live_is_refused_when_the_live_version_changed_a_decided_review(
+    stack: Stack,  # noqa: F811
+    renamed: bool,
+) -> None:
+    # A person approved what version 1 asked; on version 2 that approval would stand for another question.
+    c, engine = stack
+    await unowned_live(engine, "refunds", by="seed")
+    run_id = await ended(c, engine, 1, "failed", "tool_failed")
+    async with engine.begin() as conn:
+        tenant = sa.select(engine_runs.c.tenant_id).where(engine_runs.c.id == run_id).scalar_subquery()
+        row = {"run_id": run_id, "node_id": "review", "iteration": 1, "attempt": 1, "status": "ok", "port": "approve"}
+        row |= {"effects": "human", "key": f"{run_id}:review:1:1", "started_at": "2026-12-01T00:00:00Z"}
+        await conn.execute(engine_steps.insert().values(tenant_id=tenant, **row))
+    fixed = definition("refunds")
+    if renamed:
+        fixed = json.loads(json.dumps(fixed).replace('"review"', '"second_look"'))
+    for n in fixed["nodes"]:
+        if n["id"] == "review":
+            n["parameters"] = {"title": "Refund over 100, second look"}
+    store = DefinitionStore(EngineTransactions(engine))
+    with tenant_scope(TENANT):
+        version, _ = await store.publish("refunds", name="Fixed", definition=fixed, digest="f" * 64, now="n", by="seed")
+        await store.go_live("refunds", version)
+    refused = await c.post(f"/v1/runs/{run_id}/redrive", json={"version": "live"}, headers=BUILDER)
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "steps_changed"), refused.text
+    async with engine.connect() as conn:
+        found = sa.select(engine_runs.c.status, engine_runs.c.version).where(engine_runs.c.id == run_id)
+        row_now = (await conn.execute(found)).one()
+    assert (row_now.status, row_now.version) == ("failed", 1), row_now
 
 
 async def test_a_redrive_onto_live_is_refused_while_the_workflow_has_no_live_version(stack: Stack) -> None:  # noqa: F811

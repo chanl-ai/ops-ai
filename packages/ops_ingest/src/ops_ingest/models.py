@@ -129,14 +129,25 @@ class ParsingSettings(_Model):
 # ---------------------------------------------------------------------------------------------------------
 
 IngestStrategy = Literal[
-    "structure", "fixed", "topic", "faq", "faq_pairs", "context_headers", "parent_child", "table_rows", "clean", "card"
+    "structure",
+    "fixed",
+    "topic",
+    "faq",
+    "faq_pairs",
+    "context_headers",
+    "parent_child",
+    "table_rows",
+    "clean",
+    "ai_clean",
+    "card",
 ]
 IngestPresetId = Literal["documents", "policy_manual", "help_centre", "rate_table", "email_templates", "custom"]
 ColumnRole = Literal["searchable", "metadata", "ignored"]
 
 SPLITTERS: tuple[IngestStrategy, ...] = ("structure", "fixed", "topic")
-# `faq` writes likely questions (index units, no review); `faq_pairs` drafts question-and-answer pairs for review.
-SPLIT_AI_STEPS: tuple[IngestStrategy, ...] = ("topic", "faq", "faq_pairs")
+# `ai_clean` leaves blocks out before the split; `faq` writes likely questions (index units, no review); `faq_pairs`
+# drafts question-and-answer pairs for review.
+SPLIT_AI_STEPS: tuple[IngestStrategy, ...] = ("ai_clean", "topic", "faq", "faq_pairs")
 # `card` writes one card per document after its split and changes no piece, so turning it on or off splits nothing.
 AI_STEPS: tuple[IngestStrategy, ...] = (*SPLIT_AI_STEPS, "card")
 
@@ -161,6 +172,8 @@ class IngestSettings(_Model):
     size: int = 400
     overlap: int = 40
     child_size: int = 120
+    #: Splitting at headings: neighbouring sections are joined while they fit in `size` together.
+    join_sections: bool = False
     questions_per_section: int = 3
     columns: list[TableColumn] = Field(default_factory=list[TableColumn])
     model: str = ""
@@ -187,7 +200,9 @@ class Chunk(_Model):
     children: list[str] | None = None
     metadata: dict[str, str] = Field(default_factory=dict[str, str])
     tokens: int = 0
+    #: The page its text starts on, and the last page it reaches; the same page when it crosses no break.
     page: int | None = None
+    page_end: int | None = None
     #: Numeric band parsed from a band, amount or range column (spec 14.6); `None` upper means open.
     row_band: tuple[float, float | None] | None = None
     #: Prefix `context_headers` adds to every unit of this chunk.
@@ -225,6 +240,14 @@ class FaqPair(_Model):
     end: int
 
 
+class SampleBlock(_Model):
+    """A block AI cleaning left out: its text, and which of the paragraphs with that text on that page it is."""
+
+    text: str
+    page: int | None = None
+    nth: int = 0
+
+
 class SplitResult(_Model):
     title: str
     strategies: list[IngestStrategy]
@@ -234,6 +257,8 @@ class SplitResult(_Model):
     pairs: list[FaqPair] = Field(default_factory=list[FaqPair])
     # Every section's digest when FAQ drafts ran, drafted now or before: a draft whose section is not here changed.
     section_digests: list[str] = Field(default_factory=list[str])
+    # The blocks AI cleaning left out, in reading order.
+    left_out: list[SampleBlock] = Field(default_factory=list[SampleBlock])
 
     def index_units(self) -> list[IndexUnit]:
         units: list[IndexUnit] = []

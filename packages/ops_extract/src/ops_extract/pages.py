@@ -23,6 +23,9 @@ class Pages:
     layout: Layout | None = None
     # The values typed into a fillable form, which are in no page's text; `forms_map` puts them into fields.
     forms: tuple[FormField, ...] = ()
+    # The pages nobody could read (OCR off, a picture that would not open, a page over its time). A page OCR looked at
+    # and found no words on is not one: it has nothing a field could be on.
+    unread: frozenset[int] = frozenset()
 
 
 def pages_of(doc: ParsedDocument) -> Pages:

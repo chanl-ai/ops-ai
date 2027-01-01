@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "SharePoint, Confluence, Zendesk and S3 send large files",
+  "description": "The four apps list every file with its size and send files over 25 MB, which they left out before.",
+  "tag": "improved"
+}

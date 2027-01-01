@@ -84,6 +84,9 @@ class CallLogRow(TypedDict):
     created_at: NotRequired[datetime]
     # Set only on a provider attempt that failed and was retried: its call's own row id.
     attempt_of: NotRequired[str | None]
+    # The parts of input_tokens read from the provider's prompt cache and written to it; the table defaults each to 0.
+    cached_input_tokens: NotRequired[int]
+    cache_write_tokens: NotRequired[int]
 
 
 class CallRow(Out):
@@ -107,6 +110,8 @@ class CallRow(Out):
     created_at: datetime
     images: int
     served_by_shared: bool
+    cached_input_tokens: int
+    cache_write_tokens: int
 
 
 class KeyTotal(Out):
@@ -117,11 +122,24 @@ class KeyTotal(Out):
     cost: Decimal
 
 
+class RunTotal(Out):
+    """One run's matching calls summed; `run_id` is None for the calls that named no run."""
+
+    run_id: str | None
+    calls: int
+    input_tokens: int
+    cached_input_tokens: int
+    output_tokens: int
+    cost: Decimal
+
+
 class CallList(ListResult[CallRow]):
     """A page of calls, and per key every matching call's count and cost: a sum over the list, which facets (counts
-    per value) cannot hold."""
+    per value) cannot hold. `by_run` sums the same calls per run when the list names a thread, and is None otherwise:
+    a tenant's whole log has no bound on its runs."""
 
     by_key: list[KeyTotal]
+    by_run: list[RunTotal] | None = None
 
 
 LISTED = (
@@ -143,6 +161,8 @@ LISTED = (
     t.c.created_at,
     t.c.images,
     t.c.served_by_shared,
+    t.c.cached_input_tokens,
+    t.c.cache_write_tokens,
 )
 
 
@@ -433,6 +453,18 @@ class CallLog(Store):
             .where(*where)
             .group_by(t.c.key_id)
         )
+        # Summed as 64-bit numbers: SQL Server sums an INTEGER column as INTEGER and fails past 2,147,483,647.
+        tokens = ("input_tokens", "cached_input_tokens", "output_tokens")
+        run_totals = (
+            sa.select(
+                t.c.run_id,
+                sa.func.count(t.c.id).label("calls"),
+                *(sa.func.coalesce(sa.func.sum(sa.cast(t.c[n], sa.BigInteger)), 0).label(n) for n in tokens),
+                sa.func.coalesce(sa.func.sum(t.c.cost), 0).label("cost"),
+            )
+            .where(*where)
+            .group_by(t.c.run_id)
+        )
         query = sa.select(*LISTED).where(*where)
         async with self.tx() as c:
             page = await list_page(
@@ -443,4 +475,5 @@ class CallLog(Store):
                 default_sort=t.c.created_at.desc(),
             )
             by_key = await rows(c, totals, KeyTotal)
-        return CallList.model_validate({**page, "by_key": by_key})
+            by_run = await rows(c, run_totals, RunTotal) if thread_id else None
+        return CallList.model_validate({**page, "by_key": by_key, "by_run": by_run})

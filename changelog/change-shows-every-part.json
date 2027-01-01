@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-30",
+  "title": "A changed document shows every part that changed",
+  "description": "A document changed in several places showed its reviewer only one of them. The Changes page now lists all of them.",
+  "tag": "fix"
+}

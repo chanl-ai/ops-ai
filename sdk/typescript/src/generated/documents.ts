@@ -139,6 +139,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/document-types/{type_id}/read-files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Files
+         * @description The files this type has read, the one read last first, to pick from for a try: each has a stored read to
+         *     compare with. A file read only in part is left out, and so is one the caller may not read.
+         */
+        get: operations["document_types_read_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/document-types/{type_id}/samples": {
         parameters: {
             query?: never;
@@ -241,6 +262,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/document-types/{type_id}/tries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Try
+         * @description Reads up to 5 files with a version that is not saved, and changes nothing else: no version, no read of the
+         *     files, no value on them. Poll the try for its values. It needs the right to change the type and the right to
+         *     read files, and spends what reading the files spends (`estimate`). One try of a type runs at a time (409). 400
+         *     for a person whose team hides personal data from them.
+         */
+        post: operations["document_types_start_try"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/document-types/{type_id}/tries/{try_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Try
+         * @description The try, and for each file each field's value as tried beside the one the file's newest read of the type
+         *     holds. A file the caller may not read, or one deleted since, is left out and counted in hiddenFiles. A person
+         *     in a team that masks personal data reads how each file went and no value (valuesHidden). Kept 30 days.
+         */
+        get: operations["document_types_get_try"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/document-types/{type_id}/try-estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Try Estimate
+         * @description What a try of the type on that many files spends, before it runs: the `estimate` its start answers with
+         *     for a version with the same `many` and `readingTier` (the team's when left out).
+         *     Refused where the start would refuse the caller: 403 without the right to change the type, 400 when the team
+         *     hides personal data from them.
+         */
+        get: operations["document_types_try_estimate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/document-types/{type_id}/versions": {
         parameters: {
             query?: never;
@@ -275,6 +364,29 @@ export interface paths {
          * @description One version. A person in a team that masks personal data reads its templates' anchor words hidden.
          */
         get: operations["document_types_get_version"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/document-types/{type_id}/versions/{version}/prompt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Prompt
+         * @description The prompt the version sends for a document: the system text, the question with its fields, instructions
+         *     and people's corrections, and the answer's schema. A marker stands where the document goes, so it holds no
+         *     file's text. A correction made on a file the caller may not read is left out and counted in hiddenExamples; a
+         *     person in a team that masks personal data reads each correction hidden.
+         */
+        get: operations["document_types_get_prompt"];
         put?: never;
         post?: never;
         delete?: never;
@@ -557,9 +669,10 @@ export interface paths {
         put?: never;
         /**
          * Purge
-         * @description Removes what the token's team derived from a deleted file: its extractions with their corrections, and the
-         *     samples naming it. A workflow on the file-deleted trigger calls this; files-service never does. A file
-         *     files-service still serves the team is refused (409), so a purge can never remove the reads of a live file.
+         * @description Removes what the token's team derived from a deleted file: its extractions with their corrections, the
+         *     samples naming it and what tries of a document type read from it. A workflow on the file-deleted trigger calls
+         *     this; files-service never does. A file files-service still serves the team is refused (409), so a purge can
+         *     never remove the reads of a live file.
          */
         post: operations["documents_purge"];
         delete?: never;
@@ -577,7 +690,8 @@ export interface paths {
         };
         /**
          * Reading Cost
-         * @description What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml.
+         * @description What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml. `teamDefault` is
+         *     the tier the team's reads run at when nothing names one.
          */
         get: operations["documents_reading_cost"];
         put?: never;
@@ -661,7 +775,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * File Splits
+         * @description A file's splits by the caller's team on the shared list contract, newest first. `current` is false on a
+         *     split of an earlier version of the file. A person who may not read the file is refused as Files refuses them
+         *     (403 or 404). A person in a team that masks personal data reads each quote masked.
+         */
+        get: operations["documents_file_splits"];
         put?: never;
         /**
          * Start Split
@@ -690,6 +810,29 @@ export interface paths {
          *     personal data reads each document's quote masked, here and on the split's other routes.
          */
         get: operations["documents_get_split"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/documents/splits/{split_id}/differences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Split Differences
+         * @description Fields with the same key in two or more read documents of the split whose values do not agree, each value
+         *     with its document and page. Amounts, rates and dates are compared by value and text without case and extra
+         *     spaces; an empty field is no difference, and rows of a list are not compared. For a person in a team
+         *     that masks personal data, a field with a value hidden from them shows no value (`masked`).
+         */
+        get: operations["documents_split_differences"];
         put?: never;
         post?: never;
         delete?: never;
@@ -735,6 +878,91 @@ export interface paths {
          *     failed.
          */
         post: operations["documents_read_segment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List
+         * @description The acting team's readings, extractions and packet splits as jobs, newest first, then by id. Waiting and
+         *     running ones are always listed; `since` (30 days ago when left out) narrows the finished ones. `team=all` lists
+         *     every team's and needs activity.view in every team. `search` matches a file's name or an id. The total counts
+         *     under every filter; `counts` leave `state` and `kind` out. A file the person may not read is not named.
+         */
+        get: operations["jobs_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get
+         * @description One reading, extraction or packet split as a job; another team's is not found.
+         */
+        get: operations["jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel
+         * @description 409 `job_not_cancellable`: a reading, an extraction and a split run to their end.
+         */
+        post: operations["jobs_cancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry
+         * @description Asks for a failed reading again, under the settings it was first asked with, and answers the reading that
+         *     makes: the same job, unless the file or the team's picture policy changed since. 409 `reading_not_failed` for a
+         *     reading in any other state, 409 `job_not_retryable` for an extraction or a split.
+         */
+        post: operations["jobs_retry"];
         delete?: never;
         options?: never;
         head?: never;
@@ -836,6 +1064,75 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/written/layouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Layouts
+         * @description The layouts a slide may have: each place in percent of the slide, the kinds it takes and how much.
+         */
+        get: operations["written_list_layouts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/written/{item_id}/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Exports
+         * @description The formats a version can be made into, and the files already asked for, newest first.
+         */
+        get: operations["written_list_exports"];
+        put?: never;
+        /**
+         * Start Export
+         * @description Starts making a file; the version is closed to further changes. `Idempotency-Key` makes a repeat answer the
+         *     first job.
+         */
+        post: operations["written_start_export"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/written/{item_id}/exports/{export_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Export
+         * @description One job.
+         */
+        get: operations["written_get_export"];
+        put?: never;
+        post?: never;
+        /**
+         * Cancel Export
+         * @description Cancels a job that is still making its file.
+         */
+        delete: operations["written_cancel_export"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1118,6 +1415,29 @@ export interface components {
             };
             pagination: components["schemas"]["Pagination"];
         };
+        /**
+         * DocumentTypePrompt
+         * @description What a document type's version asks the model that reads a document first, with a marker where the document's
+         *     pages go. The second reader and the judge, asked only about fields in doubt, are not in it.
+         */
+        DocumentTypePrompt: {
+            /** Answerschema */
+            answerSchema: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Examples */
+            examples: number;
+            /** Hiddenexamples */
+            hiddenExamples: number;
+            /** System */
+            system: string;
+            /** Typeid */
+            typeId: string;
+            /** User */
+            user: string;
+            /** Version */
+            version: number;
+        };
         /** DocumentTypeRef */
         DocumentTypeRef: {
             /** Id */
@@ -1137,6 +1457,47 @@ export interface components {
             latestVersion: number;
             /** Name */
             name: string;
+        };
+        /**
+         * DocumentTypeTry
+         * @description A try of a version that is not saved.
+         */
+        DocumentTypeTry: {
+            /**
+             * Askedat
+             * Format: date-time
+             */
+            askedAt: string;
+            /** Askedby */
+            askedBy: string;
+            counts: components["schemas"]["TryCounts"];
+            estimate?: components["schemas"]["TryEstimate"] | null;
+            /** Files */
+            files: components["schemas"]["TriedFile"][];
+            /** Finishedat */
+            finishedAt: string | null;
+            /** Hiddenfiles */
+            hiddenFiles: number;
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "done";
+            /** Typeid */
+            typeId: string;
+            /** Valueshidden */
+            valuesHidden: boolean;
+        };
+        /**
+         * DocumentTypeTryIn
+         * @description A version to try, given as a new version is, and the files to read with it.
+         */
+        DocumentTypeTryIn: {
+            /** Fileids */
+            fileIds: string[];
+            version: components["schemas"]["DocumentTypeVersionIn"];
         };
         /**
          * DocumentTypeVersion
@@ -1194,12 +1555,8 @@ export interface components {
             checks?: {
                 [key: string]: unknown;
             }[] | null;
-            /**
-             * Dateorder
-             * @default MDY
-             * @enum {string}
-             */
-            dateOrder: "MDY" | "DMY";
+            /** Dateorder */
+            dateOrder?: ("MDY" | "DMY") | null;
             /**
              * Fields
              * @description Each field: key, label, type (text, number, money, rate, date, boolean, enum, group, list), required, description, options (enum), reviewBelow, alwaysReview, keyField (a key field: a review shows it first and requires it checked), and its rules: pattern, emptyWhen, clean. A group or list holds its own fields; nested to 3 levels, 150 leaves, 30 columns.
@@ -1210,11 +1567,8 @@ export interface components {
             fieldsFrom?: components["schemas"]["FieldsFrom"] | null;
             /** Instructions */
             instructions?: string | null;
-            /**
-             * Many
-             * @default false
-             */
-            many: boolean;
+            /** Many */
+            many?: boolean | null;
             /** Note */
             note?: string | null;
             /** Offerat */
@@ -1257,6 +1611,24 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[DocumentTypePrompt] */
+        Envelope_DocumentTypePrompt_: {
+            data: components["schemas"]["DocumentTypePrompt"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[DocumentTypeTry] */
+        Envelope_DocumentTypeTry_: {
+            data: components["schemas"]["DocumentTypeTry"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[DocumentTypeVersion] */
         Envelope_DocumentTypeVersion_: {
             data: components["schemas"]["DocumentTypeVersion"];
@@ -1269,6 +1641,24 @@ export interface components {
         /** Envelope[DocumentType] */
         Envelope_DocumentType_: {
             data: components["schemas"]["DocumentType"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ExportChoices] */
+        Envelope_ExportChoices_: {
+            data: components["schemas"]["ExportChoices"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[Export] */
+        Envelope_Export_: {
+            data: components["schemas"]["Export"];
             /**
              * Success
              * @constant
@@ -1302,9 +1692,36 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[JobOut] */
+        Envelope_JobOut_: {
+            data: components["schemas"]["JobOut"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[JobsPage] */
+        Envelope_JobsPage_: {
+            data: components["schemas"]["JobsPage"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[Layout] */
         Envelope_Layout_: {
-            data: components["schemas"]["Layout"];
+            data: components["schemas"]["ops_documents__models__Layout"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[Layouts] */
+        Envelope_Layouts_: {
+            data: components["schemas"]["Layouts"];
             /**
              * Success
              * @constant
@@ -1314,6 +1731,15 @@ export interface components {
         /** Envelope[ListResult[Extraction]] */
         Envelope_ListResult_Extraction__: {
             data: components["schemas"]["ListResult_Extraction_"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[ListResult[Split]] */
+        Envelope_ListResult_Split__: {
+            data: components["schemas"]["ListResult_Split_"];
             /**
              * Success
              * @constant
@@ -1338,6 +1764,15 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[ReadFiles] */
+        Envelope_ReadFiles_: {
+            data: components["schemas"]["ReadFiles"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[ReadingCost] */
         Envelope_ReadingCost_: {
             data: components["schemas"]["ReadingCost"];
@@ -1350,6 +1785,15 @@ export interface components {
         /** Envelope[Sample] */
         Envelope_Sample_: {
             data: components["schemas"]["Sample"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
+        /** Envelope[SplitDifferences] */
+        Envelope_SplitDifferences_: {
+            data: components["schemas"]["SplitDifferences"];
             /**
              * Success
              * @constant
@@ -1392,9 +1836,18 @@ export interface components {
              */
             success: true;
         };
+        /** Envelope[TryEstimate] */
+        Envelope_TryEstimate_: {
+            data: components["schemas"]["TryEstimate"];
+            /**
+             * Success
+             * @constant
+             */
+            success: true;
+        };
         /** Envelope[Union[Layout, NoneType]] */
         Envelope_Union_Layout__NoneType__: {
-            data: components["schemas"]["Layout"] | null;
+            data: components["schemas"]["ops_documents__models__Layout"] | null;
             /**
              * Success
              * @constant
@@ -1448,6 +1901,60 @@ export interface components {
              * @constant
              */
             success: false;
+        };
+        /**
+         * Export
+         * @description One job that makes a file from one version of an item.
+         */
+        Export: {
+            error?: components["schemas"]["ExportError"] | null;
+            /** Exportid */
+            exportId: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "docx" | "pdf" | "xlsx" | "pptx";
+            /** Newerexists */
+            newerExists: boolean;
+            /** Progress */
+            progress: number;
+            /** Size */
+            size?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "preparing" | "checking" | "ready" | "failed" | "cancelled";
+            /** Version */
+            version: number;
+        };
+        /** ExportChoices */
+        ExportChoices: {
+            /** Exports */
+            exports: components["schemas"]["Export"][];
+            /** Formats */
+            formats: components["schemas"]["FormatChoice"][];
+            toFill: components["schemas"]["ToFill"];
+        };
+        /** ExportError */
+        ExportError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /** ExportIn */
+        ExportIn: {
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "docx" | "pdf" | "xlsx" | "pptx";
+            /** Timezone */
+            timeZone?: string | null;
+            /** Version */
+            version?: number | null;
         };
         /**
          * Extraction
@@ -1723,6 +2230,11 @@ export interface components {
             sizeBytes: number;
             /** Title */
             title?: string | null;
+            /**
+             * Unplacedblocks
+             * @default 0
+             */
+            unplacedBlocks: number;
             /** Warnings */
             warnings?: string[];
         };
@@ -1749,6 +2261,7 @@ export interface components {
             pagesDone: number;
             /** Pagestotal */
             pagesTotal: number | null;
+            readAgain?: components["schemas"]["ReadAgain"] | null;
             /** Readerversion */
             readerVersion: string;
             readingTier?: components["schemas"]["ReadingTierUsed"] | null;
@@ -1760,6 +2273,20 @@ export interface components {
              * @enum {string}
              */
             status: "none" | "queued" | "reading" | "done" | "failed";
+        };
+        /** FormatChoice */
+        FormatChoice: {
+            /** Available */
+            available: boolean;
+            /** Code */
+            code?: string | null;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "docx" | "pdf" | "xlsx" | "pptx";
+            /** Reason */
+            reason?: string | null;
         };
         /**
          * Health
@@ -1822,21 +2349,113 @@ export interface components {
             /** Version */
             version: number | null;
         };
-        JsonValue: unknown;
         /**
-         * Layout
-         * @description A file's layout: pages, blocks in reading order with their table cells, and words.
+         * JobCounts
+         * @description How many jobs are in each state and of each kind; a value with no jobs may be left out.
          */
-        Layout: {
-            /** Blocks */
-            blocks: components["schemas"]["LayoutBlock"][];
-            /** Engine */
-            engine: string;
-            /** Pages */
-            pages: components["schemas"]["LayoutPage"][];
-            /** Words */
-            words: components["schemas"]["LayoutWord"][];
+        JobCounts: {
+            /** Bykind */
+            byKind: {
+                [key: string]: number;
+            };
+            /** Bystate */
+            byState: {
+                [key: string]: number;
+            };
         };
+        /**
+         * JobError
+         * @description Why the job failed; built with `job_error`, never from an exception's text.
+         */
+        JobError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * JobOut
+         * @description One background job. Times are ISO strings as `ops_service_kit.ids.now_iso` writes them, so they sort as text.
+         */
+        JobOut: {
+            /** Attempt */
+            attempt: number;
+            /** Cancancel */
+            canCancel: boolean;
+            /** Canretry */
+            canRetry: boolean;
+            error: components["schemas"]["JobError"] | null;
+            /** Finishedat */
+            finishedAt: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "knowledge_sync" | "knowledge_rebuild" | "document_reading" | "document_extraction" | "packet_split" | "workflow_run" | "event_delivery";
+            /** Nexttryat */
+            nextTryAt: string | null;
+            progress: components["schemas"]["JobProgress"] | null;
+            /** Queuedat */
+            queuedAt: string;
+            /** Startedat */
+            startedAt: string | null;
+            startedBy: components["schemas"]["JobPerson"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "running" | "done" | "failed" | "stuck" | "cancelled";
+            /** Statereason */
+            stateReason: ("person" | "worker" | "next_try") | null;
+            subject: components["schemas"]["JobSubject"];
+            /** Teamid */
+            teamId: string | null;
+            /** Teamname */
+            teamName: string | null;
+        };
+        /** JobPerson */
+        JobPerson: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * JobProgress
+         * @description How far the job is; `total` is null while it is not known.
+         */
+        JobProgress: {
+            /** Done */
+            done: number;
+            /** Total */
+            total: number | null;
+            /** Unit */
+            unit: string;
+        };
+        /**
+         * JobSubject
+         * @description What the job works on: a source, a file, a workflow.
+         */
+        JobSubject: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+        };
+        /** JobsPage */
+        JobsPage: {
+            counts: components["schemas"]["JobCounts"];
+            /** Data */
+            data: components["schemas"]["JobOut"][];
+            pagination: components["schemas"]["Pagination"];
+            /** Unreachable */
+            unreachable: string[];
+        };
+        JsonValue: unknown;
         /** LayoutBlock */
         LayoutBlock: {
             /** Box */
@@ -1897,6 +2516,8 @@ export interface components {
             source: "text" | "ocr" | "mixed" | "model" | "none";
             /** Turn */
             turn?: number | null;
+            /** Unreadreason */
+            unreadReason?: string | null;
             /** Width */
             width: number | null;
         };
@@ -1911,10 +2532,27 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** Layouts */
+        Layouts: {
+            /** Data */
+            data: components["schemas"]["ops_document_model__slide_layouts__Layout"][];
+        };
         /** ListResult[Extraction] */
         ListResult_Extraction_: {
             /** Data */
             data: components["schemas"]["Extraction"][];
+            /** Facets */
+            facets: {
+                [key: string]: {
+                    [key: string]: number;
+                };
+            };
+            pagination: components["schemas"]["Pagination"];
+        };
+        /** ListResult[Split] */
+        ListResult_Split_: {
+            /** Data */
+            data: components["schemas"]["Split"][];
             /** Facets */
             facets: {
                 [key: string]: {
@@ -1971,6 +2609,41 @@ export interface components {
             /** Samples */
             samples: number;
         };
+        /**
+         * ReadAgain
+         * @description Where the file's reading by today's reader stands, on a reading an older reader kept: never asked for, waiting,
+         *     or failed with the reason.
+         */
+        ReadAgain: {
+            error?: components["schemas"]["ReadingError"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "none" | "queued" | "reading" | "failed";
+        };
+        /** ReadFile */
+        ReadFile: {
+            /** Extractionid */
+            extractionId: string;
+            /** Fileid */
+            fileId: string;
+            /** Name */
+            name: string;
+            /**
+             * Readat
+             * Format: date-time
+             */
+            readAt: string;
+        };
+        /**
+         * ReadFiles
+         * @description Files the type has read, the one read last first.
+         */
+        ReadFiles: {
+            /** Files */
+            files: components["schemas"]["ReadFile"][];
+        };
         /** ReadingBlock */
         ReadingBlock: {
             /** Box */
@@ -2015,6 +2688,11 @@ export interface components {
             sheet?: string | null;
             /** Text */
             text: string;
+            /**
+             * Unplaced
+             * @default false
+             */
+            unplaced: boolean;
         };
         /** ReadingCell */
         ReadingCell: {
@@ -2050,6 +2728,11 @@ export interface components {
          *     dialog read it here.
          */
         ReadingCost: {
+            /**
+             * Teamdefault
+             * @enum {string}
+             */
+            teamDefault: "fast" | "accurate";
             /** Tiers */
             tiers: components["schemas"]["TierCost"][];
         };
@@ -2296,8 +2979,46 @@ export interface components {
             typeId?: string | null;
         };
         /**
+         * Slot
+         * @description A place on a slide, in percent of it, and what may stand there.
+         */
+        Slot: {
+            /** Categories */
+            categories: number | null;
+            /** Columns */
+            columns: number | null;
+            /** H */
+            h: number;
+            /** Id */
+            id: string;
+            /** Items */
+            items: number | null;
+            /** Kinds */
+            kinds: string[];
+            /** Length */
+            length: number | null;
+            /** Rows */
+            rows: number | null;
+            /** Series */
+            series: number | null;
+            /**
+             * Size
+             * @default 18
+             */
+            size: number;
+            /** W */
+            w: number;
+            /** Widewithout */
+            wideWithout: string | null;
+            /** X */
+            x: number;
+            /** Y */
+            y: number;
+        };
+        /**
          * Split
-         * @description A file split into its documents: its state, the revision a saved partition raises, and each document.
+         * @description A file split into its documents: its state, the revision a saved partition raises, and each document. `current`
+         *     is false once the file has a newer version; the split can then be read and no longer changed.
          */
         Split: {
             /**
@@ -2307,6 +3028,8 @@ export interface components {
             askedAt: string;
             /** Askedby */
             askedBy: string;
+            /** Current */
+            current: boolean;
             error: components["schemas"]["SplitError"] | null;
             /** Fileid */
             fileId: string;
@@ -2325,6 +3048,37 @@ export interface components {
              * @enum {string}
              */
             status: "queued" | "running" | "done" | "failed";
+        };
+        /**
+         * SplitDifference
+         * @description A field two or more documents of the file do not agree on. `masked`: the caller's team sees one of the values
+         *     masked, so every value is null and only the documents and pages are named.
+         */
+        SplitDifference: {
+            /** Field */
+            field: string;
+            /** Label */
+            label: string;
+            /** Masked */
+            masked: boolean;
+            /** Values */
+            values: components["schemas"]["SplitValue"][];
+        };
+        /**
+         * SplitDifferences
+         * @description The values that differ between a split's documents. `documentsRead` counts the finished reads compared.
+         */
+        SplitDifferences: {
+            /** Current */
+            current: boolean;
+            /** Differences */
+            differences: components["schemas"]["SplitDifference"][];
+            /** Documentsread */
+            documentsRead: number;
+            /** Revision */
+            revision: number;
+            /** Splitid */
+            splitId: string;
         };
         /** SplitError */
         SplitError: {
@@ -2380,6 +3134,20 @@ export interface components {
             readState: "not_read" | "queued" | "review" | "done" | "failed";
             /** Typeid */
             typeId: string | null;
+        };
+        /**
+         * SplitValue
+         * @description One document's value of a field, and the page it was read from (null when a person typed it, or the
+         *     page cited is not one of the document's).
+         */
+        SplitValue: {
+            /** Page */
+            page: number | null;
+            /** Segmentid */
+            segmentId: string;
+            /** Typeid */
+            typeId: string | null;
+            value: components["schemas"]["JsonValue"];
         };
         /** TemplateMiss */
         TemplateMiss: {
@@ -2481,8 +3249,10 @@ export interface components {
         };
         /**
          * TestEstimate
-         * @description What testing a version spends, before it runs: priced at the type's measured tokens per call, the
-         *     tenant's when the type has none yet, else a fixed guess; `basis` says which.
+         * @description What testing a version spends, before it runs. `calls` is a read whose readers agree, `maxCalls` the most a read
+         *     asks; `accurate` adds one call a page to both. The cost is what the type's reads at that level measured, the
+         *     tenant's when the type has none yet, else a fixed guess (`basis` says which); null when no accurate read is
+         *     measured yet, or the model has no price.
          */
         TestEstimate: {
             /** Alias */
@@ -2503,6 +3273,11 @@ export interface components {
             maxCalls: number;
             /** Maxcost */
             maxCost?: string | null;
+            /**
+             * Readingtier
+             * @enum {string}
+             */
+            readingTier: "fast" | "accurate";
             /** Samples */
             samples: number;
         };
@@ -2581,6 +3356,120 @@ export interface components {
              */
             reader: "model" | "text" | "ocr";
         };
+        /** ToFill */
+        ToFill: {
+            /** Count */
+            count: number;
+            /** Items */
+            items: components["schemas"]["ToFillItem"][];
+        };
+        /** ToFillItem */
+        ToFillItem: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fact" | "place" | "figures" | "note";
+            /** Name */
+            name?: string | null;
+            /** Pieceid */
+            pieceId?: string | null;
+            /** Pieceids */
+            pieceIds?: string[] | null;
+            /** Table */
+            table?: string | null;
+            /** Words */
+            words?: string | null;
+        };
+        /**
+         * TriedField
+         * @description A field's value as tried, and the one the file's newest read of the type holds. A file with no such read has
+         *     `stored` and `changed` null.
+         */
+        TriedField: {
+            /** Changed */
+            changed: boolean | null;
+            stored: components["schemas"]["JsonValue"];
+            value: components["schemas"]["JsonValue"];
+        };
+        /** TriedFile */
+        TriedFile: {
+            /** Changedvalues */
+            changedValues: number | null;
+            error: components["schemas"]["TryError"] | null;
+            /** Extractionid */
+            extractionId: string | null;
+            /** Fileid */
+            fileId: string;
+            /** Name */
+            name: string;
+            /** Records */
+            records: components["schemas"]["TriedRecord"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "done" | "failed" | "unreadable";
+        };
+        /** TriedRecord */
+        TriedRecord: {
+            /** Fields */
+            fields: {
+                [key: string]: components["schemas"]["TriedField"];
+            };
+        };
+        /**
+         * TryCounts
+         * @description The files of a try the caller may read, counted. The last three are null when values are hidden.
+         */
+        TryCounts: {
+            /** Changedfiles */
+            changedFiles: number | null;
+            /** Changedvalues */
+            changedValues: number | null;
+            /** Files */
+            files: number;
+            /** Firstreads */
+            firstReads: number | null;
+            /** Notread */
+            notRead: number;
+            /** Read */
+            read: number;
+        };
+        /** TryError */
+        TryError: {
+            /** Code */
+            code: string;
+            /** Message */
+            message: string | null;
+        };
+        /**
+         * TryEstimate
+         * @description What a try spends, counted and priced as a test of the type is (`TestEstimate`).
+         */
+        TryEstimate: {
+            /** Alias */
+            alias: string;
+            /**
+             * Basis
+             * @default default
+             * @enum {string}
+             */
+            basis: "type" | "tenant" | "default";
+            /** Calls */
+            calls: number;
+            /** Estimatedcost */
+            estimatedCost: string | null;
+            /** Maxcalls */
+            maxCalls: number;
+            /** Maxcost */
+            maxCost?: string | null;
+            /**
+             * Readingtier
+             * @enum {string}
+             */
+            readingTier: "fast" | "accurate";
+        };
         /** TypedValue */
         TypedValue: {
             /** Field */
@@ -2643,6 +3532,34 @@ export interface components {
             toVersion: number;
             /** Version */
             version: number | null;
+        };
+        /** Layout */
+        ops_document_model__slide_layouts__Layout: {
+            /**
+             * Dark
+             * @default false
+             */
+            dark: boolean;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Slots */
+            slots: components["schemas"]["Slot"][];
+        };
+        /**
+         * Layout
+         * @description A file's layout: pages, blocks in reading order with their table cells, and words.
+         */
+        ops_documents__models__Layout: {
+            /** Blocks */
+            blocks: components["schemas"]["LayoutBlock"][];
+            /** Engine */
+            engine: string;
+            /** Pages */
+            pages: components["schemas"]["LayoutPage"][];
+            /** Words */
+            words: components["schemas"]["LayoutWord"][];
         };
     };
     responses: never;
@@ -3324,6 +4241,111 @@ export interface operations {
             };
         };
     };
+    document_types_read_files: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ReadFiles_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     document_types_add_sample: {
         parameters: {
             query?: never;
@@ -3847,6 +4869,324 @@ export interface operations {
             };
         };
     };
+    document_types_start_try: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentTypeTryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DocumentTypeTry_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    document_types_get_try: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+                try_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DocumentTypeTry_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    document_types_try_estimate: {
+        parameters: {
+            query: {
+                files: number;
+                readingTier?: ("fast" | "accurate") | null;
+                many?: boolean;
+            };
+            header?: never;
+            path: {
+                type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TryEstimate_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     document_types_add_version: {
         parameters: {
             query?: never;
@@ -3973,6 +5313,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_DocumentTypeVersion_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    document_types_get_prompt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                type_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_DocumentTypePrompt_"];
                 };
             };
             /** @description Invalid request */
@@ -5981,6 +7425,115 @@ export interface operations {
             };
         };
     };
+    documents_file_splits: {
+        parameters: {
+            query: {
+                fileId: string;
+                page?: number;
+                pageSize?: number | null;
+                search?: string | null;
+                sortBy?: string | null;
+                sortOrder?: "asc" | "desc";
+                ids?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ListResult_Split__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     documents_start_split: {
         parameters: {
             query?: never;
@@ -6189,6 +7742,109 @@ export interface operations {
             };
         };
     };
+    documents_split_differences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                split_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SplitDifferences_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     documents_move_pages: {
         parameters: {
             query?: never;
@@ -6249,7 +7905,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The split changed since `revision`, or is not done */
+            /** @description The split changed since `revision`, is not done, or is of an earlier version of the file */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6353,7 +8009,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Conflicts with the current state */
+            /** @description The split is of an earlier version of the file */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6363,6 +8019,424 @@ export interface operations {
                 };
             };
             /** @description The document has no type */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    jobs_list: {
+        parameters: {
+            query?: {
+                state?: ("waiting" | "running" | "done" | "failed" | "stuck" | "cancelled")[] | null;
+                kind?: ("knowledge_sync" | "knowledge_rebuild" | "document_reading" | "document_extraction" | "packet_split" | "workflow_run" | "event_delivery")[] | null;
+                team?: string | null;
+                since?: string | null;
+                search?: string | null;
+                page?: number;
+                pageSize?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JobsPage_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JobOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    jobs_cancel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JobOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    jobs_retry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_JobOut_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflicts with the current state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6856,6 +8930,529 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_ListResult_TemplateView__"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    written_list_layouts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Layouts_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    written_list_exports: {
+        parameters: {
+            query?: {
+                version?: number | null;
+            };
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ExportChoices_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    written_start_export: {
+        parameters: {
+            query?: never;
+            header?: {
+                "idempotency-key"?: string | null;
+            };
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Export_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    written_get_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Export_"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not allowed */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not ready or already in another state */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Refused by a rule */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Over a budget or rate limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Server error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    written_cancel_export: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                export_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Export_"];
                 };
             };
             /** @description Invalid request */

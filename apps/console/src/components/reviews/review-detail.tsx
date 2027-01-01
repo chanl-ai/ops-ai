@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { approvalsNeeded, approvalsSoFar, nextIsLast } from '@/lib/approvals';
 import { dateTime, money } from '@/lib/format';
 import type { OperationSummary, Review, ReviewDecision } from '@/lib/types/domain';
 import { cn } from '@/lib/utils';
@@ -197,11 +198,11 @@ function WorkflowStepBody({ review, edits, onEdit, checks }: { review: Review; e
         <Link href={`/build/workflows/${review.workflowId}`} className="underline underline-offset-2">
           {review.workflowName}
         </Link>
-        {review.caseId && (
+        {review.caseId && review.caseTitle && (
           <>
             {' '}on case{' '}
             <Link href={`/work/cases/${review.caseId}`} className="underline underline-offset-2" data-testid="review-case-link">
-              {review.caseId}
+              {review.caseTitle}
             </Link>
           </>
         )}
@@ -257,9 +258,9 @@ export function ReviewDetailBody({
             <dd className="flex items-center gap-1.5 font-medium">
               <Users className="size-3.5 text-muted-foreground" /> {policy.reviewers}
             </dd>
-            {policy.fourEyes && (
+            {approvalsSoFar(review) && (
               <dd className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <ShieldCheck className="size-3.5" /> {review.approvalsNeeded ?? 2} approvers · {review.approvals.length} of {review.approvalsNeeded ?? 2} so far
+                <ShieldCheck className="size-3.5" /> {approvalsNeeded(review)} approvers · {approvalsSoFar(review)} so far
               </dd>
             )}
           </div>
@@ -373,6 +374,7 @@ export function ReviewDecisionForm({
   layout = 'sheet',
   consequence,
   approveBlocked,
+  waits = false,
 }: {
   review: Review;
   /** `sheet` sticks to the bottom of a side sheet's scroll; `footer` is a row of a page grid that sits below the body. */
@@ -381,6 +383,8 @@ export function ReviewDecisionForm({
   consequence?: string;
   /** Why Approve waits ("confirm 2 key fields first"); the button says it and stays off. */
   approveBlocked?: string;
+  /** The reader's own approval counts with the values on the screen, so Approve waits for somebody else. */
+  waits?: boolean;
   /** Every way the deciding person is recorded: their name, and their email under platform sign-in, where requests record the email. */
   currentUser?: string[];
   pending: ReviewDecision | null;
@@ -410,12 +414,7 @@ export function ReviewDecisionForm({
     setMissing(false);
     onDecide(decision, reason.trim(), decision !== 'approved' && !!review.testTarget && addTestCase);
   };
-  const needed = review.approvalsNeeded ?? (review.policy.fourEyes ? 2 : 1);
-  const needsSecond = needed > 1;
   const mine = (who?: string) => !!who && !!currentUser?.includes(who);
-  // Enough approvals on a review that still waits: its decision did not go through, so an approver may send it again.
-  const enough = review.approvals.length >= needed;
-  const alreadyApproved = !enough && (review.viewerApproved ?? review.approvals.some(mine));
   const ownPublish =
     (review.kind === 'publish_request' && mine(review.publish?.requestedBy)) || (review.kind === 'skill_publish' && mine(review.skillPublish?.requestedBy)) || (review.kind === 'template_submission' && mine(review.templateSubmission?.submittedBy)) ||
     // Maker-checker on agents covers whoever saved the version as well as whoever requested it.
@@ -449,8 +448,8 @@ export function ReviewDecisionForm({
           <LoadingButton variant="outline" size="sm" isLoading={pending === 'rejected'} disabled={!!pending} onClick={() => submit('rejected')} data-testid="review-reject">
             {isHost ? 'Refuse' : 'Reject'}
           </LoadingButton>
-          <LoadingButton size="sm" isLoading={pending === 'approved'} disabled={!!pending || alreadyApproved || ownPublish || blocked || !!approveBlocked} onClick={() => submit('approved')} data-testid="review-approve">
-            {approveBlocked ? `Approve · ${approveBlocked}` : blocked ? 'Blocked by evals' : ownPublish ? (isTemplate ? 'Another platform member approves' : 'Another publisher approves') : alreadyApproved ? 'Waiting on second approver' : needsSecond && !enough ? `Approve · ${review.approvals.length + 1} of ${needed}` : isTemplate ? 'Approve and publish template' : isPublish ? 'Approve and publish' : 'Approve'}
+          <LoadingButton size="sm" isLoading={pending === 'approved'} disabled={!!pending || waits || ownPublish || blocked || !!approveBlocked} onClick={() => submit('approved')} data-testid="review-approve">
+            {approveBlocked ? `Approve · ${approveBlocked}` : blocked ? 'Blocked by evals' : ownPublish ? (isTemplate ? 'Another platform member approves' : 'Another publisher approves') : waits ? 'Waiting on second approver' : !nextIsLast(review) ? 'Approve' : isTemplate ? 'Approve and publish template' : isPublish ? 'Approve and publish' : 'Approve'}
           </LoadingButton>
     </>
   );

@@ -336,14 +336,6 @@ class GuardrailRegistry(VersionedRegistry[GuardrailRow, GuardrailVersion]):
     async def publish(self, guardrail_id: str, version: int, *, by: str, review_id: str) -> None:
         at = now_iso()
         async with self.tx() as c:
-            await c.execute(
-                registry_guardrail_versions.update()
-                .where(
-                    registry_guardrail_versions.c.guardrail_id == guardrail_id,
-                    registry_guardrail_versions.c.version == version,
-                )
-                .values(published_at=at, published_by=by, review_id=review_id)
-            )
             await move_live(
                 c,
                 registry_guardrails,
@@ -353,6 +345,15 @@ class GuardrailRegistry(VersionedRegistry[GuardrailRow, GuardrailVersion]):
                 by=by,
                 review_id=review_id,
                 updated_at=at,
+            )
+            # After the guardrail's row, which `move_live` locks: the order a save takes the two in.
+            await c.execute(
+                registry_guardrail_versions.update()
+                .where(
+                    registry_guardrail_versions.c.guardrail_id == guardrail_id,
+                    registry_guardrail_versions.c.version == version,
+                )
+                .values(published_at=at, published_by=by, review_id=review_id)
             )
 
     async def set_status(self, guardrail_id: str, status: str) -> None:

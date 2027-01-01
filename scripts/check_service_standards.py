@@ -23,7 +23,6 @@ from pathlib import Path
 from typing import Any, cast
 
 from fastapi import Depends, FastAPI
-from fastapi.routing import APIRoute
 
 from ops_identity import current_caller, current_principal, current_service, current_tenant_caller
 from ops_models.app import model_key
@@ -31,6 +30,7 @@ from ops_platform.api.app import _bearer
 from ops_runner.app import create_runner_app
 from ops_runner.wasm import WasmPython
 from ops_service_kit import standards
+from ops_service_kit.contract import api_routes
 from ops_service_kit.settings import Settings, isolate_from_stack
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -90,7 +90,7 @@ def _script(service: str) -> Any:
 def service_principals(app: FastAPI) -> set[Callable[..., Any]]:
     """The `principal` of each ServiceAuth an app's routes depend on: a bound method, one per instance."""
     found: set[Callable[..., Any]] = set()
-    stack = [route.dependant for route in app.routes if isinstance(route, APIRoute)]
+    stack = [route.dependant for route in api_routes(app)]
     while stack:
         node = stack.pop()
         for sub in node.dependencies:

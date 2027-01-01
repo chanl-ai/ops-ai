@@ -16,13 +16,16 @@ class AccessMembers(TypedDict, closed=True):
 class AddDocumentsIn(TypedDict, closed=True):
     fileIds: list[str]
     names: NotRequired[dict[str, str] | None]
+    replace: NotRequired[bool]
 
 
 class AddedFile(TypedDict, closed=True):
+    alreadyHeld: NotRequired[bool | None]
     beside: NotRequired[str | None]
     fileId: str
     name: str
     replaced: bool
+    retired: NotRequired[bool | None]
 
 
 class AiApprovalIn(TypedDict, closed=True):
@@ -62,15 +65,35 @@ class BackgroundProcessOut(TypedDict, closed=True):
 
 
 class BasesCitation(TypedDict, closed=True):
+    cited: bool
     documentId: str
     kbId: str
     n: int
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
+    reviewOverdue: NotRequired[bool | None]
     section: str
     snippet: str
     title: str
+    verified: NotRequired[bool | None]
     version: str
+
+
+class BulkIn(TypedDict, closed=True):
+    action: Literal["verify", "owner", "review", "retire", "restore"]
+    ids: list[str]
+    owner: NotRequired[str | None]
+    reviewDue: NotRequired[str | None]
+    until: NotRequired[str | None]
+
+
+class BulkResult(TypedDict, closed=True):
+    code: NotRequired[str | None]
+    id: str
+    message: NotRequired[str | None]
+    ok: bool
+    title: NotRequired[str | None]
 
 
 class CardClaim(TypedDict, closed=True):
@@ -92,6 +115,11 @@ class ChangeViewCounts(TypedDict, closed=True):
     mine: int
     open: int
     resolved: int
+
+
+class CitedDocument(TypedDict, closed=True):
+    id: str
+    title: str
 
 
 class DecideIn(TypedDict, closed=True):
@@ -147,6 +175,7 @@ class EventOut(TypedDict, closed=True):
     items: int
     key: str
     name: str
+    queued: int
     status: Literal["handled", "unhandled"]
 
 
@@ -161,6 +190,7 @@ class FaqDraft(TypedDict, closed=True):
 class FileIdsIn(TypedDict, closed=True):
     fileIds: list[str]
     names: NotRequired[dict[str, str] | None]
+    replace: NotRequired[bool]
 
 
 class FileSourceConfig(TypedDict, closed=True):
@@ -177,6 +207,15 @@ class FilterCondition(TypedDict, closed=True):
 class FilterGroup(TypedDict, closed=True):
     conditions: NotRequired[list[FilterCondition]]
     match: NotRequired[Literal["all", "any"]]
+
+
+class FlagIn(TypedDict, closed=True):
+    kind: Literal["outdated", "check"]
+    note: NotRequired[str]
+
+
+class FlagStatusIn(TypedDict, closed=True):
+    status: Literal["resolved", "dismissed"]
 
 
 class Governance(TypedDict, closed=True):
@@ -222,54 +261,27 @@ class IngestColumn(TypedDict, closed=True):
     role: Literal["searchable", "metadata", "ignored"]
 
 
-class Item(TypedDict, closed=True):
-    acl: list[str]
-    chunkCount: int
-    collection: str
-    digest: str
-    duplicateCopy: NotRequired[DuplicateCopy | None]
-    duplicateOf: NotRequired[str | None]
-    effectiveDate: str
-    error: NotRequired[str | None]
-    errorClass: NotRequired[str | None]
-    externalId: str
-    family: str
-    fileId: NotRequired[str | None]
-    folder: NotRequired[str | None]
-    freshness: str
-    id: str
-    metadata: dict[str, str]
-    mimeType: str
-    modifiedAt: str
-    owner: str
-    ownerName: str
-    pageCount: NotRequired[int | None]
-    path: str
-    processedAt: NotRequired[str | None]
-    queries30d: int
-    reviewBy: str
-    sensitivity: str
-    sizeBytes: int
-    sourceId: str
-    status: str
-    tags: list[str]
-    title: str
-    url: NotRequired[str | None]
-    verified: bool
-    version: str
-    versionStatus: str
-    warning: NotRequired[str | None]
-
-
 class ItemCard(TypedDict, closed=True):
     author: str
     claims: list[CardClaim]
     date: str
     itemId: str
     reason: str | None
+    reasonCode: Literal["off", "not_approved", "unread", "not_written", "outdated"] | None
     status: Literal["done", "none"]
     summary: str
     type: str
+
+
+class ItemFlag(TypedDict, closed=True):
+    id: str
+    itemId: str
+    kind: str
+    note: str
+    raisedAt: str
+    raisedBy: str
+    raisedByName: str
+    status: str
 
 
 class ItemRevision(TypedDict, closed=True):
@@ -290,6 +302,33 @@ class ItemSettingsUsed(TypedDict, closed=True):
 class ItemUnit(TypedDict, closed=True):
     kind: str
     text: str
+
+
+class JobCounts(TypedDict, closed=True):
+    byKind: dict[str, int]
+    byState: dict[str, int]
+
+
+class JobError(TypedDict, closed=True):
+    code: str
+    message: str
+
+
+class JobPerson(TypedDict, closed=True):
+    id: str
+    name: str
+
+
+class JobProgress(TypedDict, closed=True):
+    done: int
+    total: int | None
+    unit: str
+
+
+class JobSubject(TypedDict, closed=True):
+    id: str
+    kind: str
+    name: str
 
 
 JsonValue: TypeAlias = Any
@@ -341,6 +380,19 @@ class KnowledgeBasePatch(TypedDict, closed=True):
     templateId: NotRequired[str | None]
 
 
+class LeftOutChunk(TypedDict, closed=True):
+    floor: NotRequired[float | None]
+    itemId: str
+    lanes: dict[str, float]
+    location: str
+    page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
+    reason: Literal["below_floor", "document_cap", "limit", "reranked_out", "same_text"]
+    score: float
+    section: str
+    title: str
+
+
 class Lookups(TypedDict, closed=True):
     collections: list[str]
     owners: list[str]
@@ -373,6 +425,10 @@ class OptionsPage(TypedDict, closed=True):
     nextCursor: NotRequired[str | None]
 
 
+class OutdatedIn(TypedDict, closed=True):
+    note: NotRequired[str]
+
+
 class OwnerIn(TypedDict, closed=True):
     owner: str
 
@@ -400,13 +456,16 @@ class PassageOut(TypedDict, closed=True):
     location: NotRequired[str]
     matched: NotRequired[str]
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     reranked: NotRequired[float | None]
+    reviewOverdue: NotRequired[bool | None]
     score: float
     section: str
     snippet: str
     text: str
     title: str
+    trust: NotRequired[Literal["high", "low"] | None]
     url: NotRequired[str | None]
     verified: NotRequired[bool]
     version: str
@@ -414,6 +473,7 @@ class PassageOut(TypedDict, closed=True):
 
 class PlaygroundChunk(TypedDict, closed=True):
     chunkId: str
+    cited: bool
     documentId: str
     documentTitle: str
     lanes: dict[str, float]
@@ -427,14 +487,18 @@ class PlaygroundChunk(TypedDict, closed=True):
 
 
 class PlaygroundCitation(TypedDict, closed=True):
+    cited: bool
     documentId: str
     n: int
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: NotRequired[int | None]
     readBy: NotRequired[str | None]
+    reviewOverdue: NotRequired[bool | None]
     section: str
     snippet: str
     title: str
+    verified: NotRequired[bool | None]
     version: str
 
 
@@ -455,12 +519,38 @@ class PrecedenceRule(TypedDict, closed=True):
 
 class PreviewIn(TypedDict, closed=True):
     config: dict[str, JsonValue]
+    reader: NotRequired[Literal["knowledge", "watchedFolder"]]
 
 
 class PreviewPage(TypedDict, closed=True):
     id: str
     outcome: str
     willFetch: bool
+
+
+class PreviewSplitIn(TypedDict, closed=True):
+    aiCleaning: NotRequired[bool]
+    cleaning: NotRequired[dict[str, JsonValue] | None]
+    ingest: NotRequired[dict[str, JsonValue] | None]
+    itemId: str
+    page: NotRequired[int | None]
+
+
+class PreviewedChunk(TypedDict, closed=True):
+    change: NotRequired[Literal["new", "shorter", "changed"] | None]
+    page: int | None
+    pageEnd: int | None
+    position: int
+    section: str
+    text: str
+    title: str
+    tokens: int
+
+
+class PreviewedChunks(TypedDict, closed=True):
+    averageTokens: int
+    chunks: list[PreviewedChunk]
+    count: int
 
 
 class PublicLink(TypedDict, closed=True):
@@ -471,13 +561,28 @@ class PublicLink(TypedDict, closed=True):
     slug: str
 
 
-class QueryIn(TypedDict, closed=True):
-    alsoKbIds: NotRequired[list[str] | None]
-    collection: NotRequired[str | None]
-    filters: NotRequired[FilterGroup | None]
-    meaningThreshold: NotRequired[float | None]
+class Question(TypedDict, closed=True):
+    assignee: str | None
+    cited: list[CitedDocument]
+    count: int
+    firstAsked: str
+    fixed: CitedDocument | None
+    id: str
+    kbId: str
+    kind: Literal["unanswered", "reported"]
+    lastAsked: str
+    origin: Literal["search", "withheld", "thumbs_down"]
     question: str
-    threshold: NotRequired[float | None]
+    reasons: list[str]
+    solvedAt: str | None
+    solvedBy: str | None
+    status: Literal["open", "solved", "discarded"]
+
+
+class QuestionIn(TypedDict, closed=True):
+    assignee: NotRequired[str | None]
+    fixedItemId: NotRequired[str | None]
+    status: NotRequired[Literal["open", "solved", "discarded"] | None]
 
 
 class Reader(TypedDict, closed=True):
@@ -496,7 +601,28 @@ class ReadingPage(TypedDict, closed=True):
     removedChars: int
 
 
+class RemovedText(TypedDict, closed=True):
+    page: int
+    rule: Literal[
+        "furniture",
+        "outside_main",
+        "repeated_line",
+        "boilerplate",
+        "left_out",
+        "sample_data",
+    ]
+    text: str
+
+
+class RemovedTexts(TypedDict, closed=True):
+    added: int
+    blocks: list[RemovedText]
+    count: int
+
+
 class RerankOut(TypedDict, closed=True):
+    dropped: NotRequired[int]
+    limits: NotRequired[Literal["agent", "query"] | None]
     model: str
     ms: NotRequired[int]
     ran: bool
@@ -504,14 +630,22 @@ class RerankOut(TypedDict, closed=True):
     skipped: NotRequired[str | None]
 
 
+class RetireIn(TypedDict, closed=True):
+    reason: NotRequired[str]
+
+
 class RetrievalSettings(TypedDict, closed=True):
+    answerMeaningThreshold: float
+    answerThreshold: float
     chunkLimit: int
+    chunksPerDocument: int
     filters: FilterGroup
     hybridWeight: float
     includeUntagged: bool
     meaningThreshold: float
     queryModel: str
     rerank: bool
+    rerankThreshold: float
     rewrite: str
     rewriteInstructions: str
     scopeCollections: list[str]
@@ -522,11 +656,32 @@ class RetrievalSettings(TypedDict, closed=True):
     threshold: float
 
 
+class ReviewByIn(TypedDict, closed=True):
+    reviewDue: str | None
+
+
 class RewriteOut(TypedDict, closed=True):
     asked: str
     ms: NotRequired[int]
     rewritten: NotRequired[str | None]
     skipped: NotRequired[str | None]
+
+
+class RuleInForce(TypedDict, closed=True):
+    bases: list[NamedRef]
+    setInAnotherBase: bool
+    value: bool | int | str
+
+
+class RunDocument(TypedDict, closed=True):
+    change: Literal["added", "updated", "removed"]
+    itemId: str
+    title: str
+
+
+class RunDocuments(TypedDict, closed=True):
+    rows: list[RunDocument]
+    total: int
 
 
 class RunError(TypedDict, closed=True):
@@ -586,19 +741,19 @@ class ScopesPage(TypedDict, closed=True):
     scopes: list[Scope]
 
 
-class SearchCost(TypedDict, closed=True):
-    embeddingTokens: int
-
-
 class SearchIn(TypedDict, closed=True):
     collection: NotRequired[str | None]
     deadlineMs: NotRequired[int | None]
     filters: NotRequired[FilterGroup | None]
+    itemIds: NotRequired[list[str]]
     kbIds: list[str]
     limit: NotRequired[int | None]
     meaningThreshold: NotRequired[float | None]
     question: str
+    sourceIds: NotRequired[list[str]]
+    tags: NotRequired[list[str]]
     threshold: NotRequired[float | None]
+    verifiedOnly: NotRequired[bool]
 
 
 class SkippedLane(TypedDict, closed=True):
@@ -606,15 +761,23 @@ class SkippedLane(TypedDict, closed=True):
     reason: str
 
 
+class SkippedSource(TypedDict, closed=True):
+    name: str | None
+    reason: str
+    sourceId: str
+
+
 class SourceCleaning(TypedDict, closed=True):
     duplicates: Literal["flag", "skip"]
     furniture: bool
+    leaveOut: list[str]
     mainContent: bool
     siteRepeats: bool
 
 
 class SourceDefaults(TypedDict, closed=True):
     childSize: int
+    joinSections: NotRequired[bool]
     overlap: int
     size: int
     strategies: list[
@@ -659,6 +822,7 @@ class SourceIn(TypedDict, closed=True):
     status: NotRequired[str | None]
     sync: NotRequired[bool]
     tags: NotRequired[list[str]]
+    trust: NotRequired[dict[str, JsonValue] | None]
     type: str
 
 
@@ -666,6 +830,7 @@ class SourceIngest(TypedDict, closed=True):
     approval: IngestApproval
     childSize: int
     columns: list[IngestColumn]
+    joinSections: NotRequired[bool]
     model: str
     overlap: int
     preset: str
@@ -686,6 +851,7 @@ SourceMetadataMapping = TypedDict(
 
 class SourceParsing(TypedDict, closed=True):
     ocr: Literal["off", "auto", "always"]
+    readAgain: NotRequired[bool]
     tables: bool
     vision: bool
 
@@ -703,18 +869,12 @@ class SourcePatch(TypedDict, closed=True):
     schedule: NotRequired[dict[str, JsonValue] | None]
     sensitivity: NotRequired[str | None]
     tags: NotRequired[list[str] | None]
+    trust: NotRequired[dict[str, JsonValue] | None]
     values: NotRequired[dict[str, JsonValue] | None]
 
 
 class SourcePermissions(TypedDict, closed=True):
     mode: str
-
-
-class SourcePreview(TypedDict, closed=True):
-    capped: bool
-    found: int
-    pages: list[PreviewPage]
-    willFetch: int
 
 
 class SourceRule(TypedDict, closed=True):
@@ -724,28 +884,65 @@ class SourceRule(TypedDict, closed=True):
     value: str
 
 
+class SourceSuggestion(TypedDict, closed=True):
+    message: str
+    values: dict[str, JsonValue]
+
+
+class SourceTrustRule(TypedDict, closed=True):
+    field: Literal["path", "title"]
+    level: Literal["high", "normal", "low"]
+    value: str
+
+
+class StepUsage(TypedDict, closed=True):
+    cachedInputTokens: NotRequired[int | None]
+    calls: int
+    cost: NotRequired[str | None]
+    inputTokens: int
+    model: NotRequired[str | None]
+    outputTokens: int
+    seconds: NotRequired[float | None]
+    unreported: NotRequired[int | None]
+
+
 class SyncIn(TypedDict, closed=True):
     full: NotRequired[bool]
     retry: NotRequired[bool]
 
 
+class SyncRulesInForce(TypedDict, closed=True):
+    changes: RuleInForce
+    notifyOnFailure: RuleInForce
+    removedAtSource: RuleInForce
+    staleAfterDays: RuleInForce
+
+
 class SyncRun(TypedDict, closed=True):
+    attempt: NotRequired[int | None]
+    attempts: NotRequired[int | None]
     cancelledBy: NotRequired[str | None]
     counts: dict[str, int]
+    documents: NotRequired[RunDocuments | None]
     durationSec: float
     errors: list[RunError]
     finishedAt: NotRequired[str | None]
     id: str
     log: list[str]
+    nextTryAt: NotRequired[str | None]
     phases: list[RunPhase]
+    retryReason: NotRequired[str | None]
     sourceId: str
     startedAt: str
     status: str
     trigger: str
+    waiting: NotRequired[Literal["worker", "run"] | None]
 
 
 class SyncSettings(TypedDict, closed=True):
     changes: Literal["apply", "review"]
+    keepUnansweredQuestions: bool
+    leaveOutOutdated: bool
     notifyOnFailure: bool
     removedAtSource: Literal["remove", "keep"]
     staleAfterDays: int
@@ -793,26 +990,24 @@ class ToolSourceConfig(TypedDict, closed=True):
     values: dict[str, JsonValue] | None
 
 
-class ValidationError(TypedDict):
-    ctx: NotRequired[dict[str, Any]]
-    input: NotRequired[Any]
-    loc: list[str | int]
-    msg: str
-    type: str
+class Trial(TypedDict, closed=True):
+    answer: NotRequired[bool | None]
+    chunksPerDocument: NotRequired[int | None]
+    limit: NotRequired[int | None]
+    meaningThreshold: NotRequired[float | None]
+    rerank: NotRequired[bool | None]
+    searchMode: NotRequired[Literal["hybrid", "keyword", "meaning"] | None]
+    threshold: NotRequired[float | None]
 
 
 class VerifyIn(TypedDict, closed=True):
+    until: NotRequired[str | None]
     verified: bool
 
 
 class WaitingHost(TypedDict, closed=True):
     host: str
     runKey: str | None
-
-
-class WrittenItem(TypedDict, closed=True):
-    item: Item
-    outcome: Literal["created", "updated", "unchanged"]
 
 
 class WrittenItemIn(TypedDict, closed=True):
@@ -845,62 +1040,15 @@ class BackgroundHealthOut(TypedDict, closed=True):
     processes: list[BackgroundProcessOut]
 
 
-class BasesAnswer(TypedDict, closed=True):
-    answer: str
-    answerSkipped: NotRequired[str | None]
-    citations: list[BasesCitation]
-    id: str
-    noAnswer: NotRequired[bool | None]
-    question: str
-    read: list[str]
-    retrievalMs: int
-    shape: str
-    synthesisMs: int
-
-
-class CreatedSource(TypedDict, closed=True):
-    access: str
-    aiCeiling: NotRequired[float]
-    aiStepsWaiting: list[str]
-    cleaning: SourceCleaning
-    collection: str
-    config: ToolSourceConfig | FileSourceConfig
-    createdAt: str
-    deletedAtSource: str
-    files: NotRequired[list[AddedFile]]
-    health: SourceHealth
-    id: str
-    ingest: SourceIngest
-    itemsFailed: int
-    itemsIndexed: int
-    itemsPending: int
-    kind: str
-    kindLabel: str
-    lastRunStatus: NotRequired[str | None]
-    lastSyncAt: NotRequired[str | None]
-    metadataMapping: list[SourceMetadataMapping]
-    name: str
-    nextSyncAt: NotRequired[str | None]
-    notifyOnFailure: bool
-    owner: str
-    parsing: SourceParsing
-    permissions: SourcePermissions
-    rebuild: NotRequired[SyncRun | None]
-    rules: list[SourceRule]
-    schedule: ScheduleManual | ScheduleHourly | ScheduleDaily | ScheduleWeekly
-    scopeSummary: str
-    sensitivity: str
-    staleAfterDays: int
-    status: str
-    tags: list[str]
-    titleFrom: str
-    type: str
-    usedByKbIds: list[str]
-    waitingHosts: list[WaitingHost]
+class BulkOut(TypedDict, closed=True):
+    done: int
+    results: list[BulkResult]
+    skipped: int
 
 
 class DocumentRow(TypedDict, closed=True):
     acl: list[str]
+    answeringVersion: NotRequired[str | None]
     chunkCount: int
     collection: str
     digest: str
@@ -912,6 +1060,7 @@ class DocumentRow(TypedDict, closed=True):
     errorClass: NotRequired[str | None]
     externalId: str
     family: str
+    feed: Literal["uploaded", "synced"]
     fileId: NotRequired[str | None]
     folder: NotRequired[str | None]
     freshness: str
@@ -919,22 +1068,33 @@ class DocumentRow(TypedDict, closed=True):
     metadata: dict[str, str]
     mimeType: str
     modifiedAt: str
+    openFlags: list[ItemFlag]
+    outdatedStillUsed: NotRequired[bool | None]
     owner: str
     ownerName: str
     pageCount: NotRequired[int | None]
     path: str
     processedAt: NotRequired[str | None]
     queries30d: int
+    retiredAt: NotRequired[str | None]
+    retiredBy: NotRequired[str | None]
+    retiredByName: NotRequired[str | None]
     reviewBy: str
+    reviewDue: str
     sensitivity: str
     sizeBytes: int
     sourceId: str
     sourceName: str
+    staleReason: str
+    state: str
     status: str
     tags: list[str]
     title: str
+    typedBy: NotRequired[str | None]
+    typedByName: NotRequired[str | None]
     url: NotRequired[str | None]
     verified: bool
+    verifiedAt: NotRequired[str | None]
     version: str
     versionStatus: str
     warning: NotRequired[str | None]
@@ -950,13 +1110,8 @@ class EnvelopeAiEstimate(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeBasesAnswer(TypedDict, closed=True):
-    data: BasesAnswer
-    success: Literal[True]
-
-
-class EnvelopeCreatedSource(TypedDict, closed=True):
-    data: CreatedSource
+class EnvelopeBulkOut(TypedDict, closed=True):
+    data: BulkOut
     success: Literal[True]
 
 
@@ -970,8 +1125,8 @@ class EnvelopeItemCard(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeItem(TypedDict, closed=True):
-    data: Item
+class EnvelopeItemFlag(TypedDict, closed=True):
+    data: ItemFlag
     success: Literal[True]
 
 
@@ -985,23 +1140,18 @@ class EnvelopeOptionsPage(TypedDict, closed=True):
     success: Literal[True]
 
 
+class EnvelopeQuestion(TypedDict, closed=True):
+    data: Question
+    success: Literal[True]
+
+
 class EnvelopeScopesPage(TypedDict, closed=True):
     data: ScopesPage
     success: Literal[True]
 
 
-class EnvelopeSourcePreview(TypedDict, closed=True):
-    data: SourcePreview
-    success: Literal[True]
-
-
 class EnvelopeSyncRun(TypedDict, closed=True):
     data: SyncRun
-    success: Literal[True]
-
-
-class EnvelopeWrittenItem(TypedDict, closed=True):
-    data: WrittenItem
     success: Literal[True]
 
 
@@ -1028,8 +1178,55 @@ class EventIn(TypedDict, closed=True):
     teamId: str
 
 
-class HTTPValidationError(TypedDict):
-    detail: NotRequired[list[ValidationError]]
+class Item(TypedDict, closed=True):
+    acl: list[str]
+    answeringVersion: NotRequired[str | None]
+    chunkCount: int
+    collection: str
+    digest: str
+    duplicateCopy: NotRequired[DuplicateCopy | None]
+    duplicateOf: NotRequired[str | None]
+    effectiveDate: str
+    error: NotRequired[str | None]
+    errorClass: NotRequired[str | None]
+    externalId: str
+    family: str
+    fileId: NotRequired[str | None]
+    folder: NotRequired[str | None]
+    freshness: str
+    id: str
+    metadata: dict[str, str]
+    mimeType: str
+    modifiedAt: str
+    openFlags: list[ItemFlag]
+    outdatedStillUsed: NotRequired[bool | None]
+    owner: str
+    ownerName: str
+    pageCount: NotRequired[int | None]
+    path: str
+    processedAt: NotRequired[str | None]
+    queries30d: int
+    retiredAt: NotRequired[str | None]
+    retiredBy: NotRequired[str | None]
+    retiredByName: NotRequired[str | None]
+    reviewBy: str
+    reviewDue: str
+    sensitivity: str
+    sizeBytes: int
+    sourceId: str
+    staleReason: str
+    state: str
+    status: str
+    tags: list[str]
+    title: str
+    typedBy: NotRequired[str | None]
+    typedByName: NotRequired[str | None]
+    url: NotRequired[str | None]
+    verified: bool
+    verifiedAt: NotRequired[str | None]
+    version: str
+    versionStatus: str
+    warning: NotRequired[str | None]
 
 
 class ItemChunk(TypedDict, closed=True):
@@ -1038,6 +1235,7 @@ class ItemChunk(TypedDict, closed=True):
     location: str
     metadata: dict[str, JsonValue]
     page: NotRequired[int | None]
+    pageEnd: NotRequired[int | None]
     pieceNumber: int
     text: str
     tokens: int
@@ -1059,6 +1257,41 @@ class ItemVersion(TypedDict, closed=True):
     status: str
     title: str
     version: str
+
+
+class JobOut(TypedDict, closed=True):
+    attempt: int
+    canCancel: bool
+    canRetry: bool
+    error: JobError | None
+    finishedAt: str | None
+    id: str
+    kind: Literal[
+        "knowledge_sync",
+        "knowledge_rebuild",
+        "document_reading",
+        "document_extraction",
+        "packet_split",
+        "workflow_run",
+        "event_delivery",
+    ]
+    nextTryAt: str | None
+    progress: JobProgress | None
+    queuedAt: str
+    startedAt: str | None
+    startedBy: JobPerson | None
+    state: Literal["waiting", "running", "done", "failed", "stuck", "cancelled"]
+    stateReason: Literal["person", "worker", "next_try"] | None
+    subject: JobSubject
+    teamId: str | None
+    teamName: str | None
+
+
+class JobsPage(TypedDict, closed=True):
+    counts: JobCounts
+    data: list[JobOut]
+    pagination: Pagination
+    unreachable: list[str]
 
 
 class KbAccess(TypedDict, closed=True):
@@ -1175,12 +1408,6 @@ class Lanes(TypedDict, closed=True):
     skipped: list[SkippedLane]
 
 
-class ListResultDocumentRow(TypedDict, closed=True):
-    data: list[DocumentRow]
-    facets: dict[str, dict[str, int]]
-    pagination: Pagination
-
-
 class ListResultItemChunk(TypedDict, closed=True):
     data: list[ItemChunk]
     facets: dict[str, dict[str, int]]
@@ -1199,41 +1426,135 @@ class ListResultKnowledgeBaseRow(TypedDict, closed=True):
     pagination: Pagination
 
 
+class ListResultQuestion(TypedDict, closed=True):
+    data: list[Question]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
 class ListResultSyncRun(TypedDict, closed=True):
     data: list[SyncRun]
     facets: dict[str, dict[str, int]]
     pagination: Pagination
 
 
-class PlaygroundAnswer(TypedDict, closed=True):
-    answer: str
-    answerSkipped: NotRequired[str | None]
-    chunks: list[PlaygroundChunk]
-    citations: list[PlaygroundCitation]
-    cost: SearchCost
-    id: str
-    lanes: Lanes
-    matchers: list[str]
-    noAnswer: NotRequired[bool | None]
-    passages: list[PassageOut]
+class QueryIn(TypedDict, closed=True):
+    agentLimits: NotRequired[bool]
+    alsoKbIds: NotRequired[list[str] | None]
+    collection: NotRequired[str | None]
+    filters: NotRequired[FilterGroup | None]
+    itemIds: NotRequired[list[str]]
+    limit: NotRequired[int | None]
+    meaningThreshold: NotRequired[float | None]
     question: str
-    rerank: NotRequired[RerankOut | None]
-    retrievalMs: int
-    rewrite: NotRequired[RewriteOut | None]
-    shape: str
-    synthesisMs: int
+    sourceIds: NotRequired[list[str]]
+    tags: NotRequired[list[str]]
+    threshold: NotRequired[float | None]
+    trial: NotRequired[Trial | None]
+    verifiedOnly: NotRequired[bool]
+
+
+class RefreshRuns(TypedDict, closed=True):
+    data: list[SyncRun]
+    skipped: list[SkippedSource]
+    success: Literal[True]
+
+
+class SearchCost(TypedDict, closed=True):
+    answer: NotRequired[StepUsage | None]
+    embeddingTokens: int
+    rerank: NotRequired[StepUsage | None]
+    rewrite: NotRequired[StepUsage | None]
 
 
 class SearchOut(TypedDict, closed=True):
     answers: NotRequired[dict[str, AnswerSettings]]
+    averageRelevance: NotRequired[float | None]
     cost: SearchCost
     lanes: Lanes
+    noAnswer: bool
     passages: list[PassageOut]
     rerank: NotRequired[RerankOut | None]
     rewrite: NotRequired[RewriteOut | None]
 
 
-class Source(TypedDict, closed=True):
+class SourcePreview(TypedDict, closed=True):
+    capped: bool
+    found: int
+    pages: list[PreviewPage]
+    suggestion: NotRequired[SourceSuggestion | None]
+    willFetch: int
+
+
+class SourceTrust(TypedDict, closed=True):
+    level: Literal["high", "normal", "low"]
+    rules: list[SourceTrustRule]
+
+
+class TextBlock(TypedDict, closed=True):
+    added: NotRequired[bool | None]
+    boxes: list[TextBox]
+    canLeaveOut: NotRequired[bool | None]
+    id: str
+    kind: Literal["paragraph", "table"]
+    leftOut: NotRequired[str | None]
+    page: int | None
+    readBy: str
+    removed: NotRequired[bool | None]
+    rule: NotRequired[
+        Literal[
+            "furniture",
+            "outside_main",
+            "repeated_line",
+            "boilerplate",
+            "left_out",
+            "sample_data",
+        ]
+        | None
+    ]
+    text: str
+
+
+class TextSection(TypedDict, closed=True):
+    blocks: list[TextBlock]
+    headingPath: list[str]
+    id: str
+    page: int | None
+
+
+class TitleLookup(TypedDict, closed=True):
+    replaces: Item | None
+    sameTitle: list[Item]
+
+
+class WrittenItem(TypedDict, closed=True):
+    item: Item | None
+    outcome: Literal["created", "updated", "unchanged", "queued"]
+    run: NotRequired[SyncRun | None]
+
+
+class BasesAnswer(TypedDict, closed=True):
+    answer: str
+    answerSkipped: NotRequired[str | None]
+    citations: list[BasesCitation]
+    id: str
+    lanes: Lanes
+    noAnswer: NotRequired[bool | None]
+    question: str
+    read: list[str]
+    retrievalMs: int
+    shape: str
+    synthesisMs: int
+
+
+class ChangeList(TypedDict, closed=True):
+    data: list[KnowledgeChange]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+    viewCounts: ChangeViewCounts
+
+
+class CreatedSource(TypedDict, closed=True):
     access: str
     aiCeiling: NotRequired[float]
     aiStepsWaiting: list[str]
@@ -1242,6 +1563,8 @@ class Source(TypedDict, closed=True):
     config: ToolSourceConfig | FileSourceConfig
     createdAt: str
     deletedAtSource: str
+    feed: Literal["uploaded", "synced"]
+    files: NotRequired[list[AddedFile]]
     health: SourceHealth
     id: str
     ingest: SourceIngest
@@ -1268,6 +1591,250 @@ class Source(TypedDict, closed=True):
     status: str
     tags: list[str]
     titleFrom: str
+    trust: SourceTrust
+    type: str
+    usedByKbIds: list[str]
+    waitingHosts: list[WaitingHost]
+
+
+class DocumentList(TypedDict, closed=True):
+    bulkMax: int
+    data: list[DocumentRow]
+    facets: dict[str, dict[str, int]]
+    pagination: Pagination
+
+
+class EnvelopeBasesAnswer(TypedDict, closed=True):
+    data: BasesAnswer
+    success: Literal[True]
+
+
+class EnvelopeChangeList(TypedDict, closed=True):
+    data: ChangeList
+    success: Literal[True]
+
+
+class EnvelopeCreatedSource(TypedDict, closed=True):
+    data: CreatedSource
+    success: Literal[True]
+
+
+class EnvelopeDocumentList(TypedDict, closed=True):
+    data: DocumentList
+    success: Literal[True]
+
+
+class EnvelopeItem(TypedDict, closed=True):
+    data: Item
+    success: Literal[True]
+
+
+class EnvelopeJobOut(TypedDict, closed=True):
+    data: JobOut
+    success: Literal[True]
+
+
+class EnvelopeJobsPage(TypedDict, closed=True):
+    data: JobsPage
+    success: Literal[True]
+
+
+class EnvelopeKnowledgeBase(TypedDict, closed=True):
+    data: KnowledgeBase
+    success: Literal[True]
+
+
+class EnvelopeKnowledgeChange(TypedDict, closed=True):
+    data: KnowledgeChange
+    success: Literal[True]
+
+
+class EnvelopeListResultItemChunk(TypedDict, closed=True):
+    data: ListResultItemChunk
+    success: Literal[True]
+
+
+class EnvelopeListResultItem(TypedDict, closed=True):
+    data: ListResultItem
+    success: Literal[True]
+
+
+class EnvelopeListResultKnowledgeBaseRow(TypedDict, closed=True):
+    data: ListResultKnowledgeBaseRow
+    success: Literal[True]
+
+
+class EnvelopeListResultQuestion(TypedDict, closed=True):
+    data: ListResultQuestion
+    success: Literal[True]
+
+
+class EnvelopeListResultSyncRun(TypedDict, closed=True):
+    data: ListResultSyncRun
+    success: Literal[True]
+
+
+class EnvelopeSearchOut(TypedDict, closed=True):
+    data: SearchOut
+    success: Literal[True]
+
+
+class EnvelopeSourcePreview(TypedDict, closed=True):
+    data: SourcePreview
+    success: Literal[True]
+
+
+class EnvelopeTitleLookup(TypedDict, closed=True):
+    data: TitleLookup
+    success: Literal[True]
+
+
+class EnvelopeWrittenItem(TypedDict, closed=True):
+    data: WrittenItem
+    success: Literal[True]
+
+
+class EnvelopeListKnowledgeChange(TypedDict, closed=True):
+    data: list[KnowledgeChange]
+    success: Literal[True]
+
+
+class ItemDetail(TypedDict, closed=True):
+    chunks: list[ItemChunk]
+    content: str
+    revisions: list[ItemRevision]
+    versions: list[ItemVersion]
+
+
+class ItemText(TypedDict, closed=True):
+    fileId: str | None
+    itemId: str
+    mimeType: str | None
+    notes: list[str]
+    page: int | None
+    paged: bool
+    pages: list[TextPage]
+    readerVersion: str | None
+    removedCount: int
+    renditionId: str | None
+    sections: list[TextSection]
+    status: Literal["done", "reading", "none"]
+
+
+class ItemWithDetail(TypedDict, closed=True):
+    acl: list[str]
+    answeringVersion: NotRequired[str | None]
+    chunkCount: int
+    collection: str
+    detail: ItemDetail
+    digest: str
+    duplicateCopy: NotRequired[DuplicateCopy | None]
+    duplicateOf: NotRequired[str | None]
+    effectiveDate: str
+    error: NotRequired[str | None]
+    errorClass: NotRequired[str | None]
+    externalId: str
+    family: str
+    fileId: NotRequired[str | None]
+    folder: NotRequired[str | None]
+    freshness: str
+    id: str
+    metadata: dict[str, str]
+    mimeType: str
+    modifiedAt: str
+    openFlags: list[ItemFlag]
+    outdatedStillUsed: NotRequired[bool | None]
+    owner: str
+    ownerName: str
+    pageCount: NotRequired[int | None]
+    path: str
+    processedAt: NotRequired[str | None]
+    queries30d: int
+    reading: NotRequired[ItemReading | None]
+    retiredAt: NotRequired[str | None]
+    retiredBy: NotRequired[str | None]
+    retiredByName: NotRequired[str | None]
+    reviewBy: str
+    reviewDue: str
+    sensitivity: str
+    settingsUsed: NotRequired[ItemSettingsUsed | None]
+    sizeBytes: int
+    sourceId: str
+    sourceName: str
+    sourceType: str
+    staleReason: str
+    state: str
+    status: str
+    tags: list[str]
+    title: str
+    typedBy: NotRequired[str | None]
+    typedByName: NotRequired[str | None]
+    url: NotRequired[str | None]
+    verified: bool
+    verifiedAt: NotRequired[str | None]
+    version: str
+    versionStatus: str
+    warning: NotRequired[str | None]
+
+
+class PlaygroundAnswer(TypedDict, closed=True):
+    answer: str
+    answerSkipped: NotRequired[str | None]
+    averageRelevance: NotRequired[float | None]
+    chunks: list[PlaygroundChunk]
+    citations: list[PlaygroundCitation]
+    cost: SearchCost
+    id: str
+    lanes: Lanes
+    leftOut: list[LeftOutChunk]
+    matchers: list[str]
+    noAnswer: NotRequired[bool | None]
+    passages: list[PassageOut]
+    question: str
+    rerank: NotRequired[RerankOut | None]
+    retrievalMs: int
+    rewrite: NotRequired[RewriteOut | None]
+    shape: str
+    synthesisMs: int
+
+
+class Source(TypedDict, closed=True):
+    access: str
+    aiCeiling: NotRequired[float]
+    aiStepsWaiting: list[str]
+    cleaning: SourceCleaning
+    collection: str
+    config: ToolSourceConfig | FileSourceConfig
+    createdAt: str
+    deletedAtSource: str
+    feed: Literal["uploaded", "synced"]
+    health: SourceHealth
+    id: str
+    ingest: SourceIngest
+    itemsFailed: int
+    itemsIndexed: int
+    itemsPending: int
+    kind: str
+    kindLabel: str
+    lastRunStatus: NotRequired[str | None]
+    lastSyncAt: NotRequired[str | None]
+    metadataMapping: list[SourceMetadataMapping]
+    name: str
+    nextSyncAt: NotRequired[str | None]
+    notifyOnFailure: bool
+    owner: str
+    parsing: SourceParsing
+    permissions: SourcePermissions
+    rebuild: NotRequired[SyncRun | None]
+    rules: list[SourceRule]
+    schedule: ScheduleManual | ScheduleHourly | ScheduleDaily | ScheduleWeekly
+    scopeSummary: str
+    sensitivity: str
+    staleAfterDays: int
+    status: str
+    tags: list[str]
+    titleFrom: str
+    trust: SourceTrust
     type: str
     usedByKbIds: list[str]
     waitingHosts: list[WaitingHost]
@@ -1286,6 +1853,7 @@ class SourceDetail(TypedDict, closed=True):
     createdAt: str
     deletedAtSource: str
     errorGroups: list[ErrorGroup]
+    feed: Literal["uploaded", "synced"]
     governance: Governance
     health: SourceHealth
     id: str
@@ -1318,8 +1886,10 @@ class SourceDetail(TypedDict, closed=True):
     sensitivity: str
     staleAfterDays: int
     status: str
+    syncRules: SyncRulesInForce
     tags: list[str]
     titleFrom: str
+    trust: SourceTrust
     type: str
     usedByKbIds: list[str]
     waitingHosts: list[WaitingHost]
@@ -1333,6 +1903,7 @@ class SourceKindDefaults(TypedDict, closed=True):
     parsing: SourceParsing
     rules: list[SourceRule]
     schedule: ScheduleManual | ScheduleHourly | ScheduleDaily | ScheduleWeekly
+    trust: SourceTrust
 
 
 class SourceRow(TypedDict, closed=True):
@@ -1344,6 +1915,7 @@ class SourceRow(TypedDict, closed=True):
     config: ToolSourceConfig | FileSourceConfig
     createdAt: str
     deletedAtSource: str
+    feed: Literal["uploaded", "synced"]
     health: SourceHealth
     id: str
     ingest: SourceIngest
@@ -1369,84 +1941,38 @@ class SourceRow(TypedDict, closed=True):
     sensitivity: str
     staleAfterDays: int
     status: str
+    syncRules: SyncRulesInForce
     tags: list[str]
     titleFrom: str
+    trust: SourceTrust
     type: str
     usedBy: list[NamedRef]
     usedByKbIds: list[str]
     waitingHosts: list[WaitingHost]
 
 
-class TextBlock(TypedDict, closed=True):
-    boxes: list[TextBox]
-    id: str
-    kind: Literal["paragraph", "table"]
-    page: int | None
-    readBy: str
-    text: str
+class SplitPreview(TypedDict, closed=True):
+    notApplied: list[str]
+    notes: list[str]
+    now: PreviewedChunks
+    removed: RemovedTexts
+    same: bool
+    text: ItemText
+    then: PreviewedChunks
 
 
-class TextSection(TypedDict, closed=True):
-    blocks: list[TextBlock]
-    headingPath: list[str]
-    id: str
-    page: int | None
-
-
-class ChangeList(TypedDict, closed=True):
-    data: list[KnowledgeChange]
-    facets: dict[str, dict[str, int]]
-    pagination: Pagination
-    viewCounts: ChangeViewCounts
-
-
-class EnvelopeChangeList(TypedDict, closed=True):
-    data: ChangeList
+class EnvelopeItemText(TypedDict, closed=True):
+    data: ItemText
     success: Literal[True]
 
 
-class EnvelopeKnowledgeBase(TypedDict, closed=True):
-    data: KnowledgeBase
-    success: Literal[True]
-
-
-class EnvelopeKnowledgeChange(TypedDict, closed=True):
-    data: KnowledgeChange
-    success: Literal[True]
-
-
-class EnvelopeListResultDocumentRow(TypedDict, closed=True):
-    data: ListResultDocumentRow
-    success: Literal[True]
-
-
-class EnvelopeListResultItemChunk(TypedDict, closed=True):
-    data: ListResultItemChunk
-    success: Literal[True]
-
-
-class EnvelopeListResultItem(TypedDict, closed=True):
-    data: ListResultItem
-    success: Literal[True]
-
-
-class EnvelopeListResultKnowledgeBaseRow(TypedDict, closed=True):
-    data: ListResultKnowledgeBaseRow
-    success: Literal[True]
-
-
-class EnvelopeListResultSyncRun(TypedDict, closed=True):
-    data: ListResultSyncRun
+class EnvelopeItemWithDetail(TypedDict, closed=True):
+    data: ItemWithDetail
     success: Literal[True]
 
 
 class EnvelopePlaygroundAnswer(TypedDict, closed=True):
     data: PlaygroundAnswer
-    success: Literal[True]
-
-
-class EnvelopeSearchOut(TypedDict, closed=True):
-    data: SearchOut
     success: Literal[True]
 
 
@@ -1460,74 +1986,9 @@ class EnvelopeSource(TypedDict, closed=True):
     success: Literal[True]
 
 
-class EnvelopeListKnowledgeChange(TypedDict, closed=True):
-    data: list[KnowledgeChange]
+class EnvelopeSplitPreview(TypedDict, closed=True):
+    data: SplitPreview
     success: Literal[True]
-
-
-class ItemDetail(TypedDict, closed=True):
-    chunks: list[ItemChunk]
-    content: str
-    revisions: list[ItemRevision]
-    versions: list[ItemVersion]
-
-
-class ItemText(TypedDict, closed=True):
-    fileId: str | None
-    itemId: str
-    mimeType: str | None
-    notes: list[str]
-    page: int | None
-    paged: bool
-    pages: list[TextPage]
-    readerVersion: str | None
-    renditionId: str | None
-    sections: list[TextSection]
-    status: Literal["done", "reading", "none"]
-
-
-class ItemWithDetail(TypedDict, closed=True):
-    acl: list[str]
-    chunkCount: int
-    collection: str
-    detail: ItemDetail
-    digest: str
-    duplicateCopy: NotRequired[DuplicateCopy | None]
-    duplicateOf: NotRequired[str | None]
-    effectiveDate: str
-    error: NotRequired[str | None]
-    errorClass: NotRequired[str | None]
-    externalId: str
-    family: str
-    fileId: NotRequired[str | None]
-    folder: NotRequired[str | None]
-    freshness: str
-    id: str
-    metadata: dict[str, str]
-    mimeType: str
-    modifiedAt: str
-    owner: str
-    ownerName: str
-    pageCount: NotRequired[int | None]
-    path: str
-    processedAt: NotRequired[str | None]
-    queries30d: int
-    reading: NotRequired[ItemReading | None]
-    reviewBy: str
-    sensitivity: str
-    settingsUsed: NotRequired[ItemSettingsUsed | None]
-    sizeBytes: int
-    sourceId: str
-    sourceName: str
-    sourceType: str
-    status: str
-    tags: list[str]
-    title: str
-    url: NotRequired[str | None]
-    verified: bool
-    version: str
-    versionStatus: str
-    warning: NotRequired[str | None]
 
 
 class KbSourceView(TypedDict, closed=True):
@@ -1577,6 +2038,7 @@ class KnowledgeBaseDetail(TypedDict, closed=True):
     stats: KbStats
     suggestedQuestions: list[str]
     sync: SyncSettings
+    syncedSources: int
     templateId: NotRequired[str | None]
 
 
@@ -1597,24 +2059,16 @@ class SourceKind(TypedDict, closed=True):
     group: Literal["built_in", "apps"]
     inputs: NotRequired[dict[str, JsonValue]]
     kind: str
+    mayManage: NotRequired[bool | None]
     needsConnection: NotRequired[bool]
     pickers: NotRequired[bool]
     plugin: NotRequired[str | None]
     previews: NotRequired[bool]
     site: NotRequired[bool]
     source: NotRequired[str | None]
+    state: NotRequired[Literal["off", "needs_sign_in_setup", "not_connected", "ready"] | None]
     title: str
     type: str
-
-
-class EnvelopeItemText(TypedDict, closed=True):
-    data: ItemText
-    success: Literal[True]
-
-
-class EnvelopeItemWithDetail(TypedDict, closed=True):
-    data: ItemWithDetail
-    success: Literal[True]
 
 
 class EnvelopeKnowledgeBaseDetail(TypedDict, closed=True):

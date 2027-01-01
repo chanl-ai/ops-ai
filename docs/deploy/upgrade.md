@@ -64,6 +64,16 @@ into the settings file, and keep every key you already have. Changing an existin
 On Fly staging, `apps.py secrets` and `apps.py one-secrets` add any missing key to the kept keys file themselves and
 leave the existing keys as they are.
 
+### Feature flags and a change of version
+
+A service does not start on a flag name it does not know. `OPS_FLAGS` may therefore name only
+[flags](install.md#turn-on-a-feature-flag) that every running service has. This holds for every flag.
+
+- **A new flag:** turn it on only after every service runs the new version.
+- **Going back a version:** first take each flag that the earlier version does not have out of `OPS_FLAGS`, and apply
+  the setting.
+- **A release that removes a flag:** take the flag out of `OPS_FLAGS` before you upgrade to that release.
+
 ### Upgrading to the agents v2 release
 
 - **Model-call and budget history is deleted.** The upgrade drops `model_call_records`, `thread_budgets` and their
@@ -97,3 +107,9 @@ upgrade, the script does all of this for you. Restoring the backup drops anythin
 
 - On a table with more than about a million rows, an index that the upgrade adds holds writes while it builds. The
   upgrade names such indexes, so you can build them first with `CREATE INDEX CONCURRENTLY` and the upgrade then uses them.
+- The upgrade that adds `kb_unit_words`, the table of searched words, builds two indexes on `kb_units` that you cannot
+  build first. With more than about a million rows there, run it while no documents are being added.
+- The upgrade that adds search by meaning on SQL Server makes a vector for every chunk already in your knowledge bases.
+  It starts by itself within about 30 seconds of the services starting, and each chunk is sent to your embedding model,
+  so the first run costs model calls. Until a base is done, its search by meaning finds only the chunks that have a
+  vector, and search by keyword works as before. `unitsNotEmbedded` on kb-service's `/health` counts the chunks left.

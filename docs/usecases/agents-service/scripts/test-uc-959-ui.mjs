@@ -14,7 +14,7 @@
 import { approvePublishRequest, asRole, check, chromium, evidenceDir, finish, replyDone, stepFilter, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CANCEL, FOLLOW, HELP, MESSAGES, READ, STOPPED, WIRE, armed, chatReplies, isGet, isPost, refuseWith, seen, sideBySide, startRelay, waitFor, whole } from '../../lib/chat_replies.mjs';
+import { CANCEL, FOLLOW, HELP, MESSAGES, READ, STOPPED, stoppedLine, WIRE, armed, chatReplies, isGet, isPost, refuseWith, seen, sideBySide, startRelay, waitFor, whole } from '../../lib/chat_replies.mjs';
 import { PRIYA, as } from '../../lib/workflow_ui.mjs';
 import { waitingSteps } from './uc959_waiting_steps.mjs';
 
@@ -106,8 +106,9 @@ await withUiStack(
       const pressShown = (await seen(stopping, 1_000)) && (await stopping.isDisabled().catch(() => false)) && /Stopping…/.test(await page.getByTestId('running-line').innerText().catch(() => ''));
       await anyStop.click({ timeout: 2_000 }).catch(() => undefined);
       await replyDone(await sent, 120_000);
-      const notice = await seen(page.getByText(/Stopped\. The answer above is what arrived before you stopped it\./), 30_000);
+      await seen(page.getByText(STOPPED), 30_000);
       const stored = await last(stoppable);
+      const notice = await seen(page.getByText(stoppedLine(stored), { exact: true }), 5_000);
       const tools = (stored?.parts ?? []).filter((p) => p.type === 'tool' || p.type === 'tool_call');
       await page.screenshot({ path: join(SHOTS, 'stopped.png') });
       check('9 two presses of Stop cancel the run once, the button reads Stopping at once, the reply ends stopped, and no tool step runs after it', pressShown && cancels.length === 1 && notice && stored?.stopped === true && tools.length === 0 && !(stored?.toolCalls?.length), {
@@ -145,8 +146,9 @@ await withUiStack(
       const workingAgain = await seen(w.working, 45_000);
       await w.press(w.stop);
       // The reply ends stopped once the held call returns.
-      const stoppedNotice = await seen(w.page.getByText(STOPPED), 90_000);
+      await seen(w.page.getByText(STOPPED), 90_000);
       const reply = await last(halted.tid);
+      const stoppedNotice = await seen(w.page.getByText(stoppedLine(reply), { exact: true }), 5_000);
       await w.close();
       check('12 Stop works on a reply the page rejoined after a reload: one cancel, and the reply ends stopped', halted.running && workingAgain && w.cancels.length === 1 && stoppedNotice && reply?.stopped === true && !reply.running, { running: halted.running, workingAgain, cancels: w.cancels.length, stoppedNotice, stopped: reply?.stopped });
     };
@@ -207,8 +209,9 @@ await withUiStack(
       });
       await w.press(w.stop);
       if (!(await waitFor(() => w.cancels.length > 1, 15_000))) keptStopping = await w.stopping.isVisible().catch(() => false);
-      const refusedNotice = await seen(page.getByText(STOPPED), 90_000);
+      await seen(page.getByText(STOPPED), 90_000);
       const reply = await last(refused.tid);
+      const refusedNotice = await seen(page.getByText(stoppedLine(reply), { exact: true }), 5_000);
       // A run that had already ended is no failed stop: nothing is told to her.
       const toldRefusal = await page.getByText(NOT_STOPPED).count();
       await shot(page, 'stop-refused');
@@ -294,8 +297,9 @@ await withUiStack(
       const runningThen = (await last(stopped.tid))?.running === true;
       await shot(page, 'stopping-after-reload');
       const askedAgain = await waitFor(() => w.cancels.length > 1, 3_000);
-      const stoppedNow = await seen(page.getByText(STOPPED), 105_000);
+      await seen(page.getByText(STOPPED), 105_000);
       const reply = await last(stopped.tid);
+      const stoppedNow = await seen(page.getByText(stoppedLine(reply), { exact: true }), 5_000);
       await w.close();
       await endReply(stopped.tid);
       check('20 a page reloaded after Stop was pressed reads Stopping beside a disabled button while the reply still runs, sends no second cancel, and the reply ends stopped', stopped.running && stopped.joined && accepted === 200 && stoppingStored && saysStopping && pressable === false && runningThen && !askedAgain && w.cancels.length === 1 && stoppedNow && reply?.stopped === true, {

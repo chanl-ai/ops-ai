@@ -145,6 +145,9 @@ target docs/usecases/files-service/scripts/test-uc-093-api.py: not on the runner
 target docs/usecases/files-service/scripts/test-uc-094-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/files-service/scripts/test-uc-331-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/files-service/scripts/test-uc-779-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/kb-service/scripts/test-uc-1240-api.py: queries a knowledge base and posts a chat message to read how each declines, so the model answers; local only until a deployed run can skip those steps
+target docs/usecases/kb-service/scripts/test-uc-1241-api.py: posts a chat message so the agent's search and its declined answer are read, so the model answers; local only until a deployed run can skip that step
+target docs/usecases/kb-service/scripts/test-uc-1242-api.py: posts a chat message so the agent's narrowed search is read, so the model answers; local only until a deployed run can skip that step
 target docs/usecases/kb-service/scripts/test-uc-080-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-399-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-675-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
@@ -152,9 +155,11 @@ target docs/usecases/kb-service/scripts/test-uc-677-api.py: not on the runner's 
 target docs/usecases/kb-service/scripts/test-uc-678-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-956-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/kb-service/scripts/test-uc-957-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
+target docs/usecases/kb-service/scripts/test-uc-1307-api.py: a test search is the knowledge base query, which reranks and writes an answer through the model, so it stays local-only
 target docs/usecases/kb-service/scripts/test-uc-984-api.py: queries a knowledge base, which reranks through the model, so it stays local-only; its proof moves to a box run
 target docs/usecases/kb-service/scripts/test-uc-985-api.py: asserts the model's written answer to a knowledge base query, so it stays local-only; its proof moves to a box run
 target docs/usecases/kb-service/scripts/test-uc-994-api.py: not on the runner's target yet (client and scratch); it starts its own models-service with a fake model that writes the card; moves in its section's batch
+target docs/usecases/kb-service/scripts/test-uc-1304-api.py: starts the fake apps as a stack runs them and moves a source's last complete listing back a day in its own database; a run on the shared stack can do neither, so it stays local until the runner can start a fake and age a source
 target docs/usecases/models-service/scripts/test-uc-060-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/models-service/scripts/test-uc-605-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/models-service/scripts/test-uc-791-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
@@ -249,6 +254,11 @@ target docs/usecases/tools-service/scripts/test-uc-790-api.py: not on the runner
 target docs/usecases/tools-service/scripts/test-uc-954-api.py: not on the runner's target yet (client and scratch); moves in its section's batch
 target docs/usecases/tools-service/scripts/test-uc-995-api.py: needs a service token (grantable list and tool access answer services only), which client() cannot send yet; moves when client() has a service-token mode
 check docs/usecases/agents-service/scripts/test-uc-085-ui.mjs: quarantined; its isVisible-to-waitFor change lands with the quarantine lift
+target docs/usecases/knowledge/scripts/test-uc-1310-api.py: starts its own services in platform sign-in with a small server that fails or holds its answer on demand, and stops one of them answering; a run on the shared stack can do neither, so it stays local
+target docs/usecases/kb-service/scripts/test-uc-1306-api.py: runs the console's own code for a page's name and for the push request a person pastes, against its own kb-service, so it stays local until the runner can hand a script its address and a token
+target docs/usecases/kb-service/scripts/test-uc-1312-api.py: starts the fake Confluence and moves a source's last complete listing back a day in its own database; a run on the shared stack can do neither, so it stays local until the runner can start a fake and age a source
+target docs/usecases/kb-service/scripts/test-uc-1313-api.py: starts the fake Zendesk and moves a source's last complete listing back a day in its own database; a run on the shared stack can do neither, so it stays local until the runner can start a fake and age a source
+target docs/usecases/kb-service/scripts/test-uc-1400-api.py: signs in as a builder, a viewer and a person of a second team on its own platform-service; a deployed run writes to one team, so it stays local
 target docs/usecases/documents-service/scripts/test-uc-1320-api.py: needs its own scripted model and two teams' policies, which the runner's target does not offer yet (client and scratch); moves in its section's batch
 # Rows still marked draft although a run could take them. A row leaves when it is set current or deleted.
 draft uc-1002: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
@@ -259,6 +269,17 @@ draft uc-1008: CI and the nightly leave out its script while it is draft; set it
 draft uc-1010: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-1012: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-1014: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1220: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1221: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1222: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1223: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1224: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1240: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1304: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1306: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1307: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1313: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-1400: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-564: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-583: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-584: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
@@ -293,7 +314,6 @@ draft uc-980: CI and the nightly leave out its script while it is draft; set it 
 draft uc-981: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-982: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-983: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
-draft uc-984: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-985: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-986: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-987: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
@@ -302,7 +322,6 @@ draft uc-989: CI and the nightly leave out its code tabs while it is draft; set 
 draft uc-990: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-991: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-993: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
-draft uc-994: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-996: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-997: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
 draft uc-998: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
@@ -317,3 +336,8 @@ test-id docs/usecases/tools-service/scripts/test-uc-625-ui.mjs#app-connected-as:
 test-id docs/usecases/tools-service/scripts/test-uc-626-ui.mjs#app-keys: draft use case, written for the app page before it was redrawn to lead with accounts
 test-id docs/usecases/tools-service/scripts/test-uc-626-ui.mjs#app-keys-state: draft use case, written for the app page before it was redrawn to lead with accounts
 test-id docs/usecases/tools-service/scripts/test-uc-626-ui.mjs#auth-configs-why: draft use case, written for the app page before it was redrawn to lead with accounts
+draft uc-kb-1: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-kb-2: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-kb-3: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-kb-4: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes
+draft uc-kb-5: CI and the nightly leave out its script while it is draft; set it current once every layer it lists passes

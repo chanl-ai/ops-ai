@@ -109,12 +109,34 @@ def test_a_wealth_portfolio_is_found_by_name_and_read_with_its_drift() -> None:
     # Cash 18 against a 5 target; equity 46 against 50; bonds 36 against 45.
     assert drift == {"cash": 13, "equity": -4, "bonds": -9}
     assert portfolio["riskProfileReviewed"] == "2025-10-14"
+    assert (portfolio["adviser"], portfolio["reviewEvery"]) == ("Helena Brooks", "12 months")
     assert bank.get("/wealth/portfolios/PF-2041").status_code == 401
     assert bank.get("/wealth/portfolios/PF-9999", headers=KEY).status_code == 404
     # Its own document, so it imports as its own module and the bank's operations stay as they are.
     wealth = {o["operationId"] for p in bank.get("/wealth/openapi.json").json()["paths"].values() for o in p.values()}
-    assert wealth == {"search_portfolios", "get_portfolio"}
+    assert wealth == {"search_portfolios", "get_portfolio", "get_rebalance_plan", "get_yearly_fee"}
     assert not any(p.startswith("/wealth") for p in bank.get("/openapi.json").json()["paths"])
+
+
+def test_a_wealth_plan_adds_up_and_the_fee_follows_its_steps() -> None:
+    """A proposal prints these figures as they come, so a sum that is off would stand in front of the client."""
+    bank = client()
+    found = bank.get("/wealth/portfolios", params={"query": "Arun Rajendran"}, headers=KEY).json()
+    assert [p["id"] for p in found] == ["PF-1187"], "held as Rajendran, Arun"
+    *rows, total = bank.get("/wealth/portfolios/PF-2041/plan", headers=KEY).json()
+    assert [(r["part"], r["proposedPercent"], r["change"]) for r in rows] == [
+        ("Cash", 5, -161_200),
+        ("Shares", 50, 49_600),
+        ("Bonds", 45, 111_600),
+    ]
+    for column in ("todayAmount", "proposedAmount", "todayPercent", "proposedPercent", "change"):
+        assert sum(r[column] for r in rows) == total[column], column
+    # 1.50% of 250,000, 1.25% of 750,000 and 0.95% of 240,000.
+    fee = bank.get("/wealth/portfolios/PF-2041/fee", headers=KEY).json()
+    assert (fee["feeForAYear"], fee["percentOfPortfolio"]) == (15_405, 1.24)
+    assert bank.get("/wealth/portfolios/PF-1187/fee", headers=KEY).json()["feeForAYear"] == 5_625
+    assert bank.get("/wealth/portfolios/PF-2041/plan").status_code == 401
+    assert bank.get("/wealth/portfolios/PF-9999/fee", headers=KEY).status_code == 404
 
 
 def test_the_next_workdays_meeting_and_the_clients_email_are_found_whatever_day_it_runs() -> None:

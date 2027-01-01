@@ -48,6 +48,9 @@ CANDIDATES = 16
 TURN = "turn"
 # Higher goes first. A person waits on a reply; nobody waits on one row of a batch.
 TURN_PRIORITY, RUN_PRIORITY, BATCH_PRIORITY = 10, 0, -10
+# When an answer was queued and when a time limit falls due, in their rows' payloads, by the database's clock.
+# `available_at` starts as the same moment and moves each time a row is put back, so it cannot tell which came first.
+DUE = "due"
 # Places a worker needs before it keeps one for a batch row; with fewer, that row would hold half of them or more.
 BATCH_PLACE_FROM = 3
 
@@ -66,6 +69,20 @@ class Work:
     attempts: int
     claimed_by: str
     created_at: str = ""
+
+
+@dataclass(frozen=True)
+class TimeLimit:
+    """A waiting step's time limit that no pass has used yet."""
+
+    due: float
+    passed: bool
+
+    def before(self, answer: Json) -> bool:
+        """Whether it fell due before `answer` (a resume row's payload) was queued. An answer that names no moment
+        was queued by an engine without one, and counts."""
+        at = answer.get(DUE)
+        return isinstance(at, int | float) and at >= self.due
 
 
 class WorkQueue:
@@ -269,6 +286,52 @@ class WorkQueue:
                 return True
         return False
 
+    async def time_limit(self, run_id: str, waiting: Json) -> TimeLimit | None:
+        """The time limit of the pause `waiting` names (node, iteration, interruptId), or None when it has none."""
+        w = engine_work
+        async with self.tx.tenant_tx() as c:
+            q = sa.select(w.c.payload, w.c.available_at, db_now(c).label("now")).where(
+                w.c.run_id == run_id, w.c.kind == "timeout", w.c.status.in_(("queued", "claimed", "stuck"))
+            )
+            found = (await c.execute(q)).all()
+        for r in found:
+            p = cast(Json, r.payload or {})
+            # A review's limit names its interrupt, a timed step's its node and iteration.
+            if all(p.get(k) in (None, waiting.get(k)) for k in ("node", "iteration", "interruptId")):
+                due = float(cast("float | int", p.get(DUE, r.available_at)))
+                return TimeLimit(due, due <= float(r.now))
+        return None
+
+    async def answer(self, run_id: str, waiting: Json) -> str | None:
+        """The status of an answer to the pause `waiting` names that has not been used: `queued`, `claimed`, or
+        `stuck` when the run went Stuck with it; None when there is none. Only an answer queued before the pause's
+        time limit fell due counts, and it goes before that limit whichever is claimed first."""
+        limit = await self.time_limit(run_id, waiting)
+        w = engine_work
+        async with self.tx.tenant_tx() as c:
+            q = sa.select(w.c.status, w.c.payload).where(
+                w.c.run_id == run_id, w.c.kind == "resume", w.c.status.in_(("queued", "claimed", "stuck"))
+            )
+            found = (await c.execute(q)).all()
+        for r in found:
+            p = cast(Json, r.payload or {})
+            if p.get("interruptId") == waiting.get("interruptId") and not (limit and limit.before(p)):
+                return str(r.status)
+        return None
+
+    async def late_answers(self, run_id: str, waiting: Json) -> list[tuple[str, Json]]:
+        """Each answer to the pause `waiting` names that was queued after its time limit fell due, whatever became
+        of its row: its dedupe key and payload. The run still waits there, so none of them was used."""
+        limit = await self.time_limit(run_id, waiting)
+        if limit is None or not limit.passed:
+            return []
+        w = engine_work
+        async with self.tx.tenant_tx() as c:
+            q = sa.select(w.c.dedupe_key, w.c.payload).where(w.c.run_id == run_id, w.c.kind == "resume")
+            found = [(str(r.dedupe_key), cast(Json, r.payload or {})) for r in (await c.execute(q)).all()]
+        here = waiting.get("interruptId")
+        return [(key, p) for key, p in found if p.get("interruptId") == here and limit.before(p)]
+
     async def renew(self, work: Work) -> bool:
         """Extends this worker's claim; False when it has lapsed and another worker took the row."""
         w = engine_work
@@ -335,6 +398,9 @@ class WorkQueue:
         try:
             async with self.tx.tenant_tx() as c:
                 now = db_now(c)
+                if kind in ("resume", "timeout"):
+                    queued_at = float((await c.execute(sa.select(now))).scalar_one())
+                    payload = {**cast(Json, payload or {}), DUE: queued_at + after_seconds}
                 held = {"status": "claimed", "claimed_by": self.owner, "lease_expires_at": now + self.ttl}
                 await c.execute(
                     w.insert().values(

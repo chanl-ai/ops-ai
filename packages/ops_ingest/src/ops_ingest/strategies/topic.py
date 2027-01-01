@@ -83,7 +83,7 @@ def split_topic(document: ParsedDocument, ctx: SplitContext, *, include_tables: 
         first = members[0]
         words = [w for s in members for w in section_words(s, include_tables=include_tables)]
         chunks.extend(
-            Chunk(index=0, text=p, indexed_text=p, section_path=list(first.heading_path), page=page)
-            for p, page in pack_with_pages(words, text, ctx)
+            Chunk(index=0, text=p, indexed_text=p, section_path=list(first.heading_path), page=page, page_end=end)
+            for p, page, end in pack_with_pages(words, text, ctx)
         )
     return chunks

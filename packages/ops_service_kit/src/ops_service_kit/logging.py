@@ -188,6 +188,15 @@ def quiet_request_logs() -> None:
         _logging.getLogger(name).setLevel(_logging.WARNING)
 
 
+def silence_opentelemetry_logs() -> None:
+    """The OpenTelemetry packages log through the standard library with an error's text (a refused connection names
+    the address, a full queue is one line per span). `telemetry` logs what a person needs, so theirs print nothing."""
+    library = _logging.getLogger("opentelemetry")
+    library.propagate = False
+    # Without a handler of its own, a logger that does not propagate prints warnings to stderr as plain text.
+    library.addHandler(_logging.NullHandler())
+
+
 def name_service(service: str) -> None:
     """For the current context, every line carries this service's name in place of the process's: this code's lines
     and every library's, in each task and thread started from the context."""

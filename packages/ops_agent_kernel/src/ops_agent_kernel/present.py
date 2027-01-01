@@ -35,6 +35,13 @@ def follow_ups(arguments: Json) -> tuple[list[str] | None, str | None]:
     return list(dict.fromkeys(replies)), None
 
 
+def only_follow_ups(arguments: Json) -> bool:
+    """Whether the call gives quick replies and nothing to draw."""
+    return arguments.get("followUps") is not None and not (
+        {"shape", "kind", "widget", "layout", "data"} & set(arguments)
+    )
+
+
 NAME = "present"
 SERVER = "kernel"
 

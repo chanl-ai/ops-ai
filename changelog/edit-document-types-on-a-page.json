@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Write reading instructions for a document type",
+  "description": "Document types have an edit page for instructions, date order, reading level and notes on each field, and show the whole prompt the model gets.",
+  "tag": "new"
+}

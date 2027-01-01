@@ -6,6 +6,8 @@ import { cn } from '@/lib/utils';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 interface SettingsSectionProps {
+  /** Names the section for the group list of a settings page (SettingsNavLayout), which scrolls to it. */
+  id?: string;
   /** Section title */
   title: string;
   /** Optional description shown below title */
@@ -46,6 +48,7 @@ interface SettingsSectionProps {
  * ```
  */
 export function SettingsSection({
+  id,
   title,
   description,
   helpText,
@@ -58,7 +61,9 @@ export function SettingsSection({
   const Box = onSubmit ? 'form' : 'div';
   return (
     <Box
-      className={cn('rounded-lg border bg-muted/30 p-4', className)}
+      id={id}
+      tabIndex={id ? -1 : undefined}
+      className={cn('rounded-lg border bg-muted/30 p-4', id && 'scroll-mt-16 outline-none lg:scroll-mt-4', className)}
       onSubmit={
         onSubmit &&
         ((e: FormEvent) => {

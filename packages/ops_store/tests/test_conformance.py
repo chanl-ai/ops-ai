@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Mapping
 from typing import ClassVar
+from unittest.mock import MagicMock
 
 import pytest
 import sqlalchemy as sa
@@ -17,7 +18,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from ops_service_kit.settings import Settings
 from ops_store import Backend, Guarantee
 from ops_store.backends import backends
-from ops_store.conformance import LeaseClock, audit_suite, engine_for, lease_suite, timer_claim_suite
+from ops_store.conformance import (
+    LeaseClock,
+    audit_suite,
+    engine_for,
+    lease_suite,
+    sql_server_database,
+    timer_claim_suite,
+)
 from ops_store.reference import SqlAuditLog
 
 meta = sa.MetaData()
@@ -182,3 +190,18 @@ def test_two_test_databases_get_two_conformance_databases_on_the_same_server() -
     ua, ub = make_url(a.url), make_url(b.url)
     assert (ua.database, ub.database) == ("ops_test_a_conformance", "ops_test_b_conformance")
     assert (ua.host, ua.port, ua.password) == (ub.host, ub.port, ub.password) == ("localhost", 5477, "ops")
+
+
+@pytest.mark.parametrize(("throwaway", "dropped"), [("", True), ("1", False)], ids=["shared", "throwaway"])
+def test_a_scratch_database_is_left_behind_only_on_a_throwaway_server(
+    monkeypatch: pytest.MonkeyPatch, throwaway: str, dropped: bool
+) -> None:
+    """Left behind on a server that other runs use, scratch databases pile up until its disk is full."""
+    server = MagicMock()
+    monkeypatch.setattr(sa, "create_engine", server)
+    monkeypatch.setenv("OPS_MSSQL_THROWAWAY_SERVER", throwaway)
+    with sql_server_database("ops_store_test", "127.0.0.1,1433", "unused") as url:
+        assert url is not None
+    execute = server.return_value.connect.return_value.__enter__.return_value.execute
+    sent = [str(call.args[0]).split(" ")[0] for call in execute.call_args_list]
+    assert sent == ["CREATE", *(["ALTER", "DROP"] if dropped else [])]

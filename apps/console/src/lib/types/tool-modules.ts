@@ -155,7 +155,7 @@ export interface ModuleOperation {
   liveApprovers?: number | null;
   /** A write's approval policy: how many distinct people of the run's team approve each call. */
   approvers: 1 | 2;
-  /** Approving asks the approver to step up (implied by two approvers). */
+  /** Approving asks the approver to step up. */
   stepUp?: boolean;
   /** Each `{{NAME}}` the headers or path read, and whether the tenant has set it. */
   /** `set`: the module's own team holds it, the only secrets a call of this module reads. */

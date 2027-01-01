@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Old documents are read again only when you ask",
+  "description": "A sync no longer reads unchanged documents again after an update. Turn on readAgain for a source through the API, or run a full sync.",
+  "tag": "improved"
+}

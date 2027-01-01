@@ -8,6 +8,7 @@ and refuses every call of kb-service's key past the environment's daily cap. The
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -107,6 +108,23 @@ class _OnStep:
         return self.run.complete(prompt, alias=alias, max_tokens=max_tokens, step=self.step)
 
 
+@dataclass
+class SharedReplies:
+    """One split's client that repeats what `said` holds, so two splits of one document pay for, and agree on, what
+    they share. A prompt a split asks again is a new question: its second answer is the other split's second too."""
+
+    client: AiClient
+    said: dict[tuple[str, str, int], str]
+    asked: Counter[tuple[str, str]] = field(default_factory=Counter[tuple[str, str]])
+
+    def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
+        key = (alias, prompt, self.asked[alias, prompt])
+        self.asked[alias, prompt] += 1
+        if key not in self.said:
+            self.said[key] = self.client.complete(prompt, alias=alias, max_tokens=max_tokens)
+        return self.said[key]
+
+
 def on_step(client: AiClient, step: str) -> AiClient:
     """The run's client with its calls billed under `step`; a client not on models-service (a test's) is unchanged."""
     return _OnStep(client, step) if isinstance(client, ModelsIngest) else client
@@ -129,6 +147,8 @@ class AiRun:
     # Kept cards that lost a claim to a new split, so the run's log says how many (a count in notes would be one line
     # per card).
     cards_cut: int = 0
+    # Cards asked for and not written, by reason.
+    cards_missed: dict[str, int] = field(default_factory=dict[str, int])
 
     def spend(self) -> dict[str, int]:
         c = self.client
@@ -137,6 +157,16 @@ class AiRun:
         # A run's counts are whole numbers by name, so each step's calls is its own `modelCalls.<step>` count.
         steps = {f"modelCalls.{k}": n for k, n in c.by_step.items()} if isinstance(c, ModelsIngest) else {}
         return {"modelCalls": c.calls, "inputTokens": c.input_tokens, "outputTokens": c.output_tokens, **steps}
+
+    def said(self) -> list[str]:
+        """What the run's log says of its AI steps: why one stopped, and the cards cut or not written."""
+        lines = sorted(self.notes)
+        if self.cards_cut:
+            lines.append(
+                "Kept cards that dropped a claim whose quote no piece holds whole, as one across table cells does "
+                f"under table rows: {self.cards_cut}."
+            )
+        return [*lines, *(f"Document cards not written, {why}: {n}." for why, n in sorted(self.cards_missed.items()))]
 
 
 CURRENT: ContextVar[AiRun | None] = ContextVar("kb_ai_run", default=None)
@@ -159,17 +189,12 @@ def ai_run(clients: AiClients | None, tenant: str, *, ceiling: float, fresh: boo
 
 
 def spent_on(counts: dict[str, int], log: list[str]) -> None:
-    """The current run's model spend into its counts, and why its AI step stopped into its log."""
+    """The current run's model spend into its counts, and what its AI steps have to say into its log."""
     run = CURRENT.get()
     if run is None:
         return
     counts.update(run.spend())
-    log.extend(sorted(run.notes))
-    if run.cards_cut:
-        log.append(
-            "Kept cards that dropped a claim whose quote no piece holds whole, as one across table cells does under "
-            f"table rows: {run.cards_cut}."
-        )
+    log.extend(run.said())
 
 
 def card_lost_claims() -> None:

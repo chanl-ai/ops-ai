@@ -20,7 +20,7 @@ from pptx.exc import PackageNotFoundError
 from pptx.shapes.group import GroupShape
 
 from ops_ingest.models import ParsedDocument, ParsingSettings, SourceMetadata
-from ops_ingest.parsers.builder import DocumentBuilder, UnreadableFileError
+from ops_ingest.parsers.builder import DocumentBuilder, UnreadableFileError, package_properties
 
 PPTX_MIME = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
 NOTES_HEADING = "Notes"
@@ -95,16 +95,16 @@ def parse_pptx(
     builder = DocumentBuilder()
     for number, slide in enumerate(prs.slides, start=1):
         _slide(builder, slide, number, parsing.tables)
-    props = prs.core_properties
-    title = props.title or None
+    props = package_properties(prs.part.package)
+    title = (props.title or None) if props else None
     source = SourceMetadata(
         filename=filename,
         mime_type=PPTX_MIME,
         size_bytes=len(data),
         title=title,
-        author=props.author or None,
-        created=props.created.isoformat() if props.created else None,
-        modified=props.modified.isoformat() if props.modified else None,
+        author=(props.author or None) if props else None,
+        created=props.created.isoformat() if props and props.created else None,
+        modified=props.modified.isoformat() if props and props.modified else None,
         # Pages are slides, including empty ones at the end, so slide numbers hold.
         page_count=len(prs.slides) or None,
         fields=fields or {},

@@ -139,6 +139,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/words-and-entities.md` | Glossary (graph, thread, run, interrupt, lease, fence, timer), how things are named in each layer, and the entity relationships |
 | `architecture/api.md` | API families and calls, which exist in code, request conventions, the event schema |
 | `architecture/runtime.md` | Inside agents-service: kernel, graphs, compiled definitions, the LangGraph adapter, process types, engine seam, libraries |
+| `architecture/agent-harness.md` | The agent harness: how a reply is made, the one home of each job, the decisions that bind it, what is planned and in which order |
 | `architecture/agent-guardrails.md` | Guardrails and skills an agent pins by version: the classification check before and after the answer, fail-closed exits, skill loading and caps, what is enforced and what is not |
 | `architecture/workflows-as-tools.md` | Workflows as agent tools: an agent starts a published workflow as a child thread and gets its result or a review handle |
 | `architecture/human-in-the-loop.md` | Interrupt kinds, review rules, approval tokens, step-up, two approvers, SLA timers, pauses per channel |
@@ -215,6 +216,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/decisions/fencing-and-timers.md` | Fencing the thread by lease generation; timers as a port with a fire endpoint; Temporal tests before a Temporal adapter |
 | `architecture/decisions/database-support.md` | ADR-0017, decided: PostgreSQL and SQL Server 2025 (Azure SQL first in intent), MySQL dropped, and the rule every change follows |
 | `architecture/decisions/template-copy-updates.md` | ADR-0018, proposed: a team's copy of a template takes updates field by field against a stored base, never rewriting a published version |
+| `architecture/decisions/messages-during-a-reply.md` | ADR-0019, accepted: words a person sends while a reply runs are read before its next step, or sent after it |
 | `console/chat.md` | Chat: the AI Elements blocks behind chat-blocks.tsx, untrusted replies, widget shapes and the registry, x-ops-shape, adding data not components |
 | `console/agents-and-workflows.md` | User guide: what an agent is made of, chatting, agents as workflow steps, workflows as tools, when to use which |
 | `deploy/fly.md` | Ops AI on Fly: one app per image in your Fly org, the shared Postgres, creating, deploying, connecting the model, logs, rolling back and the monthly cost |
@@ -268,6 +270,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/apps-setup.md` | Set up an app: its states, turning it on, the first time for a plugin's app, auth configs and secrets, a run waiting for a person, turning it off |
 | `guide/whats-built-today.md` | Built, partial or planned, capability by capability |
 | `guide/knowledge.md` | Knowledge: bases, sources, presets and sync settings, and what is not enforced yet |
+| `guide/how-search-works.md` | How a knowledge base searches: keywords, meaning, how the lists are joined, rerank, weak matches, what search cannot do, and checking for a real embedding model |
 | `guide/watch-a-folder.md` | Watch a folder: pick an app's folders, what arrives in Files, versions, failed files and what to do, Check now, stopping, and who may do it |
 | `guide/human-tasks.md` | Human tasks and approvals: pausing for a person, task types, approval settings and their defaults |
 | `guide/cases.md` | Cases: the record of one piece of work, opened by a workflow or the API, and what a case page shows |
@@ -331,7 +334,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/personal-data-masked.md` | uc-265: Personal data is masked in an agent's replies, stored messages and workflow step output |
 | `usecases/tools-service/check-before-sending.md` | uc-266: A workflow's write is checked against the team's sending policy before it goes out |
 | `usecases/agents-service/calculate-a-levy-amount-and-deadline.md` | uc-231: A Calculate step works out a court order's amount and deadline |
-| `usecases/agents-service/write-tool-approval-step-up.md` | uc-002: write tool pauses and approval resumes with step-up |
+| `usecases/agents-service/write-tool-approval-step-up.md` | uc-002: write tool pauses and an approval resumes it |
 | `usecases/agents-service/simple-workflow.md` | uc-003: simple workflow through the four thread calls |
 | `usecases/agents-service/complex-workflow.md` | uc-004: complex workflow with fan-out, grade loop, review pause and send |
 | `usecases/agents-service/pause-survives-restart.md` | uc-005: a pause survives a restart |
@@ -479,6 +482,8 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/agents-service/agent-guardrails-blocked-topics.md` | uc-085: an agent refuses a blocked topic before answering, through a guardrail it pins by version |
 | `usecases/kb-service/knowledge-cited-answers.md` | uc-080: uploaded PDFs indexed by page and section; a granted agent cites them in chat; a replaced document leaves a change row |
 | `usecases/knowledge/add-documents-from-files.md` | uc-129: Add documents on a base uploads to Files or picks from it; both index and Files keeps them referenced |
+| `usecases/knowledge/add-data-in-four-ways.md` | uc-1306: Add data source offers four ways, each dialog says what became of what was added, and a new base opens when a file fails |
+| `usecases/knowledge/sync-progress-and-failures.md` | uc-1400: a source's page says what is running, which files failed and why, and Try again reads only those; a viewer sees it without the button |
 | `usecases/kb-service/people-and-services-read-knowledge-usage.md` | uc-399: People and services read knowledge usage, refs, search and workflow refs on one route each |
 | `usecases/files-service/file-lifecycle.md` | uc-093: James stores a PDF through files-service's proxy route; download waits for the scan hook; Priya holds it and delete is refused; released, it deletes |
 | `usecases/files-service/file-team-boundary.md` | uc-094: another team's admin gets 404 on every files-service route for a file it does not own; another tenant's service gets 404 |
@@ -608,6 +613,8 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `services/files-service/tests.md` | files-service failure modes and the test guarding each |
 | `services/runner-service/overview.md` | runner-service on :8770: code tools' Python on WASM, its walls, `ops.call` back through tools-service |
 | `services/documents-service/overview.md` | documents-service on :8760: extractions, document types, samples and test runs, reading bytes through files-service; the sample documents as requirements |
+| `packages/ops_document_model/overview.md` | Document rules library: the rules of written documents, decks and sheets, with no storage |
+| `packages/ops_office/overview.md` | Office files library: a PowerPoint file made from slides |
 | `packages/ops_sources/overview.md` | Source reading library: changes since a saved place with every page read, paced fetches, the state port |
 | `packages/ops_ingest/overview.md` | Knowledge ingestion library: parsing, splitting, metadata, dedupe, source rules |
 | `packages/ops_ingest/tests.md` | Knowledge ingestion failure modes and the test guarding each |
@@ -652,6 +659,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `guide/integrations/sharepoint.md` | SharePoint and OneDrive: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/s3.md` | Amazon S3: turn it on, what it brings, settings, permissions the key needs, limits |
 | `guide/integrations/confluence.md` | Confluence: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
+| `guide/integrations/zendesk.md` | Zendesk: turn it on, what it brings, source options, the permission asked, sign-in errors, limits |
 | `guide/integrations/website.md` | Website: turn it on, what it brings, settings, permissions asked, sign-in errors, limits |
 | `guide/integrations/sign-in-oauth.md` | Sign in with OAuth: team or personal sign-in, your own OAuth app |
 | `guide/integrations/sign-in-keys.md` | Sign in with an API key, username and password, or bearer token; each person's own key |
@@ -704,7 +712,12 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/tools-service/add-account-lives-on-the-accounts-tab.md` | uc-703: Add account is on the Accounts tab for whoever manages apps, and never for a member |
 | `usecases/kb-service/typed-text-and-pushed-items.md` | uc-676: Typed text and pushed items become cited knowledge |
 | `usecases/knowledge/rerank-and-rewrite.md` | uc-677: A knowledge owner turns on rerank and query rewrite |
+| `usecases/knowledge/an-app-on-the-stack-syncs-changes-and-loses-a-page.md` | uc-1304: An app that starts with the stack syncs, changes and loses a page |
+| `usecases/knowledge/bring-in-confluence-and-keep-it-current.md` | uc-1312: Bring in Confluence and keep it current |
+| `usecases/knowledge/bring-in-zendesk-and-keep-it-current.md` | uc-1313: Bring in Zendesk and keep it current |
 | `usecases/knowledge/sharepoint-and-confluence.md` | uc-678: A team takes in SharePoint libraries and Confluence spaces |
+| `usecases/knowledge/try-a-search-with-other-options.md` | uc-1307: A knowledge owner tries a search with other options for one run and saves a changed floor |
+| `usecases/knowledge/see-a-failed-job-and-try-it-again.md` | uc-1310: A member sees background jobs, tries a failed one again and stops a running one |
 | `usecases/agents-service/guardrail-names-per-team.md` | uc-731: Two teams keep a guardrail of the same name and one team cannot hold two |
 | `usecases/agents-service/start-from-a-template-sdk.md` | uc-740: A team lists templates of each kind and installs a starter skill through the SDK |
 | `usecases/agents-service/templates-over-mcp.md` | uc-741: An assistant on the team MCP address lists templates and installs one as the signed-in person |
@@ -768,6 +781,11 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/one-caller-cannot-spend-everyone-s.md` | uc-967: One caller cannot spend everyone's limits |
 | `usecases/kb-service/a-knowledge-base-writes-a-cited.md` | uc-985: A knowledge base writes a cited answer in its test |
 | `usecases/kb-service/delete-one-document-from-a-knowledge.md` | uc-986: Delete one document from a knowledge base |
+| `usecases/kb-service/a-sync-survives-a-stopped-worker.md` | uc-kb-1: A knowledge sync survives a stopped server |
+| `usecases/kb-service/keep-a-document-trusted.md` | uc-kb-2: Keep a document's trust current |
+| `usecases/kb-service/clean-up-a-bases-documents.md` | uc-kb-3: Clean up a knowledge base's documents |
+| `usecases/kb-service/search-several-bases-at-once.md` | uc-kb-4: Search several knowledge bases in one call |
+| `usecases/kb-service/work-a-bases-unanswered-questions.md` | uc-kb-5: Work a knowledge base's unanswered questions |
 | `usecases/platform-service/a-person-of-another-team-cannot.md` | uc-987: A person of another team cannot read this team's knowledge or tools |
 | `usecases/kb-service/delete-a-knowledge-base-and-free.md` | uc-990: Delete a knowledge base and free its documents |
 | `usecases/platform-service/the-second-line-reads-the-risk.md` | uc-991: The second line reads the risk portfolio, a project hub and a draft |
@@ -791,9 +809,34 @@ title, so cross-references such as "spec 03 5.2" or "ADR-0005" still resolve.
 | `usecases/platform-service/a-risk-admin-keeps-a-risk.md` | uc-1010: A risk admin keeps a risk register |
 | `usecases/kb-service/add-word-forms-and-macro-enabled.md` | uc-1011: Add Word forms and macro-enabled Office files |
 | `usecases/agents-service/fair-run-turns.md` | uc-1012: Fair run turns |
+| `usecases/agents-service/a-reply-that-changes-nothing-says.md` | uc-1340: a reply that changes nothing says so |
+| `usecases/knowledge/search-says-when-nothing-answers.md` | uc-1240: Search says when nothing answers |
+| `usecases/knowledge/an-agent-on-all-team-knowledge.md` | uc-1241: An agent on all team knowledge bases declines an uncited answer |
+| `usecases/knowledge/an-agent-narrows-its-knowledge-search.md` | uc-1242: An agent narrows its knowledge search to one collection |
+| `usecases/knowledge/twelve-awkward-documents-keep-their-text.md` | uc-1200: Twelve awkward documents keep their text |
+| `usecases/knowledge/a-website-page-inside-one-form.md` | uc-1201: A website page inside one form is indexed with its text |
+| `usecases/knowledge/a-page-with-a-small-article.md` | uc-1202: A page with a small article keeps its body text |
+| `usecases/knowledge/an-html-table-with-merged-cells.md` | uc-1203: An HTML table with merged cells answers with the right column |
+| `usecases/knowledge/a-cleaned-page-keeps-a-sentence.md` | uc-1204: A cleaned page keeps a sentence that starts like boilerplate |
+| `usecases/knowledge/a-document-emptied-by-cleaning-says.md` | uc-1205: A document emptied by cleaning says why |
+| `usecases/knowledge/a-numbered-procedure-answers-with-its.md` | uc-1206: A numbered procedure answers with its step numbers |
+| `usecases/knowledge/a-base-with-table-rows-on.md` | uc-1221: A base with Table rows on answers a fee question from one row |
+| `usecases/knowledge/a-fixed-size-source-answers-a.md` | uc-1222: A fixed-size source answers a question worded like a heading |
+| `usecases/knowledge/a-bad-source-rule-is-refused.md` | uc-1220: A bad source rule is refused and the source still syncs |
+| `usecases/knowledge/a-source-moved-to-another-collection.md` | uc-1223: A source moved to another collection is found by a condition on it |
+| `usecases/knowledge/a-condition-on-a-mapped-detail.md` | uc-1224: A condition on a mapped detail field narrows a search |
+| `usecases/knowledge/pdf-table-continued-on-page-two.md` | uc-1260: A row on page two of a long PDF table answers under its column heading |
+| `usecases/knowledge/workbook-percent-and-hidden-sheet.md` | uc-1261: A percent in a workbook answers as a percent |
+| `usecases/knowledge/form-field-as-a-search-condition.md` | uc-1262: A filled PDF form is found by a condition on one of its fields |
+| `usecases/knowledge/email-with-an-attached-price-list.md` | uc-1263: An email with an attached price list answers from the attachment and cites the email |
 | `usecases/agents-service/chat-gives-the-conversation-the-screen.md` | uc-1014: Chat gives the conversation the screen, on a laptop and on a phone |
 | `usecases/agents-service/an-agent-names-its-owner.md` | uc-agents-8: An agent names its owner, sponsor and data class, and a team can require an owner to publish |
+| `usecases/kb-service/set-how-a-search-chooses-chunks.md` | uc-1401: Set how a search chooses chunks and says nothing answers |
+| `usecases/kb-service/try-source-settings-on-one-document.md` | uc-1402: Try a source's settings on one document before saving |
 | `usecases/agents-service/a-builder-works-on-an-agent.md` | uc-1015: A builder works on an agent's page with its limits and accounts |
 | `usecases/agents-service/a-builder-opens-every-step-type.md` | uc-1016: A builder opens every step type and reads only plain words |
 | `usecases/agents-service/a-workflow-asks-a-person-a-question.md` | uc-1017: A workflow asks a person a question and goes on with the answer |
 | `usecases/agents-service/every-publish-decision-is-in-the.md` | uc-1321: Every publish decision is in the audit log |
+| `usecases/files-service/start-a-document-from-a-template.md` | uc-1342: Start a document from a template |
+| `usecases/files-service/make-a-client-s-investment-proposal.md` | uc-1407: Make a client's investment proposal as slides |
+| `usecases/files-and-documents/try-a-document-type-before-saving.md` | uc-1403: try a changed document type on two letters, with the cost first and nothing saved |

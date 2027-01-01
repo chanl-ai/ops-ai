@@ -1,14 +1,14 @@
-# SQL Server for one unit of scripts/mssql-store-tests.json and its tests on both databases, for ci.yml's store-mssql
+# SQL Server for one unit of scripts/mssql-store-tests.json and its tests on it, for ci.yml's store-mssql
 # job and the same job of verify-full.yml. The calling job gives PostgreSQL, runs the setup action with infra and
 # mssql_driver first, and calls this with `if: success() || cancelled()`, so a cancelled job still prints its last lines.
 name: store-mssql
-description: Start SQL Server and run one unit's tests on PostgreSQL and SQL Server
+description: Start SQL Server and run one unit's SQL Server tests
 inputs:
   unit:
     description: "`packages`, or the service"
     required: true
   shard:
-    description: "platform-service's third, as `1/3`"
+    description: "The part of a service that scripts/mssql_store_tests.py SHARDS splits, as `1/3`"
     required: false
     default: ""
 runs:
@@ -24,6 +24,8 @@ runs:
         echo "::add-mask::$pw"
         echo "MSSQL_SA_PASSWORD=$pw" >> "$GITHUB_ENV"
         echo "OPS_MSSQL_SERVER=127.0.0.1,1433" >> "$GITHUB_ENV"
+        # This server goes with the job, so its scratch databases are not dropped one by one (3 seconds each).
+        echo "OPS_MSSQL_THROWAWAY_SERVER=1" >> "$GITHUB_ENV"
         # Pulled first, retried like the driver below: `docker run` pulls once and a registry outage fails the job.
         image=mcr.microsoft.com/mssql/server:2025-latest@sha256:21cba63f9e5f93ae72d211e50bceca8f047a6233da18ed5ecb497152f97eca7b
         scripts/retry-network.sh -l "docker pull mssql" -- docker pull "$image"
@@ -33,61 +35,68 @@ runs:
         odbcinst -q -d | grep "ODBC Driver 18 for SQL Server" >/dev/null || { odbcinst -q -d; echo "::error::ODBC Driver 18 is not registered"; exit 1; }
         for _ in $(seq 60); do docker logs ops-mssql 2>&1 | grep "ready for client" >/dev/null && break; sleep 2; done
         docker logs ops-mssql 2>&1 | grep "ready for client" >/dev/null || { docker logs ops-mssql | tail -20; exit 1; }
-    - name: The both-database suites
+    - name: The shared packages' tests on SQL Server
       if: success() && !cancelled() && inputs.unit == 'packages'
       shell: bash
       run: |
         uv run python scripts/test_db.py "$OPS_TEST_DATABASE_URL"
         # A case that ran on SQL Server has `mssql` as one part of its id; a URL as a parameter passes with no server.
         on_mssql='\[([^]]*-)?mssql(-[^]]*)?\]'
-        # The packages with SQL Server tests (scripts/mssql-store-tests.json): each of them must pass one.
-        with_tests=" $(jq -r '.packages | join(" ")' scripts/mssql-store-tests.json) "
-        all_pg=0 all_ms=0 untested=""
-        for p in ops_store ops_service_kit ops_identity; do
+        # Their other cases run in the repo job's pools, on PostgreSQL or no database. In a package every case that
+        # needs SQL Server names it in its id.
+        cases='[mssql] or [mssql- or -mssql- or -mssql]'
+        all_ms=0 untested=""
+        # The packages with SQL Server tests: each of them must pass one. Read on its own line, since a failed command
+        # inside `for` would leave nothing to run and pass.
+        packages=$(jq -r '.packages[]' scripts/mssql-store-tests.json)
+        for p in $packages; do
           log="$RUNNER_TEMP/mssql-$p.log"
           # stderr goes to the log too: Python writes there why the process crashed.
-          (cd "packages/$p" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -v -rs -p no:cacheprovider) 2>&1 \
+          (cd "packages/$p" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -v -rs -p no:cacheprovider -k "$cases") 2>&1 \
             | tee "$log" || { rc=$?; python3 scripts/pytest_crash.py --name "$log" || true; exit "$rc"; }
-          # A pass that skipped SQL Server tested one database only.
+          # A skipped case tested nothing.
           if grep -E "SKIPPED.*(OPS_MSSQL_SERVER|SQL Server)" "$log"; then untested="$untested $p"; fi
-          pg=$(grep " PASSED" "$log" | grep -c "postgresql" || true)
           ms=$(grep " PASSED" "$log" | grep -cE "$on_mssql" || true)
-          echo "$p: PostgreSQL passed $pg, SQL Server passed $ms"
-          case "$with_tests" in *" $p "*) [ "$ms" -gt 0 ] || untested="$untested $p" ;; esac
-          all_pg=$((all_pg + pg)) all_ms=$((all_ms + ms))
+          echo "$p: SQL Server passed $ms"
+          [ "$ms" -gt 0 ] || untested="$untested $p"
+          all_ms=$((all_ms + ms))
         done
-        echo "packages: PostgreSQL passed $all_pg, SQL Server passed $all_ms"
-        printf '| unit | PostgreSQL passed | SQL Server passed |\n|---|---|---|\n| packages | %s | %s |\n' "$all_pg" "$all_ms" >> "$GITHUB_STEP_SUMMARY"
+        echo "packages: SQL Server passed $all_ms"
+        printf '| unit | SQL Server passed |\n|---|---|\n| packages | %s |\n' "$all_ms" >> "$GITHUB_STEP_SUMMARY"
         if [ -n "$untested" ]; then
           echo "::error title=SQL Server not tested::Skipped SQL Server or passed no case on it:$untested"; exit 1
         fi
-    - name: The service's store tests on both databases
+    - name: The service's store tests on SQL Server
       if: success() && !cancelled() && inputs.unit != 'packages'
       shell: bash
       env:
         SERVICE: ${{ inputs.unit }}
         SHARD: ${{ inputs.shard }}
       run: |
-        # The service's database_url runs on PostgreSQL and on a scratch SQL Server database holding its golden DDL
+        # The service's database_url on a scratch SQL Server database holding its golden DDL
         # (ops_store.testing.sql_server_schema). The files that exercise stores, isolation and migrations only
         # (scripts/mssql-store-tests.json); the provider, storage and route tests stay in the service job.
+        # That job also runs the `postgresql` cases of these files, so they are left out here. A case whose id names
+        # no database stays: a migration proof makes its own SQL Server database and says so nowhere in its id.
+        cases='not ([postgresql] or [postgresql- or -postgresql- or -postgresql])'
         uv run python scripts/test_db.py "$OPS_TEST_DATABASE_URL"
-        printf '| service | PostgreSQL passed | SQL Server passed | result |\n|---|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
+        printf '| service | SQL Server passed | result |\n|---|---|---|\n' >> "$GITHUB_STEP_SUMMARY"
         log="$RUNNER_TEMP/mssql-$SERVICE.log"
         read -ra picked <<<"$(python3 scripts/mssql_store_tests.py files "$SERVICE" $SHARD)"
         failed=0
-        (cd "services/$SERVICE" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -vv -rs -p no:cacheprovider "${picked[@]}") > "$log" 2>&1 || failed=1
+        (cd "services/$SERVICE" && OPS_DATABASE_URL=$OPS_TEST_DATABASE_URL uv run pytest -vv -rs -p no:cacheprovider -k "$cases" "${picked[@]}") > "$log" 2>&1 || failed=1
         grep -E " (FAILED|ERROR)|^(FAILED|ERROR|SKIPPED)|^E  " "$log" | head -60 || true
         # A run its hang watch ended (ops_store.hang_watch): the test each worker was in and what the database waited for.
         grep -E "^(hang|database|machine): |^pid [0-9]+ \|" "$log" | head -320 || true
         # A test process that crashed: Python's reason, the thread stacks and the test it was in.
         python3 scripts/pytest_crash.py "$log" || true
-        pg=$(grep " PASSED" "$log" | grep -c "postgresql" || true)
+        # Where the time went; the log itself is not kept.
+        grep -E '^[0-9.]+s (setup|call|teardown) ' "$log" | head -40 || true
         # `mssql` as one part of the case's id, as for the packages.
         ms=$(grep " PASSED" "$log" | grep -cE '\[([^]]*-)?mssql(-[^]]*)?\]' || true)
         result=$(tail -1 "$log")
-        echo "$SERVICE: PostgreSQL passed $pg, SQL Server passed $ms; $result"
-        echo "| $SERVICE | $pg | $ms | $result |" >> "$GITHUB_STEP_SUMMARY"
+        echo "$SERVICE: SQL Server passed $ms; $result"
+        echo "| $SERVICE | $ms | $result |" >> "$GITHUB_STEP_SUMMARY"
         if [ "$ms" -eq 0 ] || grep -qE "SKIPPED.*(OPS_MSSQL_SERVER|SQL Server)" "$log"; then
           echo "::error title=SQL Server not tested::$SERVICE passed no SQL Server case, or skipped one."; failed=1
         fi

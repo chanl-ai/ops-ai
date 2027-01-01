@@ -84,7 +84,7 @@ After that, by topic:
 <!-- site: cards -->
 | Topic | Pages | Read it to learn |
 |---|---|---|
-| Runtime | [Inside the runtime](runtime.md), [workflow runner](workflow-runner.md), [definitions and versions](definitions-and-versions.md), [durability, failure and audit](durability-failure-and-audit.md) | How a run executes, survives a crash and keeps its version |
+| Runtime | [Inside the runtime](runtime.md), [the agent harness](agent-harness.md), [workflow runner](workflow-runner.md), [definitions and versions](definitions-and-versions.md), [durability, failure and audit](durability-failure-and-audit.md) | How a run executes, survives a crash and keeps its version |
 | People in the loop | [Human in the loop](human-in-the-loop.md), [agent guardrails and skills](agent-guardrails.md), [workflows as agent tools](workflows-as-tools.md) | Pauses, approvals, step-up and what an agent is held to |
 | Identity and access | [Identity and tenancy](identity-and-tenancy.md), [roles and permissions](roles-and-permissions.md), [SAML sign-in](saml-sign-in.md) | Who a run acts for, who may do what, how teams are kept apart |
 | Tools and integrations | [Tool lifecycle](tool-lifecycle.md), [integrations in layers](integrations.md), [several accounts per app](app-accounts.md), [MCP](mcp.md), [templates](templates.md) | How an outside system is connected, called and governed |

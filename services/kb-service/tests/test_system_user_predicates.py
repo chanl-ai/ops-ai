@@ -7,6 +7,8 @@ across tenants without any test noticing."""
 from __future__ import annotations
 
 import asyncio
+import os
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_kb.store.knowledge import SYSTEM_ROLE
 from ops_store import isolation
+from ops_store.testing import sql_server_schema
 
 ROOT = Path(__file__).parents[1]
 CONFIG = str(ROOT / "alembic.ini")
@@ -73,23 +76,35 @@ def _state(url: str) -> tuple[set[str], int | None]:
     return asyncio.run(read())
 
 
+@pytest.fixture
+def steps_back(database_url: str) -> Iterator[str]:
+    """The database a test may step back and up again. On SQL Server one of its own: a login's rights there come from
+    grants.sql, which no migration runs, so a table the chain makes again has none for the tests that follow."""
+    if not database_url.startswith("mssql"):
+        yield database_url
+        return
+    with sql_server_schema("kb", os.environ.get("OPS_MSSQL_SERVER"), os.environ.get("MSSQL_SA_PASSWORD")) as own:
+        assert own is not None, "the suite's own SQL Server database came from the same server"
+        yield own
+
+
 def test_every_kb_table_keeps_its_row_filter_across_kb_0026_and_back(
-    database_url: str, monkeypatch: pytest.MonkeyPatch
+    steps_back: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The chain runs against the database this case is on: env.py reads the address from Settings.
-    monkeypatch.setenv("OPS_DATABASE_URL", database_url)
-    mssql = database_url.startswith("mssql")
-    filtered, naming = _state(database_url)
+    monkeypatch.setenv("OPS_DATABASE_URL", steps_back)
+    mssql = steps_back.startswith("mssql")
+    filtered, naming = _state(steps_back)
     assert filtered == GUARDED, GUARDED - filtered
     assert naming == (4 if mssql else None)
     try:
         command.downgrade(Config(CONFIG), "kb_0025")
-        filtered, naming = _state(database_url)
+        filtered, naming = _state(steps_back)
         assert filtered == GUARDED, GUARDED - filtered
         assert naming == (0 if mssql else None)
     finally:
         command.upgrade(Config(CONFIG), "head")
-    filtered, naming = _state(database_url)
+    filtered, naming = _state(steps_back)
     assert filtered == GUARDED, GUARDED - filtered
     assert naming == (4 if mssql else None)
 

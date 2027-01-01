@@ -49,8 +49,8 @@ export async function openTab(page, consoleUrl, agentId, tab) {
 const STOPPED = [
   ['reply-error', (p) => p.getByTestId('reply-error')],
   ['send-failed', (p) => p.getByTestId('send-failed')],
-  ['stopped part-way', (p) => p.getByText('The answer stopped part-way')],
-  ['stopped by hand', (p) => p.getByText(/Stopped\. The answer above/)],
+  ['stopped part-way', (p) => p.getByText(/The answer stopped part-way|No answer came/)],
+  ['stopped by hand', (p) => p.getByText(/^\s*Stopped\.( The answer above is what arrived before you stopped it\.)?\s*$/)],
 ];
 
 const copies = (panel) => panel.getByRole('button', { name: 'Copy', exact: true }).count();

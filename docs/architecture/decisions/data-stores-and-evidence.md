@@ -30,7 +30,7 @@ immutable with retention and legal hold. Knowledge needs vector search scoped by
 | Mail archive, attachments, large payloads | WORM object storage | Referenced from Temporal history, never inlined |
 | Audit log | Append-only PostgreSQL table with a hash chain, exported continuously to WORM storage and to the bank's SIEM | Covers registry changes, approvals, pointer moves, gateway decisions, break-glass |
 | Run history | Temporal (operational, retention-bound) plus a run journal written by activities into PostgreSQL | The journal is the durable record of what each step did; Temporal history is operational and retention-bound, so the journal serves as the long-term evidence store |
-| Knowledge items, chunks, embeddings, query records | PostgreSQL with pgvector, schema `knowledge`, in a separate database on its own instance | Same engine, backups and operating model as the main database; separate so bulk re-indexing cannot slow case writes and SLA updates. See below |
+| Knowledge items, chunks, embeddings | The main database: pgvector on PostgreSQL, `VECTOR(1536)` on SQL Server | One engine, one backup and one operating model. A separate instance, so bulk re-indexing cannot slow case writes and SLA updates, is not needed yet ([data](../data.md#designed-stores)). See below |
 
 WORM storage: S3 Object Lock in compliance mode means no user, including root, can delete or shorten
 retention, legal holds have no expiry, and Object Lock has been assessed for SEC 17a-4, CFTC and

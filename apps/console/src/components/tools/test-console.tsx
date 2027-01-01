@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { denyWords } from '@/lib/failure-words';
 import { ms } from '@/lib/format';
 import { ChatWidgetView } from '@/components/chat/widgets';
 import type { ApprovalWidget, WidgetAction } from '@/lib/types/chat';
@@ -33,18 +34,6 @@ const TYPE_HINT: Record<SchemaField['type'], string> = {
   boolean: 'Yes or no',
   object: 'A JSON object, e.g. { "key": "value" }',
   array: 'A list in JSON, e.g. ["a", "b"]',
-};
-
-const DENY_LABEL: Record<string, string> = {
-  no_approval: 'no approval for this workflow',
-  approval_expired: 'approval expired',
-  operation_not_approved: 'operation not in the approval',
-  operation_hidden: 'operation hidden',
-  subject_unbound: 'no record bound to the case',
-  subject_mismatch: 'different record from the case',
-  constraint: 'over the amount limit',
-  approval_token_missing: 'needs an approval token',
-  module_not_published: 'module not published',
 };
 
 /** A human hint for one generated field: what kind of value, its format, and the schema description. */
@@ -375,7 +364,7 @@ export function ResultBody({ result, op, running, onSimulate, badge, labels, bri
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 font-medium text-destructive-text">
-              <ShieldX className="size-4" /> Denied · {DENY_LABEL[result.denyReason ?? ''] ?? 'refused by the gateway'}
+              <ShieldX className="size-4" /> Denied · {denyWords(result.denyReason)}
             </span>
           )}
           <span className="text-muted-foreground tabular-nums">HTTP {result.status}</span>
@@ -475,7 +464,7 @@ function ResultTabs({ result: r, labels = { output: 'Output', request: 'Request'
           // Say why nothing went out: refused or invalid before sending, a failure before the request, or the mock.
           <p className="text-sm text-muted-foreground" data-testid="test-request-none">
             {r.decision === 'deny'
-              ? `Nothing was sent: the call was refused. ${r.denyMessage ?? r.denyReason ?? ''}`.trim()
+              ? `Nothing was sent: the call was refused. ${r.denyMessage ?? (r.denyReason ? denyWords(r.denyReason) : '')}`.trim()
               : r.decision === 'invalid'
                 ? 'Nothing was sent: an input did not fit the tool.'
                 : r.stubbed !== true && (r.stubbed === false || r.status >= 400)

@@ -12,6 +12,7 @@ const SAM = 's.adeyemi@harborpine.example';
 const NADIA = 'n.petrov@harborpine.example';
 const RUN = Math.random().toString(36).slice(2, 7);
 const WRITE = `freeze_account_${RUN}`;
+const TITLE = `Freeze account ${RUN} for Freezer ${RUN}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const call = async (method, url, headers, body) => {
@@ -23,8 +24,7 @@ const call = async (method, url, headers, body) => {
 async function approve(page) {
   const form = page.getByTestId('review-decision-form');
   await form.waitFor({ timeout: 60_000 });
-  // The button counts the approvals so far ("Approve · 1 of 2"). In Human Tasks it sits in the task's pinned bar, outside
-  // the decision form, so it is found on the page.
+  // In Human Tasks the button sits in the task's pinned bar, outside the decision form, so it is found on the page.
   const button = page.getByTestId('review-approve');
   if (!(await button.isEnabled().catch(() => false))) return { status: 0, said: (await form.innerText()).replace(/\s+/g, ' ') };
   const sent = page.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 90_000 }).catch(() => undefined);
@@ -85,7 +85,7 @@ await withUiStack(
       const queued = (await maya.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
       const ready = await maya.getByTestId('review-approve').isEnabled().catch(() => false);
       const first = await approve(maya);
-      check('3 Maya sees the held write waiting for her in Human Tasks, approves it, and the write waits for a second person with nothing run', queued.includes(WRITE) && ready && first.status === 200 && (await ran()).length === 0 && /second|1 of 2|another/i.test(first.said), { names: queued.includes(WRITE), ready, status: first.status, said: first.said.slice(0, 300) });
+      check('3 Maya sees the held write waiting for her in Human Tasks, approves it, and the write waits for a second person with nothing run', queued.includes(TITLE) && ready && first.status === 200 && (await ran()).length === 0 && /second|1 of 2|another/i.test(first.said), { names: queued.includes(TITLE), ready, status: first.status, said: first.said.slice(0, 300) });
 
       await maya.reload({ waitUntil: 'domcontentloaded' });
       const again = await approve(maya);

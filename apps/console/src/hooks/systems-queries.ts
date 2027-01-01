@@ -46,13 +46,13 @@ export interface AppFilters {
 }
 
 /** One page of the team's app cards, searched, filtered and sorted on the server (GET /v1/apps), connected apps first. */
-export const useSystems = (p: { page: number; pageSize: number; search?: string; view?: AppView; filters?: AppFilters; enabled?: boolean }) =>
+export const useSystems = (p: { page: number; pageSize: number; search?: string; view?: AppView; filters?: AppFilters; offers?: 'knowledge'; enabled?: boolean }) =>
   usePagedQuery({
-    queryKey: [...SYSTEMS, 'page', p.page, p.pageSize, p.search ?? '', p.view ?? 'all', p.filters ?? {}],
+    queryKey: [...SYSTEMS, 'page', p.page, p.pageSize, p.search ?? '', p.view ?? 'all', p.filters ?? {}, p.offers ?? ''],
     queryFn: () =>
       sdk((ops) =>
         ops.raw.tools.apps_list({
-          query: { page: p.page, pageSize: p.pageSize, search: p.search, view: p.view, sortBy: 'connected', ...p.filters },
+          query: { page: p.page, pageSize: p.pageSize, search: p.search, view: p.view, offers: p.offers, sortBy: 'connected', ...p.filters },
         }),
       ),
     enabled: p.enabled,

@@ -3,10 +3,10 @@
 import * as React from 'react';
 import { toast } from 'sonner';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { StepUpCancelled, useStepUpGate } from '@/components/auth/reauth-dialog';
 import { OpsCard } from '@/components/chat/ops-card';
 import { closedTaskToast } from '@/components/reviews/decision-toast';
-import { LoadingButton } from '@/components/shared/loading-button';
 import { RunInputForm } from '@/components/workflows/run-input-form';
 import { useStartWorkflow } from '@/hooks/engine-queries';
 import { useDecideReview } from '@/hooks/queries';
@@ -89,9 +89,9 @@ function StartCard({ definition, readOnly, onActed }: { definition: DefinitionVi
       {form && !readOnly && !outcome && (
         <div className="flex flex-col gap-3" data-testid="ops-card-start-form">
           <RunInputForm schema={form.schema} value={values} onChange={setValues} error={error} />
-          <LoadingButton size="sm" className="self-end" isLoading={start.isPending} onClick={() => void go()} data-testid="ops-card-action-start">
+          <ChatButton className="self-end" isLoading={start.isPending} onClick={() => void go()} data-testid="ops-card-action-start">
             {form.action || 'Start'}
-          </LoadingButton>
+          </ChatButton>
         </div>
       )}
     </OpsCard>

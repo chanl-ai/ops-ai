@@ -41,6 +41,7 @@ from ops_service_kit.settings import Settings
 from .conftest import ADMIN, PRICE, Models, accounts, admin_as, admins, past_the_call_log_policy, save_key, service_as
 
 LEAKED_KEY = "sk-live-4f9a0c7d1e2b3a4c5d6e7f80"
+USAGE: dict[str, Any] = {"prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16}
 ANSWER = {
     "id": "up-1",
     "object": "chat.completion",
@@ -49,7 +50,7 @@ ANSWER = {
     "choices": [
         {"index": 0, "message": {"role": "assistant", "content": "The case is open."}, "finish_reason": "stop"}
     ],
-    "usage": {"prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16},
+    "usage": USAGE,
 }
 
 
@@ -60,9 +61,13 @@ class Upstream:
 
     steps: dict[str, list[str]] = field(default_factory=lambda: {})
     hits: list[tuple[str, str, float]] = field(default_factory=lambda: [])
+    # Each request's JSON as it arrived.
+    bodies: list[dict[str, Any]] = field(default_factory=lambda: [])
     keys: list[str | None] = field(default_factory=lambda: [])
     headers: dict[str, str] = field(default_factory=lambda: {})
     body: dict[str, Any] = field(default_factory=lambda: {"error": {"message": "refused"}})
+    # What an answered request reports it used.
+    usage: dict[str, Any] = field(default_factory=lambda: dict(USAGE))
     # The connect wait each request arrived with, and the `blackhole` attempts still open.
     connects: list[float | None] = field(default_factory=lambda: [])
     open_attempts: int = 0
@@ -73,6 +78,7 @@ class Upstream:
         planned = self.steps.get(model) or []
         step = planned.pop(0) if planned else "ok"
         self.hits.append((model, step, time.monotonic()))
+        self.bodies.append(sent)
         self.keys.append(request.headers.get("Authorization"))
         connect = cast("dict[str, float | None]", request.extensions.get("timeout") or {}).get("connect")
         self.connects.append(connect)
@@ -102,8 +108,9 @@ class Upstream:
             used = {"prompt_tokens": 2, "total_tokens": 2}
             return httpx.Response(200, json={"object": "list", "model": model, "data": [vector], "usage": used})
         if sent.get("stream"):
-            return httpx.Response(200, content=streamed(model), headers={"content-type": "text/event-stream"})
-        return httpx.Response(200, json={**ANSWER, "model": model})
+            sse = {"content-type": "text/event-stream"}
+            return httpx.Response(200, content=streamed(model, self.usage), headers=sse)
+        return httpx.Response(200, json={**ANSWER, "model": model, "usage": self.usage})
 
 
 def frame(chunk: dict[str, Any]) -> bytes:
@@ -115,10 +122,10 @@ def chunk(model: str, delta: dict[str, Any]) -> dict[str, Any]:
     return {"id": "up-1", "object": "chat.completion.chunk", "created": 1, "model": model, "choices": [choice]}
 
 
-def streamed(model: str) -> bytes:
+def streamed(model: str, used: dict[str, Any]) -> bytes:
     """The provider's stream: the answer's text, then the usage chunk the request's include_usage asks for."""
     text = chunk(model, {"role": "assistant", "content": "The case is open."})
-    usage = {**chunk(model, {}), "choices": [], "usage": ANSWER["usage"]}
+    usage: dict[str, Any] = {**chunk(model, {}), "choices": [], "usage": used}
     return frame(text) + frame(usage) + b"data: [DONE]\n\n"
 
 
@@ -159,9 +166,11 @@ class Rig:
             return r.status_code, events
 
 
-async def connect(client: httpx.AsyncClient, model: str, headers: dict[str, str]) -> str:
+async def connect(
+    client: httpx.AsyncClient, model: str, headers: dict[str, str], price: dict[str, str] | None = None
+) -> str:
     """An openai-compatible connection on the fake provider, and an alias on it serving `model`, as `headers`'s
-    account."""
+    account; `price` adds to the test price."""
     await save_key(client, "UPSTREAM_KEY", "sk-upstream", headers)
     conn = {"name": f"up-{uuid4().hex[:8]}", "type": "openai-compatible", "baseUrl": "http://up/v1"}
     made = await client.post("/v1/models/providers", json={**conn, "keyRef": "UPSTREAM_KEY"}, headers=headers)
@@ -169,7 +178,9 @@ async def connect(client: httpx.AsyncClient, model: str, headers: dict[str, str]
     alias = f"bank-up-{uuid4().hex[:8]}"
     version = {"name": alias, "providerId": made.json()["data"]["id"], "modelId": model}
     r = await client.post(
-        "/v1/models/aliases", json={**version, "clearedSensitivity": "internal", **PRICE}, headers=headers
+        "/v1/models/aliases",
+        json={**version, "clearedSensitivity": "internal", **PRICE, **(price or {})},
+        headers=headers,
     )
     assert r.status_code == 201, r.text
     return alias
@@ -346,13 +357,61 @@ async def test_a_model_the_provider_does_not_have_is_told_apart_from_a_request_i
     assert [(c["outcome"], c["reason"]) for c in found] == [("error", code)], found
 
 
-async def test_an_extra_body_that_is_not_an_object_is_refused_not_dropped(rig: Rig) -> None:
+SETTINGS = {"top_k": 5, "model": "gpt-other", "max_tokens": 90000}
+
+
+@pytest.mark.parametrize(
+    ("field", "held", "named"),
+    [
+        ("extra_body", SETTINGS, "max_tokens, model, top_k"),
+        ("extra_body", "top_k=5", "extra_body"),
+        ("extra_headers", {"X-Case-Desk": "zq-made-up"}, "extra_headers"),
+    ],
+)
+async def test_a_request_that_carries_an_argument_of_the_openai_client_is_refused_and_told_which(
+    rig: Rig, field: str, held: object, named: str
+) -> None:
+    """`extra_body`, `extra_headers`, `extra_query` and `timeout` are arguments of the OpenAI client, which sends none
+    of them as a field of the request."""
     body = {"model": rig.alias, "messages": [{"role": "user", "content": "Is case DSP-2210 open?"}]}
     sent = {"Authorization": f"Bearer {rig.secret}", "X-Tenant-Id": "local"}
-    r = await rig.models.client.post(
-        "/v1/models/chat/completions", json={**body, "extra_body": "top_k=5", "top_k": 5}, headers=sent
+    r = await rig.models.client.post("/v1/models/chat/completions", json={**body, field: held}, headers=sent)
+    assert (r.status_code, len(rig.upstream.hits)) == (400, 0), r.text
+    error = r.json()["error"]
+    assert error["code"] == "validation_failed" and named in error["message"], error
+    # The fields' names only, and nothing is held or logged for a call that was never opened.
+    assert not {"gpt-other", "90000", "top_k=5"} & set(r.text.replace('"', " ").replace(",", " ").split()), r.text
+    assert "zq-made-up" not in r.text, r.text
+    assert await rows(rig.models, rig.key_id) == []
+
+
+async def test_settings_an_openai_client_sends_as_extra_body_reach_the_provider(rig: Rig) -> None:
+    """The OpenAI client writes its `extra_body` argument into the request as fields beside `messages`, which is how
+    an agent's saved settings are sent: the request carries no `extra_body` field of its own."""
+    from openai import AsyncOpenAI  # noqa: PLC0415
+
+    client = AsyncOpenAI(
+        base_url="http://models/v1/models",
+        api_key=rig.secret,
+        # The client's type names its own copy of httpx's class.
+        http_client=cast(Any, rig.models.client),
+        default_headers={"X-Tenant-Id": "local"},
+        max_retries=0,
     )
-    assert (r.status_code, r.json()["error"]["code"], len(rig.upstream.hits)) == (400, "validation_failed", 0)
+    reply = await client.chat.completions.create(
+        model=rig.alias,
+        messages=[{"role": "user", "content": "Is case DSP-2210 open?"}],
+        extra_body={"top_k": 5, "temperature": 0.2},
+        # Taken by the service and left out of what the provider is sent.
+        metadata={"case": "DSP-2210"},
+        # Sent by the client as a header and as its own wait, never in the request's JSON.
+        extra_headers={"X-Step-Id": "step_1"},
+        timeout=30,
+    )
+    assert reply.choices[0].message.content
+    arrived = rig.upstream.bodies[-1]
+    assert (arrived.get("top_k"), arrived.get("temperature")) == (5, 0.2), arrived
+    assert not {"extra_body", "extra_headers", "timeout", "metadata"} & set(arrived), arrived
 
 
 async def test_a_refused_key_is_not_retried_and_its_echo_never_leaves(
@@ -500,12 +559,19 @@ async def test_a_replayed_call_after_a_retry_never_reaches_the_provider(rig: Rig
     made = await rig.models.client.put(f"/v1/models/budgets/{budget_id}", json=body, headers=service_as("local"))
     assert made.status_code == 200, made.text
     rig.upstream.steps["gpt-up"] = ["502"]
+    rig.upstream.usage = {**rig.upstream.usage, "prompt_tokens_details": {"cached_tokens": 7, "cache_write_tokens": 2}}
     headers = {"X-Budget-Id": budget_id, "X-Replay-Key": replay_key}
     first = await rig.complete(**headers)
     assert (first.status_code, len(rig.upstream.hits)) == (200, 2), first.text
     again = await rig.complete(**headers)
     assert (again.status_code, again.headers.get("x-replayed"), len(rig.upstream.hits)) == (200, "true", 2)
     assert again.json()["choices"] == first.json()["choices"]
+    # The recorded answer keeps what the provider counted, its cached tokens included.
+    assert again.json()["usage"] == first.json()["usage"]
+    assert again.json()["usage"]["prompt_tokens_details"] == {"cached_tokens": 7, "cache_write_tokens": 2}
+    # The replay's own row logs no tokens, so its cached count is 0; only the reply carries the first one.
+    listed = {c["outcome"]: (c["inputTokens"], c["cachedInputTokens"]) for c in await rig.models.calls(rig.key_id)}
+    assert (listed["ok"], listed["replayed"]) == ((12, 7), (0, 0)), listed
 
 
 async def test_two_teams_at_once_each_see_only_their_own_attempts(rig: Rig) -> None:

@@ -15,6 +15,7 @@ leaves the others decided.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from functools import partial
 from typing import Annotated, Any, TypeAlias, TypedDict, cast
 
 from fastapi import APIRouter, Depends, Query
@@ -45,6 +46,7 @@ from ..auth import (
 )
 from ..deps import Runtime, runtime
 from ..envelope import ok
+from ..helper_change import require_sight
 from ..option_inputs import held_steps
 from ..review_answers import answer_hash, changed_inputs, tell
 from ..review_sla import sla_hours
@@ -125,7 +127,8 @@ async def record_approval(
     # Every route that records an approval passes through the one decider check: the asker alone for a card the person
     # answers (ask_first), else a reviewer of the card's role who is not its asker unless they hold Approvals decide.
     await hitl_facade.check_thread_decider(rt, approver, row, payload, [call])
-    if policy.approvers > 1 or workspace_step_up(approver):
+    require_sight(approver, row)
+    if policy.step_up or workspace_step_up(approver):
         require_step_up(rt, approver.email, step_up_token)
     digest = input_hash(call["input"])
     # Two approvers means two people: approving the same input again does not count as the second. Only approvals
@@ -149,21 +152,23 @@ async def record_approval(
     )
     if approvers is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")
+    told = partial(
+        tell,
+        reviews.engine,
+        thread_id=thread_id,
+        team_id=str(row["team_id"]),
+        run_id=None,
+        review=review,
+        by=approver.email,
+        answer=answer,
+        said={
+            "option": str(option.get("label") or str(option["name"]).capitalize()) if option else None,
+            "changes": changed_inputs((option or payload).get("call"), call),
+            "reason": reason,
+        },
+    )
     if len(approvers) < needed:
-        await tell(
-            reviews.engine,
-            thread_id=thread_id,
-            team_id=str(row["team_id"]),
-            run_id=None,
-            review=review,
-            by=approver.email,
-            answer=answer,
-            said={
-                "option": str(option.get("label") or str(option["name"]).capitalize()) if option else None,
-                "changes": changed_inputs((option or payload).get("call"), call),
-                "reason": reason,
-            },
-        )
+        await told()
         return {"approvers": approvers, "needed": needed, "inputHash": digest, "approvalToken": None}
     token = None
     try:
@@ -191,6 +196,7 @@ async def record_approval(
         # Nothing is sent without a token, so the review takes another answer again, unless it was decided meanwhile.
         if token is None and review not in await reviews.decisions_of(thread_id):
             await reviews.reopen(thread_id, review)
+            await told(unsent=True)
     return {"approvers": approvers, "needed": needed, "inputHash": digest, "approvalToken": token}
 
 

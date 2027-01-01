@@ -38,8 +38,10 @@ from ops_documents.errors import (
     RequiredFieldsEmptyError,
     StateError,
 )
+from ops_documents.exports import Exports, exports_router
 from ops_documents.extraction import Extractor
 from ops_documents.files import Who
+from ops_documents.jobs_routes import jobs_router
 from ops_documents.masking import (
     ANCHOR_HIDDEN,
     NO_FIELDS,
@@ -58,6 +60,9 @@ from ops_documents.models import (
     DocumentTypeExamples,
     DocumentTypeIn,
     DocumentTypeList,
+    DocumentTypePrompt,
+    DocumentTypeTry,
+    DocumentTypeTryIn,
     DocumentTypeVersion,
     DocumentTypeVersionIn,
     Extraction,
@@ -67,6 +72,7 @@ from ops_documents.models import (
     LayoutIn,
     Purged,
     PurgeIn,
+    ReadFiles,
     ReadingCost,
     ReadingIn,
     RowAddIn,
@@ -74,6 +80,7 @@ from ops_documents.models import (
     Sample,
     SampleIn,
     Split,
+    SplitDifferences,
     SplitIn,
     SplitMoveIn,
     TemplateOffer,
@@ -81,6 +88,7 @@ from ops_documents.models import (
     TemplateSuggestion,
     TestEstimate,
     TestRun,
+    TryEstimate,
 )
 from ops_documents.readings import Readings, settings_of
 from ops_documents.renditions import DRAWN
@@ -92,11 +100,13 @@ from ops_documents.store import (
     ReadingsStore,
     SplitsStore,
     TemplateCopies,
+    TriesStore,
 )
 from ops_documents.store.jobs import heartbeats as job_beats
 from ops_documents.store.metadata import reachable
 from ops_documents.templates import templates_router
 from ops_documents.tools_client import PluginTemplates
+from ops_documents.tries import MAX_READ_FILES, MAX_TRY_FILES, Tries
 from ops_extract import page_images, shapes
 from ops_extract.layout import layout_of
 from ops_identity import Auth, CurrentCaller, Principal, install_auth
@@ -163,11 +173,13 @@ def _status(e: DocumentsError) -> ApiError:
     return ApiError(message)
 
 
-def service_scope(action: str, *, services_only: bool = False) -> Any:
-    """Opens a route to services holding `documents:<action>`; `services_only` refuses people."""
+def service_scope(action: str, *, services_only: bool = False, also: str | None = None) -> Any:
+    """Opens a route to services holding `documents:<action>`, and `documents:<also>` where it does two things;
+    `services_only` refuses people."""
 
     def mark(request: Request) -> None:
         request.state.documents_action = action
+        request.state.documents_also = also
         request.state.documents_services_only = services_only
 
     return Depends(mark)
@@ -180,8 +192,9 @@ async def who(p: CurrentCaller, request: Request) -> Who:
             raise Forbidden("This route does not take service tokens.", code="scope_required")
         if not p.tenant_id:
             raise Forbidden("The service token names no tenant.", code="tenant_required")
-        if f"documents:{action}" not in p.scopes:
-            raise Forbidden(f"This service token does not hold the documents:{action} scope.", code="scope_required")
+        needed = [a for a in (action, getattr(request.state, "documents_also", None)) if a]
+        for lacking in (a for a in needed if f"documents:{a}" not in p.scopes):
+            raise Forbidden(f"This service token does not hold the documents:{lacking} scope.", code="scope_required")
         if not p.team_id:
             raise Forbidden("A service token for a team's documents names that team.", code="team_required")
         can(p, "documents", action, team=p.team_id, what="documents")
@@ -245,6 +258,7 @@ def create_documents_app(
     type_uses: TypeUses | None = None,
     background: Sequence[Callable[[], Coroutine[Any, Any, None]]] = (),
     splits: Splits | None = None,
+    exports: Exports | None = None,
 ) -> FastAPI:
     """`extractor` and `document_types` read bytes through files-service as the caller's team; `auth` resolves
     callers through ops_identity, by default from Settings for audience "documents". `readings` serves the reading
@@ -258,6 +272,8 @@ def create_documents_app(
         readings or extractor.readings or Readings(extractor.files, ReadingsStore(engine), models=extractor.models)
     )
     splits = splits or Splits(SplitsStore(engine), extractor)
+    # Registers the tries' job on the extractor's runner, so a try cut off by a stop is picked up with the readings.
+    tries = Tries(TriesStore(engine), document_types, extractor)
 
     async def kept(start: Callable[[], Coroutine[Any, Any, None]]) -> None:
         # Each process reports its own failures on /health/background; one that still escapes is logged here, so it
@@ -272,6 +288,8 @@ def create_documents_app(
         # The supervisor every queued reading, extraction and test run starts on; leaving it cancels what still runs.
         async with background_tasks.supervisor():
             # Readings, extractions and test runs queued or running when the process stopped run again.
+            if exports is not None:
+                exports.register()
             await readings.resume()
             await extractor.resume()
             await document_types.resume()
@@ -618,8 +636,10 @@ def create_documents_app(
         dependencies=[service_scope("view")],
     )
     async def reading_cost(who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml."""
-        return ok({"tiers": [{"tier": t, "perPage": cost, "label": "Estimate"} for t, cost in reading_cost_rows]})
+        """What reading one page costs at each tier: a fixed estimate, labelled so, from budgets.toml. `teamDefault` is
+        the tier the team's reads run at when nothing names one."""
+        tiers = [{"tier": t, "perPage": cost, "label": "Estimate"} for t, cost in reading_cost_rows]
+        return ok({"tiers": tiers, "teamDefault": await extractor.used_tier(who, None)})
 
     @docs.post(
         "/splits",
@@ -636,6 +656,22 @@ def create_documents_app(
         split = await splits.ask(who, body.file_id, body.type_ids)
         return ok(seen("Split", split, NO_FIELDS) if mask else split, 202)
 
+    @docs.get("/splits", response_model=Envelope[ListResult[Split]], dependencies=[service_scope("view")])
+    async def file_splits(  # pyright: ignore[reportUnusedFunction]
+        who: Caller,
+        _: Tx,
+        q: ListQuery,
+        file_id: str = Query(alias="fileId", min_length=1, max_length=64),
+    ) -> JSONResponse:
+        """A file's splits by the caller's team on the shared list contract, newest first. `current` is false on a
+        split of an earlier version of the file. A person who may not read the file is refused as Files refuses them
+        (403 or 404). A person in a team that masks personal data reads each quote masked."""
+        mask = await extractor.sees_masked(who)
+        page = await splits.for_file(who, file_id, q)
+        if mask:
+            page["data"] = [seen("Split", split, NO_FIELDS) for split in page["data"]]
+        return ok(page)
+
     @docs.get("/splits/{split_id}", response_model=Envelope[Split], dependencies=[service_scope("view")])
     async def get_split(split_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         """The split as it is now: its documents, each with its pages, confidence and the read shown for it. A person
@@ -645,13 +681,25 @@ def create_documents_app(
         split = found(await splits.get(who, split_id), "Split")
         return ok(seen("Split", split, NO_FIELDS) if mask else split)
 
+    @docs.get(
+        "/splits/{split_id}/differences",
+        response_model=Envelope[SplitDifferences],
+        dependencies=[service_scope("view")],
+    )
+    async def split_differences(split_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Fields with the same key in two or more read documents of the split whose values do not agree, each value
+        with its document and page. Amounts, rates and dates are compared by value and text without case and extra
+        spaces; an empty field is no difference, and rows of a list are not compared. For a person in a team
+        that masks personal data, a field with a value hidden from them shows no value (`masked`)."""
+        return ok(found(await splits.differences(who, split_id), "Split"))
+
     @docs.put(
         "/splits/{split_id}/segments",
         response_model=Envelope[Split],
         responses=error_responses(
             {
                 404: "No such split for the team",
-                409: "The split changed since `revision`, or is not done",
+                409: "The split changed since `revision`, is not done, or is of an earlier version of the file",
                 422: "A page is in no document or in two, or a type is not the team's",
             }
         ),
@@ -671,7 +719,13 @@ def create_documents_app(
         "/splits/{split_id}/segments/{segment_id}/read",
         status_code=202,
         response_model=Envelope[Split],
-        responses=error_responses({404: "No such split or document", 422: "The document has no type"}),
+        responses=error_responses(
+            {
+                404: "No such split or document",
+                409: "The split is of an earlier version of the file",
+                422: "The document has no type",
+            }
+        ),
         dependencies=[service_scope("edit")],
     )
     async def read_segment(split_id: str, segment_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
@@ -684,9 +738,10 @@ def create_documents_app(
 
     @docs.post("/purge", response_model=Envelope[Purged], dependencies=[service_scope("delete", services_only=True)])
     async def purge(body: PurgeIn, who: Caller, _: Tx) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        """Removes what the token's team derived from a deleted file: its extractions with their corrections, and the
-        samples naming it. A workflow on the file-deleted trigger calls this; files-service never does. A file
-        files-service still serves the team is refused (409), so a purge can never remove the reads of a live file."""
+        """Removes what the token's team derived from a deleted file: its extractions with their corrections, the
+        samples naming it and what tries of a document type read from it. A workflow on the file-deleted trigger calls
+        this; files-service never does. A file files-service still serves the team is refused (409), so a purge can
+        never remove the reads of a live file."""
         try:
             await extractor.files.readable(who, body.file_id)
         except FileMissingError:
@@ -699,6 +754,7 @@ def create_documents_app(
         # A split's documents hold quotes from the file, so they leave with it.
         await splits.store.purge(who.team, body.file_id)
         samples = await document_types.store.purge_samples(who.team, body.file_id)
+        await tries.store.purge(who.team, body.file_id)
         read = await readings.purge(who, body.file_id)
         return ok({"extractions": removed, "samples": samples, "readings": read})
 
@@ -751,8 +807,9 @@ def create_documents_app(
         again once its copy is deleted."""
         # Gate: the type read in one transaction, closed before agents-service is asked; settle: the delete in another.
         async with isolation.request_transaction():
-            if await document_types.get(who, type_id) is None:
-                raise NotFound(f"Document type {type_id}")
+            found = await document_types.get(who, type_id)
+        if found is None:
+            raise NotFound(f"Document type {type_id}")
         if type_uses is not None and (users := await type_uses.of(who, type_id)):
             names = ", ".join(u["name"] for u in users)
             raise Conflict(
@@ -761,9 +818,11 @@ def create_documents_app(
                 code="in_use",
                 details={"usedBy": users},
             )
+        await document_types.release_samples(who, found)
         async with isolation.request_transaction():
             if not await document_types.delete(who, type_id):
                 raise NotFound(f"Document type {type_id}")
+            await tries.store.drop_type(who.team, type_id)
             await copies.removed_record(type_id)
         return Response(status_code=204)
 
@@ -779,7 +838,7 @@ def create_documents_app(
         out of the body are kept as they are."""
         # The policy is asked before the transaction opens: no row waits on platform-service.
         mask = await extractor.sees_masked(who)
-        asked = body.model_dump(mode="json", by_alias=True)
+        asked = body.asked()
         if mask and anchor_hidden(asked.get("templates")):
             raise InvalidRequestError(ANCHOR_HIDDEN)
         async with isolation.request_transaction():
@@ -797,6 +856,18 @@ def create_documents_app(
         async with isolation.request_transaction():
             shown = found(await document_types.get_version(who, type_id, version), "Document type version")
         return ok(seen("DocumentTypeVersion", shown, NO_FIELDS) if mask else shown)
+
+    @types.get(
+        "/{type_id}/versions/{version}/prompt",
+        response_model=Envelope[DocumentTypePrompt],
+        dependencies=[service_scope("view")],
+    )
+    async def get_prompt(type_id: str, version: int, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The prompt the version sends for a document: the system text, the question with its fields, instructions
+        and people's corrections, and the answer's schema. A marker stands where the document goes, so it holds no
+        file's text. A correction made on a file the caller may not read is left out and counted in hiddenExamples; a
+        person in a team that masks personal data reads each correction hidden."""
+        return ok(found(await document_types.prompt(who, type_id, version), "Document type version"))
 
     @types.post(
         "/{type_id}/templates/suggest",
@@ -896,8 +967,57 @@ def create_documents_app(
         mask = await extractor.sees_masked(who)
         return ok(found(await document_types.get_test(who, type_id, test_id, masked=mask), "Test run"))
 
+    @types.get("/{type_id}/try-estimate", response_model=Envelope[TryEstimate], dependencies=[service_scope("view")])
+    async def try_estimate(  # pyright: ignore[reportUnusedFunction]
+        type_id: str,
+        who: Caller,
+        files: int = Query(ge=1, le=MAX_TRY_FILES),
+        reading_tier: Literal["fast", "accurate"] | None = Query(None, alias="readingTier"),
+        many: bool = False,
+    ) -> JSONResponse:
+        """What a try of the type on that many files spends, before it runs: the `estimate` its start answers with
+        for a version with the same `many` and `readingTier` (the team's when left out).
+        Refused where the start would refuse the caller: 403 without the right to change the type, 400 when the team
+        hides personal data from them."""
+        told = await tries.estimate(who, type_id, files, many=many, tier=reading_tier)
+        return ok(found(told, "Document type"))
+
+    @types.get("/{type_id}/read-files", response_model=Envelope[ReadFiles], dependencies=[service_scope("view")])
+    async def read_files(  # pyright: ignore[reportUnusedFunction]
+        type_id: str, who: Caller, limit: int = Query(10, ge=1, le=MAX_READ_FILES)
+    ) -> JSONResponse:
+        """The files this type has read, the one read last first, to pick from for a try: each has a stored read to
+        compare with. A file read only in part is left out, and so is one the caller may not read."""
+        return ok(found(await tries.read_files(who, type_id, limit), "Document type"))
+
+    @types.post(
+        "/{type_id}/tries",
+        status_code=202,
+        response_model=Envelope[DocumentTypeTry],
+        dependencies=[service_scope("run", also="edit")],
+    )
+    async def start_try(type_id: str, body: DocumentTypeTryIn, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """Reads up to 5 files with a version that is not saved, and changes nothing else: no version, no read of the
+        files, no value on them. Poll the try for its values. It needs the right to change the type and the right to
+        read files, and spends what reading the files spends (`estimate`). One try of a type runs at a time (409). 400
+        for a person whose team hides personal data from them."""
+        asked = body.version.asked()
+        return ok(found(await tries.start(who, type_id, asked, body.file_ids), "Document type"), 202)
+
+    @types.get(
+        "/{type_id}/tries/{try_id}", response_model=Envelope[DocumentTypeTry], dependencies=[service_scope("view")]
+    )
+    async def get_try(type_id: str, try_id: str, who: Caller) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        """The try, and for each file each field's value as tried beside the one the file's newest read of the type
+        holds. A file the caller may not read, or one deleted since, is left out and counted in hiddenFiles. A person
+        in a team that masks personal data reads how each file went and no value (valuesHidden). Kept 30 days."""
+        mask = await extractor.sees_masked(who)
+        return ok(found(await tries.get(who, type_id, try_id, masked=mask), "Try"))
+
     app.include_router(docs)
     app.include_router(types)
+    app.include_router(exports_router(exports), responses=errors)
+    app.include_router(jobs_router(readings, config, who=who, scope=service_scope))
     app.state.plugin_templates = plugin_templates
     app.include_router(
         templates_router(

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Watch a folder previews with its own limit",
+  "description": "The dialog marks files over 25 MB as left out before the folder is watched.",
+  "tag": "fix"
+}

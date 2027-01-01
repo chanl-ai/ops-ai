@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Slides with a layout from a newer version still download",
+  "description": "A slide whose layout this version does not know is drawn by what it holds, can be edited and keeps its layout.",
+  "tag": "fix"
+}

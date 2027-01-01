@@ -87,6 +87,9 @@ model_aliases = sa.Table(
     sa.Column("reasoning_effort", sa.String(16)),
     # Whether this version may receive page images: an image carries the whole page, so none is sent unless set.
     sa.Column("images", sa.Boolean, nullable=False, server_default=sa.false()),
+    # The prices of input tokens read from the provider's prompt cache and written to it; null prices them as input.
+    sa.Column("cached_input_per_million", MONEY),
+    sa.Column("cache_write_per_million", MONEY),
     # One version of an alias serves: a second current row would leave which one serves to the query's order.
     sa.Index(
         "ux_model_aliases_current",
@@ -158,6 +161,10 @@ def _call_columns() -> list[sa.Column[Any]]:
         # Set on a provider attempt that failed and was retried (outcome `retried`): the id of its call's own row.
         # Null on the call's row itself, which is what usage counts.
         sa.Column("attempt_of", sa.String(64)),
+        # The parts of input_tokens the provider read from its prompt cache and wrote to it; 0 for a call with
+        # neither, and their sum never passes input_tokens.
+        sa.Column("cached_input_tokens", sa.Integer, nullable=False, server_default="0"),
+        sa.Column("cache_write_tokens", sa.Integer, nullable=False, server_default="0"),
     ]
 
 

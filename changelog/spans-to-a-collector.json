@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Send spans to your own OpenTelemetry collector",
+  "description": "Set OPS_TELEMETRY_ENDPOINT and each service posts its spans there: ids, timings, token counts, model and tool names. Prompts, answers and tool data are not sent.",
+  "tag": "new"
+}

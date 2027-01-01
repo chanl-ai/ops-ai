@@ -36,6 +36,7 @@
     "kinds": [
      "bearer"
     ],
+    "labels": {},
     "platformApp": false,
     "scopes": [],
     "settings": [
@@ -129,6 +130,7 @@
        "kinds": [
         "bearer"
        ],
+       "labels": {},
        "platformApp": false,
        "scopes": [],
        "settings": [
@@ -313,6 +315,7 @@
     "kinds": [
      "bearer"
     ],
+    "labels": {},
     "platformApp": false,
     "scopes": [],
     "settings": [
@@ -457,6 +460,7 @@
        "kinds": [
         "bearer"
        ],
+       "labels": {},
        "platformApp": false,
        "scopes": [],
        "settings": [
@@ -704,6 +708,7 @@
     "kinds": [
      "bearer"
     ],
+    "labels": {},
     "platformApp": false,
     "scopes": [],
     "settings": [
@@ -797,6 +802,7 @@
        "kinds": [
         "bearer"
        ],
+       "labels": {},
        "platformApp": false,
        "scopes": [],
        "settings": [

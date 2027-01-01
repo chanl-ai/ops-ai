@@ -6,6 +6,7 @@ being dropped."""
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from typing import Any
 
 import httpx
@@ -20,8 +21,10 @@ from ops_kb.tool_sources import Answer
 from ops_service_kit.http import JsonValue
 from ops_service_kit.settings import Settings
 
+from .conftest import Serving, sync_run
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
+from .test_tool_sources import last_complete_listing_was
 
 LIST, GET, CHANGES = "wiki_list_pages", "wiki_get_page", "wiki_changed_pages"
 
@@ -92,9 +95,9 @@ async def kb(engine: AsyncEngine, tenant: str, wiki: Wiki, tmp_path: Any) -> Asy
     files = KnowledgeFiles(tmp_path)
     app = create_kb_app(
         engine, auth=auth, files=files, agents=StaticAgents(), tools=wiki,  # type: ignore[arg-type]
-        readings=LocalReadings(files), schedule=False,
+        readings=LocalReadings(files),
     )  # fmt: skip
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as c:
+    async with Serving(app, base_url="http://kb") as c:
         yield c
 
 
@@ -109,7 +112,7 @@ async def space(kb: httpx.AsyncClient, values: dict[str, Any] | None = None) -> 
 
 
 async def sync(kb: httpx.AsyncClient, source_id: str, *, full: bool = False) -> dict[str, Any]:
-    return data(await kb.post(f"/v1/sources/{source_id}/sync", json={"full": full}))
+    return await sync_run(kb, source_id, json={"full": full})
 
 
 async def test_a_sources_values_are_checked_and_sent_to_every_call(kb: httpx.AsyncClient, wiki: Wiki) -> None:
@@ -149,13 +152,14 @@ async def test_an_incremental_run_lists_changes_and_takes_a_deleted_page_out(kb:
 
 
 async def test_an_unchanged_page_answers_to_its_tag_and_is_not_versioned_again(
-    kb: httpx.AsyncClient, wiki: Wiki
+    kb: httpx.AsyncClient, wiki: Wiki, engine: AsyncEngine, tenant: str
 ) -> None:
     src = data(await space(kb), 201)
     await sync(kb, src["id"])
     wiki.pages["p1"]["v"] = 3  # touched at the source: a new time, the same text
     wiki.calls.clear()
-    run = await sync(kb, src["id"], full=True)
+    await last_complete_listing_was(engine, tenant, src["id"], timedelta(days=8))
+    run = await sync(kb, src["id"])
     assert [a.get("tag") for t, a in wiki.calls if t == GET] == ["etag-p1-52"], wiki.calls
     assert (run["counts"]["upserted"], run["counts"]["unchanged"]) == (0, 2), run
     assert {i["version"] for i in data(await kb.get(f"/v1/sources/{src['id']}/items"))["data"]} == {"v1"}

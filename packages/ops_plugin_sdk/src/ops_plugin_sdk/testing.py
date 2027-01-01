@@ -23,7 +23,7 @@ from pydantic import JsonValue
 
 from . import paging
 from .context import Context, Response
-from .errors import EgressDenied, NeedsReconnect, RateLimited
+from .errors import EgressDenied, NeedsReconnect, RateLimited, retry_after_s
 from .knowledge import source_hosts, source_of
 from .plugin import Plugin
 
@@ -75,7 +75,7 @@ def _send(fake: Fake, allowed: list[str], sent_headers: Mapping[str, str] | None
         if r.status_code == 401:
             raise NeedsReconnect("The system refused the sign-in.")
         if r.status_code == 429:
-            raise RateLimited("The system's rate limit was reached.")
+            raise RateLimited("The system's rate limit was reached.", retry_after_s(r.headers))
         return Response(r.status_code, r.text, dict(r.headers), r.content)
 
     return send

@@ -24,6 +24,13 @@ export function relativeTime(iso?: string | null, now: number = Date.now()) {
   return new Date(iso).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', ...(Math.abs(ms) > 300 * 86_400_000 ? { year: 'numeric' } : {}) });
 }
 
+/** How long ago in whole words, days and up: "2 days ago", "yesterday". Under a day it reads as `relativeTime`. */
+export function daysAgo(iso: string, now: number = Date.now()) {
+  const days = Math.floor((now - new Date(iso).getTime()) / 86_400_000);
+  if (days < 1) return relativeTime(iso, now);
+  return new Intl.RelativeTimeFormat('en', { numeric: 'auto' }).format(-days, 'day');
+}
+
 /** Up to two initials of a name, or of an email's part before the @: "Priya Shah" → "PS", "GitHub · Operations" → "GO". */
 export const initials = (name: string) =>
   name
@@ -40,6 +47,10 @@ export const shortId = (id: string) => `#${id.replace(/^[a-z]+[_-]/i, '').slice(
 
 /** `3 agents`, `1 agent`. */
 export const plural = (n: number, word: string, many = `${word}s`) => `${n.toLocaleString('en-CA')} ${n === 1 ? word : many}`;
+
+/** Words in a sentence: `A`, `A and B`, `A, B and C`. `comma` puts one before the last of three or more: `A, B, or C`. */
+export const listed = (words: string[], join: 'and' | 'or', { comma = false } = {}) =>
+  words.length < 3 ? words.join(` ${join} `) : `${words.slice(0, -1).join(', ')}${comma ? ',' : ''} ${join} ${words.at(-1)}`;
 
 export function dateTime(iso?: string) {
   if (!iso) return '—';
@@ -70,8 +81,9 @@ export function bytes(n: number) {
 /** Milliseconds as `412 ms` or `1.9 s`. */
 export const ms = (n: number) => (n < 1000 ? `${Math.round(n)} ms` : `${(n / 1000).toFixed(1)} s`);
 
-/** Seconds as `45 s`, `6 min 52 s` or `1 h 4 min`. */
+/** Seconds as `under 1 s`, `45 s`, `6 min 52 s` or `1 h 4 min`. */
 export function duration(sec: number) {
+  if (sec < 1) return 'under 1 s';
   if (sec < 60) return `${sec} s`;
   const m = Math.floor(sec / 60);
   const s = sec % 60;
@@ -115,3 +127,7 @@ export const localTimeZone = () => {
     return 'UTC';
   }
 };
+
+/** A number as a chart's axis has room for it: 260k, 1.2M. */
+const SHORT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 });
+export const shortNumber = (n: number) => SHORT.format(n).replace('K', 'k');

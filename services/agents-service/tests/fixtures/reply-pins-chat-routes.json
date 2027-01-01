@@ -216,6 +216,7 @@
         "agentVersion": 7,
         "archived": false,
         "createdAt": "<timeZ>",
+        "documentIds": null,
         "id": "<th>",
         "kbIds": [
           "kb_people"
@@ -228,6 +229,7 @@
         "messages": [],
         "owner": "James Richardson",
         "pinned": true,
+        "private": null,
         "startAgentId": null,
         "startAgentName": null,
         "test": false,

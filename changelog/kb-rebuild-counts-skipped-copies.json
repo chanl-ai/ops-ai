@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "A rebuild no longer reports a skipped copy as failed",
+  "description": "A document left out because another holds the same text is counted as skipped, and the run opens with its reason.",
+  "tag": "fix"
+}

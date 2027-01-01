@@ -10,7 +10,7 @@ chat components never import them directly; `components/shared/chat-blocks.tsx` 
 
 | Wrapper | Block | What it does |
 |---|---|---|
-| `ChatConversation` | Conversation | Scrolls the thread, sticks to the newest message while it streams, "Jump to the newest reply" |
+| `ChatConversation` | Conversation | Scrolls the thread. A sent message, a new question and a new approval go to the newest line; a reply is followed while it is written, also when the list changes size; a person who scrolled up is left there with "Jump to the newest reply" |
 | `ChatBubble`, `ChatAction` | Message, MessageActions | The person's bubble, the agent's open text, icon actions under each |
 | `ChatResponse` | MessageResponse (Streamdown) | Markdown as it streams; `[n]` markers drawn as citation buttons |
 | `ChatThinking` | Shimmer | What the agent is doing before text arrives |

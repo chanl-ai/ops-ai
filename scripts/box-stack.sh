@@ -189,7 +189,10 @@ box_console_mode() { # dev|prod
   fi
   box_env_drop '^(OPS_CONSOLE_MODE|OPS_CONSOLE_POLL|OPS_PUBLIC_ORIGIN)='
   if [ "$mode" = dev ]; then
-    printf 'OPS_CONSOLE_MODE=dev\nOPS_CONSOLE_POLL=1\nOPS_PUBLIC_ORIGIN=http://localhost:%s\n' "$port" >>.env
+    # Compiling each page on its first visit takes 10 to 20 seconds on a box; a build costs that time once, up front.
+    if [ "${BOX_DEV_BUILT:-}" = 1 ]; then printf 'OPS_CONSOLE_MODE=prod\n' >>.env
+    else printf 'OPS_CONSOLE_MODE=dev\nOPS_CONSOLE_POLL=1\n' >>.env; fi
+    printf 'OPS_PUBLIC_ORIGIN=http://localhost:%s\n' "$port" >>.env
     box_dev_proxy up "$port" || { echo "box-stack: could not define the second routing proxy" >&2; return 1; }
   else
     origin=${OPS_PUBLIC_ORIGIN:-$(cat "$HOME/box/public-origin" 2>/dev/null || true)}
@@ -203,7 +206,7 @@ box_console_mode() { # dev|prod
   # next dev compiles a page when it is first asked for; the first answer of the local address is the proof it serves.
   if [ "$mode" = dev ] && [ "$BOX_DEV_PROXY" = 1 ]; then
     for _ in $(seq "${BOX_DEV_WAIT:-240}"); do
-      curl -fs -o /dev/null "http://127.0.0.1:$port/login" && { echo "console: dev mode at http://localhost:$port (polling watcher)"; return 0; }
+      curl -fs -o /dev/null "http://127.0.0.1:$port/login" && { echo "console: $([ "${BOX_DEV_BUILT:-}" = 1 ] && echo "built pages" || echo "dev mode") at http://localhost:$port"; return 0; }
       sleep 1
     done
     echo "box-stack: the local address did not answer within ${BOX_DEV_WAIT:-240}s (log $HOME/box/console-mode.log)" >&2

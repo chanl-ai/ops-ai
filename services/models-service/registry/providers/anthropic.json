@@ -3,6 +3,7 @@
   "label": "Anthropic",
   "icon": "anthropic",
   "adapter": "openai-compatible",
+  "litellmProvider": "anthropic",
   "catalog": "anthropic",
   "baseUrl": "https://api.anthropic.com/v1",
   "connection": {
@@ -11,7 +12,7 @@
       "baseUrl": {
         "type": "string",
         "title": "Base URL",
-        "description": "Leave empty for Anthropic's own API; set it for a proxy that speaks Anthropic's OpenAI-compatible API.",
+        "description": "Leave empty for Anthropic's own API; set it for a proxy that speaks OpenAI's chat completions API.",
         "format": "uri",
         "x-column": "base_url",
         "default": "https://api.anthropic.com/v1"

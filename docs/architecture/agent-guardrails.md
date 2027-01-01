@@ -1,7 +1,8 @@
 # Agent guardrails and skills
 
 Status: in code 2026-10-16. How an agent enforces the guardrails it pins and loads the skills it holds, and
-which agent settings are not enforced yet. Parent page: [runtime.md](runtime.md). Use case: uc-085
+which agent settings are not enforced yet. Parent pages: [the agent harness](agent-harness.md) and
+[runtime.md](runtime.md). Use case: uc-085
 (`docs/usecases/agents-service/agent-guardrails-blocked-topics.md`).
 
 ## The attachment model
@@ -107,7 +108,7 @@ name no tools, because the start-up seed has no tenant to read the tool director
 | Blocked topics (pinned guardrails) | Yes | The guardrail check above |
 | A loaded skill's guardrail lines | Yes | Added to the after-check while loaded |
 | Tool calls per turn (`maxToolCallsPerTurn`) | Yes | `AgentSettings.max_tool_calls` in the kernel |
-| Redact personal data (`redactPii`) | No | Saved with the agent; the console marks it "Not enforced yet" |
+| Redact personal data (`redactPii`) | Yes | The kernel masks what the reply shows and returns (`pii.py`, `AgentSettings.redact_pii`). What the model reads is not masked |
 | When unsure (`whenUnsure`) | No | Saved with the agent; marked "Not enforced yet" |
 | The agent's own free-text `blockedTopics` list | No | Replaced in the console by pinned guardrails; the stored list is not read |
 

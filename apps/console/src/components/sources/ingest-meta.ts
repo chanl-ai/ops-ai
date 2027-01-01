@@ -4,6 +4,7 @@ import type { IngestPresetId, IngestStrategy } from '@/lib/types/knowledge-inges
 export const STRATEGY_LABEL: Record<IngestStrategy, string> = {
   structure: 'Split at headings',
   fixed: 'Fixed-size splitting',
+  ai_clean: 'AI cleaning',
   topic: 'Topic grouping',
   faq: 'Likely questions',
   faq_pairs: 'FAQ drafts',
@@ -14,4 +15,4 @@ export const STRATEGY_LABEL: Record<IngestStrategy, string> = {
   card: 'Document cards',
 };
 
-export const PRESET_LABEL: Record<IngestPresetId, string> = { documents: 'Documents', policy_manual: 'Policy manual', help_centre: 'Help centre', rate_table: 'Rate table', email_templates: 'Email templates', custom: 'Custom' };
+export const PRESET_LABEL: Record<IngestPresetId, string> = { documents: 'Documents', policy_manual: 'Policy manual', help_centre: 'Help centre', rate_table: 'Rate table', custom: 'Custom' };

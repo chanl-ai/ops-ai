@@ -15,7 +15,7 @@ commands shared by every package: [../CLAUDE.md](../CLAUDE.md); repo-wide rules:
 | `ports` | `LeasePort`, `TimerClaimPort`, `AuditPort`: the repository protocols the conformance suites test |
 | `conformance` | `lease_suite`, `timer_claim_suite`, `audit_suite`, `isolation_suite`, run against every backend from `backends` |
 | `backends` | The registered backends; PostgreSQL is the only one, on a `<db>_conformance` database next to the test database |
-| `database` | `open_database(url)`: the handle code outside a store holds; tests pooled connections and retries a stalled connect; on SQL Server its driver has a thread per connection of the pool and one more, and a lock is waited for at most `OPS_DB__LOCK_WAIT_S`. `reachable(db)`: /health's probe, False within `database_health_timeout_s`, an outage logged once |
+| `database` | `open_database(url)`: the handle code outside a store holds; tests pooled connections and retries a stalled connect; on SQL Server each connection has its own driver thread, a lock is waited for at most `OPS_DB__LOCK_WAIT_S`, and a statement nobody waits for any more runs to its end before its connection is closed, at most as many at once as the pool may open. `reachable(db)`: /health's probe, False within `database_health_timeout_s`, an outage logged once |
 | `isolation` | The one isolation context: `enter_caller`, `isolated_tx`, `tenant_wide`, `system_tx`, `install_wide`, `NoTenantError`; `request_transaction` (one transaction per request) and `attempt` (a savepoint) |
 | `store` | `Store`: the base of every service's store class (`tx()`, `install_tx(reason)`, `system_tx(reason)` as its `system_role`, `attempt(conn)`, `owner_teams`) |
 | `team_scope` | `team_visible` and `any_team`: the where-clause every read of a team-owned table carries |
@@ -109,7 +109,7 @@ images crash under Docker Desktop's emulation; the pinned 2025 image runs on the
 - A migration that adds a tenant-scoped table => create its row policy after the table and drop it before the table on downgrade; the policy names the table, so neither order works the other way round, and `make db-ddl-golden` (reviewed) records it
 - A local variable spelled like a `TEAM_OWNED` table name (`cases`) => rename it (`case_count`); `tests/test_team_reads.py` scans source by name, so do not touch the test
 - A read of a team-owned table in a helper => name the caller's team in the statement the isolation scans see, and pass no empty team list
-- A boolean compared with `.is_(True)` or `.is_(False)` => use `sa.true()` and `sa.false()`; SQL Server refuses `IS 1`
+- A boolean compared with `.is_(True)` or `.is_(False)`, or a boolean column alone as a CASE condition => compare with `sa.true()` and `sa.false()`; SQL Server refuses `IS 1` and `WHEN col THEN`
 - A list keyed on `(tenant_id, id)` => pick the ids under the caller's tenant, or another tenant's row of that id comes back
 - A migration number another branch also took => renumber it, regenerate the golden DDL and run `scripts/check_migration_heads.py` after every develop merge
 - A migration with a data-only downgrade => state it as such; `check_downgrades` refuses an empty one

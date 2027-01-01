@@ -1,0 +1,1 @@
+{"date": "2026-12-29", "title": "A call cut off by a restart is not charged", "description": "When the model gateway restarts before the model answers, the call is not charged to its budget, and the call log says cancelled.", "tag": "fix"}

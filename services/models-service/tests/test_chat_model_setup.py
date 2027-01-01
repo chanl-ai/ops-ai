@@ -1,8 +1,8 @@
 """Choosing the chat model on first run, by failure mode: the chat aliases left on the old model or never created on a
 fresh install; a call that goes to the wrong place or with the wrong header for its provider (Anthropic through its
-OpenAI-compatible endpoint); a second choice adding a second connection instead of moving the first; someone who is
-not an account admin, or a key not saved, changing what chat uses; an Azure endpoint outside openai.azure.com; and a
-fresh chat alias priced at zero, which lets every budget pass."""
+own Messages API, with its own key header); a second choice adding a second connection instead of moving the first;
+someone who is not an account admin, or a key not saved, changing what chat uses; an Azure endpoint outside
+openai.azure.com; and a fresh chat alias priced at zero, which lets every budget pass."""
 
 from __future__ import annotations
 
@@ -43,9 +43,15 @@ class Rig:
 
 def _provider(seen: list[tuple[str, str, str]]) -> httpx.AsyncClient:
     def handle(request: httpx.Request) -> httpx.Response:
-        sent = request.headers.get("authorization") or request.headers.get("api-key") or ""
+        headers = request.headers
+        sent = headers.get("authorization") or headers.get("api-key") or headers.get("x-api-key") or ""
         model = httpx.Response(200, content=request.content).json().get("model", "")
         seen.append((f"{request.url.host}{request.url.path}", sent, model))
+        if request.url.path.endswith("/messages"):
+            said = {"type": "message", "role": "assistant", "content": [{"type": "text", "text": "done"}]}
+            counts = {"input_tokens": 7, "output_tokens": 3}
+            reply = {"id": "up", "model": model, "stop_reason": "end_turn", "usage": counts}
+            return httpx.Response(200, json=said | reply)
         choice = {"index": 0, "message": {"role": "assistant", "content": "done"}, "finish_reason": "stop"}
         usage = {"prompt_tokens": 7, "completion_tokens": 3}
         return httpx.Response(200, json={"id": "up", "object": "chat.completion", "choices": [choice], "usage": usage})
@@ -77,8 +83,8 @@ async def rig(models: Models) -> AsyncIterator[Rig]:
     [
         ({"provider": "openai", "model": "gpt-5.4-mini"}, "api.openai.com/v1/chat/completions", "Bearer sk-good",
          "gpt-5.4-mini"),
-        ({"provider": "anthropic", "model": "claude-sonnet-5"}, "api.anthropic.com/v1/chat/completions",
-         "Bearer sk-good", "claude-sonnet-5"),
+        ({"provider": "anthropic", "model": "claude-sonnet-5"}, "api.anthropic.com/v1/messages", "sk-good",
+         "claude-sonnet-5"),
         ({"provider": "azure-openai", "model": "chat-prod", "endpoint": AZURE, "apiVersion": "v1", **PRICE},
          "contoso.openai.azure.com/openai/v1/chat/completions", "sk-good", "chat-prod"),
     ],

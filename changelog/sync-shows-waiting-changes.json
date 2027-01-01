@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-30",
+  "title": "The sync message names the changes to approve",
+  "description": "After a sync, the message, the recent runs and the sync history show how many changes wait in Changes.",
+  "tag": "improved"
+}

@@ -15,11 +15,11 @@ from ops_service_kit.http import install_error_handlers
 from ops_service_kit.settings import Settings
 
 
-def app() -> FastAPI:
+def app(audience: str = "files") -> FastAPI:
     a = FastAPI()
     install_error_handlers(a)
     install_auth(
-        a, Auth.for_dev(Settings(environment="dev", auth_mode="dev"), audience="files", name="Dev", email="d@x")
+        a, Auth.for_dev(Settings(environment="dev", auth_mode="dev"), audience=audience, name="Dev", email="d@x")
     )
 
     @a.post("/v1/people-only")
@@ -37,11 +37,11 @@ def app() -> FastAPI:
     return a
 
 
-def token(service: str, scopes: list[str], team: str | None = "team_ops") -> dict[str, str]:
+def token(service: str, scopes: list[str], team: str | None = "team_ops", audience: str = "files") -> dict[str, str]:
     t = service_token(
         dev_service_signer(),
         service=service,
-        audience="files",
+        audience=audience,
         tenant_id="ten_a",
         scopes=scopes,
         team_id=team,
@@ -50,8 +50,8 @@ def token(service: str, scopes: list[str], team: str | None = "team_ops") -> dic
     return {"Authorization": f"Bearer {t}"}
 
 
-async def call(path: str, headers: dict[str, str]) -> httpx.Response:
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app()), base_url="http://t") as c:
+async def call(path: str, headers: dict[str, str], audience: str = "files") -> httpx.Response:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app(audience)), base_url="http://t") as c:
         return await c.post(path, headers=headers)
 
 
@@ -60,6 +60,12 @@ async def test_a_service_cannot_mint_itself_a_scope_it_was_not_given() -> None:
     # The dev key signs for any service name, and is capped by that name's scopes all the same.
     assert (await call("/v1/internal/thing", token("kb", ["files:decide"]))).status_code == 401
     assert (await call("/v1/callers", token("kb", ["files:decide"]))).status_code == 401
+
+
+async def test_a_scope_given_at_one_service_is_refused_at_every_other() -> None:
+    for audience, status in (("files", 200), ("documents", 401), ("tools", 401)):
+        headers = token("documents", ["files:letters"], audience=audience)
+        assert (await call("/v1/internal/thing", headers, audience)).status_code == status, audience
 
 
 async def test_a_route_that_decides_on_roles_refuses_a_service() -> None:

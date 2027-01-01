@@ -69,7 +69,7 @@ async def test_the_test_panel_shows_the_approval_a_real_run_opens(stack: tuple[A
     widget = next(e["widget"] for e in events if e["type"] == "widget" and e["widget"]["kind"] == "approval")
     real = widget.get("data", widget)
     shown = turn["wouldPause"]
-    assert (shown["tool"], shown["action"], shown["stepUp"]) == (real["tool"], real["action"], real["stepUp"]), (
+    assert (shown["tool"], shown["action"], shown["stepUp"]) == (real["tool"], real["action"], bool(real["stepUp"])), (
         shown,
         widget,
     )

@@ -22,7 +22,7 @@ test-only branch; step 10's reply is a real one the scripted model takes 10 seco
 | # | Step | Expected |
 |---|---|---|
 | 1 | James opens Chat with no chats and opens the folded chats column (Show chats) | The column says "No chats yet. Ask something to start one." |
-| 2 | He types a first message on the chat home and sends it | A thread starts with that message and is answered |
+| 2 | He types a first message on the chat home and sends it | A thread starts with that message and is answered; the chats column has closed |
 | 3 | Regenerate | The answer is replaced: still one answer, with a new id |
 | 4 | Send while the request is held; Tab from the message box to Stop and press Space; ask once more and click Stop | Stop and "Thinking…" show; each time Stop cancels the run once it starts; the question is stored with a stopped reply, Send comes back and the message box has the focus |
 | 5 | Send while the server refuses with 503 | "Your message wasn't sent" with the reason; Retry sends it |

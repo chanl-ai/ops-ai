@@ -1,0 +1,48 @@
+{
+  "id": "tpl_board-memo",
+  "version": 1,
+  "kind": "document",
+  "name": "Board memo",
+  "description": "One page for a board: the decision asked, why, the numbers, the risks and the next steps.",
+  "page": {
+    "size": "A4",
+    "margins": {"top": 20, "right": 24, "bottom": 18, "left": 24},
+    "header": {
+      "left": [[{"kind": "text", "text": "Memo to the board", "bold": true}]],
+      "right": [[{"kind": "text", "text": "{company}"}]]
+    },
+    "footer": {
+      "left": [[{"kind": "text", "text": "For the board only"}]],
+      "right": [[{"kind": "field", "field": "date"}]]
+    }
+  },
+  "theme": {
+    "headingFont": "Times New Roman",
+    "textFont": "Times New Roman",
+    "textSize": 11,
+    "colors": {"brand": "111111", "accent": "B3261E", "text": "111111"}
+  },
+  "needs": [
+    {"name": "subject", "label": "Subject", "type": "text", "required": true, "hint": "What the memo is about, in a few words"},
+    {"name": "company", "label": "Company", "type": "text", "required": true, "hint": "The company whose board reads this"},
+    {"name": "author", "label": "From", "type": "text", "required": true, "hint": "Your name and role"},
+    {"name": "memoDate", "label": "Date of the memo", "type": "date", "required": true, "hint": "The day you send it"},
+    {"name": "meetingDate", "label": "Board meeting", "type": "date", "hint": "The day the board decides"}
+  ],
+  "options": [
+    {"id": "risks", "label": "Risks", "hint": "Left out, the memo names no risks", "on": true, "parts": ["risks-heading", "risks"]}
+  ],
+  "parts": [
+    {"key": "title", "piece": {"kind": "heading", "level": 1, "text": "{subject}"}},
+    {"key": "head", "piece": {"kind": "facts", "rows": [["To", "The board of {company}"], ["From", "{author}"], ["Date", "{memoDate}"], ["For decision on", "{meetingDate}"]]}},
+    {"key": "decision", "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "**Decision asked**\n[Say in one sentence what the board is asked to decide.]", "toConfirm": ["[Say in one sentence what the board is asked to decide.]"]}},
+    {"key": "why-heading", "piece": {"kind": "heading", "level": 2, "text": "Why"}},
+    {"key": "why", "piece": {"kind": "text", "text": "[Give the reason in three or four sentences.]", "toConfirm": ["[Give the reason in three or four sentences.]"]}},
+    {"key": "numbers-heading", "piece": {"kind": "heading", "level": 2, "text": "Numbers"}},
+    {"key": "numbers", "piece": {"kind": "table", "columns": ["", "Today", "If approved"], "rows": [["[what is counted]", "[figure]", "[figure]"], ["[what is counted]", "[figure]", "[figure]"], ["[what is counted]", "[figure]", "[figure]"]], "attrs": {"align": ["left", "right", "right"], "columnWidths": [50, 25, 25]}, "sourceNote": "[Say where the figures come from.]", "toConfirm": ["[what is counted]", "[figure]", "[Say where the figures come from.]"]}},
+    {"key": "risks-heading", "piece": {"kind": "heading", "level": 2, "text": "Risks"}},
+    {"key": "risks", "piece": {"kind": "list", "ordered": false, "items": ["[Name each risk and what you do about it, one line each.]"], "toConfirm": ["[Name each risk and what you do about it, one line each.]"]}},
+    {"key": "next-heading", "piece": {"kind": "heading", "level": 2, "text": "Next steps"}},
+    {"key": "next", "piece": {"kind": "list", "ordered": true, "items": ["The board decides on {meetingDate}.", "[Name what happens after a yes, who does it and by when.]"], "toConfirm": ["[Name what happens after a yes, who does it and by when.]"]}}
+  ]
+}

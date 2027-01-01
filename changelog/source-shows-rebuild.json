@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-30",
+  "title": "A source says when it is being rebuilt",
+  "description": "Opening a source during a rebuild shows the rebuild running, instead of saying its items wait for the next sync.",
+  "tag": "fix"
+}

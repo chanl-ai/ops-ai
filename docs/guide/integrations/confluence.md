@@ -11,7 +11,7 @@ instead of quoting an old export.
 <!-- site: steps -->
 1. **Turn on the app.** A team admin opens **Data Gateway › Connected apps**, finds Confluence and presses **Turn on**. Enter the
    site address, such as `https://yourcompany.atlassian.net/wiki`, or your Data Center's own address.
-2. **Enter the team's sign-in details.** Use an account that can read the spaces you want. For Confluence Cloud, enter the account's email as the username and an API token as the password. You create the token at id.atlassian.com under Security. For Data Center, enter a
+2. **Enter the team's sign-in details.** Use an account that can read the spaces you want. For Confluence Cloud, enter the account's email and an API token. You create the token at id.atlassian.com under Security. For Data Center, enter a
    personal access token. Press **Run test**.
 3. **Add a source.** In **Knowledge bases**, open a knowledge base, press **Add data source**, choose **From your apps**, pick Confluence and search for the
    spaces to take in. Tick **Attachments** to take in each page's attachments too.
@@ -51,7 +51,7 @@ Without the app, an agent sees an edit to a runbook only after someone exports a
 ## Sign-in
 
 <!-- site: compare caption="The two ways to sign in to Confluence, by where it runs" -->
-- **Cloud**: Username and password (basic)
+- **Cloud**: Email and API token (basic)
   - **You give**: The account's email and an Atlassian API token
 - **Data Center**: Bearer token
   - **You give**: A personal access token

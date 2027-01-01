@@ -8,7 +8,6 @@ unchanged object is never fetched again."""
 
 from __future__ import annotations
 
-import base64
 import json
 import mimetypes
 import posixpath
@@ -17,10 +16,8 @@ from typing import Any, cast
 from urllib.parse import quote
 from xml.etree import ElementTree
 
-from ops_plugin_sdk import BadInput, Context, NotFound, PluginError, Response, TooLarge, tool
+from ops_plugin_sdk import BadInput, Context, NotFound, PluginError, Response, knowledge, tool
 
-# tools-service refuses an answer larger than this, so a larger object is listed as skipped instead of failing its fetch.
-MAX_BYTES = 25 * 1024 * 1024
 PAGE = 1000
 NS = "{http://s3.amazonaws.com/doc/2006-03-01/}"
 # A bucket name as S3 allows it; it is written into the path, so nothing else is accepted.
@@ -92,8 +89,6 @@ def _row(bucket: str, obj: ElementTree.Element) -> dict[str, Any] | None:
         "size": size,
         "marker": _text(obj, "ETag").strip('"'),
     }
-    if size > MAX_BYTES:
-        row["skipped"], row["skipped_code"] = "Larger than 25 MB", "TOO_LARGE"
     return row
 
 
@@ -156,9 +151,7 @@ def get_file(ctx: Context, source: dict[str, Any], id: str, tag: str | None = No
     etag = headers.get("etag", "").strip('"')
     if tag and etag and tag == etag:
         return {"unchanged": True}
-    if int(headers.get("content-length") or 0) > MAX_BYTES:
-        raise TooLarge(f"{posixpath.basename(key)} is larger than 25 MB.")
-    r = ctx.http.get(_url(ctx, bucket, key))
+    r = ctx.http.download(_url(ctx, bucket, key))
     if r.status_code in (404, 410):
         raise NotFound(f"{id} answered {r.status_code}.")
     if r.status_code >= 400:
@@ -171,10 +164,8 @@ def get_file(ctx: Context, source: dict[str, Any], id: str, tag: str | None = No
         "folder": posixpath.dirname(id),
         "metadata": {"modified": headers.get("last-modified"), "bucket": bucket},
     }
-    if mime.startswith(TEXT_TYPES):
-        out |= {"encoding": "text", "content": r.content.decode("utf-8-sig", errors="replace")}
-    else:
-        out |= {"encoding": "base64", "content": base64.b64encode(r.content).decode()}
+    size = int(headers["content-length"]) if "content-length" in headers else None
+    out |= knowledge.carried(r, size=size, text=mime.startswith(TEXT_TYPES))
     if etag:
         out["marker"] = etag
     return out
@@ -225,7 +216,7 @@ PREVIEW_FILES = 50
 
 @tool(access="read")
 def preview_files(ctx: Context, source: dict[str, Any]) -> dict[str, Any]:
-    """The first files the source would take in, each with its outcome, from the first listing page of each folder.
+    """The first files the source would take in, each with its size, from the first listing page of each folder.
     Nothing is fetched or stored."""
     files: list[dict[str, Any]] = []
     capped = False
@@ -233,7 +224,7 @@ def preview_files(ctx: Context, source: dict[str, Any]) -> dict[str, Any]:
         page = list_files(ctx, source, cursor=json.dumps({"folders": _folders(source), "i": i, "token": None}))
         capped = capped or bool(page.get("next_cursor") and int(json.loads(page["next_cursor"])["i"]) == i)
         for r in page["items"]:
-            files.append({"id": r["id"], "outcome": r.get("skipped") or "Will fetch", "will_fetch": "skipped" not in r})
+            files.append({"id": r["id"], "outcome": "Will fetch", "will_fetch": True, "size": r["size"]})
     return {
         "found": len(files),
         "will_fetch": sum(1 for f in files if f["will_fetch"]),

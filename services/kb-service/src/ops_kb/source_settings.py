@@ -13,16 +13,20 @@ import hashlib
 import json
 from typing import Literal, cast
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from pydantic.alias_generators import to_camel
 
 from ops_ingest import IngestSettings, InvalidIngestError, validate_settings
 from ops_ingest.metadata import MappingError, MetadataMapping, validate_mapping
 from ops_ingest.models import AI_STEPS, IngestStrategy
-from ops_ingest.rules import Rule
+from ops_ingest.rules import Rule, RuleError, validate_rule
 from ops_ingest.split import DOCUMENTS_SPLIT, LEGACY_DOCUMENTS_SPLIT, ai_step_allowed, preset_for
 from ops_service_kit.http import JsonValue
 from ops_store.schedule import InvalidSchedule, checked
+
+from .leave_out import LONGEST, MOST, words
+from .repeats import RULE as REPEATS_RULE
+from .trust import Trust
 
 OcrMode = Literal["off", "auto", "always"]
 
@@ -37,6 +41,9 @@ class Parsing(_Model):
     ocr: OcrMode = "auto"
     tables: bool = True
     vision: Literal[False] = False
+    # Whether a sync or a rebuild reads again the documents read before the reader of their file type last changed.
+    # Off: they keep their text until someone asks for a full sync, since reading a scan again costs money.
+    read_again: bool = False
 
 
 class Cleaning(_Model):
@@ -47,6 +54,21 @@ class Cleaning(_Model):
     main_content: bool = False
     site_repeats: bool = False
     duplicates: Literal["flag", "skip"] = "flag"
+    # Texts a person left out, each dropped wherever the source's documents hold the same words (leave_out.py).
+    leave_out: list[str] = Field(default_factory=list[str], max_length=MOST)
+
+    @field_validator("leave_out")
+    @classmethod
+    def _once_each(cls, texts: list[str]) -> list[str]:
+        """The texts without the ones that say the same as one before them."""
+        kept: dict[str, str] = {}
+        for n, text in enumerate(texts, 1):
+            if not (key := words(text)):
+                raise ValueError(f"text {n} has no words")
+            if len(text) > LONGEST:
+                raise ValueError(f"text {n} is longer than {LONGEST:,} characters")
+            kept.setdefault(key, text.strip())
+        return list(kept.values())
 
 
 class SourceSettings(_Model):
@@ -60,6 +82,8 @@ class SourceSettings(_Model):
     # The most one sync or rebuild may spend on model calls for its AI steps, in the environment's currency;
     # models-service refuses past it from what it recorded, and the rest of the pieces are indexed without them.
     ai_ceiling: float = Field(default=5.0, ge=0.1, le=500.0)
+    # How far its documents are trusted, which a search applies last (trust.py).
+    trust: Trust = Field(default_factory=Trust)
 
 
 class InvalidSettings(ValueError):
@@ -73,10 +97,10 @@ FILE_SPLIT: list[IngestStrategy] = list(DOCUMENTS_SPLIT)
 
 
 def preset_of(strategies: list[IngestStrategy], *, table_rows: bool = True) -> str:
-    """The preset label for a source's steps. `ops_ingest` names the headings-only steps Email templates, because with
-    rows on they are the steps before rows and mark a source not yet upgraded. With rows off they are the default
-    every file source starts on, so they read as Documents."""
-    if not table_rows and set(strategies) - {"card"} == set(LEGACY_DOCUMENTS_SPLIT):
+    """The preset label for a source's steps: the one preset whose steps they are, else `custom`. The headings-only
+    steps belong to no preset. With rows off they are the default every file source starts on, so they read as
+    Documents; with rows on they are a source's own split and read as `custom`, never as a preset guessed from them."""
+    if not table_rows and set(strategies) - {"card", "ai_clean"} == set(LEGACY_DOCUMENTS_SPLIT):
         return "documents"
     return preset_for(strategies)
 
@@ -84,6 +108,8 @@ def preset_of(strategies: list[IngestStrategy], *, table_rows: bool = True) -> s
 # Kinds whose content is pages of a site or an app, where menus, footers and banners are noise.
 WEB_KINDS = ("web",)
 CONNECTOR_KINDS = ("tool",)
+# Kinds a person adds files, pushed items or typed text to.
+ADDED_KINDS = ("file", "push", "text")
 
 
 def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard", table_rows: bool = True) -> SourceSettings:
@@ -109,11 +135,23 @@ def defaults(kind: str, *, ocr: str = "auto", model: str = "bank-standard", tabl
 
 
 def offered(kind: str, *, ocr: str = "auto", table_rows: bool = True) -> SourceSettings:
-    """What Add source starts a new source of `kind` with: its defaults with the document card chosen. A source saved
-    without settings reads `defaults`, so its steps do not change under it."""
+    """What Add source starts a new source of `kind` with: its defaults with the document card chosen and, for the
+    kinds a person adds files or text to, page furniture removed and main content only, and short sections joined. A
+    source saved without settings reads `defaults`, so neither its split nor its cleaning change under it."""
     base = defaults(kind, ocr=ocr, table_rows=table_rows)
+    cleaning = base.cleaning
+    if kind in ADDED_KINDS:
+        # An HTML file someone uploads or pushes is a page of some site: it is cleaned as a website's page is. Only
+        # HTML readings carry the marks these two act on. The split's clean step follows the furniture switch
+        # (`split_settings`), so short boilerplate lines go from every file of the source, whatever its type.
+        cleaning = cleaning.model_copy(update={"furniture": True, "main_content": True})
     return base.model_copy(
-        update={"ingest": base.ingest.model_copy(update={"strategies": [*base.ingest.strategies, "card"]})}
+        update={
+            "cleaning": cleaning,
+            "ingest": base.ingest.model_copy(
+                update={"strategies": [*base.ingest.strategies, "card"], "join_sections": True}
+            ),
+        }
     )
 
 
@@ -121,7 +159,7 @@ def legacy_key(kind: str, *, ocr: str = "auto") -> str:
     """The `index_key` of a source of `kind` with the defaults it had before table rows, which an item that recorded no
     `indexed_with` was built under. It stays this key whatever the defaults become, so the item reads as built under
     other settings once they change, and is rebuilt."""
-    return index_key(defaults(kind, ocr=ocr, table_rows=False))
+    return index_key(defaults(kind, ocr=ocr, table_rows=False), rule="")
 
 
 def stored(
@@ -171,6 +209,24 @@ def merged(current: SourceSettings, patch: dict[str, JsonValue], *, table_rows: 
         first = e.errors()[0]
         where = ".".join(str(p) for p in first["loc"])
         raise InvalidSettings(f"{where}: {first['msg']}") from e
+    # Nothing acts on these two, so a save that turns one on is refused; one saved earlier blocks no other setting.
+    if current.parsing.tables and not out.parsing.tables:
+        raise InvalidSettings("parsing.tables: tables are always read. Choose how they are split in ingest.strategies.")
+    earlier = {(m.key, m.from_) for m in current.metadata_mapping}
+    for m in out.metadata_mapping:
+        if m.from_.startswith("ai:") and (m.key, m.from_) not in earlier:
+            raise InvalidSettings(f"metadataMapping: {m.key} takes a fixed value (static:) or a source field (field:).")
+    # Checked when a save sends rules: one saved earlier is not read again, so its source's other settings still save.
+    for n, rule in enumerate(out.rules if "rules" in patch else []):
+        try:
+            validate_rule(rule)
+        except RuleError as e:
+            raise InvalidSettings(f"rules.{n}.{to_camel(rule.field)}: {e}") from e
+    for n, rule in enumerate(out.trust.rules if "trust" in patch else []):
+        try:
+            rule.check()
+        except RuleError as e:
+            raise InvalidSettings(f"trust.rules.{n}.{rule.field}: {e}") from e
     try:
         validate_settings(out.ingest)
         for m in out.metadata_mapping:
@@ -186,9 +242,13 @@ def merged(current: SourceSettings, patch: dict[str, JsonValue], *, table_rows: 
 
 
 def split_settings(s: SourceSettings) -> IngestSettings:
-    """The split as it runs: with page furniture cleaned, the boilerplate lines (`clean`) go too."""
-    if s.cleaning.furniture and "clean" not in s.ingest.strategies:
-        return s.ingest.model_copy(update={"strategies": ["clean", *s.ingest.strategies]})
+    """The split as it runs. The boilerplate lines (`clean`) follow the page furniture switch: cleaned with it, and
+    kept when it is off, whatever the steps name, so the switch never says a page is indexed whole when it is not."""
+    steps = s.ingest.strategies
+    if s.cleaning.furniture and "clean" not in steps:
+        return s.ingest.model_copy(update={"strategies": ["clean", *steps]})
+    if not s.cleaning.furniture and "clean" in steps:
+        return s.ingest.model_copy(update={"strategies": [x for x in steps if x != "clean"]})
     return s.ingest
 
 
@@ -196,46 +256,66 @@ def _digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:16]
 
 
-def index_key(s: SourceSettings, repeats: list[str] | None = None) -> str:
+def cleaning_key(cleaning: Cleaning) -> dict[str, JsonValue]:
+    """The cleaning settings an `index_key` is made of. Texts left out are named only when there are some, by their
+    words and in any order, so a document indexed before the setting existed still reads as built with its source's
+    settings."""
+    texts: list[JsonValue] = [*sorted(words(text) for text in cleaning.leave_out)]
+    return {**cleaning.model_dump(mode="json", exclude={"leave_out"}), **({"leave_out": texts} if texts else {})}
+
+
+def split_key(ingest: IngestSettings) -> dict[str, JsonValue]:
+    """The split settings an `index_key` is made of. Joining is named only when it is on, so a document indexed before
+    the setting existed still reads as built with its source's settings."""
+    off = set[str]() if ingest.join_sections else {"join_sections"}
+    return ingest.model_dump(mode="json", exclude={"approval", *off})
+
+
+def index_key(s: SourceSettings, repeats: list[str] | None = None, *, rule: str | None = None) -> str:
     """What an item's pieces depend on beyond its reading: cleaning, splitting, the AI steps approved (not the card,
-    which changes no piece), metadata, and (with lines repeated across the site dropped) which lines those are. Rules
-    decide which items are in, not how one is split, so they are not part of it."""
-    ingest = s.ingest.model_dump(mode="json", exclude={"approval"})
+    which changes no piece), metadata, and (with lines repeated across the site dropped) which lines those are and the
+    rule they are dropped by (`rule`, today's when left out). A source's own rules decide which items are in, not how
+    one is split, so they are not part of it."""
+    ingest = split_key(s.ingest)
     ingest["strategies"] = [x for x in s.ingest.strategies if x != "card"]
     on = [x for x in AI_STEPS if x in s.ingest.approval.approved_steps and ai_step_allowed(s.ingest, x, preview=False)]
     approved = sorted(x for x in on if x != "card")
     return _digest(
         {
-            "cleaning": s.cleaning.model_dump(mode="json"),
+            "cleaning": cleaning_key(s.cleaning),
             "ingest": ingest,
             "approved": approved,
             "metadata": [m.model_dump(mode="json", by_alias=True) for m in s.metadata_mapping],
             **({"repeats": repeats} if s.cleaning.site_repeats and repeats else {}),
+            **({"repeatsRule": REPEATS_RULE if rule is None else rule} if s.cleaning.site_repeats else {}),
         }
     )
 
 
 Rebuild = Literal["none", "split", "read"]
-Effect = Literal["read", "split", "sync", "kept", "label"]
+Effect = Literal["read", "split", "sync", "search", "kept", "label"]
 
 # What each setting a source keeps does once saved, the one place that says so: `read` reads every file again, `split`
 # splits the stored readings again (both a rebuild in the background, which rebuild_for starts), `sync` is read by the
-# next sync, `kept` is stored with nothing reading it yet, so the console offers no control for it, and `label` is read
-# from other settings, so a save of it alone changes nothing. Every field of SourceSettings is listed, and
-# test_source_settings checks each effect against what the code does with a change.
+# next sync, `search` by the next question, `kept` is stored with nothing reading it yet, so the console offers no
+# control for it, and `label` is read from other settings, so a save of it alone changes nothing. Every field of
+# SourceSettings is listed, and test_source_settings checks each effect against what the code does with a change.
 EFFECTS: dict[str, Effect] = {
     "parsing.ocr": "read",
+    "parsing.read_again": "sync",
     "parsing.tables": "kept",
     "parsing.vision": "kept",
     "cleaning.furniture": "split",
     "cleaning.main_content": "split",
     "cleaning.site_repeats": "split",
     "cleaning.duplicates": "split",
+    "cleaning.leave_out": "split",
     "ingest.preset": "label",
     "ingest.strategies": "split",
     "ingest.size": "split",
     "ingest.overlap": "split",
     "ingest.child_size": "split",
+    "ingest.join_sections": "split",
     "ingest.questions_per_section": "split",
     "ingest.columns": "split",
     "ingest.model": "split",
@@ -244,6 +324,8 @@ EFFECTS: dict[str, Effect] = {
     "metadata_mapping": "split",
     "schedule": "sync",
     "ai_ceiling": "sync",
+    "trust.level": "search",
+    "trust.rules": "search",
 }
 
 

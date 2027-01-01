@@ -50,7 +50,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import event
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 from sqlalchemy.pool import Pool
 
 from ops_service_kit.settings import migrating
@@ -58,6 +58,7 @@ from ops_service_kit.testdb import migration_refusal
 
 from . import background
 from .conformance import sql_server_database
+from .dialect import dialect_of
 from .outbox import Relay
 from .schema import MSSQL_PRECONDITIONS, differences, isolated_tables
 
@@ -75,6 +76,14 @@ POLL_S = 0.05
 # The longest wait for a failed pass to show. The wait ends when it shows, so this bounds only a loop that never
 # reports; a process's own interval is no bound, since a busy machine takes longer than that over one pass.
 WAIT_MAX_S = 30.0
+
+
+async def lock_limit_ms(conn: AsyncConnection) -> int | None:
+    """How long a statement on `conn` waits for a lock, in milliseconds; None when it waits without a limit."""
+    server = dialect_of(conn) == "mssql"
+    q = "SELECT @@LOCK_TIMEOUT" if server else "SELECT setting FROM pg_settings WHERE name = 'lock_timeout'"
+    limit = int((await conn.execute(sa.text(q))).scalar_one())
+    return None if limit == (-1 if server else 0) else limit
 
 
 class Reply(Protocol):

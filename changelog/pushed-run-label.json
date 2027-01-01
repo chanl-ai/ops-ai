@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Sync history says what started each run",
+  "description": "Each run in a source's history names its cause: Sync now, Schedule, Settings changed or, for items sent through the API, Pushed by API.",
+  "tag": "improved"
+}

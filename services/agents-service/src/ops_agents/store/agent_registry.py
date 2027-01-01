@@ -5,10 +5,10 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from typing import ClassVar, Final, Literal
+from typing import Annotated, ClassVar, Final, Literal
 
 import sqlalchemy as sa
-from pydantic import BaseModel, Field, JsonValue, TypeAdapter
+from pydantic import BaseModel, BeforeValidator, Field, JsonValue, TypeAdapter
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -36,7 +36,7 @@ from .graphs import KIND, graph_threads, mine
 from .outbox import agents_outbox
 from .publish_log import AUTO_APPROVED_BY, Step, move_live, record_live, record_step
 from .tenancy import HELPER_VIEWS, OWNER, SERVE_PUBLISHED, UNIQUE_KEY, current_tenant
-from .versioned import VersionedRegistry, change_list, changed_fields
+from .versioned import VersionedRegistry, change_list, changed_fields, refuse_stale
 
 registry_agents = sa.Table(
     "registry_agents",
@@ -221,6 +221,21 @@ GOVERNANCE_COLUMNS: Final[dict[GovernanceField, tuple[str, str]]] = {
 GOVERNANCE_CHANGED = "agent.governance.changed"
 
 
+def _an_object(stored: JsonValue) -> JsonValue:
+    return stored if isinstance(stored, dict) else {}
+
+
+# A version's settings in a read of several agents: stored settings that are no object hold nothing, so one such
+# agent does not stop what is read of the others.
+StoredSpec = Annotated[dict[str, JsonValue], BeforeValidator(_an_object)]
+
+
+def name_in(spec: JsonValue, slug: str) -> str:
+    """The name a version's settings give its agent, or its slug when they cannot be read, so a page that lists
+    several agents shows each of them."""
+    return str(spec.get("name") or slug) if isinstance(spec, dict) else slug
+
+
 def _word(word: str) -> sa.ColumnClause[str]:
     """A fixed word written into the statement, not bound: a GROUP BY must name the same expression the select does,
     and two bound copies of one value are two parameters to SQL Server."""
@@ -229,22 +244,6 @@ def _word(word: str) -> sa.ColumnClause[str]:
 
 def digest_of(spec: Json) -> str:
     return hashlib.sha256(canonical_json(spec).encode()).hexdigest()
-
-
-def refuse_stale(base: tuple[int, str], version: int, digest: str, *, saved_by: str, saved_at: str) -> None:
-    """Refuses a save built on `base` (the version and digest it read) once the newest version is no longer that one.
-    A draft is rewritten in place under one version number, so the digest is what tells two copies of it apart. The
-    details name who saved the newest copy and when, for a page to say so.
-
-    Raises:
-        Conflict: `stale_base`.
-    """
-    if base != (version, digest):
-        raise Conflict(
-            "The draft was saved after it was read; reload and try again.",
-            code="stale_base",
-            details={"version": version, "savedBy": saved_by, "savedAt": saved_at},
-        )
 
 
 def slugify(name: str) -> str:
@@ -310,6 +309,24 @@ async def hold_pins(c: AsyncConnection, agent_id: str, team_id: str, held: JsonV
     if pins:
         rows = [{"agent_id": agent_id, "skill_id": s, "version": v, "team_id": team_id} for s, v in pins.items()]
         await c.execute(p.insert(), rows)
+
+
+async def refuse_in_review(c: AsyncConnection, kind: str, subject_id: str) -> None:
+    """Refuses a save to a record with a waiting request, for a kind whose draft is saved over in place: what a
+    reviewer reads stays what was sent. Read in the save's transaction, once it holds the record's row.
+
+    Raises:
+        Conflict: `review_open`.
+    """
+    await _name_tenant(c)
+    q = sa.select(publish_requests.c.id).where(
+        _mine(),
+        publish_requests.c.kind == kind,
+        publish_requests.c.subject_id == subject_id,
+        publish_requests.c.status == "pending",
+    )
+    if (await c.execute(q)).first() is not None:
+        raise Conflict("The newest version is in review; decide the review first.", code="review_open")
 
 
 async def publish_requested(c: AsyncConnection, kind: str, subject_id: str, version: int, saved_at: str) -> bool:
@@ -429,12 +446,13 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
             rows = (await c.execute(q)).all()
         return [(str(t), str(i), None if v is None else int(v), bool(p)) for t, i, v, p in rows]
 
-    async def published_specs(self, keys: set[tuple[str, int]]) -> dict[tuple[str, int], dict[str, JsonValue]]:
+    async def published_specs(self, keys: set[tuple[str, int]]) -> dict[tuple[str, int], JsonValue]:
         """The spec of each (agent, version) of `keys` in the caller's tenant, in queries of at most PAIRS_PER_QUERY
-        pairs (SQL Server takes at most 2100 parameters a statement)."""
+        pairs (SQL Server takes at most 2100 parameters a statement). Each is as stored, unchecked: the caller reads
+        them one by one, so one that is not an object fails alone."""
         v = registry_agent_versions
         ordered = sorted(keys)
-        out: dict[tuple[str, int], dict[str, JsonValue]] = {}
+        out: dict[tuple[str, int], JsonValue] = {}
         async with self.tx() as c:
             for i in range(0, len(ordered), PAIRS_PER_QUERY):
                 chunk = ordered[i : i + PAIRS_PER_QUERY]
@@ -443,7 +461,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                     v.c.tenant_id == current_tenant(), pairs, team_visible(v)
                 )
                 for agent, n, spec in (await c.execute(q)).all():
-                    out[(str(agent), int(n))] = dict(spec)
+                    out[(str(agent), int(n))] = spec
         return out
 
     async def owner_team(self, agent_id: str, conn: AsyncConnection | None = None) -> str | None:
@@ -606,7 +624,10 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
         )
         async with self.tx() as c:
             rows = (await c.execute(q)).mappings().all()
-            found = {(str(r["agent_id"]), int(r["version"])): (str(r["spec"]["name"]), str(r["slug"])) for r in rows}
+            found = {
+                (str(r["agent_id"]), int(r["version"])): (name_in(r["spec"], str(r["slug"])), str(r["slug"]))
+                for r in rows
+            }
             # A decided request kept from a discarded draft names a version that is gone; the agent's newest version
             # names it, so the request still opens and still lists.
             gone = {agent for agent, n in keys if (agent, n) not in found}
@@ -619,7 +640,7 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 for r in (await c.execute(newest)).mappings().all():
                     for agent, n in keys:
                         if agent == r["id"] and (agent, n) not in found:
-                            found[(agent, n)] = (str(r["spec"]["name"]), str(r["slug"]))
+                            found[(agent, n)] = (name_in(r["spec"], str(r["slug"])), str(r["slug"]))
         return found
 
     async def published_spec(self, agent_id: str, version: int) -> Json | None:
@@ -875,11 +896,6 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
     async def publish(self, agent_id: str, version: int, *, by: str | None, review_id: str) -> None:
         at = now_iso()
         async with self.tx() as c:
-            await c.execute(
-                registry_agent_versions.update()
-                .where(registry_agent_versions.c.agent_id == agent_id, registry_agent_versions.c.version == version)
-                .values(published_at=at, published_by=by, review_id=review_id)
-            )
             published = await self.newest(c, agent_id, version)
             await move_live(
                 c,
@@ -891,6 +907,12 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
                 review_id=review_id,
                 name=str(published.spec.get("name") or agent_id),
                 updated_at=at,
+            )
+            # After the agent's row, which `move_live` locks: the order a save takes the two in.
+            await c.execute(
+                registry_agent_versions.update()
+                .where(registry_agent_versions.c.agent_id == agent_id, registry_agent_versions.c.version == version)
+                .values(published_at=at, published_by=by, review_id=review_id)
             )
 
     async def set_paused(self, agent_id: str, paused: bool) -> None:
@@ -940,8 +962,8 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
 
     async def delete(self, agent_id: str) -> None:
         async with self.tx() as c:
-            await self.row(agent_id, c)
-            # Before the agent's own rows, the order an approval locks them in, so the two never deadlock.
+            # The agent's row first, the order every write of an agent takes (`hold`).
+            await self.row(agent_id, c, lock=True)
             await c.execute(
                 publish_requests.delete().where(
                     _mine(), publish_requests.c.kind == "agent", publish_requests.c.subject_id == agent_id
@@ -1129,8 +1151,9 @@ class AgentRegistry(VersionedRegistry[AgentRow, AgentVersionRow]):
     ) -> None:
         """Called first in the transaction that deletes a record: its pending requests are withdrawn, with no decider,
         and every request of it, decided ones too, keeps the record's team, name and slug, so only that team opens it
-        after and a record saved later under the same id never lends it another. The request rows are locked before
-        the record's, the order an approval takes, so a delete beside an approval waits instead of deadlocking.
+        after and a record saved later under the same id never lends it another. A versioned record's caller holds
+        the record first (`VersionedRegistry.hold`), as an approval does; a workflow's request rows are locked before
+        its own, as its approval does. So a delete beside an approval waits instead of deadlocking.
         `digests`: the record's versions, for a kind whose id can be saved again after a delete; a request that kept
         another digest asked for the earlier record, so it is not given this one's team."""
         r = publish_requests

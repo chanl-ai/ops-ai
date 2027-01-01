@@ -7,6 +7,8 @@ is read only when whoever is behind the call may read knowledge (`readable_by`):
 person or key that calls. A service call with nobody behind it, such as a schedule, reads as the team. They run
 behind the tool gateway as the platform's local tools, so grants, the call log and the team's write rules apply as
 to any tool.
+
+The document tools beside them are in document_tools.py.
 """
 
 from __future__ import annotations
@@ -26,11 +28,12 @@ from ops_documents_client import (
     reading_text,
 )
 from ops_files_client import FileInfo, FileNotFound, FilesClient, FilesRefused, readable_by
-from ops_identity import Principal
+from ops_identity import ActingForTokens, Principal
 from ops_service_kit.errors import Forbidden
 from ops_service_kit.http import Json
 
-from .modules.seed import FILE_TOOL_NAMES, FILE_TOOL_TIMEOUT_MS
+from .document_tools import CallOrigin, DocumentTools
+from .modules.seed import DOCUMENT_TOOL_NAMES, FILE_TOOL_NAMES, FILE_TOOL_TIMEOUT_MS
 
 READ_FILE, READ_DOCUMENT = FILE_TOOL_NAMES
 # A file's text past this is cut, with a note: one long contract would otherwise fill the model's context.
@@ -79,17 +82,31 @@ class FileTools:
         wait_s: float = WAIT_S,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         ocr: str = "auto",
+        people: ActingForTokens | None = None,
+        written_wait_s: float | None = None,
     ) -> None:
-        """`ocr` is the OCR mode read_file reads with (settings.attachments_ocr)."""
+        """`ocr` is the OCR mode read_file reads with (settings.attachments_ocr). `people` and
+        `written_wait_s` (settings.tools_letter_timeout_s) are the document tools' (DocumentTools)."""
         self.files, self.documents = files, documents
         self.wait_s, self.sleep, self.ocr = wait_s, sleep, ocr
+        self.written = DocumentTools(files, people=people, wait_s=written_wait_s)
 
     async def run(
-        self, tool: str, arguments: Json, *, tenant: str, team: str | None, person: Principal | None = None
+        self,
+        tool: str,
+        arguments: Json,
+        *,
+        tenant: str,
+        team: str | None,
+        person: Principal | None = None,
+        origin: CallOrigin | None = None,
     ) -> ToolOutcome:
-        """`person` is whose rights the read is checked with; None for a call with nobody behind it."""
+        """`person` is whose rights the read is checked with; None for a call with nobody behind it. `origin` is where
+        the call comes from, which a document's write records."""
         if not team:
             return ToolOutcome(False, {"error": "A file belongs to a team; this call acts in none."})
+        if tool in DOCUMENT_TOOL_NAMES:
+            return await self.written.run(tool, arguments, tenant, team, person=person, origin=origin or CallOrigin())
         found = await self._file(tenant, team, str(arguments.get("file") or "").strip(), person)
         if isinstance(found, ToolOutcome):
             return found
@@ -123,13 +140,8 @@ class FileTools:
         else:
             if _may_read(person, found, team):
                 return found
-            return ToolOutcome(
-                False,
-                {
-                    "error": "This file belongs to a knowledge base, and the person asking may not read knowledge.",
-                    "code": "role_required",
-                },
-            )
+            why = "This file belongs to a knowledge base, and the person asking may not read knowledge."
+            return ToolOutcome(False, {"error": why, "code": "role_required"})
         try:
             matches = await self.files.find(tenant, team, ref, limit=MATCHES)
             # More files of that name may exist than are listed: the search read as many as it may, or a person is

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Answer forms stay forced on unlisted Claude models",
+  "description": "A Claude model the catalog does not list answers a set form through a forced tool; reasoning settings are left out of that call.",
+  "tag": "fix"
+}

@@ -28,12 +28,12 @@ from ops_service_kit.narrow import json_object
 from ops_service_kit.settings import CardLimits, Endpoint
 from ops_store.team_scope import acting_as
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import DAMAGED_PDF, policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_likely_questions import SECTIONS, FakeAi, finished, questions_on
-from .test_readings import documents
+from .test_readings import read_event
 from .test_sync import file_source, upload
 
 CARD = {
@@ -53,16 +53,17 @@ CARD = {
 
 
 class CardAi(FakeAi):
-    fail_cards = False
+    """The likely-questions fake, answering a card prompt with a card of three claims, the second quoting nothing. The
+    JSON comes inside a code fence, as gpt-4o-mini sends it though the prompt asks for JSON only."""
 
-    """The likely-questions fake, answering a card prompt with a card of two claims, the second quoting nothing."""
+    fail_cards = False
 
     def complete(self, prompt: str, *, alias: str, max_tokens: int) -> str:
         if not prompt.startswith("Document card."):
             return super().complete(prompt, alias=alias, max_tokens=max_tokens)
         self.calls += 1
         self.log.append("card")
-        return "no card here" if CardAi.fail_cards else json.dumps(CARD)
+        return "no card here" if CardAi.fail_cards else f"```json\n{json.dumps(CARD, indent=2)}\n```"
 
 
 class Ai:
@@ -126,9 +127,9 @@ async def test_a_failed_document_has_no_card_and_says_why(client: httpx.AsyncCli
     src = await file_source(client)
     data(await client.patch(f"/v1/sources/{src['id']}", json={"ingest": {"strategies": ["structure", "faq"]}}))
     await upload(client, src["id"], "broken.pdf", b"not a pdf at all")
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     card = data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))
-    assert card["status"] == "none" and "could not be read" in card["reason"], card
+    assert (card["status"], card["reasonCode"]) == ("none", "unread"), card
     assert "card" not in ai.asked, ai.asked
 
 
@@ -136,7 +137,7 @@ async def test_an_unapproved_source_makes_no_card_and_no_model_call(client: http
     src = await file_source(client)
     await cards_on(client, src)  # the steps are chosen and wait for the owner's approval
     card = data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))
-    assert card["status"] == "none" and "not approved" in card["reason"], card
+    assert (card["status"], card["reasonCode"]) == ("none", "not_approved"), card
     assert ai.asked == [], ai.asked
 
 
@@ -149,7 +150,7 @@ async def test_a_source_with_likely_questions_approved_and_the_card_off_makes_no
     await finished(client, approved["rebuild"]["id"])
     assert "card" not in ai.asked and ai.asked, ai.asked  # questions were asked, a card was not
     card = data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))
-    assert card["status"] == "none" and "cards are off" in card["reason"], card
+    assert (card["status"], card["reasonCode"]) == ("none", "off"), card
 
 
 async def test_an_unchanged_resync_makes_no_card_call(client: httpx.AsyncClient, ai: Ai) -> None:
@@ -158,7 +159,7 @@ async def test_an_unchanged_resync_makes_no_card_call(client: httpx.AsyncClient,
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     cards = ai.asked.count("card")
-    data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(client, src["id"])
     assert cards == 1 and ai.asked.count("card") == 1, ai.asked
     assert data(await client.get(f"/v1/items/{await only_item(client, src)}/card"))["status"] == "done"
 
@@ -172,10 +173,11 @@ async def test_a_card_of_an_earlier_version_is_not_served_as_the_current_one(cli
     assert data(await client.get(f"/v1/items/{item}/card"))["status"] == "done"
     CardAi.fail_cards = True  # the second version's card cannot be written, so version 1's card is all the store holds
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", [*SECTIONS, ("Fees", "A wire costs 25.")]))
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
-    await finished(client, run["id"])
+    run = await finished(client, (await sync_run(client, src["id"]))["id"])
     card = data(await client.get(f"/v1/items/{item}/card"))
     assert card["status"] == "none" and card["claims"] == [] and "this version" in card["reason"], card
+    # The call was paid for, so the run says the card is missing and why.
+    assert "Document cards not written, the model's answer could not be read: 1." in run["log"], run["log"]
 
 
 async def test_a_new_version_with_the_same_text_keeps_its_card(
@@ -203,7 +205,7 @@ async def test_a_claims_piece_is_still_live_after_a_new_version_keeps_that_piece
     item = await only_item(client, src)
     # A second version that leaves the wire cut-off piece as it was and adds one: the kept piece keeps its row.
     await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", [*SECTIONS, ("Fees", "A wire costs 25.")]))
-    await finished(client, data(await client.post(f"/v1/sources/{src['id']}/sync"))["id"])
+    await finished(client, (await sync_run(client, src["id"]))["id"])
     card = data(await client.get(f"/v1/items/{item}/card"))
     with acting_as(DEV_TEAM):
         live = {c.id for c in await KnowledgeStore(engine).chunks(tenant, item)}
@@ -223,6 +225,17 @@ async def test_add_source_offers_the_card_and_a_new_source_waits_for_approval_be
     assert "card" not in ai.asked, ai.asked
 
 
+async def test_a_base_with_its_own_split_still_offers_the_card_to_its_new_sources(client: httpx.AsyncClient) -> None:
+    body = {"name": "Rates", "owner": "maya@harborpine.example", "sourceDefaults": {"strategies": ["fixed"]}}
+    kb = data(await client.post("/v1/knowledge-bases", json=body), 201)
+    new = {"type": "push", "name": "Rate feed", "kbIds": [kb["id"]]}
+    src = data(await client.post("/v1/sources", json=new), 201)
+    assert src["ingest"]["strategies"] == ["fixed", "card"], src["ingest"]
+    chosen = {**new, "name": "Plain", "ingest": {"strategies": ["fixed"]}}
+    named = data(await client.post("/v1/sources", json=chosen), 201)
+    assert named["ingest"]["strategies"] == ["fixed"], named["ingest"]
+
+
 async def test_a_rebuild_of_unchanged_content_does_not_pay_for_the_card_again(
     client: httpx.AsyncClient, ai: Ai
 ) -> None:
@@ -231,8 +244,9 @@ async def test_a_rebuild_of_unchanged_content_does_not_pay_for_the_card_again(
     approved = data(await client.post(f"/v1/sources/{src['id']}/ai-approval", json={"decision": "approve"}))
     await finished(client, approved["rebuild"]["id"])
     assert ai.asked.count("card") == 1, ai.asked
-    # Cleaning that finds nothing to clean in this document rebuilds it to the same pieces.
-    changed = data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": True}}))
+    # A cleaning change that changes nothing in this document rebuilds it to the same pieces. A new source starts
+    # with page furniture removed, so the change is to keep it.
+    changed = data(await client.patch(f"/v1/sources/{src['id']}", json={"cleaning": {"furniture": False}}))
     assert changed["rebuild"], changed
     await finished(client, changed["rebuild"]["id"])
     assert ai.asked.count("card") == 1, ai.asked
@@ -321,6 +335,7 @@ def _piece(n: int, text: str | None = None) -> PieceWrite:
         title="Fees",
         section=f"S{n}",
         page=1,
+        page_end=None,
         tokens=8,
         text=text or f"piece {['zero', 'one'][n]} says wires cost 45",
         metadata=None,
@@ -332,8 +347,8 @@ def test_a_card_keeps_an_author_and_date_only_when_the_document_states_them() ->
     stated = [_piece(0), _piece(1, "Prepared by Dana Ruiz, Treasury. Issued March 3, 2026.")]
     kept = write_card(_Asked("Dana Ruiz", "March 3, 2026"), "Fees", stated, alias="m")
     made_up = write_card(_Asked("Lee Park", "2026-03-03"), "Fees", stated, alias="m")
-    assert kept is not None and (kept.author, kept.date) == ("Dana Ruiz", "March 3, 2026"), kept
-    assert made_up is not None and (made_up.author, made_up.date) == ("", ""), made_up
+    assert (kept.author, kept.date) == ("Dana Ruiz", "March 3, 2026"), kept
+    assert (made_up.author, made_up.date) == ("", ""), made_up
 
 
 def test_the_card_limits_come_from_the_settings_not_the_code() -> None:
@@ -343,7 +358,14 @@ def test_the_card_limits_come_from_the_settings_not_the_code() -> None:
     )
     prompt, room = ai.prompts[0]
     assert "piece zero" in prompt and "piece one" not in prompt and room == 700, ai.prompts
-    assert card is not None and len(card.claims) == 1, card
+    assert len(card.claims) == 1, card
+
+
+def test_a_card_never_holds_a_character_the_database_refuses() -> None:
+    card = write_card(
+        _Asked("Dana\x00 Ruiz\ud800"), "Fees", [_piece(0, "Dana Ruiz: piece zero says wires cost 45")], alias="m"
+    )
+    assert card.author == "Dana Ruiz", card
 
 
 async def test_a_card_call_is_billed_under_its_own_step_on_the_sync_s_run(
@@ -389,16 +411,19 @@ def _models_on(answer: Any) -> Any:
     return clients
 
 
-async def test_a_card_written_when_a_late_reading_ends_counts_on_the_run_that_left_it_reading(
-    engine: AsyncEngine, tenant: str, tmp_path: Path
+@pytest.mark.parametrize("card", ["written", "missed"])
+async def test_a_card_asked_for_when_a_late_reading_ends_shows_on_the_run_that_left_it_reading(
+    engine: AsyncEngine, tenant: str, tmp_path: Path, card: str
 ) -> None:
-    """A reading that ends after its sync writes the card in a run of its own, whose spend was never saved: the
-    card's call then showed on no run at all."""
-    words = CardAi([], False, 5.0, 0.01)
+    """A reading that ends after its sync asks for the card in a run of its own, which nobody sees: the card's call,
+    and why there is no card, must show on the run that left the document reading."""
+    words, late = CardAi([], False, 5.0, 0.01), False
 
     def answer(r: httpx.Request) -> httpx.Response:
         prompt = str(json.loads(r.content)["messages"][0]["content"])
         reply = words.complete(prompt, alias="m", max_tokens=9)
+        if late and card == "missed" and prompt.startswith("Document card."):
+            reply = "no card here"
         return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
 
     files = KnowledgeFiles(tmp_path)
@@ -413,12 +438,16 @@ async def test_a_card_written_when_a_late_reading_ends_counts_on_the_run_that_le
         await upload(client, src["id"], "wires.pdf", policy_pdf("Wire handbook", changed))
         (fid,) = set(data(await client.get(f"/v1/sources/{src['id']}"))["config"]["fileIds"]) - before
         readings.pending[fid] = 1
-        run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+        run = await sync_run(client, src["id"])
+        late = True
         event = {"name": "reading.finished", "key": f"reading.finished:{fid}", "teamId": DEV_TEAM}
-        done = await client.post("/v1/events", json={**event, "payload": {"fileId": fid}}, headers=documents(tenant))
+        done = await read_event(client, engine, tenant, {**event, "payload": {"fileId": fid}})
         after = data(await client.get(f"/v1/sync-runs/{run['id']}"))
-    assert run["counts"].get("reading") == 1 and done.json()["data"]["items"] == 1, (run["counts"], done.text)
+    assert run["counts"].get("reading") == 1 and done == 1, (run["counts"], done)
     assert after["counts"].get("modelCalls.card") == 1, after["counts"]
+    said = [line for line in after["log"] if "cards not written" in line]
+    assert len(said) == (card == "missed"), after["log"]
+    assert all("Wire handbook" in line and "could not be read" in line for line in said), said
 
 
 async def test_a_late_reading_s_spend_on_a_run_still_running_survives_the_run_s_own_writes(
@@ -446,12 +475,14 @@ async def test_a_late_reading_s_spend_on_a_run_still_running_survives_the_run_s_
                 "started_by": "dev@ops.ai",
             }
         )
-        await store.add_to_run(tenant, src["id"], run["id"], {"modelCalls": 1, "modelCalls.card": 1})
+        said = ["Wire handbook, read later: no card."]
+        await store.add_to_run(tenant, src["id"], run["id"], {"modelCalls": 1, "modelCalls.card": 1}, log=said)
         await store.update_run(tenant, run["id"], {"counts": {**opened, "checked": 1, "rebuilt": 1}})
         own = {**opened, "checked": 2, "rebuilt": 2, "modelCalls": 3, "modelCalls.questions": 3}
-        await store.update_run(tenant, run["id"], {"status": "success", "counts": own})
+        await store.update_run(tenant, run["id"], {"status": "success", "counts": own, "log": ["Kept cards: 1."]})
         (ended,) = await store.runs(tenant, run_id=run["id"])
     assert ended.counts.get("modelCalls") == 4 and ended.counts.get("modelCalls.card") == 1, ended.counts
+    assert ended.log == ["Kept cards: 1.", *said], ended.log
 
 
 async def test_a_late_reading_s_spend_added_while_the_run_writes_its_progress_survives(

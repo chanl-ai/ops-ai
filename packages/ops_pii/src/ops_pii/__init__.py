@@ -18,6 +18,7 @@ whitespace, so a number arriving across two chunks is masked as one, and an emai
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections.abc import Callable, Mapping
 from functools import lru_cache
 from itertools import pairwise
@@ -41,9 +42,6 @@ _ACCOUNT = re.compile(r"(?<![\w,.])\d{8,17}(?![\w,.])")
 # An IBAN (ISO 13616): a country, two check digits and 11 to 30 letters or digits, written whole or in groups of four.
 # Masked whole under any name, a member id included, when its mod-97 check holds, so a code of the same shape is kept.
 _IBAN = re.compile(r"(?<![\w-])[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?(?![\w-])")
-# Text a stream is about to release that ends on the start of a spaced IBAN: a stream cuts at spaces, so the groups
-# after it may still be on their way.
-_OPEN_IBAN = re.compile(r"(?<![\w-])[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){0,7}\s$")
 # The digits after an SSN, card or account word ("SSN ending 6789", "account no. 4410", "card ****4410").
 _WORDS = r"(?i)\b(ssn|social security(?: number)?|account|acct|card)\b"
 _BETWEEN = r"((?:\s+(?:number|no\.?|#|ending|ends|in|with))*\s*[:#]?\s*\**)"
@@ -159,8 +157,16 @@ _KEYED = re.compile(
 )
 # XML: <accountId>BUS-7781</accountId>.
 _XML = re.compile(r"<([A-Za-z][\w.-]*)(\s[^<>]*)?>([^<>]*)</\1>")
-_OPEN_NAME = re.compile(r"""["']([A-Za-z][\w ]*)["']?\s*$|\b([A-Za-z]\w*)\s*$""")
-_OPEN_XML = re.compile(r"<([A-Za-z][\w.-]*)(?:\s[^<>]*)?>[^<>]*$")
+_OPEN_NAME = re.compile(r"""["']([A-Za-z][\w .]*)["']?\s*$|\b([A-Za-z]\w*)\s*$""")
+# A tag still open, inside its attributes or before its closing tag.
+_OPEN_XML = re.compile(r"<([A-Za-z][\w.-]*)(?:\s[^<>]*)?(?:>[^<>]*)?$")
+# A quoted value still open after its key: it may hold spaces ("ssn": "123 45 6789").
+_OPEN_QUOTED = re.compile(r"""(?:(["'])([A-Za-z][\w .]*?)\1|()([A-Za-z]\w{0,63}))""" + _SEP + r"""["'][^"'\n]*$""")
+# A quoted text still open, which may become a key: a key may start with other words than its kind ("Bank Account
+# Number").
+_OPEN_QUOTE = re.compile(r"""(?<!\w)["'][A-Za-z][\w .]*$""")
+# Where streamed text may be cut: after whitespace, never between two groups of digits, which may be one number.
+_CUTS = re.compile(r"(?<=\s)(?=[\s\S])(?!(?<=[\d)] )[\d+(])")
 # One item of a list written in text: a quoted text or a number.
 _ITEM = re.compile(r"""(["'])[^"'\n]*\1|-?\d[\d.]*""")
 # The name in words before the value, as a field is labelled in a sentence ("Account id BUS-7781", "Tax ID 98-7654321")
@@ -694,6 +700,16 @@ def holds_placeholder(text: str) -> bool:
     return any(p in text for p in PLACEHOLDERS)
 
 
+def only_placeholder(value: Any) -> bool:
+    """Whether `value`, or a value anywhere inside it, is nothing but a placeholder: it stands for data that is not
+    there, unlike text that mentions one."""
+    if isinstance(value, str):
+        return value.strip() in PLACEHOLDERS
+    if isinstance(value, dict):
+        return any(only_placeholder(v) for v in cast(dict[Any, Any], value).values())
+    return isinstance(value, list) and any(only_placeholder(v) for v in cast(list[Any], value))
+
+
 def _opened(released: str) -> int | None:
     """Where text about to be released ends on a word or field name still waiting for its value, else None: the
     earliest such start, so a quote or a bracket before a name is held with it."""
@@ -702,7 +718,9 @@ def _opened(released: str) -> int | None:
     ]  # fmt: skip
     if (label := _OPEN_LABELLED.search(released)) is not None and _may_label(label.group(1)):
         starts.append(label.start())
-    named = ((_OPEN_KEYED, (2, 4)), (_OPEN_XML, (1,)), (_OPEN_NAME, (1, 2)))
+    if (quote := _OPEN_QUOTE.search(released)) is not None:
+        starts.append(quote.start())
+    named = ((_OPEN_KEYED, (2, 4)), (_OPEN_QUOTED, (2, 4)), (_OPEN_XML, (1,)), (_OPEN_NAME, (1, 2)))
     for pattern, groups in named:
         m = pattern.search(released)
         if m is not None and field_kind(next((g for g in (m.group(i) for i in groups) if g), "")) is not None:
@@ -711,30 +729,37 @@ def _opened(released: str) -> int | None:
 
 
 class StreamMasker:
-    """Masks streamed text without ever showing part of a pattern: text is released only up to whitespace at least HOLD
-    characters back from the end, and the rest at `flush`."""
+    """Masks streamed text without ever showing part of a pattern. Text is released up to the last cut that is at least
+    HOLD characters back from the end, before anything still open, and where the two halves read as the whole does; the
+    rest at `flush`. A cut that fails is not tried again, so the work grows with the length of the text."""
 
     def __init__(self) -> None:
-        self.pending = ""
+        self.reset()
 
     def push(self, delta: str) -> str:
+        at = len(self.pending)
         self.pending += delta
-        limit = len(self.pending) - HOLD
-        if limit <= 0:
+        self.cuts += [m.start() for m in _CUTS.finditer(self.pending, at)]
+        fits = bisect_right(self.cuts, len(self.pending) - HOLD)
+        if fits == 0 or self.cuts[fits - 1] <= self.tried:
             return ""
-        cut = max((i + 1 for i in range(limit) if self.pending[i].isspace()), default=0)
-        if (opened := _opened(self.pending[:cut])) is not None:
-            cut = opened
-        if (iban := _OPEN_IBAN.search(self.pending, max(0, cut - 48), cut)) is not None:
-            cut = iban.start()
-        if cut == 0:
+        if (opened := _opened(self.pending[: self.cuts[-1]])) is not None:
+            fits = bisect_right(self.cuts, opened, hi=fits)
+        if fits == 0 or (cut := self.cuts[fits - 1]) <= self.tried:
             return ""
-        out, self.pending = self.pending[:cut], self.pending[cut:]
-        return mask(out)
+        out, rest = mask(self.pending[:cut]), self.pending[cut:]
+        if out + mask(rest) != mask(self.pending):
+            self.tried = cut
+            return ""
+        self.pending, self.cuts, self.tried = rest, [c - cut for c in self.cuts[fits:]], 0
+        return out
 
     def flush(self) -> str:
-        out, self.pending = self.pending, ""
-        return mask(out)
+        out = mask(self.pending)
+        self.reset()
+        return out
 
     def reset(self) -> None:
         self.pending = ""
+        self.cuts: list[int] = []
+        self.tried = 0

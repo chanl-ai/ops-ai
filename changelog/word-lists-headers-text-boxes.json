@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Word lists keep their numbers and bullets",
+  "description": "Word lists keep their numbers and bullets, and headers, footers and text boxes are read. Applies to Word files read from now on.",
+  "tag": "fix"
+}

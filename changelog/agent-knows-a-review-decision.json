@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Agents say what a reviewer decided on a change",
+  "description": "After a review, the agent is told that a person approved or declined the change. A declined change is said to be not made.",
+  "tag": "fix"
+}

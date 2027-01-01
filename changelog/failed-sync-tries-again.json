@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Failed scheduled syncs try again within the hour",
+  "description": "A scheduled source whose sync fails is tried again after 15 minutes, then 30, then hourly. Late documents no longer hide a failing source.",
+  "tag": "fix"
+}

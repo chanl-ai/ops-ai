@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-25",
+  "title": "Failed updates no longer replace a good copy",
+  "description": "When two documents hold the same text and a newer file of one cannot be read, search keeps answering from the copy indexed most recently.",
+  "tag": "fix"
+}

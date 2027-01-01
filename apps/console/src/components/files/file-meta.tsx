@@ -34,7 +34,7 @@ export function scanningText(mode: string): string {
   if (mode === 'hook') return 'Files are scanned by the deployment’s scanner after they upload.';
   return 'Scanning is set by the deployment.';
 }
-export const REF_LABEL: Record<FileReferenceType, string> = { source: 'Source', case: 'Case', chat: 'Chat', eval_set: 'Eval set', test_set: 'Test set', evidence: 'Evidence', export: 'Export', tool_module: 'Tool module', skill: 'Skill' };
+export const REF_LABEL: Record<FileReferenceType, string> = { source: 'Source', case: 'Case', chat: 'Chat', eval_set: 'Eval set', test_set: 'Test set', evidence: 'Evidence', export: 'Export', tool_module: 'Tool module', skill: 'Skill', written: 'Document' };
 
 export function fileIcon(name: string): LucideIcon {
   const e = name.split('.').pop()?.toLowerCase() ?? '';

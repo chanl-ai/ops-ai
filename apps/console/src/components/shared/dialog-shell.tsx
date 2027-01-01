@@ -96,7 +96,7 @@ export function DialogShell({
         {...contentProps}
       >
         <DialogHeader className="shrink-0 border-b px-6 py-4 pr-12">
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle className="text-base leading-none">{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
           {headerExtra}
         </DialogHeader>

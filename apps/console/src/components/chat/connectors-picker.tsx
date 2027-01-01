@@ -6,6 +6,7 @@ import { Check, Circle, CircleDot, Plug } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { AppLogo } from '@/components/shared/app-logo';
+import { ChatButton, chatQuiet } from '@/components/shared/chat-button';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -14,6 +15,7 @@ import type { ChatConnector } from '@/lib/types/chat';
 import { cn } from '@/lib/utils';
 import { APP_STATES, appStateFor, labelFor } from '@/lib/app-state';
 import { appPageHref } from '@/lib/app-links';
+import { heldByPage } from '@/lib/leave';
 import { useCan } from '@/hooks/me-queries';
 
 /** Where a connector's one action is taken: the person's own sign-in on My connections. */
@@ -49,7 +51,7 @@ function ConnectorsMenu({
   // The app whose accounts are open under it, after Change.
   const [changing, setChanging] = React.useState<string | null>(null);
   const router = useRouter();
-  const go = (href: string) => (setOpen(false), router.push(href));
+  const go = (href: string) => (setOpen(false), heldByPage(href) || router.push(href));
   // Whoever manages the team's apps is offered the team's step; anyone else asks them (lib/app-state.ts).
   const manages = useCan('connections', 'manage') === true;
   // Grouped by who acts next, as tools-service answers it (appGroup); the words come from lib/app-state.ts.
@@ -60,17 +62,16 @@ function ConnectorsMenu({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button
+        <ChatButton
           type="button"
           variant="ghost"
-          size="sm"
-          className="h-8 gap-1.5 px-2 text-xs"
+          className={chatQuiet}
           disabled={disabled}
           aria-label={inUse.length ? `Connectors for this chat: ${inUse.map((c) => c.name).join(', ')}` : 'Connectors for this chat'}
           data-testid="connectors-picker"
         >
-          <Plug className="size-4" />
-          <span className="max-sm:sr-only">Connectors</span>
+          <Plug aria-hidden />
+          <span className="sr-only @lg:not-sr-only">Connectors</span>
           {inUse.length > 0 && (
             <span className="flex items-center -space-x-1" data-testid="connectors-in-use">
               {inUse.slice(0, 4).map((c) => (
@@ -79,13 +80,13 @@ function ConnectorsMenu({
               {inUse.length > 4 && <span className="pl-2 text-muted-foreground">+{inUse.length - 4}</span>}
             </span>
           )}
-        </Button>
+        </ChatButton>
       </PopoverTrigger>
       {/* React events bubble out of the portal to the composer, whose input group focuses the text box on click; that
           closed the list mid-click and dropped the click on whatever lay under it, so clicks stop at the list. */}
       <PopoverContent align="start" className="w-80 max-w-[calc(100vw-2rem)] p-0" data-testid="connectors-picker-list" onClick={(e) => e.stopPropagation()}>
         <Command>
-          <CommandInput placeholder="e.g. Salesforce" />
+          <CommandInput placeholder="e.g. Salesforce" data-testid="chat-connectors-search" />
           <CommandList className="max-h-80">
             {pending ? (
               <p className="px-3 py-4 text-sm text-muted-foreground">Loading connectors…</p>

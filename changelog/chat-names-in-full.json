@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Chat shows source and file names in full",
+  "description": "Long names of sources, attached files and knowledge bases wrap onto a second line in chat, where they were cut off before.",
+  "tag": "improved"
+}

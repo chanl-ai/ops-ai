@@ -1,0 +1,1 @@
+{"date": "2026-12-25", "title": "Agents on all team knowledge follow each base's answer rules", "description": "An agent that searches every knowledge base of its team now withholds an uncited answer and gives the base's own no-answer message.", "tag": "fix"}

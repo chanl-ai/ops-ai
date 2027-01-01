@@ -11,3 +11,4 @@ services/platform-service/src/ops_platform/store/tables.py role-constant OWNER.i
 services/platform-service/src/ops_platform/api/app.py route-undecided route 48  # measured after the 1.1.0 merge and develop's dev sign-in routes, which brought the sign-in link routes: each route is named public, own-record or service-only with its reason, or calls can() (three roles, A4)
 services/platform-service/src/ops_platform/roles.py role-constant OWNER.id 1  # keep: only the install account's Owner holds the install right (row E59)
 services/platform-service/src/ops_platform/api/risk_routes.py route-undecided route 1  # service-only: the review decision route takes tools-service's token, never a person's (E64)
+services/platform-service/src/ops_platform/api/jobs_routes.py route-undecided route 4  # keep: counts, one job, retry and cancel are forwarded as the person to the service that owns the job, which decides with can(); every team's list calls can() here

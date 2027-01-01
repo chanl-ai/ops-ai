@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-30",
+  "title": "A website followed by links saves as it goes",
+  "description": "A sync that follows links saves its pages about every 20 seconds, and the next one goes on from there if it breaks off.",
+  "tag": "improved"
+}

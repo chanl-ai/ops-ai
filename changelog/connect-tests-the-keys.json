@@ -1,0 +1,1 @@
+{"date": "2026-12-26", "title": "Connect checks an app's keys first", "description": "Connecting an app with a key or token now tests it, and the form stays open with the reason when it fails.", "tag": "fix"}

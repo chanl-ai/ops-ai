@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Clear message for a damaged spreadsheet",
+  "description": "Starting a batch from a spreadsheet that cannot be opened now names the file and says to save it again.",
+  "tag": "fix"
+}

@@ -26,7 +26,7 @@ from ops_engine.ports import EnginePorts, Faults
 from ops_engine.store import DefinitionStore, RunRow, RunStore
 from ops_engine.worker import Worker, WorkerHost
 from ops_files_client import FilesClient
-from ops_identity import ServiceClient
+from ops_identity import ServiceClient, collector_client
 from ops_service_kit.logging import get_logger
 from ops_service_kit.serve import Parts, Service
 from ops_service_kit.serve import main as start
@@ -67,6 +67,7 @@ from .engine_host import (
     RunReviews,
     ThreadLeases,
     assisted_reviews,
+    refusals,
     rounds,
 )
 from .engine_resume import resume_link
@@ -207,6 +208,7 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             review_hours=review_sla.hours if review_sla is not None else None,
             remind=reminders(db),
             review_opened=rounds(db),
+            answer_refused=refusals(db),
             turn=take_over(rt) if chats else None,
             end_turn=end_late(rt) if chats else None,
             turn_limit_s=settings.turn_deadline_seconds,
@@ -263,11 +265,18 @@ async def serve(settings: Settings, stop: asyncio.Event) -> None:
             if settings.platform_internal is not None
             else None
         )
-        if audit_log is not None:
+        # Unanswered questions and answers marked wrong reach kb-service's list the same way.
+        knowledge = (
+            ServiceClient.for_settings(settings, service="agents", audience="kb", scopes=["events:emit"])
+            if settings.kb_url
+            else None
+        )
+        if knowledge is not None:
+            stack.push_async_callback(knowledge.aclose)
+        targets = {name: to for name, to in (("platform", audit_log), ("kb", knowledge)) if to is not None}
+        if targets:
             await background.start(
-                run_relay(
-                    outbox_relay(db, {"platform": audit_log}), key="agents_relay", stop=stop, store=heartbeats(db)
-                ),
+                run_relay(outbox_relay(db, targets), key="agents_relay", stop=stop, store=heartbeats(db)),
                 key="agents_relay",
                 store=heartbeats(db),
             )
@@ -355,6 +364,7 @@ SERVICE = Service(
     endpoints=lambda settings: settings.identity_endpoints,
     keys=("session_token_key",),
     schema=lambda settings: require_current_schema(settings.database_url, MIGRATIONS),
+    collector=collector_client,
 )
 
 

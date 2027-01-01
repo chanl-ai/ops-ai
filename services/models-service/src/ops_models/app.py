@@ -14,10 +14,11 @@ import hashlib
 import json
 import secrets
 import time
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Mapping, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Generator, Mapping, Sequence
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from typing import Annotated, Any, Literal, TypedDict, cast
 from urllib.parse import urlsplit
 
@@ -28,6 +29,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ops_access import Access
+from ops_contracts.chat import StepUsage
 from ops_identity import (
     Auth,
     CurrentPrincipal,
@@ -71,6 +73,7 @@ from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import an_object, json_object
 from ops_service_kit.public_address import PublicFetch
 from ops_service_kit.settings import PROVIDER_WAIT_S, Settings, shared_default_on
+from ops_service_kit.settings import scope as shared_process
 from ops_service_kit.tenancy import SHARED_SCOPE, is_reserved
 from ops_store import isolation
 from ops_store.audit import AUDIT_SCOPE
@@ -80,25 +83,33 @@ from ops_store.database import Database
 from ops_store.outbox import run_relay
 
 from .alias_users import AgentsAliasUsers, AliasUsers, NoAliasUsers
+from .cache_prices import CachedPriceAboveInput, CachePrices, cache_prices
 from .catalog import Catalog, CatalogModel
 from .connection_settings import azure_openai_problem
 from .key_check import EndpointRefused, KeyRefused, azure_host, listed_models
+from .open_requests import CallerLeft, EndedReply, OpenRequests, side_by_side, unless_left
 from .provider_keys import ProviderKeys
 from .providers import (
     ADAPTERS,
+    TEXT_PARTS,
     AzureOpenAIProvider,
+    CacheCounts,
     Completion,
     LiteLLMProvider,
+    ModelFacts,
     OpenAICompatibleProvider,
     ProviderError,
     StreamUsage,
     caller_retry_by,
+    chat_usage,
     completion_chunks,
+    hold_model_facts,
     litellm_module,
     provider_for,
     region_mismatch,
+    used_tokens,
 )
-from .registry import BUILTIN, ProviderEntry, load_registry
+from .registry import BUILTIN, OPENAI_FORM, ProviderEntry, load_registry
 from .replay import CallHeaders, StreamedAnswer, call_headers, prompt_tokens, recorded, replayed, request_hash
 from .schemas import (
     Admission,
@@ -114,7 +125,6 @@ from .schemas import (
     ChatCompletion,
     ChatCompletionRequest,
     ChatMessage,
-    ChatUsage,
     EmbeddingRow,
     Embeddings,
     EmbeddingsRequest,
@@ -129,11 +139,13 @@ from .schemas import (
     ProviderKeyOut,
     ProviderOut,
     ProviderTypeOut,
+    RunSpend,
     SharedAliasOut,
     SharedDefaultOut,
     ToolCall,
     ToolFunction,
 )
+from .sending import SENDING, Sending, watch_sending
 from .shared_default import SHARED_CONNECTION, install_account
 from .store import SENSITIVITY, Aliases, Budgets, CallLog, ModelKeys, ProviderKeyStore, Providers, Replays, cleared
 from .store.aliases import AliasFields, AliasRow, ServingAlias
@@ -242,6 +254,11 @@ class ChatModelIn(_Wire):
     # takes the catalog's price when these are left out.
     input_per_million: Decimal | None = Field(default=None, ge=0)
     output_per_million: Decimal | None = Field(default=None, ge=0)
+    # Per million input tokens the provider reads from its cache, or writes to it. Left out, a version on the model
+    # the alias already serves keeps its own, and one on another model takes the price list's when it takes the
+    # catalog's prices. A cached price above the input price is refused.
+    cached_input_per_million: Decimal | None = Field(default=None, ge=0)
+    cache_write_per_million: Decimal | None = Field(default=None, ge=0)
 
 
 class ChatModelOut(Out):
@@ -250,8 +267,9 @@ class ChatModelOut(Out):
     aliases: list[str]
 
 
-# Where each provider's chat calls go. Anthropic is served through its OpenAI-compatible endpoint, which takes the key
-# as a bearer token, so the OpenAI-compatible client serves it with no client of its own.
+# Where each provider's chat calls go. A connection the chat-model route saves is an OpenAI-compatible one at this
+# address; the form its calls are sent in is chosen by the address (`Registry.litellm_for`): Claude's own API for
+# Anthropic's.
 CHAT_BASES = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com/v1"}
 
 
@@ -266,6 +284,11 @@ class AliasVersionIn(_Wire):
     # Both or neither: with neither, the catalog's price for the model; a model it does not price is refused.
     input_per_million: Decimal | None = Field(default=None, ge=0)
     output_per_million: Decimal | None = Field(default=None, ge=0)
+    # Per million input tokens the provider reads from its cache, or writes to it. Left out, a version on the model
+    # the alias already serves keeps its own, and one on another model takes the price list's when it takes the
+    # catalog's prices. A cached price above the input price is refused.
+    cached_input_per_million: Decimal | None = Field(default=None, ge=0)
+    cache_write_per_million: Decimal | None = Field(default=None, ge=0)
     # A reasoning model at its default effort thinks for seconds before its first word; chat aliases name a low one.
     reasoning_effort: str | None = Field(default=None, pattern="^(minimal|low|medium|high)$")
     # Cleared for page images: an image carries the whole page, so a version receives none unless set.
@@ -398,11 +421,7 @@ def _chat_completion(call_id: str, created: int, alias: str, done: Completion) -
         created=created,
         model=alias,
         choices=[ChatChoice(index=0, message=message, finish_reason=done.finish_reason)],
-        usage=ChatUsage(
-            prompt_tokens=done.input_tokens,
-            completion_tokens=done.output_tokens,
-            total_tokens=done.input_tokens + done.output_tokens,
-        ),
+        usage=chat_usage(done),
     )
 
 
@@ -467,6 +486,8 @@ def _alias_view(r: AliasRow) -> AliasOut:
         cleared_sensitivity=r.cleared_sensitivity,
         input_per_million=str(r.input_per_million),
         output_per_million=str(r.output_per_million),
+        cached_input_per_million=None if r.cached_input_per_million is None else str(r.cached_input_per_million),
+        cache_write_per_million=None if r.cache_write_per_million is None else str(r.cache_write_per_million),
         status=r.status,
         reasoning_effort=r.reasoning_effort,
         images=r.images,
@@ -560,6 +581,33 @@ class Charge(BaseModel):
             at=self.at,
             row=row,
         )
+
+
+# How much of the time a stop leaves the app is spent waiting for calls to end; the rest is for the lines of those that
+# did not, and for closing.
+DRAIN_SHARE = 0.5
+
+
+def drain_wait_s(settings: Settings) -> float:
+    """How long a stop waits for the calls that are ending: never past the stop's own limit, nor longer than a request
+    waits for a database connection, since one that has none by then fails anyway. In a process of several services
+    the limit is one for the whole stop, and requests in flight, each waiting for its own settle, may use all of it
+    but the last `stop_exit_wait_s` before this wait begins (ops_service_kit.serve). A service alone in its process
+    has no limit but the platform's kill, which `stop_wait_s` stays under."""
+    limit = settings.stop_exit_wait_s * DRAIN_SHARE if shared_process() is not None else settings.stop_wait_s
+    return min(settings.db.wait_s, limit)
+
+
+@contextmanager
+def logging_charge(call: Charge) -> Generator[None]:
+    """Around the line of a charge no ledger holds, which `recovery` replays. When that line cannot be built, one names
+    the call, its key and its tenant by their ids, and its cost, so that the charge can still be found."""
+    try:
+        yield
+    except Exception as e:
+        row = call.row
+        ids = {"call_id": row["id"], "key_id": row["key_id"], "tenant_id": row["tenant_id"]}
+        log.error("model_call_charge_not_logged", **ids, cost=row["cost"], error=type(e).__name__)
 
 
 async def charge(keys: ModelKeys, calls: CallLog, call: Charge, *, once: bool = False) -> bool:
@@ -672,6 +720,10 @@ def create_models_app(
     http = upstream or httpx.AsyncClient(
         timeout=httpx.Timeout(PROVIDER_WAIT_S, connect=settings.models_provider_connect_s)
     )
+    # A redirect is answered as the provider's failure and never followed: the request carries the connection's key,
+    # and only the saved address is sent it.
+    http.follow_redirects = False
+    http.event_hooks = {**http.event_hooks, "request": [*http.event_hooks["request"], watch_sending]}
 
     stop = asyncio.Event()
     providers, aliases, key_store, call_log = Providers(db), Aliases(db), ModelKeys(db), CallLog(db)
@@ -685,17 +737,55 @@ def create_models_app(
         except Exception as e:
             log.warning("models_background_stopped", error=f"{type(e).__name__}: {e}"[:500])
 
-    # Settles still writing what a provider charged, each with the charge to log if the stop cannot wait for it.
-    settling: dict[asyncio.Task[None], Charge] = {}
+    # Calls that have ended and are still writing their row, each with the charge to log if the stop cannot wait for
+    # it; None for a call that is not charged and only gives its holds back.
+    ending: dict[asyncio.Task[None], Charge | None] = {}
+    # One `log_at_cancel` for each of them, held here because the loop alone keeps no task alive.
+    watching: set[asyncio.Task[None]] = set()
+    still_open: set[asyncio.Future[None]] = set()
+
+    def log_unfinished(task: asyncio.Task[None]) -> None:
+        """Logs, once, a settle with its usage or a release that the process ends before; one that has ended by itself
+        is only let go."""
+        if task not in ending:
+            return
+        charged = ending.pop(task)
+        if task.done() and not task.cancelled():
+            return
+        if charged is not None:
+            with logging_charge(charged):
+                log.error("model_call_settle_unfinished_at_stop", **charged.logged())
+        else:
+            log.warning("model_call_release_unfinished_at_stop")
+
+    async def log_at_cancel(task: asyncio.Task[None]) -> None:
+        """Waits beside `task` and logs it when the process cancels what is left. The cancel ends this wait at once;
+        `task` itself ends only when its statement has, since SQL Server's driver runs one in a thread and closes no
+        connection before it, and the process does not wait that long."""
+        try:
+            await asyncio.wait([task])
+        except asyncio.CancelledError:
+            log_unfinished(task)
+            raise
 
     async def drain_settles() -> None:
-        """Waits for the settles in flight, at most as long as a request waits for a database connection: a settle
-        that has no connection by then would fail anyway. One still unfinished is logged with its usage."""
-        if not settling:
+        """Waits for the settles and releases in flight, `drain_wait_s` in all. The requests still open come first: a
+        cancelled one starts its settle or release only once it has unwound. A settle still unfinished is logged with
+        its usage; the holds of an unfinished release run out by themselves. When the process ends before this wait
+        does, its loop cancels what is left, and each call it cuts off is logged at that cancel (`log_at_cancel`)."""
+        wait_s = drain_wait_s(settings)
+        until = time.monotonic() + wait_s
+        try:
+            if still_open:
+                await asyncio.wait([*still_open], timeout=wait_s)
+        finally:
+            if still_open:
+                log.warning("model_requests_open_at_stop", open=len(still_open))
+        if not ending:
             return
-        _, unfinished = await asyncio.wait(set(settling), timeout=settings.db.wait_s)
+        _, unfinished = await asyncio.wait([*ending], timeout=max(0.0, until - time.monotonic()))
         for task in unfinished:
-            log.error("model_call_settle_unfinished_at_stop", **settling[task].logged())
+            log_unfinished(task)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
@@ -725,6 +815,7 @@ def create_models_app(
         generate_unique_id_function=operation_id,
     )
     install_error_handlers(app)
+    app.add_middleware(OpenRequests, still_open=still_open)
     # Testing a key sends it out: only to a public address, never following a redirect with it. In dev the fake OpenAI
     # the stack runs beside is the one address reached as it is (settings refuse the URL outside dev).
     fake = urlsplit(settings.models_fake_openai_url or "").netloc.lower()
@@ -732,6 +823,15 @@ def create_models_app(
     # Read and checked here, at start-up: an entry naming an adapter no code registers stops the service.
     registry = load_registry(ADAPTERS, BUILTIN, settings.models_provider_registry_extra)
     catalog = Catalog.load()
+    for entry in registry.entries.values():
+        if entry.litellm_provider != OPENAI_FORM:
+            hold_model_facts(
+                entry.litellm_provider,
+                {
+                    model_id: ModelFacts(m.forced_tool, m.answer_schema, m.output, m.temperature)
+                    for model_id, m in catalog.listed(entry.catalog)
+                },
+            )
     agents_client: ServiceClient | None = None
     if alias_users is None:
         if settings.agents is not None:
@@ -1299,10 +1399,27 @@ def create_models_app(
             code="price_required",
         )
 
-    async def version_price(body: AliasVersionIn) -> tuple[Decimal, Decimal]:
+    def cache_price(
+        model_id: str, price_in: Decimal, body: AliasVersionIn | ChatModelIn, serving: AliasRow | None
+    ) -> CachePrices:
+        """The cache prices every alias version is written with (`cache_prices`); 422 `cached_price_above_input`
+        when the cached price the version would hold is above the input price it would hold."""
+        held = serving and (
+            serving.model_id,
+            CachePrices(serving.cached_input_per_million, serving.cache_write_per_million),
+        )
+        given = CachePrices(body.cached_input_per_million, body.cache_write_per_million)
+        try:
+            return cache_prices(model_id, price_in, given, serving=held, listed=body.input_per_million is None)
+        except CachedPriceAboveInput as e:
+            raise Unprocessable(str(e), code="cached_price_above_input") from e
+
+    async def version_price(body: AliasVersionIn, serving: AliasRow | None) -> tuple[Decimal, Decimal, CachePrices]:
+        """A new version's prices; `serving` is the version it replaces, None for an alias's first."""
         connection = await providers.get(body.provider_id)
         catalog_id = registry.catalog_for(connection.type, connection.base_url) if connection else None
-        return known_price(catalog_id, body.model_id, body.input_per_million, body.output_per_million)
+        price = known_price(catalog_id, body.model_id, body.input_per_million, body.output_per_million)
+        return *price, cache_price(body.model_id, price[0], body, serving)
 
     @app.put(
         "/v1/models/chat-model",
@@ -1339,7 +1456,7 @@ def create_models_app(
         # serves OpenAI's models.
         catalog_id = registry.catalog_for(kind, CHAT_BASES.get(body.provider, base_url))
         given = body.input_per_million is not None or body.output_per_million is not None
-        prices: dict[str, tuple[Decimal, Decimal]] = {}
+        prices: dict[str, tuple[Decimal, Decimal, CachePrices]] = {}
         fresh: set[str] = set()
         for alias in chat_aliases:
             serving = await aliases.current(alias)
@@ -1347,9 +1464,10 @@ def create_models_app(
                 fresh.add(alias)
             kept = serving is not None and serving.model_id == body.model and not given
             if kept and serving is not None and (serving.input_per_million or serving.output_per_million):
-                prices[alias] = (serving.input_per_million, serving.output_per_million)
+                price = (serving.input_per_million, serving.output_per_million)
             else:
-                prices[alias] = known_price(catalog_id, body.model, body.input_per_million, body.output_per_million)
+                price = known_price(catalog_id, body.model, body.input_per_million, body.output_per_million)
+            prices[alias] = (*price, cache_price(body.model, price[0], body, serving))
         name = f"{chat_aliases[0]}-{body.provider}"
         held = next(iter((await providers.page(ListParams(), name=name)).data), None)
         pid = new_id("prov") if held is None else held.id
@@ -1378,6 +1496,8 @@ def create_models_app(
                 "cleared_sensitivity": "confidential",
                 "input_per_million": prices[alias][0],
                 "output_per_million": prices[alias][1],
+                "cached_input_per_million": prices[alias][2].cached_input,
+                "cache_write_per_million": prices[alias][2].cache_write,
                 "reasoning_effort": None,
                 "images": False,
             }
@@ -1471,7 +1591,7 @@ def create_models_app(
         """Version 1 of a new alias on one of the account's own connections (404 `provider_not_found` for any other,
         the install's shared connection included); with ?scope=install, of a shared alias."""
         with isolation.scope(tenant, None):
-            made = await aliases.create(body.name, body.kind, _version_fields(body, await version_price(body)))
+            made = await aliases.create(body.name, body.kind, _version_fields(body, await version_price(body, None)))
             if made is None:
                 raise refusal(404, "provider_not_found", f"No provider connection {body.provider_id}.")
             if not made:
@@ -1581,7 +1701,8 @@ def create_models_app(
         # Versions are immutable: a change is a new version, which replaces the one serving. Only the account's own
         # alias (or, with ?scope=install, the shared one) gains one.
         with isolation.scope(tenant, None):
-            if await aliases.current(name) is None:
+            serving = await aliases.current(name)
+            if serving is None:
                 if offers_shared and tenant != SHARED_SCOPE:
                     with isolation.scope(SHARED_SCOPE, None):
                         shared = await aliases.current(name) is not None
@@ -1592,7 +1713,7 @@ def create_models_app(
                             code="alias_shared",
                         )
                 raise refusal(404, "alias_not_found", f"No alias {name}.")
-            version = await aliases.add_version(name, _version_fields(body, await version_price(body)))
+            version = await aliases.add_version(name, _version_fields(body, await version_price(body, serving)))
             if version is None:
                 raise refusal(404, "alias_not_found", f"No alias {name}.")
             await shared_change(
@@ -1680,7 +1801,8 @@ def create_models_app(
         thread_id: Annotated[str | None, Query(alias="threadId")] = None,
     ) -> JSONResponse:
         """The tenant's calls, newest first (`sortBy=createdAt` with `sortOrder`), and `byKey`: per key, how many
-        calls match and what they cost, across every page."""
+        calls match and what they cost, across every page. With `threadId`, `byRun` sums the matching calls per run
+        in the same read; without it `byRun` is null."""
         page = await call_log.page(q, key_id=key_id, alias=alias, outcome=outcome, thread_id=thread_id)
         items = [
             CallOut(
@@ -1702,11 +1824,31 @@ def create_models_app(
                 created_at=_iso(r.created_at),
                 images=r.images,
                 served_by_shared=r.served_by_shared,
+                cached_input_tokens=r.cached_input_tokens,
+                cache_write_tokens=r.cache_write_tokens,
             )
             for r in page.data
         ]
         by_key = [KeySpend(key_id=t.key_id, calls=t.calls, cost=str(t.cost)) for t in page.by_key]
-        return typed(CallPage(data=items, pagination=page.pagination, facets=page.facets, by_key=by_key))
+        by_run = (
+            [
+                RunSpend(
+                    run_id=t.run_id,
+                    usage=StepUsage(
+                        calls=t.calls,
+                        input_tokens=t.input_tokens,
+                        output_tokens=t.output_tokens,
+                        cached_input_tokens=t.cached_input_tokens,
+                        cost=str(t.cost),
+                    ),
+                )
+                for t in page.by_run
+            ]
+            if page.by_run is not None
+            else None
+        )
+        listed = CallPage(data=items, pagination=page.pagination, facets=page.facets, by_key=by_key, by_run=by_run)
+        return typed(listed)
 
     @app.post(
         "/v1/models/admit",
@@ -1824,10 +1966,15 @@ def create_models_app(
             # recorded under; the answer itself is set once the provider has given all of it.
             self.holds: list[Hold] = []
             self.replay: tuple[str, str] | None = None
+            # The call whose recorded answer this one's takes the place of.
+            self.instead_of: str | None = None
             self.answer: Completion | None = None
+            self.sending = Sending()
             # The call's hold on its key's caps while the provider works: (hold id, run id, tenant id) once taken.
             self.holding: tuple[str, str | None, str | None] | None = None
             self.run_limit: Decimal | None = None
+            # Set with the task that writes how the call ended, a charge or a release: the first of them stands.
+            self.ended = False
 
         def row_of(self, outcome: str, reason: str | None = None, **values: Any) -> CallLogRow:
             """The call's one row as it is written: a fresh id unless `values` names the settle's."""
@@ -1883,14 +2030,20 @@ def create_models_app(
             until = datetime.now(UTC) + timedelta(hours=settings.models_replay_hours)
             with isolation.scope(self.tenant, None):
                 await replays.record(
-                    self.tenant, replay_key, hashed, response=recorded(self.answer), call_id=call_id, expires_at=until
+                    self.tenant,
+                    replay_key,
+                    hashed,
+                    response=recorded(self.answer),
+                    call_id=call_id,
+                    expires_at=until,
+                    instead_of=self.instead_of,
                 )
 
         async def hold(self, ceiling: tuple[int, int]) -> JSONResponse | None:
             """Holds the most the call can cost, `ceiling` being (input tokens, output tokens), against every cap the
             key has until the call settles; the refusal when the call could pass one. Taken just before the provider
             is called, once the request is fitted to the model, so the ceiling is what the provider is sent."""
-            most = cost(Usage(input_tokens=ceiling[0], output_tokens=ceiling[1]), self.price)
+            most = cost(Usage(input_tokens=ceiling[0], output_tokens=ceiling[1]), self.price.ceiling())
             if most <= 0:
                 return None
             key, tenant = self.key, self.tenant
@@ -1927,30 +2080,57 @@ def create_models_app(
         # After the provider answers, everything the call writes (the region it answered from, the spend, its row) is
         # one transaction of its own: none is open while the provider works, and the gate's committed before it.
 
-        async def settle(self, input_tokens: int, output_tokens: int) -> None:
-            """Records what the provider charged, in a task of its own: a client gone or a cancel after the answer
-            does not roll it back. When neither the write nor its fallback lands, the whole charge is logged at error
-            level, for `ops_models.recovery` to replay."""
-            spend = cost(Usage(input_tokens=input_tokens, output_tokens=output_tokens), self.price)
-            charged = {"input_tokens": input_tokens, "output_tokens": output_tokens, "cost": spend}
+        async def _end(self, work: Coroutine[Any, Any, None], charged: Charge | None) -> None:
+            """Ends the call: `work` runs in a task of its own, so a client gone or a cancel does not roll it back. The
+            task is made before this first waits, so a caller cancelled here has still started it."""
+            task = asyncio.ensure_future(work)
+            self.ended = True
+            # Held until it ends, so the server's stop waits for it (`drain_settles`). Only the end of the process
+            # cancels it.
+            ending[task] = charged
+            task.add_done_callback(log_unfinished)
+            watch = asyncio.ensure_future(log_at_cancel(task))
+            watching.add(watch)
+            watch.add_done_callback(watching.discard)
+            await asyncio.shield(task)
+
+        async def settle(
+            self, input_tokens: int, output_tokens: int, cache: CacheCounts | None = None, *, reason: str | None = None
+        ) -> None:
+            """Records what the provider charged. A call that has ended is not charged again. `reason` goes on the
+            call's `ok` row: how a stream ended when it was not by its last chunk. When neither the write nor its
+            fallback lands, the whole charge is logged at error level, for `ops_models.recovery` to replay."""
+            if self.ended:
+                return
+            # The row holds a number for each count, 0 when the provider reported none.
+            read, written = (cache.read or 0, cache.written or 0) if cache else (0, 0)
+            used = Usage(
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cached_input_tokens=read,
+                cache_write_tokens=written,
+            )
+            charged = {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "cached_input_tokens": read,
+                "cache_write_tokens": written,
+                "cost": cost(used, self.price),
+            }
             # One id for the call's row whichever attempt or replay writes it, so one after a write that committed
             # fails on the row and adds no spend again.
             row = self.row_of("error", "settle_failed", id=self.call_id, **charged, **self.version)
             failed = Charge(row=row, per_tenant=self.key.tenant_budget is not None, at=datetime.now(UTC))
-            task = asyncio.ensure_future(self._settle(failed))
-            # Held until it ends, so the server's stop waits for it (`drain_settles`).
-            settling[task] = failed
-            task.add_done_callback(lambda done: settling.pop(done, None))
-            await asyncio.shield(task)
+            await self._end(self._settle(failed, reason), failed)
 
-        async def _settle(self, failed: Charge) -> None:
+        async def _settle(self, failed: Charge, reason: str | None = None) -> None:
             # An Azure answer from another region than its connection names is recorded on the row, not refused.
             provider = self.provider
             mismatch = provider.region_mismatch if isinstance(provider, AzureOpenAIProvider) else None
             answered = failed.row.copy()
             # Not on a shared call's row: the install's region is not the account's to read.
             noted = mismatch[:64] if mismatch and not self.serving.shared else None
-            answered["outcome"], answered["reason"] = "ok", noted
+            answered["outcome"], answered["reason"] = "ok", reason or noted
             done = failed.model_copy(update={"row": answered})
             try:
                 async with isolation.request_transaction():
@@ -1981,17 +2161,39 @@ def create_models_app(
                         await charge(key_store, call_log, failed)
                         await self.release_hold()
                 except Exception:
-                    log.exception("model_call_row_lost", **failed.logged())
+                    with logging_charge(failed):
+                        log.exception("model_call_row_lost", **failed.logged())
                 raise
 
         async def broke(self, reason: str) -> None:
-            """A stream that ended without settling: the provider failed part-way or the client went."""
+            """A call the provider failed, or a stream it broke before reporting any usage: nothing is charged. A
+            call that has ended is left as it ended."""
+            if not self.ended:
+                await self._end(self._broke(reason), None)
+
+        async def _broke(self, reason: str) -> None:
             async with isolation.request_transaction():
                 await self.release()
                 await self.observed()
                 await self.log("error", reason, id=self.call_id, **self.version)
                 await self.retried()
                 await self.release_hold()
+
+        async def left(self, count: Callable[[], tuple[int, int, CacheCounts]]) -> None:
+            """A call whose caller left. When the provider was asked, it is charged for what `count` says it used,
+            however that compares with what was reserved, on an `ok` row with `client_closed`; when it has no request
+            of this call, nothing is charged, on an `error` row of that reason. No answer is recorded, so the same
+            request again reaches the provider. A call that has ended is left as it ended, and one that cannot be
+            counted gives back what it held."""
+            if self.ended:
+                return
+            if not self.sending.reached:
+                await self.broke("client_closed")
+                return
+            try:
+                await self.settle(*count(), reason="client_closed")
+            finally:
+                await self.broke("provider_error")
 
         async def observed(self) -> None:
             """Records the region an Azure resource answered from on its connection, when it changed."""
@@ -2008,8 +2210,7 @@ def create_models_app(
             failure = e if isinstance(e, ProviderError) else ProviderError(why="the provider answered an empty stream")
             # The caller gets only the code; the reason (never a 401 or 403 body) is for whoever reads the log.
             log.warning("models.provider_refused", code=failure.code, why=str(failure)[:400])
-            # Shielded as on the stream path: a client gone now must not leave the hold or the call's row unwritten.
-            await asyncio.shield(self.broke(failure.code))
+            await self.broke(failure.code)
             return provider_refused(failure)
 
         async def retried(self) -> None:
@@ -2072,11 +2273,17 @@ def create_models_app(
             )
         if (why := _key_refusal(key, now)) is not None:
             return await gate.refuse(*why)
-        found: str | None = None
+        found: Completion | None = None
         if call.replay_key and hashed and tenant:
             gate.replay = (call.replay_key, hashed)
             with isolation.scope(tenant, None):
-                found = await replays.find(tenant, call.replay_key, hashed, now)
+                if (kept := await replays.find(tenant, call.replay_key, hashed, now)) is not None:
+                    response, gave = kept
+                    found = replayed(response)
+                    if found.empty and await replays.is_last(tenant, call.replay_key, gave):
+                        # The reply ended on this empty answer, so a re-run asks for another. One the reply went on
+                        # from is given again: another answer there could make a change it made since once more.
+                        found, gate.instead_of = None, gave
         # A recorded answer was admitted and paid for when it was made, so it skips the spend checks; the rate limit,
         # the alias's kind and the data's clearance still hold, since this call's headers may differ from that one's.
         if found is None and key.tenant_budget is not None:
@@ -2144,8 +2351,13 @@ def create_models_app(
         if found is not None:
             # Answered as it was the first time, at no cost. A revoked or expired key was refused above.
             await gate.log("replayed")
-            return replayed(found)
-        gate.price = Price(alias_row.input_per_million, alias_row.output_per_million)
+            return found
+        gate.price = Price(
+            alias_row.input_per_million,
+            alias_row.output_per_million,
+            alias_row.cached_input_per_million,
+            alias_row.cache_write_per_million,
+        )
         capped = key.daily_cap is not None or key.tenant_budget is not None or run_cap is not None
         if alias_row.shared and capped and not (alias_row.input_per_million or alias_row.output_per_million):
             # A shared call is charged to the calling account; at no price every cap on it would pass.
@@ -2158,19 +2370,24 @@ def create_models_app(
         ref = alias_row.key_ref
         held_by = SHARED_SCOPE if alias_row.shared else tenant
         provider_key = await keys.get(str(ref), held_by) if ref else None
-        if ref and provider_key is None and alias_row.shared:
-            return await gate.refuse(503, "shared_model_unavailable", SHARED_UNAVAILABLE)
-        if ref and provider_key is None:
-            # Calling the provider without its key would only come back as its own 401, after a network round trip.
+
+        async def no_key() -> JSONResponse:
+            # A call with no key to sign it: the provider would only answer its own 401 after a network round trip.
+            if alias_row.shared:
+                return await gate.refuse(503, "shared_model_unavailable", SHARED_UNAVAILABLE)
+            named = f"model provider key {ref}, which the account has not saved" if ref else "a model provider key"
             return await gate.refuse(
                 503,
                 "provider_key_missing",
-                f"Alias {alias_name} signs in with model provider key {ref}, which the account has not saved. An "
-                "account admin adds it on Settings > Model providers.",
+                f"Alias {alias_name} signs in with {named}. An account admin adds it on Settings > Model providers.",
             )
+
+        if ref and provider_key is None:
+            return await no_key()
         try:
             secrets_by_ref = {str(ref): provider_key} if ref and provider_key else {}
             gate.provider = provider_for(alias_row, secrets_by_ref, http, registry)
+            listed = catalog.model(registry.catalog_for(alias_row.type, alias_row.base_url), alias_row.model_id)
             # Every openai-compatible chat, stream and embedding call goes through LiteLLM.
             if type(gate.provider) is OpenAICompatibleProvider:
                 gate.provider = LiteLLMProvider(
@@ -2184,7 +2401,14 @@ def create_models_app(
                     connect_wait=settings.models_provider_connect_s,
                     retry_by=retry_by,
                     retry_floor=settings.models_retry_floor_s,
+                    route=registry.litellm_for(gate.provider.base_url),
+                    knob_fields=catalog.request_fields(),
+                    output_limit=listed.output if listed else None,
                 )
+                if gate.provider.route != OPENAI_FORM and not gate.provider.api_key:
+                    # A provider's own route takes no call without a key, and LiteLLM would look for one in the
+                    # service's environment.
+                    return await no_key()
             elif isinstance(gate.provider, OpenAICompatibleProvider):
                 # Azure OpenAI and Bedrock post directly; their connect is bounded by the caller's time the same way.
                 gate.provider.retry_by = retry_by
@@ -2203,7 +2427,7 @@ def create_models_app(
             return await gate.refuse(429, "budget_reached", "A closing call carries no tools.")
         prompt, output = ceiling
         ask = Ask(
-            cost=cost(Usage(input_tokens=prompt, output_tokens=output), gate.price),
+            cost=cost(Usage(input_tokens=prompt, output_tokens=output), gate.price.ceiling()),
             tokens=prompt + output,
             purpose=call.purpose,
             replay_key=call.replay_key,
@@ -2219,6 +2443,7 @@ def create_models_app(
 
     async def completions(
         request: ChatCompletionRequest,
+        caller: Request,
         *,
         presented: Annotated[str, Depends(model_key)],
         x_data_sensitivity: Annotated[str, Header()] = "internal",
@@ -2273,7 +2498,20 @@ def create_models_app(
             alias_row = gate.serving
             if alias_row.reasoning_effort and "reasoning_effort" not in body:
                 body["reasoning_effort"] = alias_row.reasoning_effort
-            body = catalog.fit(body, registry.catalog_for(alias_row.type, alias_row.base_url), alias_row.model_id)
+            catalog_id = registry.catalog_for(alias_row.type, alias_row.base_url)
+            body = catalog.fit(body, catalog_id, alias_row.model_id)
+            if isinstance(gate.provider, LiteLLMProvider) and gate.provider.route != OPENAI_FORM:
+                body = gate.provider.with_the_answer_form_forced(body, alias_row.model_id)
+                # Checked on the request as the route sends it.
+                unsent = unsendable(
+                    gate.provider.request(body),
+                    alias_row.model_id,
+                    no_forced_tool=gate.provider.takes_no_forced_tool(alias_row.model_id),
+                    no_answer_form=gate.provider.takes_no_answer_form(alias_row.model_id),
+                )
+                if unsent is not None:
+                    await gate.release()
+                    return await gate.refuse(*unsent)
             # The hold is part of the gate's transaction, taken once the request is fitted: the ceiling is what the
             # provider is sent.
             asked = body.get("max_completion_tokens") or body.get("max_tokens")
@@ -2284,52 +2522,88 @@ def create_models_app(
                 return held
         provider = gate.provider
         settle, broke, failed = gate.settle, gate.broke, gate.failed
+        SENDING.set(gate.sending)
         call_id = new_id("chatcmpl")
         created = int(time.time())
 
         if request.stream:
             usage = StreamUsage()
             chunks = provider.stream(alias_row.model_id, body, usage)
+            answer = StreamedAnswer()
+            began = False
+
+            def used() -> tuple[int, int, CacheCounts]:
+                """What the stream used, as far as it is known: the provider's totals, or a count of what was sent and
+                of what it wrote."""
+                if usage.reported:
+                    return usage.input_tokens, usage.output_tokens, usage.cache
+                return used_tokens(body, usage.unshown + answer.written(), CHARS_PER_TOKEN, usage.at_start)
+
+            async def over(stopped: bool) -> None:
+                """Lets the provider go, then ends a call its stream did not, however the sending ended: a caller who
+                left is charged (`Gate.left`), and a stop before the reply's head has left is not. The provider's
+                close starts first, so it is not held open while the charge is written, and the charge does not wait
+                for it: a close that hangs or fails still charges."""
+                await side_by_side(chunks.aclose(), broke("cancelled") if stopped and not began else gate.left(used))
+
             # The first chunk is read before answering, so a provider that refuses the request is a 502, not a 200
             # stream that ends early.
             try:
-                first = await anext(chunks)
+                first = await unless_left(caller, anext(chunks), partial(gate.left, used))
             except (ProviderError, StopAsyncIteration) as e:
                 return await failed(e)
+            except CallerLeft:
+                return Response(status_code=CLIENT_CLOSED)
+            except asyncio.CancelledError:
+                # The service stops while the provider works. It may bill the call, but no count is known here.
+                await over(stopped=True)
+                raise
+            answer.add(first)
 
-            async def events() -> AsyncIterator[str]:
-                settled = False
-                reason = "provider_error"
-                answer = StreamedAnswer()
+            async def events() -> AsyncGenerator[str]:
+                nonlocal began
+                began = True
                 try:
                     pending: Json | None = first
                     while pending is not None:
-                        answer.add(pending)
                         out = {**pending, "id": call_id, "created": created, "model": alias_name}
                         yield f"data: {json.dumps(out)}\n\n"
-                        pending = await anext(chunks, None)
-                    gate.answer = answer.completion(usage.input_tokens, usage.output_tokens)
+                        if (pending := await anext(chunks, None)) is not None:
+                            answer.add(pending)
+                    gate.answer = answer.completion(usage.input_tokens, usage.output_tokens, usage.cache)
                     # Spend and the log row are written before the client sees the end: once it has [DONE] it
                     # disconnects, and Starlette cancels whatever this generator is still awaiting. The settle is
                     # shielded, so it runs to its end even then, and writes the call's row whether it succeeds or
-                    # fails: marked settled before it starts, so a cancel or its failure adds no second row.
-                    settled = True
-                    await settle(usage.input_tokens, usage.output_tokens)
+                    # fails; it marks the call ended as it starts, so a cancel or its failure adds no second row.
+                    await settle(usage.input_tokens, usage.output_tokens, usage.cache)
                     yield "data: [DONE]\n\n"
                 except ProviderError as e:
-                    reason = e.code
-                finally:
-                    if not settled:
-                        # A provider failure or a client gone mid-stream: one error row, shielded from the cancel.
-                        await asyncio.shield(broke(reason))
+                    if usage.reported:
+                        # The provider counted the call before it broke: that is charged, the row naming the break.
+                        await settle(usage.input_tokens, usage.output_tokens, usage.cache, reason=e.code)
+                    else:
+                        await broke(e.code)
+                except Exception:
+                    await broke("provider_error")
+                    raise
 
-            return StreamingResponse(events(), media_type="text/event-stream")
+            return EndedReply(events(), over)
+        work = provider.complete(alias_row.model_id, body)
+        cut = partial(gate.left, lambda: used_tokens(body, "", CHARS_PER_TOKEN))
         try:
-            done = await provider.complete(alias_row.model_id, body)
+            # With a replay key it runs to its end whoever has left, and is recorded: a caller cut off by its own time
+            # limit or its process's end asks again under that key, and finds the record once this has ended. Who only
+            # stopped waiting looks the same from here.
+            done = await (work if gate.replay is not None else unless_left(caller, work, cut))
         except ProviderError as e:
             return await failed(e)
+        except CallerLeft:
+            return Response(status_code=CLIENT_CLOSED)
+        except asyncio.CancelledError:
+            await broke("cancelled")
+            raise
         gate.answer = done
-        await settle(done.input_tokens, done.output_tokens)
+        await settle(done.input_tokens, done.output_tokens, done.cache)
         return _chat_completion(call_id, created, alias_name, done)
 
     def replay_reply(done: Completion, call_id: str, created: int, alias: str, *, stream: bool) -> Response:
@@ -2348,7 +2622,7 @@ def create_models_app(
         return StreamingResponse(events(), media_type="text/event-stream", headers=marked)
 
     # OpenAI's path shape: clients built on the OpenAI SDK append `/chat/completions` to their base URL.
-    provider_errors = {
+    provider_errors: dict[int, str] = {
         429: "Over the model key's rate limit or a spend cap (`rate_limited`, ...), or the provider limits the "
         "account's key (`provider_rate_limited`, with the provider's Retry-After)",
         502: "The provider could not be reached (`provider_unreachable`), refused the account's key "
@@ -2357,13 +2631,21 @@ def create_models_app(
         503: "The provider key the connection names is not saved (`provider_key_missing`)",
         504: "The provider did not answer in time (`provider_timeout`)",
     }
+    chat_errors = {
+        **provider_errors,
+        400: "The request is not valid, or an image or file part is at an address the provider does not fetch itself "
+        "(`content_address_not_fetched`)",
+        422: "The request cannot be served as asked: for example, the alias's model takes no forced tool, or the "
+        "tool is forced in the older `function_call` form on a Claude model (`forced_tool_not_supported`), or the "
+        "model takes no answer in a set form (`answer_schema_not_supported`)",
+    }
     app.post(
         "/v1/models/chat/completions",
         name="create",
         tags=["completions"],
         response_model=ChatCompletion,
         response_model_exclude_unset=True,
-        responses={200: {"content": {"text/event-stream": {}}}, **error_responses(provider_errors)},
+        responses={200: {"content": {"text/event-stream": {}}}, **error_responses(chat_errors)},
     )(completions)
 
     async def embeddings(
@@ -2418,6 +2700,9 @@ def create_models_app(
             done = await gate.provider.embed(gate.serving.model_id, inputs, request.dimensions)
         except ProviderError as e:
             return await gate.failed(e)
+        except asyncio.CancelledError:
+            await gate.broke("cancelled")
+            raise
         await gate.settle(done.input_tokens, 0)
         return Embeddings(
             object="list",
@@ -2438,13 +2723,15 @@ def create_models_app(
     return app
 
 
-def _version_fields(body: AliasVersionIn, price: tuple[Decimal, Decimal]) -> AliasFields:
+def _version_fields(body: AliasVersionIn, price: tuple[Decimal, Decimal, CachePrices]) -> AliasFields:
     return {
         "provider_id": body.provider_id,
         "model_id": body.model_id,
         "cleared_sensitivity": body.cleared_sensitivity,
         "input_per_million": price[0],
         "output_per_million": price[1],
+        "cached_input_per_million": price[2].cached_input,
+        "cache_write_per_million": price[2].cache_write,
         "reasoning_effort": body.reasoning_effort,
         "images": body.images,
     }
@@ -2455,14 +2742,90 @@ def _version_fields(body: AliasVersionIn, price: tuple[Decimal, Decimal]) -> Ali
 # sent. A reply that runs longer than the ceiling is still charged in full; only the admission reads it.
 CHARS_PER_TOKEN = 3
 REPLY_CEILING_TOKENS = 4096
+# The status of a reply nobody is left to read, as nginx logs one; it only reaches the request's log line.
+CLIENT_CLOSED = 499
 
-# The content part types that carry only text. Every other part (an image, a file, audio, or a kind no provider has
-# named yet) counts as carrying the page, so a new part type is refused by an alias not cleared rather than let through.
-TEXT_PARTS = frozenset({"text", "input_text", "output_text", "refusal"})
+
+def forces_a_tool(asked: Json) -> bool:
+    """Whether the request makes the model call a tool: one it names, in `tool_choice` or in the older
+    `function_call`, or any of them (`required`)."""
+    choice = asked.get("tool_choice")
+    if isinstance(choice, dict):
+        if choice.get("type") not in ("auto", "none"):
+            return True
+    elif choice == "required":
+        return True
+    return isinstance(asked.get("function_call"), dict)
+
+
+def _field(value: object, key: str) -> object:
+    """`value[key]` when `value` is an object."""
+    return cast("dict[str, object]", value).get(key) if isinstance(value, dict) else None
+
+
+def part_at_an_address(messages: object) -> str | None:
+    """The kind of the first image or file part whose content LiteLLM would fetch to send it on as data: an image at
+    an address that is not https (Claude fetches an https image itself), or a file's data given as an address. None
+    when every part is inline or Claude's to fetch."""
+    for message in cast("list[object]", messages) if isinstance(messages, list) else []:
+        content = _field(message, "content")
+        for part in cast("list[object]", content) if isinstance(content, list) else []:
+            image, file = _field(part, "image_url"), _field(part, "file")
+            url = image if isinstance(image, str) else _field(image, "url")
+            data = _field(file, "file_data") or _field(part, "file_data")
+            # LiteLLM sends on as an address only a value that starts with `https://` as written; any other
+            # spelling of an address it fetches or fails on.
+            if isinstance(url, str) and url.strip().lower().startswith("http") and not url.startswith("https://"):
+                return "image"
+            if isinstance(data, str) and data.strip().lower().startswith("http"):
+                return "file"
+    return None
+
+
+def unsendable(
+    asked: Json, model_id: str, *, no_forced_tool: bool, no_answer_form: bool
+) -> tuple[int, str, str] | None:
+    """Why a request on a provider's own route is refused before it is sent, as a status, code and message, or None.
+    A model that takes no forced tool (`no_forced_tool`) is not offered the tool instead: its caller would read a
+    reply with no tool call as an empty answer. The same holds for an answer form on a model that takes neither an
+    answer schema nor a forced tool (`no_answer_form`), and for a tool forced in the older `function_call` form,
+    which the route sends no model. A part at an address is not fetched by this service."""
+    if isinstance(asked.get("function_call"), dict) and not no_forced_tool:
+        return (
+            422,
+            "forced_tool_not_supported",
+            f"Model {model_id} is not sent a tool forced with functions and function_call. Send the tool in tools and "
+            "name it in tool_choice.",
+        )
+    form = asked.get("response_format")
+    if no_answer_form and isinstance(form, dict) and form.get("type") != "text":
+        return (
+            422,
+            "answer_schema_not_supported",
+            f"Model {model_id} does not take an answer in a set form. Choose another model for the alias, or ask "
+            "without response_format.",
+        )
+    if no_forced_tool and forces_a_tool(asked):
+        return (
+            422,
+            "forced_tool_not_supported",
+            f"Model {model_id} does not take a forced tool. Send the tool with tool_choice auto, or ask for the answer "
+            "as a schema with response_format.",
+        )
+    if (kind := part_at_an_address(asked.get("messages"))) is not None:
+        return (
+            400,
+            "content_address_not_fetched",
+            f"The request has {'an image' if kind == 'image' else 'a file'} at an address this model's provider does "
+            "not fetch. Send it inline as data; an image may also be at an https address.",
+        )
+    return None
 
 
 def images_in(messages: list[Json]) -> int:
-    """How many parts of the request's messages carry something other than text; a string content carries none."""
+    """How many parts of the request's messages carry something other than text; a string content carries none. Every
+    part that is not one of `TEXT_PARTS` (an image, a file, audio, or a kind no provider has named yet) counts as
+    carrying the page, so a new part type is refused by an alias not cleared rather than let through."""
     count = 0
     for m in messages:
         content = m.get("content")

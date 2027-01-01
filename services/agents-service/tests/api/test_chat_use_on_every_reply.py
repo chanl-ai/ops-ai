@@ -1,6 +1,6 @@
 """chat.run on every way a reply starts (ops_access, the chat area): a person whose role an admin took the chat run cell
 off still reads their conversations, but cannot make the agent reply in one, by any route.
-An answer to the agent's question only records the form; the console sends it as the next message, checked here."""
+An answer to the agent's question follows the same rule (test_ask_person.py)."""
 
 from __future__ import annotations
 

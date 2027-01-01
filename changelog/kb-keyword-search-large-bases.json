@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Keyword search is faster in large bases",
+  "description": "A keyword search leaves out chunks with too few of the question's words before scoring any. Results and their order are the same.",
+  "tag": "fix"
+}

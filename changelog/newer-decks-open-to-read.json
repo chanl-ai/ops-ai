@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Decks from a newer version open to read",
+  "description": "A deck saved by a newer version now opens, presents and downloads in this one, and a change to it is refused with the reason.",
+  "tag": "fix"
+}

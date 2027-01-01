@@ -49,7 +49,7 @@ In the console you will find the same views in three places. **Governance › Ac
 | Which provider a person uses | Chosen by their email domain, once the domain is proven with a DNS TXT record | Built |
 | Multi-factor authentication | Through your identity provider | Built (by the provider) |
 | Password | For an installation with no identity provider: PBKDF2-SHA256 with 600,000 iterations, at least 12 characters, a lockout after 5 wrong passwords for one email, or 50 from one source address, in 15 minutes, reset links by mail | Built |
-| Fresh sign-in for sensitive decisions (step-up) | A payment approval needs a sign-in less than five minutes old, by password or through the same identity provider; the decision keeps a fingerprint of it | Built |
+| Fresh sign-in for sensitive decisions (step-up) | Off by default. A tool or the workspace can ask approvers for a sign-in less than five minutes old, by password or through the same identity provider; the decision keeps a fingerprint of it | Built |
 | Invites | An admin invites by email; the invite holds a hashed single-use token; a person who already has an account signs in first | Built |
 
 Once you are signed in, you hold a short-lived token that renews itself for up to 8 hours. Every service checks the
@@ -82,7 +82,7 @@ no code looks at a role's name, what a role may do is always what its grid says.
 | The six built-in roles, seeded per tenant, and the grid behind them | Built |
 | A page that shows each role's grid and why an action is refused | Built |
 | Example: a workflow start refused for a person without permission, then made by a person who has it | Built ([12-roles-refuse-a-start](../../examples/workflows/12-roles-refuse-a-start/)) |
-| Custom roles built from the grid | Planned |
+| Custom roles built from the grid, without the secrets, egress, Security-team and Owner permissions | Built |
 
 ## Approvals
 
@@ -194,7 +194,7 @@ controls are in place.
 | Containers | Non-root (uid 10001). On Kubernetes: every capability dropped, no privilege escalation, read-only root filesystem except the console, the runtime's default seccomp profile |
 | Database | One login per service with row rights on its own tables only; no running container can change the schema when your DBA applies it |
 | Service calls | Each service signs its calls with its own Ed25519 key, and a callee accepts only the calls that caller is allowed to make. An id placed in a call's path (a file the model names to `read_file`, a tool name) is sent as one encoded path segment, and an id holding a slash or made of dots names no file, so it cannot reach another route |
-| File content given to the model | An attached file's pages and knowledge passages go in labelled data blocks the model is told never to follow. Text in them that opens or closes a data block, in any letter case or spacing, is escaped, so a file cannot end its block early or forge a knowledge passage |
+| File content given to the model | An attached file's pages and knowledge chunks go in labelled data blocks the model is told never to follow. Text in them that opens or closes a data block, in any letter case or spacing, is escaped, so a file cannot end its block early or forge a knowledge chunk |
 | Oversized files | The reader and the page images share the same limits: at most 2,000 pages, a page drawn at most 16 million pixels (a larger page at a lower resolution), an image frame over 50 million pixels never decoded, and 60 seconds per page in a background read |
 | Plugins in an image | Each pin is a full commit plus the sha256 digest of the plugin's folder; the build refuses a pin with no digest or a download that differs from it |
 | Policy engine | The gateway writes its policy into the policy engine at start and reports unhealthy if the engine serves a different one; token expiry is judged by the gateway's clock |

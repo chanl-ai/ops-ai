@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Sync failures in plain words",
+  "description": "A sync's details name each failure in words, such as Too large, where a code was shown.",
+  "tag": "fix"
+}

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
+from langgraph.checkpoint.memory import InMemorySaver
 
 from ops_agents.api.agent_registry import SEED_TEAM
 from ops_agents.store.api_key_copies import ApiKeyCopies, KeySummary, listed_event
@@ -27,6 +28,7 @@ from ops_service_kit.testing import Seeded, SeedTeam, StatementBudget, budget_ch
 from ops_store.database import open_database
 
 from ..conftest import SEED, emptied, started
+from ..engine.test_worker import CountingTools, drain, worker
 from ..saves import save_agent
 from .test_case_record_route_pins import DISPUTE
 from .test_forms import INPUTS, flow
@@ -166,8 +168,9 @@ async def _eval_runs(app: FastAPI, n: int, agent: str) -> None:
 def seed_team(served: tuple[FastAPI, AsyncClient], swaps: dict[str, str]) -> SeedTeam:
     """`n` more agents (each holding a tool, an account and a saved eval case, so the Evals suites grow), skills,
     guardrails, widgets, cases, workflows of each engine and runs of the registry workflow (each waiting at its review),
-    queued engine runs, channels of each type and kept eval runs of the first agent on the dev caller's team, beside the
-    seed folder's records; the path ids name the first of each, and the seeded fraud agent and its records otherwise."""
+    queued engine runs, one that waits at its human review, channels of each type and kept eval runs of the first
+    agent on the dev caller's team, beside the seed folder's records; the path ids name the first of each, and the
+    seeded fraud agent and its records otherwise."""
     client = served[1]
     ids: dict[str, str] = dict.fromkeys(PATH_IDS, "missing")
     ids.update(
@@ -194,6 +197,14 @@ def seed_team(served: tuple[FastAPI, AsyncClient], swaps: dict[str, str]) -> See
             live = await client.post(f"/v1/workflows/definitions/{DEFINITION}/publish-requests", json={}, headers=DEV)
             assert live.status_code == 201, live.text
             ids["request_id"] = str(live.json()["data"]["id"])
+            # One run a worker takes to its human review before any other is queued: its page reads approvals too.
+            body = {"workflowId": DEFINITION, "input": {"customerId": "C-1", "amount": 250}, "runKey": "asked"}
+            asked = await client.post("/v1/runs", json=body, headers=DEV)
+            assert asked.status_code == 202, asked.text
+            await drain(worker(served[0].state.runtime.db, CountingTools(), InMemorySaver()))
+            ids["waiting_run_id"] = str(asked.json()["data"]["runId"])
+            run = await client.get(f"/v1/runs/{ids['waiting_run_id']}", headers=DEV)
+            assert run.json()["data"]["status"] == "waiting", run.text
             # The live-workflow route names the engine definition, which the shared `{workflow_id}` cannot carry.
             swaps[f"/v1/workflows/{REGISTRY_WORKFLOW}/live"] = f"/v1/workflows/{DEFINITION}/live"
             swaps[f"/v1/workflows/{REGISTRY_WORKFLOW}/batches"] = f"/v1/workflows/{DEFINITION}/batches"
@@ -253,6 +264,7 @@ def seed_team(served: tuple[FastAPI, AsyncClient], swaps: dict[str, str]) -> See
             if i == 0 and n == 5:
                 ids.update(agent_id=agent, skill_id=skill, guardrail_id=rule, widget_id=widget, case_id=case)
                 ids.update(run_id=str(queued.json()["data"]["runId"]), review_id=waiting)
+                swaps[f"/v1/runs/{ids['run_id']}"] = f"/v1/runs/{ids['waiting_run_id']}"
                 # `_channels` names the first mailbox and embed by the tag, without its dash.
                 ids.update(mailbox_id="mbx_budget500", deployment_id="wd_budget500")
                 # The thread routes keep the seeded thread; a review and a graph run's events read the waiting run.

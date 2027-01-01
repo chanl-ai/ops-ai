@@ -37,7 +37,7 @@ class WritePolicy:
 
     access: str
     approvers: int
-    # Approving asks the approver for a step-up: the operation says so, or two people approve it.
+    # Approving asks the approver for a step-up: only when the operation says so.
     step_up: bool = False
 
 
@@ -82,11 +82,11 @@ async def _policy_of(rt: Runtime, tool: str) -> WritePolicy:
         # count it sends as "2" or 2.0 reads as 2, as before it was named.
         approval: ToolApproval = data.get("approval") or {}
         approvers = int(cast(float | str, approval.get("approvers") or 1))
-        return WritePolicy(access=access, approvers=approvers, step_up=bool(approval.get("stepUp")) or approvers > 1)
+        return WritePolicy(access=access, approvers=approvers, step_up=bool(approval.get("stepUp")))
     access = await access_of(rt, tool)
     definition = rt.catalog.tool(tool)
     approvers = definition.approvers if definition else 1
-    step_up = bool(definition and definition.step_up) or approvers > 1
+    step_up = bool(definition and definition.step_up)
     return WritePolicy(access, approvers, step_up=step_up)
 
 

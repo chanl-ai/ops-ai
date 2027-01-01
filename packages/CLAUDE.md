@@ -47,7 +47,7 @@ through another package (`scripts/dependants.py` reads each member's `pyproject.
 
 | Pool job (`make/python.mk`) | Packages |
 |---|---|
-| `pool-packages` | `ops_ingest`, `ops_policy`, `ops_identity`, `ops_access`, `ops_email`, `ops_signin`, `ops_service_kit`, plus `ops_store`'s `tests/test_schema_version.py` |
+| `pool-packages` | `ops_ingest`, `ops_policy`, `ops_identity`, `ops_access`, `ops_email`, `ops_signin`, `ops_service_kit`, `ops_sources`, `ops_document_model`, `ops_office`, plus `ops_store`'s `tests/test_schema_version.py` |
 | `pool-store` | `ops_store`, on its own test database |
 | `pool-engine` | `ops_engine`, on its own test database |
 | `pool-pyright` | `uv run pyright packages` |
@@ -67,12 +67,14 @@ SERVICE=<service>`, [registry](../docs/usecases/README.md)).
 | [ops_agent_kernel](ops_agent_kernel/CLAUDE.md) | `ops_agent_kernel` | none (in agents-service) |
 | [ops_checkpointer](ops_checkpointer/CLAUDE.md) | `ops_checkpointer` | none (in agents-service) |
 | [ops_documents_client](ops_documents_client/CLAUDE.md) | `ops_documents_client` | none |
+| [ops_document_model](ops_document_model/CLAUDE.md) | `ops_document_model` | yes |
 | [ops_email](ops_email/CLAUDE.md) | `ops_email` | yes |
 | [ops_engine](ops_engine/CLAUDE.md) | `ops_engine` | yes |
 | [ops_extract](ops_extract/CLAUDE.md) | `ops_extract` | yes |
 | [ops_files_client](ops_files_client/CLAUDE.md) | `ops_files_client` | none |
 | [ops_identity](ops_identity/CLAUDE.md) | `ops_identity` | yes |
 | [ops_ingest](ops_ingest/CLAUDE.md) | `ops_ingest` | yes |
+| [ops_office](ops_office/CLAUDE.md) | `ops_office` | yes |
 | [ops_metering](ops_metering/CLAUDE.md) | `ops_metering` | none |
 | [ops_pii](ops_pii/CLAUDE.md) | `ops_pii` | none |
 | [ops_plugin_sdk](ops_plugin_sdk/CLAUDE.md) | `ops_plugin_sdk` | yes |

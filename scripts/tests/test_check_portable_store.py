@@ -30,7 +30,7 @@ F = select(t).with_for_update(skip_locked=True)
 G = select(sa.func.pg_try_advisory_xact_lock(1))
 H = sa.Column("body", JSONB)
 I = op.create_index("ix_once", "calls", ["key"], unique=True, postgresql_where=sa.text("effect"))
-J = sa.Index("ix_open", t.c.due, postgresql_where=OPEN, mssql_where=OPEN)
+J = sa.Index("ix_open", t.c.due, postgresql_where=OPEN, mssql_where=OPEN, postgresql_include=X, mssql_include=X)
 K = sa.Index("ix_gin", t.c.tsv, postgresql_using="gin", mssql_where=OPEN)
 L = select(t).where(t.c.at < sa.func.now() + sa.func.make_interval(0, 0, 0, 0, 0, 0, 5))
 M = postgresql.insert(t).values(id=1)
@@ -45,6 +45,7 @@ U = select(t).where(t.c.on.is_(True), t.c.off.isnot(False), t.c.x.is_not(True), 
 V = text("SELECT id FROM roles WHERE builtin IS FALSE AND hidden IS NOT TRUE")
 W = select(t).where(t.c.on == sa.true(), t.c.z.is_(None), t.c.n.is_(other))
 X = select(sa.func.count().filter(t.c.a == 1), sa.funcfilter(sa.func.max(t.c.n), t.c.b), q.filter(t.c.a == 1))
+Y = sa.case((t.c.on, "a"), (t.c.on == sa.true(), "b"), (flagged, "c"), else_="d")
 '''
 
 
@@ -64,7 +65,7 @@ def test_each_postgres_only_construct_in_code_is_found() -> None:
         12: {"advisory lock"},
         13: {"JSONB type"},
         14: {"postgresql_where option"},
-        # 15: a partial index with its SQL Server twin is portable; a twin for another option is not.
+        # 15: a partial or covering index with its SQL Server twin is portable; a twin for another option is not.
         16: {"postgresql_using option"},
         17: {"database clock"},
         18: {"dialect insert"},
@@ -76,6 +77,7 @@ def test_each_postgres_only_construct_in_code_is_found() -> None:
         27: {"boolean IS"},
         # `q.filter(...)` on a query is not an aggregate's.
         29: {"aggregate FILTER"},
+        30: {"boolean column in CASE"},
         4: {"dialect insert"},
     }, found
 

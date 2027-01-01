@@ -16,6 +16,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import Any, Literal, NotRequired, TypedDict, cast
 
+from ops_contracts.field_values import FIELD_TYPES
 from ops_identity.fastapi import DEV_TEAM
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
@@ -84,6 +85,8 @@ class ToolDeclaration(TypedDict):
     system: NotRequired[bool]
     # The tool's own approval answer (none, person or reviewer), over its app's and team's.
     approval_mode: NotRequired[str]
+    # How the chat draws its result (`x-ops-shape`); `none` draws no card beside the call's own row.
+    output_shape: NotRequired[str]
 
 
 class CatalogTool(TypedDict):
@@ -193,6 +196,222 @@ FILE_TOOLS: list[ToolDeclaration] = [
     },
 ]
 FILE_TOOL_NAMES = tuple(str(t["name"]) for t in FILE_TOOLS)
+# What a model is told of a piece. The listing keeps only an argument's own description (registry.input_schema), so the
+# shapes files-service checks (ops_contracts.pieces) are written out here.
+PIECE_KINDS = (
+    "In a document: {kind: cover, title, label?, subtitle?, pictureFileId?, logoFileId?}, a first page of its own, "
+    "only as the first piece, the two ids being pictures in Files; its figures?: [[value, label]] and facts?: "
+    "[[label, value]] take up to 4 each, a figure's value up to 12 characters, a label 30, a fact's value 80; the "
+    "title up to 80 characters; {kind: heading, level: 1 to 6, text}, {kind: text, text}, {kind: list, ordered: true "
+    "or false, items: [text]}, {kind: table, columns: [text], rows: [[text]], title?, sourceNote?} with a cell for "
+    "every column, {kind: chart, type: bar, line or pie, categories: [text], series: [{name, values: [number]}], "
+    "title?, unit?, sourceNote?, target?: {value: number, label}, attrs?: {labels: true or 'ends', height: percent "
+    "of its width}} with a value for every category, {kind: image, fileId, alt} for a picture in Files, {kind: "
+    "pageBreak}, {kind: figures, items: [{value, label, note}]} for 2 to 4 key figures side by side, {kind: facts, "
+    "rows: [[label, value]]} for label and value pairs with no heading row, {kind: signature, parties: [{for, name, "
+    "role}]} with 1 to 4 parties, where each signs and dates, {kind: columns, parts: [[...], [...]], "
+    "attrs?: {widths: [percent]}} for 2 or 3 columns side by side, one list of parts for each, up to 10 heading, "
+    "text, list, chart and image parts in a column; widths are at least 20 each and add to 100. A part in a column "
+    "is read with parent, the columns piece, and column, from 0 at the left: insert or move it after a part to join "
+    "that column, or with after: start, parent and column to put it first in one. "
+    "In a deck: {kind: slide, layout: title or content, "
+    "elements: [...]}, whose elements are heading, text, list, table, chart and image as above, and {kind: shape, "
+    "shape: rectangle, ellipse, arrow or line, text}. In a sheet: {kind: sheet, name, cells: {A1: value}}, where a "
+    "value is text, a number, true, false or a formula such as =SUM(B2:B4). Text may hold **bold**, *italic* and "
+    "[links](https://...), and no HTML."
+)
+SOURCES = (
+    "Where the facts came from, each {id, kind, label?, quote?, page?} with id a short name of your own and kind app, "
+    "knowledge or file. A file source names its fileId, a knowledge source its itemId, an app source its app and "
+    "recordId."
+)
+# The Files app's document tools: a document, a deck or a sheet, made, read and edited as the person asking
+# (document_tools.py). A write runs at once, since it changes only an item in the team's files that the person reads
+# beside the chat, and its older versions stay. They are no workflow step's tools: a write belongs to a chat turn, and
+# a workflow's step has none.
+DOCUMENT_TOOLS: list[ToolDeclaration] = [
+    {
+        "name": "create_document",
+        "timeout_ms": FILE_TOOL_TIMEOUT_MS,
+        "description": "Make a document (a letter, a memo, a report), a deck of slides or a sheet, as the person "
+        "asking. They see it beside the chat and can edit it too. Returns its id, its revision and the id of each "
+        "piece. To change one that exists, use edit_document. When find_templates has one that fits, send template "
+        "and title only: the answer holds its pieces and toFill, what is left to fill, so fill all you were told in "
+        "one edit_document next.",
+        "access": "write",
+        "requires_approval": False,
+        "approval_mode": "none",
+        "input_schema": {
+            "type": "object",
+            "required": ["title"],
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": ["document", "deck", "sheet"],
+                    "description": "document for text, deck for slides, sheet for a spreadsheet. Needed without a "
+                    "template, which has its own",
+                },
+                "template": {
+                    "type": "string",
+                    "description": "The id of the team's template to start from, as find_templates gives it. Leave "
+                    "pieces out with it",
+                },
+                "title": {"type": "string", "description": "Its title, as the person will find it in the Library"},
+                "pieces": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": f"What it holds, in order, without ids. {PIECE_KINDS} Left out, it is empty",
+                },
+                "sources": {"type": "array", "items": {"type": "object"}, "description": SOURCES},
+            },
+        },
+    },
+    {
+        "name": "view_document",
+        "timeout_ms": FILE_TOOL_TIMEOUT_MS,
+        "description": "Read a document, deck or sheet as it is now, as the person asking: its revision and its "
+        "pieces with their ids. A long one answers an outline, each piece's id, kind, length and first words: then "
+        "read the pieces you need by naming them. A document's header and footer are under page. Read it before you "
+        "edit it, since the person may have changed it.",
+        "access": "read",
+        "requires_approval": False,
+        "input_schema": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+                "id": {"type": "string", "description": "The item's id"},
+                "pieces": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "The ids of the pieces to read whole. An element on a slide has its own id",
+                },
+                "after": {
+                    "type": "string",
+                    "description": "The last piece id of an outline that stopped early, to list the pieces after it",
+                },
+            },
+        },
+    },
+    {
+        "name": "edit_document",
+        "timeout_ms": FILE_TOOL_TIMEOUT_MS,
+        "description": "Fill a document's named facts with values, never by typing over {name} or its [Label]. "
+        "Fill only what the person said or a source you read holds: leave every other place exactly as it is, brackets "
+        "included, and never write 0, a dash, TBD or an estimate there. A table given in part keeps [amount] in the "
+        "cells you do not know. Leave the note on page one as it is: only the person removes it, with "
+        "Delete note on the page. "
+        "Change one document, deck or sheet, as the person asking. Every piece named must be in that "
+        "item: a change to another item is another call. Send only the changes asked for: "
+        "every piece you do not name stays exactly as it is. A piece that cannot be saved is left out, the rest "
+        "saved and the answer names it in notSaved with what to change; a refused call saves none. A replace "
+        "that only puts blanks, zeros or stand-ins where figures are empty, or rewords the note, is left out and the "
+        "rest saved: the answer names those in leftAsWas. Refused with "
+        "stale_piece when someone changed one of the pieces after baseRevision: the answer holds those pieces as they "
+        "are now, so take that change into account and edit again from the revision in it. Tell the person only "
+        "what the answer confirms: its toFill says what is still empty, so name those tables and charts.",
+        "access": "write",
+        "requires_approval": False,
+        "approval_mode": "none",
+        "input_schema": {
+            "type": "object",
+            "required": ["id", "baseRevision"],
+            "properties": {
+                "id": {"type": "string", "description": "The item's id"},
+                "baseRevision": {"type": "integer", "description": "The revision you last read or wrote"},
+                "values": {
+                    "type": "object",
+                    "description": 'Named facts to set, such as {"client": "Acme Ltd", "amount": "480000"}, by the '
+                    "names view_document lists under facts; another name is refused. They are saved with ops, first. "
+                    "Send every value you have in one call.",
+                },
+                "ops": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "The changes in order, each one of: {op: replaceText, id, find, with} for a few "
+                    "words, where find is the exact text and stands once in the piece; {op: replace, id, piece} for a "
+                    "whole piece; {op: insert, after, piece}, where after is a piece's id, or start to put it first; "
+                    "{op: delete, id}; {op: move, id, after}; to set parts side by side, insert columns with "
+                    "empty parts "
+                    "and ref: a name, then move each part there with that parent; "
+                    "{op: setCells, id, cells: {B5: value}} for a sheet, "
+                    "where null empties a cell and cells not named stay; {op: setPage, page: {header, footer}} for a "
+                    "document's running head and foot, each {left, center, right} as lists of lines, a line a list of "
+                    "{kind: text, text, bold, italic} and {kind: field, field: pageNumber, pageCount, date, title or "
+                    "version}, or {kind: image, fileId, widthMm, alt}. A header or footer you send replaces the one "
+                    "there: read it in view_document's page first and send back what must stay, its picture too. "
+                    "{op: setField, name, value, label, type, required, hint, options, dateOrder} for a named fact "
+                    "such as a client's name: write {name} in any text to print it, set it once here. Only keys sent "
+                    "change, value null removes the fact, and one with no value prints as its [label] highlighted. A "
+                    "name starts with a small letter and holds letters, digits and _; type is one of "
+                    f"{', '.join(FIELD_TYPES)}, options go with enum and dateOrder (MDY or DMY) with date. replaceText "
+                    "never changes a fact's value or cuts {name} apart. "
+                    "{op: setTheme, theme: {headingFont, textFont, textSize, colors: {brand, accent, text}, chart}} "
+                    "for the look: a font is Calibri, Cambria, Arial, Georgia or Times New Roman, textSize 9 to "
+                    "12, a colour six hex digits without #, chart up to 6 colours. Only the keys sent change. "
+                    "theme: null takes the look away. "
+                    "An element on a slide is changed by its own "
+                    f"id. A piece is given without an id. {PIECE_KINDS}",
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": f"{SOURCES} They become the sources of the pieces written here; left out, each "
+                    "piece keeps its own",
+                },
+            },
+        },
+    },
+]
+# After the three above: document_tools.py reads the names in this order.
+DOCUMENT_TOOLS.append(
+    {
+        "name": "find_templates",
+        "timeout_ms": FILE_TOOL_TIMEOUT_MS,
+        "description": "Find the team's templates for documents, slides and sheets, as the person asking. Call it "
+        "first when they ask for a new document of a kind a team writes often, such as an offer, a letter or a "
+        "report, then start from the one that fits with create_document. When none fits, make the document without "
+        "one; when two fit equally, ask which.",
+        "access": "read",
+        "requires_approval": False,
+        # The document that opens is the answer to the person; the list is for the agent.
+        "output_shape": "none",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "search": {
+                    "type": "string",
+                    "description": "One or two words of its name, such as proposal. Left out, it lists them by name",
+                },
+            },
+        },
+    }
+)
+DOCUMENT_TOOLS.append(
+    {
+        "name": "save_as_template",
+        "timeout_ms": FILE_TOOL_TIMEOUT_MS,
+        "description": "Save a document, deck or sheet as a new template of this team, as the person asking, so the "
+        "team can start new ones from it. Only when they ask for that. They confirm on a card first, which shows the "
+        "name and the document's title; say in your message that it is saved for everyone in this team. Refused "
+        "unless they may publish documents. Change or empty what only fits this one client or case before you save.",
+        "access": "write",
+        "requires_approval": True,
+        "approval_mode": "person",
+        "input_schema": {
+            "type": "object",
+            "required": ["name", "document"],
+            "properties": {
+                "name": {"type": "string", "description": "What the team will find the template by"},
+                "description": {"type": "string", "description": "What it is for, in a sentence"},
+                "document": {
+                    "type": "string",
+                    "description": "The title of the person's document to save, exactly as it reads now, never its id",
+                },
+            },
+        },
+    }
+)
+DOCUMENT_TOOL_NAMES = tuple(str(t["name"]) for t in DOCUMENT_TOOLS)
 # The built-in Knowledge bases tool: a read with no approval, each call in the call log.
 KNOWLEDGE_TOOLS: list[ToolDeclaration] = [
     {
@@ -201,6 +420,8 @@ KNOWLEDGE_TOOLS: list[ToolDeclaration] = [
         "Name knowledge bases to search only those.",
         "access": "read",
         "requires_approval": False,
+        # The reply names what was searched and found; a card would only count the passages.
+        "output_shape": "none",
         "input_schema": {
             "type": "object",
             "required": ["query"],
@@ -209,12 +430,47 @@ KNOWLEDGE_TOOLS: list[ToolDeclaration] = [
                 "collections": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "The team's knowledge bases to search, by id or name",
+                    "description": "The team's knowledge bases to search, by id or name. Not a collection of "
+                    "sources inside them: that is `collection`",
                 },
                 "allTeamKnowledgeBases": {
                     "type": "boolean",
                     "description": "Search every knowledge base of the team instead of naming them",
                 },
+                "collection": {
+                    "type": "string",
+                    "description": "Only passages from sources in this collection, a label a source carries inside "
+                    "a knowledge base. Not a knowledge base: those are named in `collections`",
+                },
+                "filters": {
+                    "type": "object",
+                    "description": "Only passages whose metadata passes these conditions",
+                    "properties": {
+                        "match": {"type": "string", "enum": ["all", "any"]},
+                        "conditions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["key", "op"],
+                                "properties": {
+                                    "key": {"type": "string"},
+                                    "op": {
+                                        "type": "string",
+                                        "enum": ["is", "is_not", "one_of", "before", "after", "exists"],
+                                    },
+                                    "value": {"type": "string"},
+                                },
+                            },
+                        },
+                    },
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "description": "At most this many passages; left out, the knowledge bases' own limit",
+                },
+                "verifiedOnly": {"type": "boolean", "description": "Only documents a person verified"},
             },
         },
     },
@@ -493,14 +749,22 @@ BUILT_IN: list[BuiltInApp] = [
         "description": "Sends replies and acknowledgements from the team's mailboxes.",
         "href": "/channels/email",
     },
-    # The platform's own file reads.
+    # The platform's own file reads and the document tools.
     {
         "id": "files",
         "name": "Files",
         "module": "platform-tools",
-        "operations": ["read_file"],
-        "titles": {"read_file": "Read a file"},
-        "description": "Reads the text of files the team uploaded.",
+        "operations": ["read_file", *DOCUMENT_TOOL_NAMES],
+        "titles": {
+            "read_file": "Read a file",
+            "create_document": "Make a document",
+            "view_document": "View a document",
+            "edit_document": "Edit a document",
+            "find_templates": "Find a template",
+            "save_as_template": "Save as a template for this team",
+        },
+        "description": "Reads the text of files the team uploaded, and makes and edits documents, slides and sheets "
+        "as the person asking.",
         "href": "/files",
     },
     {
@@ -571,7 +835,7 @@ def waits_mode(declared: bool | None, access: str) -> str | None:
 def _local_fields(module_id: str, n: int, name: str) -> StoredOperation:
     """The fields the seed gives operation `name` of the platform's tools, run in process (`local`), at position n of
     a module, in the order a published copy of it holds them; `_local_op` fills the rest with the defaults."""
-    declared = {str(t["name"]): t for t in [*PLATFORM_TOOLS, *READ_TOOLS, *WORKSPACE_TOOLS]}
+    declared = {str(t["name"]): t for t in [*PLATFORM_TOOLS, *READ_TOOLS, *DOCUMENT_TOOLS, *WORKSPACE_TOOLS]}
     if name in SENDS:
         (description, approval), access, fields = SENDS[name], "write", SEND_REPLY_INPUT
     else:
@@ -600,6 +864,8 @@ def _local_fields(module_id: str, n: int, name: str) -> StoredOperation:
         # Spelled out so the tool's own answer holds whatever the team's default: the acknowledgement leaves at once,
         # and a reply waits for a reviewer unless the workspace turned makers' asks off.
         out["approval_mode"] = declared_mode(approval)
+    elif shape := declared[name].get("output_shape"):
+        out["output_shape"] = shape
     out["approvers"] = 1
     out["amount_max"] = None
     out["stub"] = {"ok": True}

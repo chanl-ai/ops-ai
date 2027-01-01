@@ -155,7 +155,8 @@ async def test_a_read_whose_floor_cannot_be_read_still_records_the_reply_it_was_
     async with s.client as c:
         body = (await read(c, await s.stored(NOTICE), fields=[{"key": "invoice", "type": "text"}])).json()["data"]
     assert (body["status"], body["error"]["code"]) == ("failed", "floor_unread"), body
-    assert await s.extractor.store.tokens_per_call(None) == (70.0, 12.0), "the failed read records what it was billed"
+    billed_for = await s.extractor.store.tokens_per_read(None)
+    assert billed_for == {None: (70.0, 12.0)}, "the failed read records what it was billed"
 
 
 async def test_an_answer_in_a_shape_the_client_cannot_read_fails_the_read_in_words_a_person_can_act_on(

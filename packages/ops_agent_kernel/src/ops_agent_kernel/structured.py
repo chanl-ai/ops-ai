@@ -60,20 +60,20 @@ async def ask(
     endpoint: ModelEndpoint,
     *,
     system: str,
-    prompt: str,
+    prompt: str | None = None,
     purpose: str,
     schema: Json | None = None,
     messages: list[Json] | None = None,
     params: Json | None = None,
 ) -> Answered:
     """One request: `system`, then `messages` (OpenAI chat messages, a run's exchange so far), then `prompt` as the
-    person's message. Raises BudgetReachedError at the budget, CallRefused for any other refusal, and whatever the
-    client raised for a call that never got an answer."""
+    person's message, when there is one. Raises BudgetReachedError at the budget, CallRefused for any other refusal,
+    and whatever the client raised for a call that never got an answer."""
     body: Json = {
         "messages": [
             {"role": "system", "content": system},
             *(messages or []),
-            {"role": "user", "content": prompt},
+            *([{"role": "user", "content": prompt}] if prompt is not None else []),
         ],
         **(params or {}),
     }
@@ -97,9 +97,11 @@ async def ask(
             raise CallRefused(e.status_code, e.body) from e
         break
     usage = response.usage
-    spent = TokenUsage(usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0, 1)
+    details = usage.prompt_tokens_details if usage else None
+    cached = details.cached_tokens if details else None
+    spent = TokenUsage(usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0, 1, cached)
     if at.answered is not None:
-        at.answered(spent.input_tokens, spent.output_tokens, time.perf_counter() - started)
+        at.answered(spent, time.perf_counter() - started)
     message = response.choices[0].message if response.choices else None
     text = str(message.content or "") if message is not None else ""
     calls = list(message.tool_calls or []) if message is not None else []

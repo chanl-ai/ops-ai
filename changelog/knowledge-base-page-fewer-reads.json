@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "A knowledge base opens with fewer database reads",
+  "description": "Opening a base reads only the sources it uses, not every source of the team.",
+  "tag": "fix"
+}

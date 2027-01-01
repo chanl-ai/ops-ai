@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
+from decimal import Decimal, InvalidOperation
 from functools import cache
 from importlib.metadata import entry_points
 from pathlib import Path
@@ -53,6 +54,11 @@ _PLATFORM_SEED = _REPO_ROOT / "services" / "platform-service" / "seed" / "people
 PLUGIN_ENTRY_POINTS = "ops_ai.plugins"
 # The widest vector an index takes on both supported databases (Azure SQL's vector type; pgvector's HNSW takes 2,000).
 MAX_EMBEDDING_WIDTH = 1998
+# The keys of an OPS_PRICES entry that code reads, each a price per million tokens.
+PRICE_KEYS = frozenset({"input", "output", "cachedInput", "cacheWrite"})
+# The width of the vector column on SQL Server; equals ops_store.dialect.MSSQL_VECTOR_WIDTH (ops_store's test holds the
+# two together).
+MSSQL_EMBEDDING_WIDTH = 1536
 
 
 @cache
@@ -94,6 +100,8 @@ class Endpoint(BaseModel):
 
 # How long models-service waits for a provider's whole answer before it refuses the call as provider_timeout.
 PROVIDER_WAIT_S = 60.0
+# While an answer streams: how often a reply asks whether a person stopped it.
+STOP_POLL_SECONDS = 1.0
 
 
 class ModelsEndpoint(Endpoint):
@@ -187,6 +195,10 @@ class ScopedSettings(BaseSettings):
     """Settings read from the environment of the service they are built in: the scope's where several services share
     a process, else the process's. Every settings class a service reads its environment with extends this."""
 
+    # A refused value is never in the error pydantic prints: it can be a key or an address with a password, and a
+    # program that builds its settings outside `serve` (a migration, a script) prints that error as it is.
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
     @classmethod
     def settings_customise_sources(
         cls,
@@ -241,8 +253,17 @@ class Settings(ScopedSettings):
     # can outlast those 4 s by as long as the thread runs. A service alone in its process has no limit of its own.
     stop_wait_s: float = Field(default=15.0, gt=0)
     # After the stop: how long the tasks still running get to end once cancelled, and then the loop's threads, each.
-    # Twice this is the 4 s above.
+    # Twice this is the 4 s above. With OPS_TELEMETRY_ENDPOINT set, the spans still queued get what those two steps
+    # left of the 4 s, so a collector that does not answer adds nothing to them.
     stop_exit_wait_s: float = Field(default=2.0, gt=0)
+    # The base address of an OpenTelemetry collector (OPS_TELEMETRY_ENDPOINT, e.g. https://collector.internal:4318);
+    # the process posts its spans to /v1/traces under it (ops_service_kit.telemetry). Unset: no span is recorded and no
+    # connection is opened. The address carries no credentials, query, fragment, space or control character, and no
+    # log line prints it.
+    telemetry_endpoint: str | None = None
+    # How long each step of a post to that collector may take: connecting, sending, waiting for the answer. A post is
+    # tried once, so a longer wait holds a batch in memory for longer during an outage and never sends it again.
+    telemetry_post_timeout_s: float = Field(default=5.0, gt=0)
     # How long a starting process waits for a service it needs at start (kb-service's seed uploads through
     # files-service), and how long each probe of it may take: a short probe keeps the whole wait near ready_wait_s.
     ready_wait_s: float = Field(default=60.0, gt=0)
@@ -351,6 +372,13 @@ class Settings(ScopedSettings):
     resend_url: str = "https://api.resend.com"
     resend_api_key: SecretStr | None = None
     turn_deadline_seconds: float = 120.0
+    # While an answer streams, a reply asks at most this often whether a person stopped it (agents-service
+    # api/turn_stop.py): one read of the thread's row each time, which nobody waits for. A read that fails counts as not
+    # stopped, and the next one asks again.
+    stop_poll_seconds: float = Field(default=STOP_POLL_SECONDS, gt=0)
+    # How long agents-service waits for platform-service to say whether a person may still use an agent
+    # (api/waiting_words.py). No answer in that time counts as not known, never as a yes or a no.
+    right_check_wait_seconds: float = Field(default=1.5, gt=0)
     # A run holds its thread's lease and renews it every third of the TTL; a lease past expiry belongs to a dead
     # process, and the sweeper (every sweep_interval) continues that thread from its last checkpoint.
     lease_ttl_seconds: float = 15.0
@@ -424,7 +452,8 @@ class Settings(ScopedSettings):
     # address is used; with neither, a decision waits to be applied.
     tools_url: str | None = None
     # Model prices per million tokens by alias (E12), e.g. OPS_PRICES='{"default": {"input": "1.25", "output": "10"}}'.
-    # An alias with no entry costs zero, which is right for a scripted or self-hosted model.
+    # An alias with no entry costs zero, which is right for a scripted or self-hosted model. An entry may also give
+    # "cachedInput" and "cacheWrite", which models-service writes on the install's shared aliases.
     prices: dict[str, dict[str, str]] = Field(default_factory=dict[str, dict[str, str]])
     gateway_port: int = 8720
     # Dev only: the tool-module registry is seeded from this file when it starts on an empty tenant.
@@ -481,6 +510,14 @@ class Settings(ScopedSettings):
     # for the whole install (there is no per-team switch); rows are turned on per source after the table eval, and
     # `true` here turns them on as the default for every source.
     kb_table_rows_default: bool = False
+    # Whether PostgreSQL fills kb_unit_words, the word table SQL Server's keyword search reads and always has.
+    # PostgreSQL searches with its own full-text index, so there the table is written for a measurement of the two
+    # and nothing reads it.
+    kb_word_table: bool = False
+    # The most documents one bulk action on a knowledge base takes (POST /v1/items/bulk).
+    kb_bulk_max: int = Field(default=200, ge=1, le=1000)
+    # The most knowledge bases one search call spans.
+    kb_bases_per_call: int = Field(default=10, ge=1, le=50)
     attachments_ocr: Literal["off", "auto", "always"] = "auto"
     # runner-service: runs code tools' functions in Python on WASM, with no network and no secrets.
     # tools-service calls it at runner_url; unset, a code operation fails runner_unavailable. The CPython WASI build is
@@ -534,6 +571,9 @@ class Settings(ScopedSettings):
     # How long kb-service waits for agents-service's "used by" on a knowledge base list or page, asked once: the page
     # answers without it (usage unknown) rather than hold the console for the agents endpoint's tries and timeout.
     kb_used_by_timeout_s: float = Field(default=5.0, gt=0)
+    # How long tools-service waits for files-service on one letter call. A section's write reads the document first,
+    # with no retry, and is sent once more when its reply was lost, so three of these fit the tool's own 20 s limit.
+    tools_letter_timeout_s: float = Field(default=6.0, gt=0)
     # How long kb-service waits, once and with no retry, for platform-service to name the owners a knowledge page shows:
     # past it the page shows the stored owners rather than wait on the directory.
     kb_people_timeout_s: float = Field(default=2.0, gt=0)
@@ -541,6 +581,11 @@ class Settings(ScopedSettings):
     # step past it is skipped and the answer says so. Below the shortest wait of a caller of the search (tools-service
     # 5 s, agents-service 10 s), so a slow model never fails the caller's request. Ingest-time embedding is not bound.
     kb_search_wait_s: float = Field(default=4.0, gt=0)
+    # How long Sync now, Refresh, Retry failed and Add documents wait for their sync before answering it `queued`.
+    # Below the SDK and CLI request timeout (30 s).
+    kb_sync_wait_s: float = Field(default=25.0, ge=0)
+    # How many MB one sync of a source brings in, by the sizes the system lists; the next sync brings in the rest.
+    kb_sync_run_mb: int = Field(default=2048, ge=1)
     # The time the query route waits for a chat model to write an answer from the passages; past it the passages come
     # back with the reason. Longer than the search wait because writing takes seconds; only the console's query route
     # (the Playground) waits this long, never the search route that tools-service and agents-service call.
@@ -552,6 +597,12 @@ class Settings(ScopedSettings):
     # How many days a cached rerank score is kept before the knowledge schedule deletes it.
     kb_scores_kept_days: int = Field(default=30, ge=1)
     kb_card: CardLimits = CardLimits()
+    # How many days a file downloaded from a written document is kept, in Files and in its list of downloads.
+    written_export_keep_days: int = Field(default=30, ge=1)
+    # The most drawing one such file may take; past it the download ends as too large.
+    written_export_draw_seconds: float = Field(default=60.0, gt=0)
+    # And the most memory, in megabytes. The drawing shares one machine with the service.
+    written_export_draw_memory_mb: int = Field(default=256, ge=64)
     embedding_width: int = 1536
     # The share of saved eval cases a version must pass before a publish check passes (0-1); the check blocks the
     # publish at the risk tiers whose steps are blocking (agents-service domain.evals).
@@ -642,6 +693,13 @@ class Settings(ScopedSettings):
     # + kb_answer_wait_s (4 + 6 + 15 s) with some room for the second base. Past it the Ask fails with 503.
     risk_answer_timeout_s: float = Field(default=35.0, gt=0)
     risk_sample_file: Path = _REPO_ROOT / "services" / "platform-service" / "seed" / "risk-sample.json"
+    # The services whose background jobs platform-service joins into one list (GET /v1/jobs), by endpoint name, in the
+    # order shown: those that answer /v1/jobs today. Each needs its address (OPS_AGENTS_URL, OPS_KB_URL,
+    # OPS_DOCUMENTS_URL), or platform-service refuses to start.
+    jobs_owners: list[str] = ["agents", "kb", "documents"]
+    # How long each of them has to answer a jobs call; past it a list leaves it out and names it, and one job answers
+    # 503. They are asked at the same time, so this is also the longest the list waits.
+    jobs_owner_timeout_s: float = Field(default=2.0, gt=0)
     # Dev only: the sample teams' manifests (`make sample-teams` installs them). Their people who have an account are
     # offered on the dev sign-in page beside the seed's; a missing folder offers none.
     platform_sample_teams_dir: Path = _REPO_ROOT / "scripts" / "sample-team" / "teams"
@@ -782,6 +840,9 @@ class Settings(ScopedSettings):
                 "models:budgets",
                 # tools:approve: it alone asks tools-service to decide a call for a review and to mint its approval.
                 "tools:approve",
+                # access:view: platform-service's access check, asked whether the person a reply runs for may still use
+                # the agent, before the reply reads words they added to it; claimed only by that check's own client.
+                "access:view",
             ],
             # deployments:view: it reads a mailbox's reply sender when a send_reply names the mailbox.
             # settings:view: a tool module publish reads the team's publishReview live.
@@ -791,6 +852,9 @@ class Settings(ScopedSettings):
             # agents-service takes that token only for a tool module of the team it is scoped to.
             # files:view, documents:view, documents:run: the read_file and read_document tools read a file of the
             # caller's team through documents-service.
+            # files:letters: the document tools make, edit and read a written item for the person asking. It opens
+            # only the written document routes, and those only with that person's acting-for token; tools-service
+            # holds no files:create, so it makes no other file.
             # agents:view: an app's "who uses it" asks agents-service which of the team's agents and workflows use its
             # tools, before a team admin turns it off. knowledge:view: search_knowledge searches the calling
             # team's knowledge bases through kb-service. skills:view and the create cells: the team MCP address
@@ -811,6 +875,7 @@ class Settings(ScopedSettings):
                 "events:emit",
                 "tools:publish",
                 "files:view",
+                "files:letters",
                 "documents:view",
                 "documents:run",
                 "skills:view",
@@ -842,7 +907,9 @@ class Settings(ScopedSettings):
             # events:emit: it reports a person's correction as a service event, which saves it on the file.
             # tools:view: it reads the document type templates of the plugins on for the caller's team.
             # workflows:view: before a document type is deleted it asks agents-service which workflows read it.
+            # audit:create: its relay writes who read, corrected or confirmed a document to the account's audit log.
             "documents": [
+                "audit:create",
                 "files:view",
                 "files:create",
                 "files:edit",
@@ -857,6 +924,15 @@ class Settings(ScopedSettings):
             # by each service when platform-service reports the team. events:emit: an AI Risk review request is
             # reported to agents-service as a service event, which starts the risk_review workflow.
             "platform": ["workflows:view", "connections:delete", "tools:create", "agents:create", "events:emit"],
+        }
+    )
+    # Scopes a service holds at one callee only, on top of service_scopes: callee name to caller to scopes.
+    # agents-service reports withheld and rejected answers to kb-service; documents-service reads a written document
+    # from files-service to make a download of it.
+    service_scopes_at: dict[str, dict[str, list[str]]] = Field(
+        default_factory=lambda: {
+            "kb": {"agents": ["events:emit"]},
+            "files": {"documents": ["files:letters"]},
         }
     )
     # The embed app's own origins (apps/embed), such as https://ops.bank.example. A widget request from one of
@@ -951,6 +1027,28 @@ class Settings(ScopedSettings):
         if missing:
             raise SystemExit(f"{', '.join(missing)} must be set: this process cannot run without the service it names")
 
+    @field_validator("prices")
+    @classmethod
+    def _prices_that_can_bill(cls, v: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
+        # A price below zero, or one that is no number, would be written on an alias and bill calls at it.
+        for alias, entry in v.items():
+            for key in sorted(PRICE_KEYS & entry.keys()):
+                try:
+                    price = Decimal(entry[key])
+                except InvalidOperation:
+                    price = None
+                if price is None or not price.is_finite() or price < 0:
+                    raise ValueError(
+                        f"OPS_PRICES entry {alias!r} gives {key} {entry[key]!r}; a price is a number, zero or more"
+                    )
+        return v
+
+    def unread_price_keys(self) -> list[tuple[str, str]]:
+        """Each (alias, key) of OPS_PRICES no code reads. They do not stop a start, since an install may hold one."""
+        return [
+            (alias, key) for alias, entry in sorted(self.prices.items()) for key in sorted(entry.keys() - PRICE_KEYS)
+        ]
+
     @field_validator("embedding_width")
     @classmethod
     def _indexable_width(cls, v: int) -> int:
@@ -960,6 +1058,37 @@ class Settings(ScopedSettings):
                 "embedding model for a narrower vector (OpenAI's text-embedding-3 models take a width)."
             )
         return v
+
+    @field_validator("telemetry_endpoint")
+    @classmethod
+    def _collector_base_address(cls, value: str | None) -> str | None:
+        # No message here repeats the value: a refused address can hold a password or a token.
+        if value is None:
+            return None
+        # Read from the value as given: urlsplit drops a tab, a line break and what leads the address before it parses.
+        if any(each.isspace() or not each.isprintable() for each in value):
+            raise ValueError("must carry no space or control character")
+        try:
+            parts = urlsplit(value)
+            parts.port  # noqa: B018  # reading it raises on a port that is not a number
+        except ValueError:
+            raise ValueError("must be an http or https address") from None
+        if parts.scheme not in ("http", "https") or not parts.hostname:
+            raise ValueError("must be an http or https address")
+        if parts.username is not None or parts.password is not None:
+            raise ValueError("must carry no user name or password")
+        if "?" in value or "#" in value:
+            raise ValueError("must carry no query string or fragment")
+        return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _width_fits_the_column(self) -> Settings:
+        if self.database_url.startswith("mssql") and self.embedding_width > MSSQL_EMBEDDING_WIDTH:
+            raise ValueError(
+                f"OPS_EMBEDDING_WIDTH is {self.embedding_width}; on SQL Server a vector has at most "
+                f"{MSSQL_EMBEDDING_WIDTH} dimensions. Ask the embedding model for a narrower vector."
+            )
+        return self
 
     @field_validator("bind_host")
     @classmethod
@@ -1047,6 +1176,13 @@ class Settings(ScopedSettings):
         if problem := reserved_problem(self.bootstrap_tenant_id, "bootstrap_tenant_id"):
             raise ValueError(problem)
         return self
+
+    def scopes_at(self, callee: str) -> dict[str, list[str]]:
+        """What each service may claim on `callee`'s routes."""
+        here = self.service_scopes_at.get(callee, {})
+        return {
+            name: [*self.service_scopes.get(name, []), *here.get(name, [])] for name in {*self.service_scopes, *here}
+        }
 
     @model_validator(mode="after")
     def _plugin_scopes(self) -> Settings:
@@ -1178,9 +1314,14 @@ LIVE_DATABASE = "ops_runtime"
 
 def litellm_import_switches() -> None:
     """Set before LiteLLM is first imported, through the environment, which is where it reads them: its price map is
-    read from the copy it ships with, never fetched from GitHub, and it loads no `.env` file from the working folder."""
+    and its list of Anthropic beta headers are read from the copies it ships with, never fetched from GitHub, it loads
+    no `.env` file from the working folder, and it downloads no tokenizer from Hugging Face: for a model named like one
+    there (a Llama, say) it counts tokens with its default tokenizer, without a connection. An environment that sets a
+    switch itself keeps its value."""
     os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
+    os.environ.setdefault("LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS", "True")
     os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
 
 def migration_test_urls() -> tuple[str | None, str | None]:
@@ -1261,6 +1402,13 @@ def hang_watch_env(*, worker: bool) -> tuple[float, Path, str | None]:
         run = str(home.resolve() / f"run-{os.getpid()}-{uuid.uuid4().hex[:8]}")
         os.environ["OPS_TEST_HANG_RUN"] = run
     return seconds, Path(run), os.environ.get("OPS_TEST_DATABASE_URL")
+
+
+def throwaway_sql_server() -> bool:
+    """Whether the tests' SQL Server is removed with its job (OPS_MSSQL_THROWAWAY_SERVER=1), so a scratch database
+    may stay on it (ops_store.conformance.sql_server_database). Here because this module is the one place the
+    environment is read or written (check_standards rule 4)."""
+    return os.environ.get("OPS_MSSQL_THROWAWAY_SERVER") == "1"
 
 
 def shared_default_on(settings: Settings) -> bool:

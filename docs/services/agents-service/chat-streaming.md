@@ -54,6 +54,10 @@ instead (`apps/console/src/hooks/chat-queries.ts:147`). A guardrail with "Hold u
 stream: the answer is shown only after it passes. A turn that ends before its check ran replaces the text with
 nothing.
 
+A reader who joins a reply later, or follows it again after a reload, gets it from the log without the `text` and
+the earlier `replace`s that the last `replace` logged took back; every other frame comes as it was, under the same
+`seq`.
+
 The person saw the first answer before it was replaced, so it is kept on the record. The journal stores it as a
 `guardrail_retracted` event (and a never-shown answer as `guardrail_withheld`) with the rule, the stop reason and the
 time (`graphs/common.py`). It is never in the stream or in `done`. `GET /chat/threads/{id}` adds it to the message as

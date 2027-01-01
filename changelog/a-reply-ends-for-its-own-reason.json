@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "A stopped reply is always shown as stopped",
+  "description": "A reply you stop, or one that reaches its time limit, says so even when the connection to its model breaks while it closes.",
+  "tag": "fix"
+}

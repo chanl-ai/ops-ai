@@ -40,7 +40,7 @@ from ..store.workflow_registry import (
     RegistryWorkflowRow,
     WorkflowRegistry,
 )
-from .agent_registry import SEED_TEAM, definition_of
+from .agent_registry import SEED_TEAM, definition_of, published_settings
 from .agent_registry import registry as agent_registry
 from .deps import Runtime
 
@@ -79,7 +79,8 @@ class PinnedAgent:
     id: str
     slug: str
     version: int
-    spec: Json
+    # None when the published version's stored settings cannot be read.
+    spec: Json | None
 
 
 @dataclass(frozen=True)
@@ -139,6 +140,10 @@ def compile_graph(name: str, graph: Json, agents: dict[str, PinnedAgent | None])
             if pin is None:
                 failure = f"{slug} has no published version; publish it before a workflow can pin it."
                 checks.append(Check(f"agent:{nid}", f"{label}: agent is published", False, failure))
+                continue
+            if pin.spec is None:
+                failure = f"{slug} v{pin.version} cannot be read; publish a corrected version of it."
+                checks.append(Check(f"agent:{nid}", f"{label}: agent can be read", False, failure))
                 continue
             slugs.append(pin.slug)
             agent = definition_of(pin.id, pin.version, pin.spec).model_dump(mode="json")
@@ -330,12 +335,18 @@ def registry(rt: Runtime) -> WorkflowRegistry:
 
 
 async def agent_pins(rt: Runtime) -> dict[str, PinnedAgent | None]:
-    """Every agent by slug with its published pin, or None while it has no published version."""
-    reg = agent_registry(rt)
+    """Every agent by slug with its published pin, or None while it has no published version. One that cannot be read
+    fails the check of the workflows that name it and of no other."""
     out: dict[str, PinnedAgent | None] = {}
-    for r in await reg.rows():
-        v = r.published_version
-        out[r.slug] = PinnedAgent(r.id, r.slug, v, (await reg.version(r.id, v)).spec) if v is not None else None
+    for r in await agent_registry(rt).rows():
+        if (v := r.published_version) is None:
+            out[r.slug] = None
+            continue
+        try:
+            spec = await published_settings(rt, r.id, v)
+        except Conflict:
+            spec = None
+        out[r.slug] = PinnedAgent(r.id, r.slug, v, spec)
     return out
 
 

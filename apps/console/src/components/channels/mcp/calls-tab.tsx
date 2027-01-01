@@ -12,6 +12,7 @@ import { ListEmpty, QueryError } from '@/components/shared/query-states';
 import { serverPagination } from '@/components/shared/server-pagination';
 import { useToolCalls } from '@/hooks/governance-queries';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
+import { denyWords, failureWords } from '@/lib/failure-words';
 import type { CallStatus, ToolCallFilters, ToolCallRow } from '@/lib/types/governance';
 
 const RESULT: Record<CallStatus, { label: string; icon: typeof CheckCircle2; tone: string }> = {
@@ -47,7 +48,7 @@ const columns: ColumnDef<Row>[] = [
         <span className="flex items-center gap-1.5 text-sm">
           <Icon className={`size-3.5 ${r.tone}`} aria-hidden />
           {r.label}
-          {row.original.denyReason ? <span className="text-muted-foreground">: {row.original.denyReason}</span> : null}
+          {row.original.denyReason ? <span className="text-muted-foreground">: {denyWords(row.original.denyReason)}</span> : null}
         </span>
       );
     },
@@ -113,16 +114,25 @@ export function CallsTab({ linkId }: { linkId: string }) {
             <dt className="text-muted-foreground">Assistant</dt>
             <dd>{open.assistant}</dd>
             <dt className="text-muted-foreground">Result</dt>
-            <dd>{open.result}{open.denyReason ? `: ${open.denyReason}` : ''}</dd>
+            <dd>{open.result}{open.denyReason ? `: ${denyWords(open.denyReason)}` : ''}</dd>
             <dt className="text-muted-foreground">Time</dt>
             <dd className="tabular-nums">{open.latencyMs ? `${(open.latencyMs / 1000).toFixed(1)} s` : '—'}</dd>
             <dt className="text-muted-foreground">Call id</dt>
             <dd className="break-all font-mono text-xs">{open.id}</dd>
             {/* A refused call's reason is in its result. */}
-            {open.errorMessage && !open.denyReason && (
+            {(open.status === 'error' || open.errorMessage) && !open.denyReason && (
               <>
                 <dt className="text-muted-foreground">Error</dt>
-                <dd>{open.errorMessage}</dd>
+                <dd>
+                  {open.status === 'error' && <p>{failureWords(open.errorCode, open.errorMessage)}</p>}
+                  {/* The stored message, which an admin reads to find the cause. */}
+                  {open.errorMessage && (
+                    <details className="text-xs text-muted-foreground">
+                      <summary className="cursor-pointer">Details</summary>
+                      <span className="break-words" data-testid="mcp-call-error-stored">{open.errorMessage}</span>
+                    </details>
+                  )}
+                </dd>
               </>
             )}
           </dl>

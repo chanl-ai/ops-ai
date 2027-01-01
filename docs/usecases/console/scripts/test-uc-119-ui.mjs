@@ -172,13 +172,13 @@ await withUiStack(
       await step('3 after Human Tasks approves, the widget conversation carries on', async () => {
         const tid = await chat.evaluate((d) => sessionStorage.getItem(`ops-chat:${d}:thread`), dep);
         const O = as(await tokenFor('m.okafor@harborpine.example'), 'team_ops');
-        const up = await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/step-up`, { method: 'POST', headers: O, body: JSON.stringify({ password: PASSWORD }) })).json();
-        const decided = await fetch(`${agents}/reviews/${tid}/decision`, { method: 'POST', headers: O, body: JSON.stringify({ decision: 'approved', stepUpToken: up.data?.token }) });
+        const decided = await fetch(`${agents}/reviews/${tid}/decision`, { method: 'POST', headers: O, body: JSON.stringify({ decision: 'approved' }) });
         await page.reload({ waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.OpsChat && document.querySelector('[data-ops-chat]'), null, { timeout: 60_000 });
         await page.evaluate(() => OpsChat.open());
         const again = await frame();
-        const placed = await again.getByText(/approved|placed|in place/i).first().waitFor({ timeout: 120_000 }).then(() => true, () => false);
+        // Read on the card: the plan's step says it too, but behind its closed line.
+        const placed = await again.getByTestId('approval-waiting-on').filter({ hasText: /^Approved$/ }).waitFor({ timeout: 30_000 }).then(() => true, () => false);
         check('3 after Human Tasks approves, the widget conversation carries on', decided.status === 200 && placed, { decided: decided.status, body: decided.status === 200 ? '' : await decided.text() });
       });
 

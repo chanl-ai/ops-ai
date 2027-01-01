@@ -24,29 +24,34 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, cast
 
 from langgraph.config import get_config
+from pydantic import ValidationError
 
 from ops_agent_kernel.contract import ModelEndpoint
 from ops_agent_kernel.ports import BudgetReachedError, ModelSource
+from ops_agent_kernel.types import TokenUsage
 from ops_agents.graphs.common import emit
 from ops_agents.graphs.metering import STEP_KEY, call_site
+from ops_contracts.chat import StepUsage
 from ops_identity import ServiceCallError, ServiceClient
 from ops_metering import Budget, Exhausted, Totals
 from ops_service_kit.http import Json
 from ops_service_kit.ids import new_id
+from ops_service_kit.logging import get_logger
+from ops_service_kit.narrow import json_list, json_object
 from ops_store import isolation
 
 from ..store.chains import ChainStore
 from ..store.tenancy import current_tenant
 
+log = get_logger(__name__)
+
 BUDGET_HEADER = "X-Budget-Id"
 REPLAY_HEADER = "X-Replay-Key"
 CREATED_BY = "agents:api/budgets.py"
-# Pages of the call log read for one thread's spend per run; a thread past this many pages reports what it read.
-MAX_CALL_PAGES = 50
 
 
 def _int(value: object) -> int:
@@ -89,6 +94,11 @@ def _budget_of(row: Json) -> Budget:
         cast(int | None, row.get("maxTokens")),
         Decimal(str(cost)) if cost is not None else None,
     )
+
+
+def _totals_of(usage: StepUsage) -> Totals:
+    cost = Decimal(usage.cost or 0)
+    return Totals(usage.calls, usage.input_tokens, usage.output_tokens, cost, usage.cached_input_tokens)
 
 
 class GatewayBudgets:
@@ -173,23 +183,30 @@ class GatewayBudgets:
         )
 
     async def totals_by_run(self, thread_id: str) -> dict[str | None, Totals]:
-        """The thread's own answered calls summed per run, from the gateway's call log: a refused call cost nothing
-        and a replayed one was paid for once already."""
+        """The thread's own answered calls summed per run, as the gateway's call log sums them (`byRun`) in one
+        read: a refused call cost nothing and a replayed one was paid for once already. A call log that answers no
+        `byRun` gives no sums, so nothing is shown for a run and never zeros. The same holds for one row that is
+        not in the shape read here, as a models-service of another version may send: these sums are only shown (a
+        reply, a run's trace, the runs list) and no budget is decided on them, so the read goes on without it."""
+        # The sums count every matching call whatever the page holds, so the smallest page is asked for.
+        params = {"threadId": thread_id, "outcome": "ok", "pageSize": 1}
+        body = cast(Json, await self.models.get("/v1/models/calls", params=params))
         sums: dict[str | None, Totals] = {}
-        for page in range(1, MAX_CALL_PAGES + 1):
-            params = {"threadId": thread_id, "outcome": "ok", "page": page}
-            body = cast(Json, await self.models.get("/v1/models/calls", params=params))
-            for c in cast(list[Json], body.get("data") or []):
-                run = cast(str | None, c.get("runId"))
-                was = sums.get(run, Totals())
-                sums[run] = Totals(
-                    was.calls + 1,
-                    was.input_tokens + _int(c.get("inputTokens")),
-                    was.output_tokens + _int(c.get("outputTokens")),
-                    was.cost + Decimal(str(c.get("cost") or 0)),
-                )
-            if not cast(Json, body.get("pagination") or {}).get("hasNext"):
-                break
+        unread = 0
+        for row in map(json_object, json_list(body.get("byRun"))):
+            run_id = row.get("runId")
+            try:
+                spent = _totals_of(StepUsage.model_validate(row.get("usage")))
+            except (ValidationError, InvalidOperation):
+                unread += 1
+                continue
+            if run_id is None or isinstance(run_id, str):
+                sums[run_id] = spent
+            else:
+                unread += 1
+        if unread:
+            # A count alone: the error's text holds the row's values.
+            log.warning("run_usage_unread", thread=thread_id, rows=unread)
         return sums
 
     async def named(self, thread_id: str) -> str | None:
@@ -265,8 +282,8 @@ class BudgetedModel:
         """The headers one call names, computed in the task that makes it."""
         return await self._named(purpose, _site())
 
-    def answered(self, input_tokens: int, output_tokens: int, seconds: float) -> None:
-        self._record(_site(), input_tokens, output_tokens, seconds)
+    def answered(self, spent: TokenUsage, seconds: float) -> None:
+        self._record(_site(), spent, seconds)
 
     async def _named(self, purpose: str, site: _Site | None) -> dict[str, str]:
         headers: dict[str, str] = {}
@@ -292,19 +309,18 @@ class BudgetedModel:
             headers[BUDGET_HEADER] = budget_id
         return headers
 
-    def _record(self, site: _Site | None, input_tokens: int, output_tokens: int, seconds: float) -> None:
+    def _record(self, site: _Site | None, spent: TokenUsage, seconds: float) -> None:
         if site is None or site.thread_id is None:
             return
-        emit(
-            "model_call",
-            site.node,
-            {
-                "alias": self.alias,
-                "inputTokens": input_tokens,
-                "outputTokens": output_tokens,
-                "latencyMs": int(seconds * 1000),
-            },
-        )
+        data: Json = {
+            "alias": self.alias,
+            "inputTokens": spent.input_tokens,
+            "outputTokens": spent.output_tokens,
+            "latencyMs": int(seconds * 1000),
+        }
+        if spent.cached_input_tokens is not None:
+            data["cachedInputTokens"] = spent.cached_input_tokens
+        emit("model_call", site.node, data)
 
 
 def budgeted(

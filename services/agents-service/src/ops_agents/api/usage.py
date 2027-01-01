@@ -29,7 +29,11 @@ def budget_view(b: Budget | None) -> Json | None:
 
 def totals_view(t: Totals) -> Json:
     return StepUsage(
-        calls=t.calls, input_tokens=t.input_tokens, output_tokens=t.output_tokens, cost=str(t.cost)
+        calls=t.calls,
+        input_tokens=t.input_tokens,
+        output_tokens=t.output_tokens,
+        cached_input_tokens=t.cached_input_tokens,
+        cost=str(t.cost),
     ).model_dump(mode="json", by_alias=True)
 
 

@@ -51,7 +51,7 @@ async def test_an_operation_shows_its_policy_with_the_owning_team_by_default(api
     }
 
 
-async def test_a_step_up_can_be_asked_of_one_approver_and_is_implied_by_two(api: Api) -> None:
+async def test_a_step_up_is_asked_only_where_the_operation_says_so(api: Api) -> None:
     """A hold on a customer's funds is approved by one person, who still re-authenticates. The setting is
     part of the approval policy, so Security reviews it like the rest; until then calls keep the published one."""
     op = await _op(api, "mod_core_banking", "update_address")
@@ -67,7 +67,7 @@ async def test_a_step_up_can_be_asked_of_one_approver_and_is_implied_by_two(api:
     offered = await api.client.get("/v1/grantable-operations", headers=service_headers(api.tenant, team=team))
     assert next(o for o in offered.json()["data"] if o["name"] == "update_address")["stepUp"] is True
     two = await _op(api, "mod_core_banking", "transfer_funds")
-    assert two["approvers"] == 2 and two["stepUp"] is True, "two approvers always step up"
+    assert two["approvers"] == 2 and two["stepUp"] is False, "two approvers alone ask for none"
 
 
 async def test_a_policy_nobody_could_satisfy_is_refused(api: Api) -> None:
@@ -251,7 +251,7 @@ async def test_the_seeded_wire_hold_is_approved_by_two_people_of_fraud_operation
     assert approval_policy(module, op) == {
         "approvers": 2,
         "approver_team": "team_fraud",
-        "step_up": True,
+        "step_up": False,
     }
 
 

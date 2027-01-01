@@ -70,9 +70,17 @@ async def test_a_retention_pass_that_raises_shows_on_health(engine: AsyncEngine,
     async def loop() -> None:
         await keep_purging(files, stop, every_s=0.05)
 
+    forgot: list[int] = []
+
+    async def forget(now: object = None) -> int:
+        forgot.append(1)
+        return 0
+
+    files.forget_saves = forget
     async with serving(files, loop, "files_retention") as client:
         await loop_reports_failure(client, "files_retention", lambda: setattr(files, "purge_released", broken))
     stop.set()
+    assert forgot, "the hourly pass did not remove old save records"
 
 
 async def test_a_watch_check_pass_that_raises_shows_on_health(engine: AsyncEngine, tmp_path: Path) -> None:

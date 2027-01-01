@@ -1,0 +1,6 @@
+{
+  "tag": "fix",
+  "title": "Web pages of any site are read the same way",
+  "description": "Tables drawn with standard roles are read as tables, and boxes that only line up stay text, with no word lost.",
+  "date": "2026-12-28"
+}

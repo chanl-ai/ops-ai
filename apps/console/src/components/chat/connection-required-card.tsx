@@ -5,11 +5,11 @@ import Link from 'next/link';
 import { ExternalLink, Plug } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { CONNECTED_MESSAGE, type ConnectedMessage } from '@/components/connections/sign-in';
 import { ChatToolCall } from '@/components/shared/chat-blocks';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { AskAnAdmin } from '@/components/connections/ask-an-admin';
 import { OwnCredentialsForm } from '@/components/connections/own-credentials-form';
 import { useMyConnections, useRefreshMine } from '@/hooks/connections-queries';
@@ -135,7 +135,7 @@ export function ConnectionRequiredCard({ call, need, onReply }: { call: ToolCall
           </Badge>
         }
       />
-      <Alert>
+      <Alert className="px-3 py-2">
         <Plug />
         <AlertTitle className="flex flex-wrap items-center gap-2">
           {connected
@@ -169,13 +169,13 @@ export function ConnectionRequiredCard({ call, need, onReply }: { call: ToolCall
           )}
           {!connected && !dismissed && onReply && !keyed && (
             <div className="mt-2 flex flex-wrap gap-2">
-              <Button size="sm" onClick={connect} disabled={!need.connectUrl} data-testid="connection-connect">
+              <ChatButton onClick={connect} disabled={!need.connectUrl} data-testid="connection-connect">
                 <ExternalLink />
                 {need.reason === 'insufficient_scope' || need.reason === 'refused' ? `Sign in to ${appOf(need)} again` : `Sign in to ${appOf(need)}`}
-              </Button>
-              <Button size="sm" variant="outline" onClick={() => setDismissed(true)} data-testid="connection-not-now">
+              </ChatButton>
+              <ChatButton variant="outline" onClick={() => setDismissed(true)} data-testid="connection-not-now">
                 Not now
-              </Button>
+              </ChatButton>
             </div>
           )}
           {!keyed && !need.connectUrl && !connected && <p className="mt-1">Ask again in the chat for a new link, or sign in from My connections.</p>}
@@ -268,7 +268,7 @@ export function AppOffCard({ call, off, readOnly }: { call: ToolCall; off: AppOf
           </Badge>
         }
       />
-      <Alert>
+      <Alert className="px-3 py-2">
         <Plug />
         <AlertTitle className="flex flex-wrap items-center gap-2">
           {title}
@@ -279,15 +279,15 @@ export function AppOffCard({ call, off, readOnly }: { call: ToolCall; off: AppOf
           {!readOnly && !dismissed && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
               {manages ? (
-                <Button size="sm" asChild data-testid="app-off-turn-on">
+                <ChatButton asChild data-testid="app-off-turn-on">
                   <Link href={toolOff ? appPageHref(off.appId, 'tools') : appPageHref(off.appId)}>{toolOff ? `Turn on ${tool}` : off.again ? 'Sign in' : signIn ? 'Sign in the team login' : `Turn on ${off.app}`}</Link>
-                </Button>
+                </ChatButton>
               ) : (
                 <AskAnAdmin testId="app-off-ask" />
               )}
-              <Button size="sm" variant="outline" onClick={() => setDismissed(true)} data-testid="app-off-not-now">
+              <ChatButton variant="outline" onClick={() => setDismissed(true)} data-testid="app-off-not-now">
                 Not now
-              </Button>
+              </ChatButton>
             </div>
           )}
         </AlertDescription>
@@ -337,7 +337,7 @@ export function AccountChoiceCard({ call, choice, onReply }: { call: ToolCall; c
           </Badge>
         }
       />
-      <Alert>
+      <Alert className="px-3 py-2">
         <Plug />
         <AlertTitle>{`You have ${choice.accounts.length} ${choice.app} accounts connected`}</AlertTitle>
         <AlertDescription>
@@ -345,9 +345,8 @@ export function AccountChoiceCard({ call, choice, onReply }: { call: ToolCall; c
           {!picked && onReply && (
             <div className="mt-2 flex flex-wrap gap-2">
               {choice.accounts.map((a) => (
-                <Button
+                <ChatButton
                   key={a.connectionId}
-                  size="sm"
                   variant="outline"
                   disabled={pin.isPending}
                   data-testid={`account-choice-${a.connectionId}`}
@@ -375,7 +374,7 @@ export function AccountChoiceCard({ call, choice, onReply }: { call: ToolCall; c
                         .join(' · ')}
                     </span>
                   )}
-                </Button>
+                </ChatButton>
               ))}
             </div>
           )}

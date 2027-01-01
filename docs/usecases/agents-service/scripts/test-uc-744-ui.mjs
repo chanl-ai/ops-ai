@@ -26,8 +26,7 @@ await withUiStack(
           await box.fill('');
           await pickPartAndSend(page, 'Prepare a client meeting', 'Okafor Family Trust', 'Prepare my meeting');
           await pickPartAndSend(page, 'Update an opportunity', 'Okafor Family Trust', 'They agreed to $75,000, move it forward a stage');
-          const line = usedSkills(page);
-          await line.waitFor({ timeout: 60_000 });
+          const line = await usedSkills(page);
           const said = (await line.innerText()).replace(/\s+/g, ' ');
           await shootBothWidths(page, 'agents-service', `uc-744-used-skill`, async () => page.waitForTimeout(400));
           check(name, /update opportunity.*picked by you/.test(said) && /prepare meeting.*carried from the reply before/.test(said), said);
@@ -41,7 +40,7 @@ await withUiStack(
       await recordClip(browser, consoleUrl, await newThread(), 'uc-744-slash-menu', async (page) => {
         await pickPartAndSend(page, 'Prepare a client meeting', 'Okafor Family Trust', 'Prepare my meeting');
         await pickPartAndSend(page, 'Update an opportunity', 'Okafor Family Trust', 'They agreed to $75,000');
-        await usedSkills(page).waitFor({ timeout: 60_000 });
+        await usedSkills(page);
       });
     } finally {
       await browser.close();

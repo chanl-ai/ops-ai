@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { demoPeopleByTeam } from '@/lib/demo-people';
 import { Input } from '@/components/ui/input';
+import { useProductName } from '@/hooks/queries';
 
 import { AuthError, AuthFormWrapper, AuthHeading } from './auth-form-wrapper';
 
@@ -51,6 +52,7 @@ export function LoginForm({
   /** Called as the email changes, so the page can ask how that email signs in. */
   onEmailChange?: (email: string) => void;
 }) {
+  const product = useProductName();
   const [email, setEmail] = React.useState(initialEmail);
   const [password, setPassword] = React.useState('');
   const [missing, setMissing] = React.useState<{ email?: string; password?: string }>({});
@@ -70,9 +72,9 @@ export function LoginForm({
     <AuthFormWrapper>
       <form onSubmit={submit} noValidate data-testid="login-form" data-mode={ssoMode ? 'sso' : 'password'}>
         <div className="flex flex-col gap-6">
-          <AuthHeading title="Welcome back" description="Sign in to Harbor & Pine Ops AI" />
+          <AuthHeading title="Welcome back" description={`Sign in to ${product}`} />
           <FormField id="email" label="Work email" error={missing.email}>
-            <Input id="email" type="email" autoComplete="username" autoFocus value={email} aria-invalid={!!missing.email} onChange={(e) => (setEmail(e.target.value), setMissing({}), onEmailChange?.(e.target.value))} placeholder="e.g. name@harborpine.example" />
+            <Input id="email" type="email" autoComplete="username" autoFocus value={email} aria-invalid={!!missing.email} onChange={(e) => (setEmail(e.target.value), setMissing({}), onEmailChange?.(e.target.value))} placeholder="e.g. name@company.example" data-testid="login-email" />
           </FormField>
           {ssoMode ? (
             <p className="flex items-start gap-2 rounded-md border bg-muted/40 p-3 text-sm" data-testid="login-sso-notice">
@@ -151,7 +153,7 @@ export function LoginForm({
                 </Link>
               </>
             ) : (
-              'New to Harbor & Pine Ops AI? Ask your workspace admin for an invite.'
+              `New to ${product}? Ask your workspace admin for an invite.`
             )}
           </p>
         </div>

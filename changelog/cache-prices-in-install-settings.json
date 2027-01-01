@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Install price settings take cache prices",
+  "description": "An install's model price setting may give the prices of cached input and cache writes, and start-up writes them on its shared models.",
+  "tag": "new"
+}

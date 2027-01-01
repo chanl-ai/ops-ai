@@ -85,9 +85,7 @@ for (const f of files) {
   }
 
   // 4. Only the API entry reads env. proxy.ts also reads the server-side switch that lets a use-case run open /dev and /preview.
-  if (f.rel !== 'src/lib/api/index.ts' && f.rel !== 'src/proxy.ts') {
-    for (const m of text.matchAll(/process\.env\.(?!NODE_ENV)/g)) report(f, m.index, 'reads process.env outside src/lib/api/index.ts');
-  }
+  for (const m of envHits(f.rel, text)) report(f, m.index, 'reads process.env outside src/lib/api/index.ts');
 
   // 17. Reads go through hooks/team-query.ts: a raw React Query read neither waits for the person's team nor
   //     keys its answer by team, so it can ask for a team they do not hold or show one team's data in another.
@@ -176,6 +174,7 @@ for (const f of files) {
     'src/app/data/knowledge/page.tsx': 'opens the new knowledge base',
     'src/app/build/widgets/page.tsx': 'opens the new widget',
     'src/app/data/document-types/page.tsx': 'opens the new document type',
+    'src/app/work/library/page.tsx': 'opens the new document',
     'src/app/govern/access/roles/page.tsx': 'opens the new role',
     // Not yet: the invite answers with links, not the invited members' rows (platform-service), so there is no row to show.
     'src/components/access/members-panel.tsx': 'invite returns links, not member rows',
@@ -556,10 +555,23 @@ function fieldHits(text) {
     .filter((o) => !/\bdata-testid=/.test(o.attrs) || (o.tag !== 'SelectTrigger' && !NOT_TYPED.test(o.attrs) && !alwaysReadOnly(o.attrs) && !/\bplaceholder=/.test(o.attrs)))
     .map((o) => ({ index: o.index }));
 }
+/** Rule 32: the sample company's name drawn on a screen. An example in a field ("e.g. ...") may use it. */
+function sampleNameHits(text) {
+  return [...text.matchAll(/(?<!\be\.g\. ["“]?)Harbor & Pine/g)].map((m) => ({ index: m.index }));
+}
 /** Rule 28: one save wording, from SaveState. */
 function saveWordHits(text) {
   return [...text.matchAll(/Saving soon|Draft v[^`'"\n]*saved/g)].map((m) => ({ index: m.index }));
 }
+/** Rule 4: a setting read outside the API entry. A test sets what the code under it reads, so tests are skipped. */
+function envHits(rel, text) {
+  if (rel === 'src/lib/api/index.ts' || rel === 'src/proxy.ts' || /\.test\.tsx?$/.test(rel)) return [];
+  return [...text.matchAll(/process\.env\.(?!NODE_ENV)/g)];
+}
+/** Rule 31: a console change is proved by a use case or a walk. A unit test file that is not in tests-baseline.json says
+    in a `// Unit test because:` line what a walk cannot see (money, access, what is sent to the server). */
+const TEST_REASON = /^\/\/ Unit test because: \S+ \S+/m;
+const unexplainedTest = (rel, text, listed) => /\.test\.tsx?$/.test(rel) && !listed.includes(rel) && !TEST_REASON.test(text);
 if (process.argv.includes('--self-test')) {
   // Each plant is one way a page size above 50 gets past a digits-only reading; the last three must stay clean.
   const plants = [
@@ -574,6 +586,8 @@ if (process.argv.includes('--self-test')) {
     ['const rows: number = 4 * 5;\nuseRows({ pageSize: rows })', 0],
   ];
   const rules = [
+    ['env: a source file reading a setting', envHits('src/hooks/plant.ts', 'const url = process.env.PLANT_URL;'), 1],
+    ['env: a test setting one', envHits('src/hooks/plant.test.ts', "process.env.PLANT_URL = 'x';"), 0],
     ['label: three words', labelHits('<Button onClick={() => go()}>Generate with the builder</Button>'), 1],
     ['label: two words with an icon and a count', labelHits('<Button><Plus /> Add skill {n}</Button>'), 0],
     ['label: addLabel of three words', labelHits('<Picker addLabel="Choose a workflow" />'), 1],
@@ -603,6 +617,8 @@ if (process.argv.includes('--self-test')) {
     ['field: a select needs only the name', fieldHits('<SelectTrigger data-testid="loan-years"><SelectValue /></SelectTrigger>'), 0],
     ['header: raw actions on a record page', headerHits('src/app/build/agents/[id]/page.tsx', '<PageLayout title="a" actions={<Button>Go</Button>}>'), 1],
     ['header: RecordActions', headerHits('src/app/build/agents/[id]/page.tsx', '<PageLayout title="a" actions={<RecordActions />}>'), 0],
+    ['sample name: in a heading', sampleNameHits('<AuthHeading description="Sign in to Harbor & Pine Ops AI" />'), 1],
+    ['sample name: as an example in a field', sampleNameHits('<Input placeholder="e.g. Harbor & Pine SSO" />'), 0],
     ['save: Saving soon', saveWordHits('<span>Saving soon…</span>'), 1],
     ['list: filter lower-casing each row', listFilterHit('const shown = rows.filter((r) => r.name.toLowerCase().includes(q));') < 0 ? [] : [1], 1],
     ['list: filter on the search box', listFilterHit('const shown = data.filter((r) => r.title.includes(search));') < 0 ? [] : [1], 1],
@@ -626,6 +642,10 @@ if (process.argv.includes('--self-test')) {
     ['cell: a join of fixed parts', cellHits("<TableCell>{[a.city, a.state].filter(Boolean).join(', ')}</TableCell>"), 0],
     ['name: a slug regex by hand', [nameRuleAt("const s = n.toLowerCase().replace(/[^a-z0-9]+/g, '-');")].filter((i) => i >= 0), 1],
     ['name: a blank check by hand', [nameRuleAt("const e = { name: name.trim() ? undefined : 'Name the role.' };")].filter((i) => i >= 0), 1],
+    ['test: a new file without a reason', unexplainedTest('src/lib/new.test.ts', "test('x', () => {});", []) ? [1] : [], 1],
+    ['test: a reason left blank', unexplainedTest('src/lib/new.test.ts', '// Unit test because:\ntest();', []) ? [1] : [], 1],
+    ['test: a new file with its reason', unexplainedTest('src/lib/new.test.ts', '// Unit test because: a walk cannot see what is sent.', []) ? [1] : [], 0],
+    ['test: a listed file', unexplainedTest('src/lib/old.test.ts', '', ['src/lib/old.test.ts']) ? [1] : [], 0],
     ['name: nameError', [nameRuleAt("const e = { name: nameError(name, 'Name the role.') };")].filter((i) => i >= 0), 0],
   ];
   const badRules = rules.filter(([, hits, want]) => hits.length !== want);
@@ -675,6 +695,17 @@ if (reuseWrite) {
   writeFileSync(reusePath, JSON.stringify(kept, null, 2) + '\n');
 }
 
+const testsListed = readJson(join(root, 'scripts/tests-baseline.json'), []);
+for (const f of files)
+  if (unexplainedTest(f.rel, f.text, testsListed))
+    report(f, 0, 'rule 31: a new unit test file (prove a console change with a use case or a walk; if a walk cannot see it, say why in a line "// Unit test because: ...")');
+
+// Rule 32 over the screens.
+for (const f of files) {
+  if (!/^src\/(app|components)\//.test(f.rel) || /\.test\./.test(f.rel)) continue;
+  for (const h of sampleNameHits(f.text)) report(f, h.index, "rule 32: the sample company's name on a screen (read the install's name through useBrand or useProductName)");
+}
+
 // Rules 24-28 and 30 over the files.
 const rulesPath = join(root, 'scripts/rules-baseline.json');
 const rulesBaseline = readJson(rulesPath);
@@ -704,6 +735,10 @@ if (process.argv.includes('--write-baseline')) {
   writeFileSync(baselinePath, JSON.stringify(Object.fromEntries(Object.entries(counts).sort()), null, 2) + '\n');
   console.log(`check-standards: baseline written, ${Object.keys(counts).length} files, ${Object.values(counts).reduce((a, b) => a + b, 0)} uses`);
 }
+// Release only: a call marked MOCKED_ROUTE has no service to answer it (lib/api/*-contract.ts).
+if (process.argv.includes('--release'))
+  for (const f of files) for (const m of f.text.matchAll(/: MOCKED_ROUTE\b/g)) report(f, m.index, 'release: this call is still mocked; its route has to be built first');
+
 for (const f of Object.keys(baseline)) if (!files.some((x) => x.rel === f)) notes.push(`${f}: listed in palette-baseline.json but gone; run with --write-baseline`);
 if (unread.length)
   notes.push(`rule 25: ${unread.length} button labels hold an expression, so their length is not checked${process.argv.includes('--unread-labels') ? `:\n    ${unread.join('\n    ')}` : ' (--unread-labels lists them)'}`);

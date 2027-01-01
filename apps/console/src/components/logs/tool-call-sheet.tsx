@@ -10,7 +10,7 @@ import { QueryError } from '@/components/shared/query-states';
 import { KeyValues, Section } from '@/components/shared/surface';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import { callFailure } from '@/lib/failure-words';
+import { callFailure, withoutCodes } from '@/lib/failure-words';
 import { count, dateTime, ms } from '@/lib/format';
 import { runHref } from '@/lib/run-href';
 import type { ToolCallDetail, ToolCallRow } from '@/lib/types/governance';
@@ -79,7 +79,7 @@ export function ToolCallSheet({
                 ...(c.caseId ? ([['Case', <Link key="c" href={`/work/cases/${c.caseId}`} className="font-mono text-xs underline-offset-4 hover:underline">{c.caseId}</Link>]] as [string, ReactNode][]) : []),
                 ...(call?.identity ? ([['Identity', <code key="i" className="font-mono text-xs">{call.identity}</code>]] as [string, ReactNode][]) : []),
                 ...(c.step ? ([['Step', <code key="s" className="font-mono text-xs">{c.step}</code>]] as [string, ReactNode][]) : []),
-                ...(failure ? ([[failure.label, failure.words], ...(c.errorCode ? [['Error code', <code key="e" className="font-mono text-xs">{c.errorCode}</code>]] : [])] as [string, ReactNode][]) : []),
+                ...(failure ? ([[failure.label, failure.words]] as [string, ReactNode][]) : []),
                 ['Latency', ms(c.latencyMs)],
                 ...(c.tokens ? ([['Tokens', `${count(c.tokens.input)} in · ${count(c.tokens.output)} out`], ['Cost', c.cost != null ? cad(c.cost) : undefined]] as [string, ReactNode][]) : []),
                 ...(call?.requestId ? ([['Request id', <code key="q" className="font-mono text-xs">{call.requestId}</code>]] as [string, ReactNode][]) : []),
@@ -122,7 +122,7 @@ export function ToolCallSheet({
               {call.error && (
                 <div>
                   <div className="mb-1 text-xs font-medium text-muted-foreground">Error</div>
-                  <JsonBlock value={{ error: call.error }} tone="error" />
+                  <JsonBlock value={{ error: withoutCodes(call.error) }} tone="error" />
                 </div>
               )}
               <div>

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Answers use plain words in place of tool names",
+  "description": "An agent's answer says what it did in plain words. One that names a tool is written again without the name.",
+  "tag": "fix"
+}

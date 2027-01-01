@@ -369,8 +369,15 @@ def _faults(review: dict[str, Any], sends: dict[str, str], rows: dict[str, Any],
             out.append(f"{found} stands without a name")
     if len(sends) > 1 and any(re.search(SAYS[k], review["question"]) for k in sends.values()):
         out.append(f"the question names one call: {review['question']}")
+    for name, option in options.items():
+        if name != "approve" and "Approving" in (option["consequence"] or ""):
+            out.append(f"{name} says {option['consequence']}")
     for action in task["actions"]:
         port, says = action["port"], action["consequence"]
+        # A button's own words: "Do not send" on a Reject that sends, or "Send" on an Approve that sends nothing.
+        opposite = port in options and (port in sends) != (port == "approve") and set(sends) - {"", "approve"}
+        if opposite and action["label"] not in ("Approve", "Reject"):
+            out.append(f"{port} is named {action['label']}")
         if port in sends and set(sends) - {"approve"} and says != options[port]["consequence"]:
             out.append(f"{port} says {says}")
         if (
@@ -381,6 +388,40 @@ def _faults(review: dict[str, Any], sends: dict[str, str], rows: dict[str, Any],
         ):
             out.append(f"{port} sends nothing and says {says}")
     return out
+
+
+@pytest.mark.parametrize("type_id", [None, "write_approval", "document_check"])
+async def test_an_approver_changes_only_what_the_choice_lets_them(stack: Stack, type_id: str | None) -> None:  # noqa: F811
+    """A step decided by approve and reject lets the approver change the amount: the task's button offers that field and
+    the changed amount is what is sent. A choice that sends its own call offers that call's fields alone, never the
+    type's, which the decision refuses; and a reason it needs is asked once, as the decision's reason."""
+    c, rt = stack
+    amount: Json = {"name": "amount", "type": "number", "required": False, "maximum": 5000}
+    noted: Json = {"tool": "add_customer_note", "input": {"customerId": "CUS-1001", "reason": None}, "step": "note"}
+    step: Json = {
+        "title": "Hold the funds",
+        "options": [
+            {"name": "approve", "call": {**HOLD, "step": "hold"}, "inputs": [amount]},
+            {"name": "reject", "call": noted, "inputs": [{"name": "reason", "type": "string", "required": True}]},
+        ],
+    }
+    if type_id:
+        step |= {"taskType": {"id": type_id}, "params": {"title": "Hold the funds"}}
+    run = await _waiting_with(stack, await typed_case(stack), f"change_{type_id}", step)
+    task = data(await c.get(f"/reviews/{run}", headers=BUILDER))["task"]
+    offered = {a["port"]: (a["inputs"], a["reason"]) for a in task["actions"]}
+    assert offered["approve"][0] == [amount] and offered["reject"] == ([], "required"), offered
+    token = mint_step_up("maya@harborpine.example", step_up_signer(rt))
+    body: Json = {"decision": "approve", "stepUpToken": token}
+    for given in ({"until": "2027-02-01"}, {"amount": 9000}):
+        refused = await c.post(f"/reviews/{run}/decision", json={**body, "inputs": given}, headers=REVIEWER)
+        assert refused.status_code == 400, refused.text
+    answer = await c.post(f"/reviews/{run}/decision", json={**body, "inputs": {"amount": 450}}, headers=REVIEWER)
+    assert answer.status_code == 200, answer.text
+    with tenant_scope(TENANT):
+        rows = [w["payload"] for w in await RunStore(EngineTransactions(rt.db)).work(run) if w["kind"] == "resume"]
+    sent = cast(Json, cast(Json, rows[-1]["resume"])["call"])
+    assert sent["input"] == {**cast(Json, HOLD["input"]), "amount": 450}, sent
 
 
 @pytest.mark.parametrize("listed", ["names", "records"])

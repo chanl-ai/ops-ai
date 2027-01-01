@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "A mentioned agent does its own lookups",
+  "description": "When you mention another agent in a chat, it reads the conversation but looks things up itself, with its own tools and knowledge bases.",
+  "tag": "fix"
+}

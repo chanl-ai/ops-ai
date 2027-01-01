@@ -5,7 +5,8 @@ default). The read tools are the app's operations the team added and agents may 
 list, read as this team); the assistant is the team's default agent, or its Ops Assistant when it has set none. The
 change is a new version of the assistant, recorded as the admin's and published at once unless the team's publish
 policy asks for a review, which the answer says. A draft someone else is editing, or an open review, is never stepped
-over: the answer says the assistant is waiting and nothing changes.
+over: the answer says the assistant is waiting and nothing changes. A paused assistant gets the tools and stays
+paused.
 
 No request transaction (`Tx`): the route reads tools-service's operations and the plugins' templates between its
 reads and writes, so each store call takes and returns its own connection and none is held while tools-service answers.
@@ -21,20 +22,21 @@ from pydantic import Field
 
 from ops_access import can
 from ops_service_kit import narrow
-from ops_service_kit.errors import Conflict, ServiceUnavailable
-from ops_service_kit.http import Envelope, In, Json, JsonList, Out
+from ops_service_kit.errors import Conflict, ServiceUnavailable, Unprocessable
+from ops_service_kit.http import Envelope, In, Json, JsonList, JsonValue, Out
 from ops_service_kit.ids import now_iso
 from ops_service_kit.logging import get_logger
 from ops_store import isolation
 
+from ...store.agent_registry import digest_of
+from ...store.skills import SkillRow
 from ...store.team_defaults import TeamDefaults
 from ...store.template_copies import TemplateCopies, TemplateCopyRow
-from ..agent_registry import PLATFORM_CHANGE, AgentSpec, agent_review_body, go_live, live_agent, registry
+from ..agent_registry import AgentSpec, published_settings, registry, save_platform_change
 from ..auth import Principal, caller_in, caller_of
 from ..deps import Runtime, runtime
 from ..envelope import ok
 from ..ops_tools import ensure_ops_assistant
-from ..publish_policy import decide
 from ..skills import pin, skills
 from . import templates as template_routes
 from .template_types import OfferedTemplate
@@ -63,17 +65,19 @@ class AppToolsGiven(Out):
     # (a skill that writes waits until an admin adds its write tool).
     skills: list[str] = Field(default_factory=list[str])
     # given: published at once; in_review: a new version waits on the team's publish review; waiting: someone's draft
-    # or an open review comes first, so nothing changed; already: it held them all; none: the app has no read tools.
+    # or an open review comes first, so the assistant is as it was, and the next turn-on gives it what is missing (an
+    # app's skill may have taken its new text already); already: it held them all; none: the app has no read tools.
     state: GiveState
 
 
 async def give_app_tools(rt: Runtime, me: Principal, module_ids: list[str]) -> AppToolsGiven:
     team = me.team_id
     can(caller_of(me), "agents", "edit", team=team, what="the team's assistant")
+    reg = registry(rt)
     agent_id = await TeamDefaults(rt.db).agent(team)
-    agent = await live_agent(rt, agent_id) if agent_id else None
-    if agent is None:
-        agent = await ensure_ops_assistant(rt, team)
+    # One that is paused stays the team's default; only none, or one since deleted, makes way for the Ops Assistant.
+    if agent_id is None or agent_id not in await reg.tenant_owners({agent_id}):
+        agent_id = (await ensure_ops_assistant(rt, team)).id
     directory = rt.directory()
     # Read fresh: the app was turned on moments ago, after the kept list was read.
     if (forget := getattr(directory, "forget", None)) is not None:
@@ -91,54 +95,60 @@ async def give_app_tools(rt: Runtime, me: Principal, module_ids: list[str]) -> A
         if t.get("kind") == "skill" and (needs := set(t["requires"]["tools"])) and needs <= added
     ]
     pinned: list[str] = []
+    row = await reg.row(agent_id)
+    published = row.published_version
+    live = dict(await published_settings(rt, agent_id, published)) if published is not None else {}
 
     def answer(state: GiveState) -> AppToolsGiven:
         # The app's state changed for the team: its apps line is read again on the next turn.
         if rt.apps_line is not None:
             rt.apps_line.forget(team)
-        return AppToolsGiven(agent_id=agent.id, agent_name=agent.name, tools=reads, skills=pinned, state=state)
+        name = str(live.get("name") or agent_id)
+        return AppToolsGiven(agent_id=agent_id, agent_name=name, tools=reads, skills=pinned, state=state)
 
     if not reads and not shipped:
         return answer("none")
-    reg = registry(rt)
-    row = await reg.row(agent.id)
-    published = row.published_version
-    live = dict((await reg.version(agent.id, int(published))).spec) if published is not None else {}
     held = [str(t) for t in cast(list[Any], live.get("toolIds") or [])]
     # A skill brings the tools it names, writes included once the team has added them; a write still waits for a
     # person's approval at the gate on every call.
     needed = [*reads, *(str(n) for t in shipped for n in cast(list[Any], t["requires"]["tools"]))]
     # A pin that is not an object raises as reading it did.
     holds = {
-        str(narrow.an_object(p, "skill pin").get("skillId")) for p in narrow.a_list(live.get("skillPins") or [], "pins")
+        str(p.get("skillId")): p.get("version")
+        for p in (narrow.an_object(p, "skill pin") for p in narrow.a_list(live.get("skillPins") or [], "pins"))
     }
     if set(needed) <= set(held) and not await _unpinned(rt, shipped, holds):
         return answer("already")
-    if row.version != published or any(r.status == "pending" for r in await reg.requests("agent", agent.id)):
+    if row.version != published or any(r.status == "pending" for r in await reg.requests("agent", agent_id)):
         return answer("waiting")
     spec: Json = {**live, "toolIds": [*held, *dict.fromkeys(t for t in needed if t not in held)]}
-    for skill_id, name, version, renewed in await _skill_copies(rt, me, team, shipped):
-        if skill_id in holds and not renewed:
+    for skill_id, name, version in await _skill_copies(rt, me, team, shipped):
+        if holds.get(skill_id) == version:
             continue
-        pins = await pin(rt, cast(AgentSpec, spec), skill_id, version, by=me.actor, at=now_iso())
+        try:
+            pins = await pin(rt, cast(AgentSpec, spec), skill_id, version, by=me.actor, at=now_iso())
+        except Unprocessable as e:
+            if skill_id not in holds:
+                raise
+            # The team's own version may be deprecated or name what the assistant does not hold: the pin stays.
+            log.warning("app_skill_pin_kept", skill=skill_id, version=version, code=e.code)
+            continue
         spec["skillPins"] = cast(JsonList, [*pins])
         pinned.append(name)
+    if spec == live:
+        return answer("already")
     note = f"Given the read tools of {', '.join(module_ids)} when the app was turned on"
-    n = await reg.save(agent.id, spec, by=me.actor, note=note)
-    decision = await decide(rt, area="agents", team_id=team, old=live, new=spec)
-    if not decision.review_required:
-        await reg.publish(agent.id, n, by=me.actor, review_id="app_turn_on")
-        if not row.paused:
-            go_live(rt, agent.id, n, spec)
-        return answer("given")
-    v = await reg.version(agent.id, n)
-    body = {
-        **agent_review_body(agent.id, spec, row, v, live=None if published is None else live, note=note, by=me.actor),
-        **decision.record(),
-        PLATFORM_CHANGE: True,
-    }
-    await reg.open_request("agent", agent.id, n, note=note, by=me.actor, body=body, approved=False)
-    return answer("in_review")
+    base = (row.version, digest_of(live))
+    try:
+        given = await save_platform_change(
+            rt, row, live, spec, base, team_id=team, by=me.actor, note=note, review_id="app_turn_on"
+        )
+    except Conflict as e:
+        if e.code != "stale_base":
+            raise
+        pinned.clear()  # someone saved a draft meanwhile: it comes first, as one saved before would
+        return answer("waiting")
+    return answer("given" if given else "in_review")
 
 
 async def _shipped(rt: Runtime, team: str) -> list[OfferedTemplate]:
@@ -153,15 +163,25 @@ async def _shipped(rt: Runtime, team: str) -> list[OfferedTemplate]:
         return []
 
 
-async def _unpinned(rt: Runtime, shipped: list[OfferedTemplate], holds: set[str]) -> list[OfferedTemplate]:
-    """The app's skills the team holds no pinned copy of yet, or whose copy the app's template has since changed."""
+async def _unpinned(rt: Runtime, shipped: list[OfferedTemplate], holds: dict[str, JsonValue]) -> list[OfferedTemplate]:
+    """The app's skills whose live copy the assistant does not pin (`holds`, skill id to pinned version), or whose copy
+    the app's template has since changed."""
     copies = TemplateCopies(rt.db)
     out: list[OfferedTemplate] = []
     for t in shipped:
         held = await copies.live(str(t["source"]), str(t["id"]))
-        if held is None or held.record_id not in holds or await _stale(rt, held, t):
+        if (
+            held is None
+            or holds.get(held.record_id) != _live(await skills(rt).row(held.record_id))
+            or await _stale(rt, held, t)
+        ):
             out.append(t)
     return out
+
+
+def _live(row: SkillRow) -> int:
+    """The version of a skill an assistant pins."""
+    return row.published_version or row.version
 
 
 async def _newest_digest(rt: Runtime, skill_id: str) -> tuple[int, str | None]:
@@ -183,13 +203,13 @@ async def _stale(rt: Runtime, held: TemplateCopyRow, t: OfferedTemplate) -> bool
 
 async def _skill_copies(
     rt: Runtime, me: Principal, team: str, shipped: list[OfferedTemplate]
-) -> list[tuple[str, str, int, bool]]:
+) -> list[tuple[str, str, int]]:
     """The team's published copy of each of the app's skills, made on first turn-on as the template install makes a
     copy, through the skill's content checks; published at once, since the admin turning the app on chose to give it
     to the assistant. A name the team already uses takes a number, as a slug is unique within its team. A copy the
     app's template has since changed, and the team has not edited, takes the new text as its next published version
-    (the plugin's update reaches the assistant); each entry is (skill id, name, version to pin, renewed)."""
-    copies, out = TemplateCopies(rt.db), list[tuple[str, str, int, bool]]()
+    (the plugin's update reaches the assistant); each entry is (skill id, name, version to pin)."""
+    copies, out = TemplateCopies(rt.db), list[tuple[str, str, int]]()
     for t in shipped:
         source, tid, version = str(t["source"]), str(t["id"]), int(t["version"])
         held = await copies.live(source, tid)
@@ -201,18 +221,21 @@ async def _skill_copies(
             # A skill row holds no name of its own; the newest version's content names it.
             name = str(now.get("name") or tid)
             if not await _stale(rt, held, t):
-                out.append((sid, name, row.published_version or row.version, False))
+                out.append((sid, name, _live(row)))
                 continue
             kbs = [str(k) for k in narrow.a_list(now.get("knowledgeBases") or [], "knowledgeBases")]
             content = await _skill_content(rt, team, t, name, kbs)
             note = f"Update from {cast(Json, t.get('plugin') or {}).get('title') or source}"
-            n = await skills(rt).save_draft(sid, content, by=me.actor, note=note, base=(newest.version, newest.digest))
-            await skills(rt).publish(sid, n, by=me.actor, review_id="app_turn_on")
-            await copies.updated(
-                held.id, version=version, digest=t.get("digest"),
-                record_digest=(await _newest_digest(rt, sid))[1], base=template_routes.copy_base("skill", content),
-            )  # fmt: skip
-            out.append((sid, name, n, True))
+            async with isolation.request_transaction():  # renewed whole, or left as it was to renew next time
+                n = await skills(rt).save_draft(
+                    sid, content, by=me.actor, note=note, base=(newest.version, newest.digest)
+                )
+                await skills(rt).publish(sid, n, by=me.actor, review_id="app_turn_on")
+                await copies.updated(
+                    held.id, version=version, digest=t.get("digest"),
+                    record_digest=(await _newest_digest(rt, sid))[1], base=template_routes.copy_base("skill", content),
+                )  # fmt: skip
+            out.append((sid, name, n))
             continue
         base = str((t.get("body") or {}).get("name") or t["title"])
         for n in range(1, 10):
@@ -240,7 +263,7 @@ async def _skill_copies(
                 record_digest=(await _newest_digest(rt, sid))[1],
                 base=template_routes.copy_base("skill", content),
             )
-            out.append((sid, name, 1, False))
+            out.append((sid, name, 1))
             break
     return out
 

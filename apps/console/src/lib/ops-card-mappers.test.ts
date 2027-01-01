@@ -17,12 +17,27 @@ test('a Human Task offers its decision only while open, to a person who may deci
   assert.equal(taskDecision(review({ status: 'approved', decidedBy: 'Maya Okafor' })), 'decided');
 });
 
-test('a decided task names who decided it, and an amount that needs a step-up is the fact the decision turns on', () => {
+test('an open task names the team that decides it, a decided one who decided it, and an amount that needs a step-up is the fact the decision turns on', () => {
+  assert.equal(taskCard(review({ canDecide: false, decidingTeam: { id: 'team_1', name: 'Card Disputes' } })).status?.text, 'Waiting for Card Disputes');
   assert.equal(taskCard(review({ status: 'approved', decidedBy: 'Maya Okafor' })).status?.text, 'Approved by Maya Okafor');
   const money = taskCard(review({ stepUp: true }));
   const amount = money.body.kind === 'facts' ? money.body.facts.find((f) => f.label === 'Amount') : undefined;
   assert.equal(amount?.warn, true);
   assert.match(amount?.value ?? '', /412\.50/);
+});
+
+test('a task two people approve counts its approvals, and the first of them is asked nothing more', () => {
+  const two = { status: 'in_review', approvalsNeeded: 2, approvals: ['maya@harborpine.example'] } as Partial<Review>;
+  const seen = (over: Partial<Review>) => {
+    const r = review({ ...two, ...over });
+    const card = taskCard(r);
+    const count = card.body.kind === 'facts' ? card.body.facts.find((f) => f.label === 'Approvals')?.value : undefined;
+    return [card.status?.text, count, taskDecision(r)];
+  };
+  assert.deepEqual(seen({ viewerApproved: true }), ['Waiting for a second approver', '1 of 2', 'open-only']);
+  assert.deepEqual(seen({ viewerApproved: false }), ['Waiting for you', '1 of 2', 'buttons']);
+  assert.deepEqual(seen({ viewerApproved: false, canDecide: false }), ['Waiting for Dispute reviewers', '1 of 2', 'open-only']);
+  assert.deepEqual(seen({ status: 'approved', decidedBy: 'Ravi Menon' }), ['Approved by Ravi Menon', undefined, 'decided']);
 });
 
 test('cards never show raw JSON or engine keys', () => {

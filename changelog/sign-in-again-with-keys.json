@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "Sign in again works for apps with keys", "description": "Sign in again opens the key form for an app that uses keys. A source whose sign-in was refused says to reconnect its app.", "tag": "fix"}

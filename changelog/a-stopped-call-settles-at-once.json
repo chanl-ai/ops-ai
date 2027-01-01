@@ -1,0 +1,1 @@
+{"date": "2026-12-29", "title": "A stopped model call settles at once", "description": "When you stop a reply, its cost and its budget are settled right away, even if the provider is slow to hang up.", "tag": "fix"}

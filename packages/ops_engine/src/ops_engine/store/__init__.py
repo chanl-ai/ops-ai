@@ -12,6 +12,7 @@ from .definitions import (
 from .runs import (
     CHILD_PREFIX,
     REDRIVABLE,
+    RETRY_PREFIX,
     TERMINAL,
     DefinitionGoneError,
     ListedRun,
@@ -20,6 +21,7 @@ from .runs import (
     RunRow,
     RunStep,
     RunStore,
+    StepsChangedError,
 )
 from .steps import SqlJournal
 from .tables import ENGINE_BUILD, RUN_PREFIX, metadata
@@ -31,6 +33,7 @@ __all__ = [
     "CHILD_PREFIX",
     "ENGINE_BUILD",
     "REDRIVABLE",
+    "RETRY_PREFIX",
     "RUN_PREFIX",
     "RUN_PRIORITY",
     "TERMINAL",
@@ -48,6 +51,7 @@ __all__ = [
     "RunStore",
     "SqlJournal",
     "StaleWorkingCopy",
+    "StepsChangedError",
     "Transactions",
     "Work",
     "WorkQueue",

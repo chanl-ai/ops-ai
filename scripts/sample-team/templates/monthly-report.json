@@ -1,0 +1,44 @@
+{
+  "id": "tpl_monthly-report",
+  "version": 1,
+  "kind": "document",
+  "name": "Monthly report",
+  "description": "The month in short: figures, a chart, what changed and what comes next.",
+  "page": {
+    "size": "A4",
+    "differentFirstPage": true,
+    "header": {
+      "left": [[{"kind": "text", "text": "{team}"}]],
+      "right": [[{"kind": "text", "text": "Monthly report, {month}"}]]
+    },
+    "footer": {
+      "right": [
+        [
+          {"kind": "text", "text": "Page "},
+          {"kind": "field", "field": "pageNumber"},
+          {"kind": "text", "text": " of "},
+          {"kind": "field", "field": "pageCount"}
+        ]
+      ]
+    }
+  },
+  "needs": [
+    {"name": "team", "label": "Team", "type": "text", "required": true},
+    {"name": "month", "label": "Month", "type": "text", "required": true, "hint": "For example: January 2027"},
+    {"name": "author", "label": "Prepared by", "type": "text", "required": true}
+  ],
+  "options": [],
+  "parts": [
+    {"key": "cover", "piece": {"kind": "cover", "title": "Monthly report", "subtitle": "{team}", "facts": [["Month", "{month}"], ["Prepared by", "{author}"]]}},
+    {"key": "summary-break", "piece": {"kind": "pageBreak"}},
+    {"key": "summary-heading", "piece": {"kind": "heading", "level": 1, "text": "Summary"}},
+    {"key": "summary", "piece": {"kind": "text", "text": "This report covers the work of {team} in {month}. [Say in two sentences how the month went.]", "toConfirm": ["[Say in two sentences how the month went.]"]}},
+    {"key": "figures-heading", "piece": {"kind": "heading", "level": 2, "text": "Figures"}},
+    {"key": "figures", "piece": {"kind": "table", "columns": ["Measure", "This month", "Last month", "Target"], "rows": [["[measure]", "[number]", "[number]", "[number]"], ["[measure]", "[number]", "[number]", "[number]"], ["[measure]", "[number]", "[number]", "[number]"]], "attrs": {"align": ["left", "right", "right", "right"], "columnWidths": [40, 20, 20, 20]}, "toConfirm": ["[measure]", "[number]"]}},
+    {"key": "trend", "piece": {"kind": "chart", "type": "bar", "title": "Results by month", "categories": [], "series": [{"name": "Result", "values": []}], "attrs": {"labels": true}}},
+    {"key": "changed-heading", "piece": {"kind": "heading", "level": 2, "text": "What changed"}},
+    {"key": "changed", "piece": {"kind": "list", "ordered": false, "items": ["[Name the biggest change and why it matters.]", "[Name a second change.]"], "toConfirm": ["[Name the biggest change and why it matters.]", "[Name a second change.]"]}},
+    {"key": "next-heading", "piece": {"kind": "heading", "level": 2, "text": "What comes next"}},
+    {"key": "next", "piece": {"kind": "list", "ordered": false, "items": ["[Name what you will do next month.]"], "toConfirm": ["[Name what you will do next month.]"]}}
+  ]
+}

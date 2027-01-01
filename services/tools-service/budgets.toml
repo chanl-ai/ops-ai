@@ -65,8 +65,12 @@ queries = 4
 queries = 12
 caller = "service"
 
+# The test's one app declares no knowledge source, and an app without one is passed over before any statement.
 ["GET /v1/knowledge-sources"]
-queries = 4
+queries = 0
+
+["GET /v1/knowledge-sources/off"]
+queries = 1
 
 # The count, the page and the teamId facet.
 ["GET /v1/mcp-links"]
@@ -128,3 +132,7 @@ queries = 8
 ["GET /v1/tools/{name}"]
 queries = 7
 caller = "service"
+
+# agents-service's read, called with its service token and the person in X-Acting-For.
+["GET /v1/written-turns"]
+not_budgeted = "needs a person's acting token in X-Acting-For, which the budget call cannot send; it asks files-service and reads no table here"

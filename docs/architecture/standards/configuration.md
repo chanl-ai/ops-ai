@@ -83,7 +83,9 @@ Pattern (`services/kb-service/src/ops_kb/__main__.py`, `SERVICE`; `prepare` in
 refuses an unset endpoint, or a key still holding its public default outside dev, before anything opens.
 
 ```python
-SERVICE = Service(name="kb-service", build=build, endpoints=endpoints, schema=..., seed=_seed)
+SERVICE = Service(
+    name="kb-service", build=build, endpoints=endpoints, schema=..., collector=collector_client, seed=_seed
+)
 ```
 
 Also `services/models-service/src/ops_models/__main__.py`, `dev_provider_keys`: a provider key left in settings outside dev raises

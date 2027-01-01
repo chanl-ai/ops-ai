@@ -85,7 +85,7 @@ rather than the model.
 | OpenAI-compatible endpoints: any provider or private gateway that serves the OpenAI chat completions API, streamed or not, with tool calls | Built |
 | Chat and embedding aliases, versioned, with prices and clearance | Built |
 | Embeddings through the same keys, budgets and clearance as chat (`POST /v1/models/embeddings`) | Built |
-| One embedding model per environment (`OPS_EMBEDDING_ALIAS`, `OPS_EMBEDDING_WIDTH`, at most 1,998 wide), created at start-up when missing (`OPS_PROVIDER_EMBEDDING_MODEL_ID`; OpenAI's `text-embedding-3-small` by default) | Built |
+| One embedding model per environment (`OPS_EMBEDDING_ALIAS`, `OPS_EMBEDDING_WIDTH`, at most 1,998 wide, or 1,536 on SQL Server), created at start-up when missing (`OPS_PROVIDER_EMBEDDING_MODEL_ID`; OpenAI's `text-embedding-3-small` by default) | Built |
 | Binding an alias at install with the connect-model command | Built |
 | OpenAI, Anthropic, Google Gemini, Azure OpenAI and Amazon Bedrock as provider types, each with its own fields | Built: the console's Connect a provider lists them from the registry |
 | Failover between providers | Planned |
@@ -136,8 +136,12 @@ A streamed answer reaches your program rebuilt by the gateway's retry library. O
 message. A program that reads the raw stream should take the token counts from the last piece that carries them and the
 end from the first `finish_reason`.
 
-A request that carries `extra_body` must send a JSON object. Any other value is refused with 400 `validation_failed`
-before the provider is called.
+A setting for the model is a field of the request itself, beside `messages`, where it is fitted to the alias's model.
+A request that carries an `extra_body`, `extra_headers`, `extra_query` or `timeout` field, whatever its value, is
+refused with 400 `validation_failed` before the provider is called; the message names the field, and the fields an
+`extra_body` held, and no value. These are arguments of the OpenAI client, which is not affected: it writes what
+`extra_body` holds into the request as fields of their own and sends the others as headers, a query string and its
+own wait.
 
 ## Data sensitivity
 

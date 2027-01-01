@@ -1,8 +1,9 @@
 """Search by meaning beside keywords, by failure mode: a question in other words than the page's is missed; a lane
 that could not run is reported as run (or not reported at all); a down embedding model fails the sync or the search;
 units left unembedded stay so; a change of embedding model keeps the old vectors in use or reads every file again;
-the threshold lets a weak meaning match through; the bases' own limit and mode are ignored for a caller's; and a
-source taken out of a base is still found by its vectors."""
+the threshold lets a weak meaning match through; the bases' own limit and mode are ignored for a caller's; a
+source taken out of a base is still found by its vectors; and equally near chunks come in whatever order the database
+reads them."""
 
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_kb.embedding import Backlog, ModelsEmbedder, embed_all
 from ops_kb.files import KnowledgeFiles
-from ops_kb.retrieval import Search
+from ops_kb.retrieval import Scope, Search
 from ops_kb.schedule import WITHDRAWN_KEPT
 from ops_kb.search import HybridRetriever
 from ops_kb.store import KnowledgeStore
@@ -32,12 +33,17 @@ from ops_service_kit.model_calls import ModelCalls
 from ops_store import isolation
 from ops_store.dialect import vector_index_ddl
 
-from .conftest import kb_client
+from .conftest import kb_client, sync_run
 from .pdfs import policy_pdf
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
+from .test_retrieval import ask
+from .test_search_filters import base, pushed
+from .test_search_reads import grown, recorded
 from .test_sync import file_source, upload
 from .vectors_fake import ConceptEmbedder, concept_vector
+
+pytestmark = pytest.mark.usefixtures("sections_apart")
 
 SECTIONS = [
     (
@@ -67,7 +73,8 @@ class Stack:
         if retrieval:
             data(await self.client.patch(f"/v1/knowledge-bases/{kb['id']}", json={"retrieval": retrieval}))
         await upload(self.client, src["id"], "help.pdf", HELP)
-        assert data(await self.client.post(f"/v1/sources/{src['id']}/sync"))["status"] == "success"
+        run = await sync_run(self.client, src["id"])
+        assert run["status"] == "success", run
         return src, kb
 
     async def search(self, kb_id: str, question: str, **extra: Any) -> dict[str, Any]:
@@ -75,8 +82,7 @@ class Stack:
         return data(await self.client.post("/v1/knowledge-bases/search", json=body))
 
 
-@pytest.fixture
-async def stack(engine: AsyncEngine, tenant: str, tmp_path: Path) -> AsyncIterator[Stack]:
+async def needs_vectors(engine: AsyncEngine, tenant: str) -> None:
     with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
         has_vectors = await PgVectorStore(engine).ready()
     if not has_vectors:
@@ -85,6 +91,11 @@ async def stack(engine: AsyncEngine, tenant: str, tmp_path: Path) -> AsyncIterat
         if os.environ.get("CI"):
             pytest.fail("The test database has no kb_unit_vectors: its PostgreSQL lacks pgvector.")
         pytest.skip("This PostgreSQL has no pgvector; make db-move-image moves the local stack onto it.")
+
+
+@pytest.fixture
+async def stack(engine: AsyncEngine, tenant: str, tmp_path: Path) -> AsyncIterator[Stack]:
+    await needs_vectors(engine, tenant)
     embedder, files = ConceptEmbedder(), KnowledgeFiles(tmp_path)
     readings = LocalReadings(files)
     async with kb_client(engine, tenant, files=files, readings=readings, embedder=embedder) as client:
@@ -165,6 +176,30 @@ async def test_the_bases_own_settings_decide_lanes_threshold_and_limit(stack: St
     assert (await stack.search(one["id"], "weather forecast tomorrow"))["passages"] == []
 
 
+async def test_equally_near_chunks_come_in_the_order_of_their_ids(stack: Stack) -> None:
+    """Six pages differ only in their numbers, which the test's embedding model leaves out, so their vectors are equal
+    and nothing but the chunk id tells them apart. The limit cuts that order: a base that returns three gives the first
+    three. Six is far under the units a search reads before it sorts them, so all of them are in that sort."""
+    kb = await base(stack.client, "Loan desks", {"searchMode": "meaning", "rerank": False})
+    for n in range(1, 7):
+        await pushed(stack.client, [kb], f"Desk {n}", f"Desk {n} takes the early repayment of a loan.")
+
+    async def hits() -> list[tuple[str, float]]:
+        found = await stack.search(kb, PARAPHRASE)
+        assert found["lanes"]["ran"] == ["meaning"], found["lanes"]
+        return [(p["title"], p["lanes"]["meaning"]) for p in found["passages"]]
+
+    # A search passage carries no chunk id; the base's test query names each page's one.
+    ids = {c["documentTitle"]: c["chunkId"] for c in (await ask(stack.client, kb, PARAPHRASE))["chunks"]}
+    assert len(ids) == 6, ids
+    near = await hits()
+    assert len(near) == 6 and len({score for _, score in near}) == 1, near
+    in_order = sorted(ids.values())
+    assert [ids[title] for title, _ in near] == in_order, "equally near chunks are not in the order of their ids"
+    data(await stack.client.patch(f"/v1/knowledge-bases/{kb}", json={"retrieval": {"chunkLimit": 3}}))
+    assert [ids[title] for title, _ in await hits()] == in_order[:3], "the limit cuts another order"
+
+
 async def test_a_source_taken_out_of_the_base_is_not_found_by_its_vectors(stack: Stack) -> None:
     src, kb = await stack.base()
     data(await stack.client.delete(f"/v1/knowledge-bases/{kb['id']}/sources/{src['id']}"))
@@ -189,7 +224,7 @@ async def test_a_changed_document_keeps_the_ids_and_vectors_of_its_unchanged_pie
     embedded = stack.embedder.texts
     changed = [*SECTIONS[:2], ("Late fees", "A late fee of five percent applies when a payment is past due.")]
     await upload(stack.client, src["id"], "help.pdf", policy_pdf("Customer help", changed))
-    data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))
+    await sync_run(stack.client, src["id"])
     after = await pieces()
     kept = set(before) & set(after)
     assert len(kept) == len(before) - 1 and len(after) == len(before), (before, after)
@@ -209,35 +244,43 @@ async def test_the_two_lanes_have_their_own_floors(stack: Stack) -> None:
     assert sections(found)[:1] == ["Early repayment"] and found["passages"][0]["lanes"].keys() == {"meaning"}, found
 
 
+@pytest.mark.postgresql_only("pgvector's index stops early; SQL Server reads every vector in scope")
 async def test_a_small_base_beside_a_large_one_still_gets_its_nearest_piece(
     stack: Stack, engine: AsyncEngine, tenant: str, database_url: str
 ) -> None:
-    """The HNSW scan stops after its first candidates, before the knowledge base filter: a small base beside a large
-    one of the same tenant got nothing back, reported as a meaning lane that ran."""
+    """The index's scan ends among the equal vectors of a large base before it reaches a small one's, which then gets
+    nothing back; and a search that never read the index must not pay for a second read."""
     _, kb = await stack.base()
-    # Pieces nearer the question than the small base's answer, so the index's first candidates are all the large one's.
-    crowd = [(f"Note {n}", f"{PARAPHRASE}? Note {n}.") for n in range(80)]
-    src = await file_source(stack.client)
-    body = {"name": "Crowd", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
-    data(await stack.client.post("/v1/knowledge-bases", json=body), 201)
-    await upload(stack.client, src["id"], "crowd.pdf", policy_pdf("Crowd", crowd))
-    assert data(await stack.client.post(f"/v1/sources/{src['id']}/sync"))["status"] == "success"
-    # The HNSW index for the test model's width (the chain makes the environment's), and a planner made to use it with
-    # few candidates, as it does on a large table.
-    async with engine.begin() as c:
-        await c.execute(sa.text(str(vector_index_ddl("postgresql", "kb_unit_vectors", "embedding", 64))))
-    tight = create_async_engine(
-        database_url, connect_args={"server_settings": {"enable_seqscan": "off", "hnsw.ef_search": "5"}}
-    )
+    # Nearer the question than the small base's answer, so the index reads the large one's first.
+    crowd = await base(stack.client, "Crowd", {"searchMode": "meaning"})
+    await grown(engine, tenant, (await pushed(stack.client, [crowd], "Note", f"{PARAPHRASE}?"))["id"])
+    vector, _ = await stack.embedder.embed([PARAPHRASE], tenant=tenant)
+    model = stack.embedder.model_of_account(tenant)
+
+    async def nearest(e: AsyncEngine) -> tuple[list[str], int]:
+        """The texts found, and how many times the vectors were read for them."""
+        with isolation.tenant_wide("test: the small base's search", tenant_id=tenant), recorded(e, "<=>") as reads:
+            rows = await PgVectorStore(e).nearest(
+                tenant, [kb["id"]], vector[0], model=model, width=64, limit=8, how=Search(scopes={kb["id"]: Scope()})
+            )
+        return [r["text"] for r in rows], len(reads)
+
+    exact, once = await nearest(engine)
+    assert len(exact) == len(SECTIONS) and "repay all or part" in exact[0] and once == 1, (exact, once)
+    # The HNSW index for the test model's width (the chain makes the environment's), and a planner made to use it.
+    index = str(vector_index_ddl("postgresql", "kb_unit_vectors", "embedding", 64))
+    settings = {"enable_seqscan": "off", "enable_sort": "off"}
+    forced = create_async_engine(database_url, connect_args={"server_settings": settings})
     try:
-        near = PgVectorStore(tight)
-        vector, _ = await stack.embedder.embed([PARAPHRASE], tenant=tenant)
-        model = stack.embedder.model_of_account(tenant)
-        with isolation.tenant_wide("test: the small tenant's search", tenant_id=tenant):
-            rows = await near.nearest(tenant, [kb["id"]], vector[0], model=model, width=stack.embedder.width, limit=8)
+        async with engine.begin() as c:
+            await c.execute(sa.text(index))
+        found, reads = await nearest(forced)
     finally:
-        await tight.dispose()
-    assert rows and "repay all or part" in rows[0]["text"], rows
+        await forced.dispose()
+        # The files that run after this one share the database, and their plans must not depend on this index.
+        async with engine.begin() as c:
+            await c.execute(sa.text("DROP INDEX IF EXISTS ix_kb_unit_vectors_hnsw_64"))
+    assert (found, reads) == (exact, 2)
 
 
 async def test_a_meaning_lane_with_no_candidate_says_so_instead_of_ran(engine: AsyncEngine, tenant: str) -> None:
@@ -247,8 +290,8 @@ async def test_a_meaning_lane_with_no_candidate_says_so_instead_of_ran(engine: A
         async def ready(self) -> bool:
             return True
 
-        async def coverage(self, *_: Any, **__: Any) -> tuple[int, int]:
-            return 3, 3
+        async def any_embedded(self, *_: Any, **__: Any) -> bool:
+            return True
 
         async def nearest(self, *_: Any, **__: Any) -> list[VectorHit]:
             return []
@@ -321,18 +364,12 @@ class Models:
         return httpx.Response(200, json={"object": "list", "model": self.model, "data": rows, "usage": usage})
 
 
-async def _with_vectors(engine: AsyncEngine, tenant: str) -> None:
-    with isolation.tenant_wide("test: whether the database has pgvector", tenant_id=tenant):
-        if not await PgVectorStore(engine).ready():
-            pytest.skip("This PostgreSQL has no pgvector; make db-move-image moves the local stack onto it.")
-
-
 async def test_a_new_version_of_the_embedding_alias_embeds_every_unit_again(
     engine: AsyncEngine, tenant: str, tmp_path: Path
 ) -> None:
     """An admin points the environment's embedding alias at another model (Settings, Model aliases): the alias name is
     unchanged, so vectors are keyed by the model that served them; the first search after the move makes them stale."""
-    await _with_vectors(engine, tenant)
+    await needs_vectors(engine, tenant)
     models = Models()
     async with httpx.AsyncClient(transport=httpx.MockTransport(models.answer), base_url="http://models") as http:
         embedder = ModelsEmbedder(ModelCalls(http, "kb-key"), "bank-embed", 64)
@@ -363,7 +400,7 @@ async def test_a_down_model_gives_one_reason_and_one_call_per_search_however_lon
 ) -> None:
     """A process that has not yet heard from the model must answer as one that has: the same skip reason, one call
     per search (the question's), and a base's detail read with no call and the stored vectors' model."""
-    await _with_vectors(engine, tenant)
+    await needs_vectors(engine, tenant)
     models = Models()
     async with httpx.AsyncClient(transport=httpx.MockTransport(models.answer), base_url="http://models") as http:
         warm = ModelsEmbedder(ModelCalls(http, "kb-key"), "bank-embed", 64)
@@ -400,7 +437,7 @@ async def test_a_down_model_gives_one_reason_and_one_call_per_search_however_lon
 async def test_a_tenant_the_model_refuses_holds_no_other_tenant_back(engine: AsyncEngine, tmp_path: Path) -> None:
     """One tenant out of budget is refused by models-service; the beat still embeds every other tenant's units."""
     tenants = [f"t_{uuid4().hex[:10]}" for _ in range(2)]
-    await _with_vectors(engine, tenants[0])
+    await needs_vectors(engine, tenants[0])
     bases: dict[str, str] = {}
     for t in tenants:
         files = KnowledgeFiles(tmp_path / t)
@@ -422,16 +459,20 @@ async def test_a_tenant_the_model_refuses_holds_no_other_tenant_back(engine: Asy
 async def test_two_runs_storing_the_same_units_vectors_at_once_both_succeed(
     stack: Stack, engine: AsyncEngine, tenant: str
 ) -> None:
-    """Two syncs embedding the same pending units each delete then insert; the second insert hit the primary key."""
+    """Passes holding the same units of two documents in opposite orders: a second insert hits the primary key, or each
+    waits for a row the other has locked and the database ends one of them."""
+    await stack.base()
     await stack.base()
     unit_rows = sa.select(kb_units.c.id, kb_units.c.chunk_id, kb_units.c.item_id).where(kb_units.c.tenant_id == tenant)
     with isolation.tenant_wide("test: units", tenant_id=tenant):
-        async with engine.connect() as conn:
+        async with isolation.isolated_tx(engine) as conn:
             rows = [tuple(r) for r in await conn.execute(unit_rows)]
-    assert rows
+    assert len({item for _, _, item in rows}) == 2, rows
     batch: list[UnitVector] = [{"unit_id": u, "chunk_id": c, "item_id": i, "vector": [0.1] * 64} for u, c, i in rows]
     vectors = PgVectorStore(engine)
     with isolation.tenant_wide("test: put", tenant_id=tenant):
-        puts = (vectors.put(tenant, batch, model="m", width=64) for _ in range(6))
+        # Four at once: SQL Server's driver waits in the event loop's own threads, at least five of them.
+        orders = (batch, batch[::-1]) * 2
+        puts = (vectors.put(tenant, order, model="m", width=64) for order in orders)
         results = await asyncio.gather(*puts, return_exceptions=True)
         assert [r for r in results if r is not None] == []

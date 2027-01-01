@@ -43,6 +43,9 @@ class AliasFields(TypedDict):
     output_per_million: Decimal
     reasoning_effort: NotRequired[str | None]
     images: NotRequired[bool]
+    # Left out or None, cached reads and cache writes are priced as input.
+    cached_input_per_million: NotRequired[Decimal | None]
+    cache_write_per_million: NotRequired[Decimal | None]
 
 
 class AliasRow(Out):
@@ -60,6 +63,8 @@ class AliasRow(Out):
     created_at: str
     reasoning_effort: str | None
     images: bool
+    cached_input_per_million: Decimal | None
+    cache_write_per_million: Decimal | None
 
 
 class ServingAlias(AliasRow):

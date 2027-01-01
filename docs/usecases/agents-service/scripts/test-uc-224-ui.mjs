@@ -252,14 +252,8 @@ await withUiStack(
         throw new Error(`4e: no amount field after choosing Hold: ${JSON.stringify(await json(await fetch(`${agents}/reviews/${encodeURIComponent(heldId)}`, { headers: james }))).slice(0, 1500)}`);
       });
       await amountBox.fill('2140.55');
-      // The first press is refused with 422 until the step-up is confirmed; the decision is the 200 after it.
-      const decidedHold = page.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()) && r.status() === 200, { timeout: 60_000 });
+      const decidedHold = page.waitForResponse((r) => r.request().method() === 'POST' && /\/decision$/.test(r.url()), { timeout: 60_000 });
       await page.getByTestId('decide').click();
-      const reauth = page.getByRole('dialog', { name: 'Confirm it is you' });
-      if (await reauth.waitFor({ timeout: 15_000 }).then(() => true, () => false)) {
-        await page.locator('#reauth-secret').fill(PASSWORD);
-        await page.getByTestId('reauth-submit').click();
-      }
       const holdRes = await decidedHold;
       await new Promise((r) => setTimeout(r, 1500));
       const afterHold = await run(james, matched.runId);

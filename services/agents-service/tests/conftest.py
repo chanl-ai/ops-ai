@@ -52,12 +52,13 @@ from ops_identity.testing import TEST_TOKEN_TTL_S
 from ops_policy import Ed25519Signer, mint
 from ops_service_kit.http import Json, JsonList
 from ops_service_kit.settings import Settings
-from ops_service_kit.testapps import released_apps
+from ops_service_kit.testapps import released_apps, share_routes
 from ops_service_kit.testdb import isolate_from_stack, refusal, use_worker_database
 from ops_store import hang_watch
 from tests.knowledge_fixture import FixtureKnowledge
 
 from .contract import response_checker
+from .prepared_routes import share_prepared_routes
 
 SEED = Path(__file__).parent / "fixtures" / "seed"
 ROOT = Path(__file__).parents[1]
@@ -140,12 +141,15 @@ _IMAGE = re.compile(r"\bshow image (\S+)")
 def pytest_configure(config: pytest.Config) -> None:
     use_worker_database()
     hang_watch.register(config)
+    # About 1,400 tests start the app, and resolving its routes is most of a start.
+    share_routes()
     isolate_from_stack()
     for name in STACK_ENV:
         os.environ.pop(name, None)
     # Before any fixture or migration: the test database only, never the live one (ops_service_kit.testdb).
     if (why := refusal(Settings().database_url, os.environ.get("OPS_TEST_DATABASE_URL"))) is not None:
         pytest.exit(why, returncode=4)
+    share_prepared_routes()
 
 
 # A tool result that says a workflow finished, as the wire carries it (JSON) or a repr would.
@@ -187,7 +191,7 @@ def scripted(messages: list[Json], tools: list[Json]) -> Answer:
         return Reply(tool_calls=[ToolCall("plan", SCRIPTED_PLAN), *refused])
     if returns := trailing_tool_results(messages):
         body = " ".join(returns)
-        if "rejected" in body:
+        if "rejected" in body or "declined it" in body:
             return "Understood. The hold was rejected, so the wire continues."
         if "waiting_review" in body:
             # Said in words: the run's card names it, and a reply never shows a thread id (answer_check).

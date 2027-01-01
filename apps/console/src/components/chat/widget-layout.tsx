@@ -3,14 +3,15 @@
 import * as React from 'react';
 import { Sparkles } from 'lucide-react';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { shown } from '@/lib/masked-values';
 import { cn } from '@/lib/utils';
 import type { Cell, LayoutNode, LayoutPart, Tone } from '@/lib/types/widgets';
 
 import { KindView } from './widgets/kind-view';
+import { FACTS } from './widgets/widget-card';
 
 // A checked layout: the kernel rebuilt it from catalogue primitives, so every node type here is one this file
 // draws. Metrics, tables, charts and the kinds draw through the kind renderers, so a template, a composed layout
@@ -41,8 +42,8 @@ function Node({ node, onReply }: { node: LayoutNode; onReply?: (text: string) =>
   switch (node.type) {
     case 'card':
       return (
-        <div className="flex flex-col gap-3">
-          {node.title && <h3 className="text-sm font-semibold">{node.title}</h3>}
+        <div className="flex flex-col gap-2">
+          {node.title && <h3 className="text-sm font-medium">{node.title}</h3>}
           {node.children.map((c, i) => <Node key={i} node={c} onReply={onReply} />)}
         </div>
       );
@@ -51,7 +52,7 @@ function Node({ node, onReply }: { node: LayoutNode; onReply?: (text: string) =>
     case 'column':
       return <div className={cn('flex flex-col', GAP[node.gap ?? 'md'])}>{node.children.map((c, i) => <Node key={i} node={c} onReply={onReply} />)}</div>;
     case 'title':
-      return <p className="text-sm font-semibold">{node.text}</p>;
+      return <p className="text-sm font-medium">{node.text}</p>;
     case 'text':
       return <p className="text-sm">{node.text}</p>;
     case 'caption':
@@ -64,10 +65,10 @@ function Node({ node, onReply }: { node: LayoutNode; onReply?: (text: string) =>
       );
     case 'keyValue':
       return (
-        <dl className="grid grid-cols-[minmax(6rem,auto)_1fr] gap-x-4 gap-y-1 text-sm">
+        <dl className={FACTS}>
           {node.items.map((it, i) => (
             <React.Fragment key={i}>
-              <dt className="text-muted-foreground">{it.label}</dt>
+              <dt>{it.label}</dt>
               <dd className="min-w-0 break-words">{text(it.value)}</dd>
             </React.Fragment>
           ))}
@@ -75,7 +76,7 @@ function Node({ node, onReply }: { node: LayoutNode; onReply?: (text: string) =>
       );
     case 'list':
       return (
-        <ul className="list-disc space-y-1 pl-5 text-sm">
+        <ul className="list-disc space-y-0.5 pl-5 text-sm">
           {node.items.map((it, i) => (
             <li key={i}>{text(it)}</li>
           ))}
@@ -83,9 +84,9 @@ function Node({ node, onReply }: { node: LayoutNode; onReply?: (text: string) =>
       );
     case 'button':
       return (
-        <Button size="sm" variant="outline" className="self-start" disabled={!onReply} onClick={() => onReply?.(replyText(node.reply, node.requires))} title={onReply ? `Sends: ${shown(replyText(node.reply, node.requires))}` : undefined}>
+        <ChatButton variant="outline" className="self-start" disabled={!onReply} onClick={() => onReply?.(replyText(node.reply, node.requires))} title={onReply ? `Sends: ${shown(replyText(node.reply, node.requires))}` : undefined}>
           {node.label}
-        </Button>
+        </ChatButton>
       );
     case 'divider':
       return <Separator />;
@@ -108,10 +109,10 @@ export function LayoutWidget({ part, onReply }: { part: LayoutPart; onReply?: (t
     );
   return (
     <section className="overflow-hidden rounded-lg border bg-card" aria-label={part.template?.name ?? 'Composed by the agent'} data-testid="widget" data-shape="layout" data-template={part.template?.id ?? ''}>
-      <div className="p-3">
+      <div className="px-3 py-2.5" data-widget-body>
         <Node node={part.layout} onReply={onReply} />
       </div>
-      <footer className="flex items-center gap-1.5 border-t px-3 py-1 text-[11px] text-muted-foreground">
+      <footer className="flex items-center gap-1.5 border-t px-3 py-1.5 text-xs text-muted-foreground">
         {part.template ? (
           <span>
             {part.template.name} · v{part.template.version}

@@ -30,7 +30,8 @@ def is_blank(value: JsonValue) -> bool:
 
 def apply_inputs(option: Json, inputs: Json | None) -> Json:
     """The option's call with the reviewer's `inputs` applied. Unknown, ill-typed or out-of-bounds values are
-    refused; a required input with no default and no value is missing."""
+    refused; a required input with no default and no value is missing. An input left empty that the call has no value
+    for is left out, so it sends what a decision without it sends."""
     # A checkpointed option, read as before: `dict()` of a non-object call raises or copies its pairs as it did.
     call: Json = dict(cast(Json, option.get("call") or {}))
     if not call:
@@ -53,6 +54,8 @@ def apply_inputs(option: Json, inputs: Json | None) -> Json:
             raise ValidationFailed(f"{key} must be at most {d['maximum']}.")
         if "enum" in d and value not in list(cast(JsonList, d["enum"])):
             raise ValidationFailed(f"{key} must be one of {', '.join(str(x) for x in cast(JsonList, d['enum']))}.")
+        if "enum" not in d and is_blank(value) and is_blank(given.get(key)):
+            continue
         given[key] = value
     for key, d in declared.items():
         if d.get("required") and is_blank(given.get(key)):

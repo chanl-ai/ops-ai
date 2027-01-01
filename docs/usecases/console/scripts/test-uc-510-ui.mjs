@@ -21,7 +21,7 @@ const RANK = { new: 0, improved: 1, fix: 2 };
 const jsonIn = (dir) => readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(dir, f), 'utf8')));
 const fragments = jsonIn(join(ROOT, 'changelog'));
 const releases = jsonIn(join(ROOT, 'changelog', 'releases')).sort((a, b) => b.date.localeCompare(a.date) || b.version.localeCompare(a.version, undefined, { numeric: true }));
-const rows = (list) => list.filter((e) => e.tag !== 'fix').sort((a, b) => RANK[a.tag] - RANK[b.tag] || (b.date ?? '').localeCompare(a.date ?? '') || a.title.localeCompare(b.title));
+const rows = (list) => list.filter((e) => e.audience !== 'developer' && e.tag !== 'fix').sort((a, b) => RANK[a.tag] - RANK[b.tag] || (b.date ?? '').localeCompare(a.date ?? '') || a.title.localeCompare(b.title));
 const entries = [fragments, ...releases.map((r) => r.entries)].map(rows).find((list) => list.length) ?? [];
 const roadmap = JSON.parse(readFileSync(join(ROOT, 'roadmap.json'), 'utf8'));
 

@@ -9,8 +9,9 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import Field, JsonValue, model_validator
+from pydantic import ConfigDict, Field, JsonValue, model_validator
 
+from .pieces import ItemKind
 from .skill_run import SkillRunState
 from .wire import ReplyShape, ServiceShape, WireModel
 
@@ -30,6 +31,8 @@ class Citation(ReplyShape):
     url: str | None = None
     precedence_note: str | None = None
     stale: bool | None = None
+    verified: bool | None = None
+    review_overdue: bool | None = None
     connection_revoked: bool | None = None
     in_force_on: str | None = None
     superseded_today: bool | None = None
@@ -121,7 +124,7 @@ class ApprovalWidget(WidgetBase):
     fields: list[LabelValue]
     risk: Risk
     consequence: str | None = None
-    # The operation needs two approvers, so the console asks for a step-up before sending the approval.
+    # The operation or the workspace is set to ask, so the console gets a step-up before sending the approval.
     step_up: bool | None = None
     state: ApprovalState
     decided_by: str | None = None
@@ -140,7 +143,7 @@ class ApprovalWidget(WidgetBase):
 class FormWidgetField(ReplyShape):
     key: str
     label: str
-    type: Literal["text", "select", "textarea"]
+    type: Literal["text", "textarea", "number", "date", "select", "multi", "boolean"]
     options: list[str] | None = None
     value: str | None = None
     required: bool | None = None
@@ -270,11 +273,44 @@ class ToolCall(ReplyShape):
     gated: ToolGate | None = None
     # Set on a call an app's login signed: the chat card says who acted in the app and that the person asked.
     signed_in: SignedIn | None = None
+    # Set on a write of the Files app's own documents, whatever the team has named its copy of the app; never on a
+    # team's own tool of the same name.
+    writes_document: bool | None = None
 
 
 class MessageFeedback(ReplyShape):
     rating: Literal["up", "down"]
     reason: str | None = None
+
+
+class QuestionChoice(ReplyShape):
+    id: str
+    document_id: str
+    piece_id: str | None = None
+    label: str
+    # "gone": what the choice named is no longer there, so it cannot be taken.
+    unavailable: Literal["gone"] | None = None
+
+
+class QuestionReply(ReplyShape):
+    """What answered a question: the choice taken, or the words typed. One of the two is null."""
+
+    choice_id: str | None = None
+    text: str | None = None
+
+    @model_validator(mode="after")
+    def _one_of_them(self) -> QuestionReply:
+        if (self.choice_id is None) == (self.text is None):
+            raise ValueError("give a choiceId or a text, one of the two")
+        return self
+
+
+class DocumentQuestion(ReplyShape):
+    id: str
+    text: str
+    choices: list[QuestionChoice]
+    # Null until it is answered.
+    answer: QuestionReply | None = None
 
 
 class ChatAttachment(ReplyShape):
@@ -372,15 +408,25 @@ class ChatOverrides(ReplyShape):
 class StepUsage(ServiceShape):
     """What a run, a reply, a test turn or a trace step spent, one shape for all of them: model calls and tokens from
     the model call records. Cost is set where the gateway's call log prices it (a reply, a thread, a run), seconds on
-    a reply from its run starting to finishing, model on a test turn as the alias it ran on."""
+    a reply from its run starting to finishing, model on a test turn as the alias it ran on.
+    `unreported` counts the calls sent that came back with no token count, and is left out when there are none."""
+
+    # A sender leaves out what it does not measure, so only the three counts are listed as required.
+    model_config = ConfigDict(json_schema_serialization_defaults_required=False)
 
     calls: int
     input_tokens: int
     output_tokens: int
-    # Two decimal places of the workspace currency, as a string so no float rounds it.
+    # The part of input_tokens the provider read from its prompt cache. None where the count is not known (a
+    # conversation's total, a step whose provider reported none); 0 says the provider read nothing from its cache.
+    cached_input_tokens: int | None = None
+    # An amount in the workspace currency, as a string so no float rounds it: six decimal places where the call log's
+    # own sum is sent, two on a reply and its trace.
     cost: str | None = None
     seconds: float | None = None
     model: str | None = None
+    # With it, the tokens are a part of what was spent.
+    unreported: int | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class EffectiveSettings(ReplyShape):
@@ -460,6 +506,17 @@ class ChatMessage(ReplyShape):
     parts: list[WidgetPart] | None = None
     feedback: MessageFeedback | None = None
     no_answer: bool | None = None
+    # The person chose a part of a document for the message this replies to, and that document is at the same revision
+    # after the reply as when the message was sent; absent otherwise, and when it could not be read. For the screen to
+    # say so: it is never sent to the model.
+    document_unchanged: bool | None = None
+    # Why, when known: an edit was refused for reaching outside the chosen part, or the part was removed by someone
+    # else while the reply was made.
+    document_unchanged_reason: Literal["outside_choice", "chosen_part_gone"] | None = None
+    # Some document holds a change this reply saved; absent otherwise.
+    document_changed: bool | None = None
+    # The "which one?" question this reply ended with.
+    question: DocumentQuestion | None = None
     # Which model answered, e.g. a fallback when the primary provider refused (not yet in chat.ts).
     model: str | None = None
     stopped: bool | None = None
@@ -494,6 +551,9 @@ class ChatMessage(ReplyShape):
     turn: TurnBlocks | None = None
     # The run that wrote this reply, for its trace; absent on a message no run wrote.
     run_id: str | None = None
+    # The turn the reply's saves are recorded under, for the turns routes: the run's own id, or for a retry or a
+    # resumed run the id of the run that was first asked.
+    turn_id: str | None = None
     # Retry may run this reply again from the call that failed: it is the latest reply, it failed on a retryable
     # error, and its run stored a question. Decided by the service, so the console never repeats the rule.
     can_retry: bool = False
@@ -530,6 +590,10 @@ class ChatThreadBase(ReplyShape):
 
 class ChatThread(ChatThreadBase):
     messages: list[ChatMessage]
+    # The documents the chat is about, the first it met first: the order the agent numbers them in.
+    document_ids: list[str] | None = None
+    # A chat that used a document is read by its owner only, so no sharing is offered.
+    private: bool | None = None
 
 
 class ChatThreadRow(ChatThreadBase):
@@ -609,6 +673,31 @@ class SkillPick(WireModel):
     inputs: dict[str, str] = Field(default_factory=dict[str, str], max_length=20)
 
 
+class DocumentSelection(WireModel):
+    """The part of the open document a message is about: the pieces it touches, with the words when only some of a
+    piece's are chosen, or the piece to add something after. Text that is not an id names nothing."""
+
+    pieces: list[str] = Field(default_factory=list[str], max_length=200)
+    words: str | None = Field(default=None, max_length=4000)
+    after: str | None = None
+    # The revision the choice was made on.
+    revision: int | None = Field(default=None, ge=1)
+
+
+class QuestionAnswer(WireModel):
+    """The reply to a "which one?" question: the choice pressed, or words typed instead."""
+
+    question_id: str = Field(min_length=1, max_length=120)
+    choice_id: str | None = Field(default=None, max_length=120)
+    text: str | None = Field(default=None, max_length=4000)
+
+    @model_validator(mode="after")
+    def _one_of_them(self) -> QuestionAnswer:
+        if (self.choice_id is None) == (self.text is None):
+            raise ValueError("give a choiceId or a text, one of the two")
+        return self
+
+
 class SendInput(WireModel):
     content: str
     # A skill picked for this reply; needs skills: view in the team.
@@ -621,6 +710,14 @@ class SendInput(WireModel):
     # The person's time zone (America/Toronto), for the date the agent is told. One that is not a time zone is
     # read as none given, and the date is in UTC.
     time_zone: str | None = None
+    # The Library document open beside the chat, which "this document" means. The agent reads it as the person, so
+    # one they may not see stays unread; text that is not an id is read as none given.
+    open_document: str | None = None
+    # The part of that document the message is about; nothing without `open_document`.
+    selection: DocumentSelection | None = None
+    # The answer to a question the reply before asked: the choice pressed or the words typed. It is taken once, and only
+    # from the person who was asked.
+    answer: QuestionAnswer | None = None
 
 
 class FeedbackInput(WireModel):
@@ -813,6 +910,45 @@ class HandoffEvent(ServiceShape):
     message: str
 
 
+# What the reply is doing to a document, told as it happens.
+class ItemOpenEvent(WireModel):
+    type: Literal["item_open"] = "item_open"
+    id: str
+    number: int
+    kind: ItemKind
+    title: str
+    revision: int
+
+
+class ItemWorkingEvent(WireModel):
+    type: Literal["item_working"] = "item_working"
+    id: str
+    pieces: list[str]
+
+
+class ItemSavedEvent(WireModel):
+    type: Literal["item_saved"] = "item_saved"
+    id: str
+    revision: int
+    changed: list[str]
+
+
+class ItemFailedEvent(WireModel):
+    type: Literal["item_failed"] = "item_failed"
+    id: str
+    pieces: list[str]
+    code: str
+    message: str
+
+
+class QuestionEvent(WireModel):
+    type: Literal["question"] = "question"
+    id: str
+    text: str
+    choices: list[QuestionChoice]
+    answer: QuestionReply | None = None
+
+
 class DoneEvent(WireModel):
     type: Literal["done"] = "done"
     message: ChatMessage
@@ -846,6 +982,11 @@ ChatStreamEvent = (
     | PlanEvent
     | AgentAskedEvent
     | HandoffEvent
+    | ItemOpenEvent
+    | ItemWorkingEvent
+    | ItemSavedEvent
+    | ItemFailedEvent
+    | QuestionEvent
     | DoneEvent
     | ErrorEvent
 )

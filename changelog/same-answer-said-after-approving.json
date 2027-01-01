@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "The message after approving says what is missing",
+  "description": "After your approval the message says that another person has to give the same answer, as the task does.",
+  "tag": "fix"
+}

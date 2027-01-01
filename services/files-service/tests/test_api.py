@@ -72,6 +72,7 @@ def client(engine: AsyncEngine, tenant: str, tmp_path: Path) -> Client:
             Settings(), audience="files", name="james", email="james@harborpine.example", tenant_id=tenant
         )
         app = create_files_app(files, engine=engine, auth=auth, reader=reader, watch_uses=watch_uses)
+        app.state.files = files
 
         sign_in(app, tenant, role or ("admin" if admin else "builder"))
         hooks = {"response": [response_checker(app)]}
@@ -94,7 +95,7 @@ def sign_in(app: FastAPI, tenant: str, role: str, email: str = "james@harborpine
         team = x_team_id or "team_ops"
         p = Principal(
             kind="person",
-            sub="usr_dev",
+            sub=f"usr_{email.split('@', maxsplit=1)[0].lower()}",
             email=email,
             name=email.split("@", maxsplit=1)[0],
             tenant_id=tenant,
@@ -448,6 +449,15 @@ async def test_a_retried_upload_with_one_idempotency_key_is_one_file(client: Cli
         one = _data(await c.post("/v1/files", params=params, content=PDF, headers=service))
         again = _data(await c.post("/v1/files", params=params, content=PDF, headers=service))
         assert again["file"]["id"] == one["file"]["id"] and again["deduplicated"] is False
+
+        # The key named a file that is gone, so the same upload stores it afresh, and is one file again from then on.
+        assert (await c.delete(f"/v1/files/{one['file']['id']}", headers=OPS)).status_code == 204
+        after = await c.post("/v1/files", params=params, content=PDF, headers=service)
+        assert after.status_code == 201, after.text
+        stored = _data(after)["file"]["id"]
+        assert stored != one["file"]["id"]
+        repeat = _data(await c.post("/v1/files", params=params, content=PDF, headers=service))
+        assert repeat["file"]["id"] == stored
 
 
 async def test_the_detail_says_who_may_delete_and_a_chat_only_member_cannot(client: Client) -> None:

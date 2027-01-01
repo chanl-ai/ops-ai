@@ -141,7 +141,7 @@ jobs:
     needs: plan
     strategy:
       fail-fast: false
-      # Ten units: five at once leaves runners free for pull requests and the merge queue.
+      # Eleven jobs: five at once leaves runners free for pull requests and the merge queue.
       max-parallel: 5
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.mssql_jobs) }}

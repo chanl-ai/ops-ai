@@ -37,8 +37,7 @@ await withUiStack(
           await dialog.getByLabel(/^Client/).fill('Okafor Family Trust');
           await dialog.getByRole('button', { name: 'Send', exact: true }).click();
           await page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden', timeout: 120_000 }).catch(() => undefined);
-          const line = usedSkills(page);
-          await line.waitFor({ timeout: 60_000 });
+          const line = await usedSkills(page);
           const said = (await line.innerText()).replace(/\s+/g, ' ');
           await shootBothWidths(page, 'agents-service', `uc-743-used-skill`, async () => page.waitForTimeout(400));
           check(name, /Used skill Salesforce · prepare meeting/.test(said) && /picked by you/.test(said) && /Okafor Family Trust/.test(said), said);
@@ -59,7 +58,7 @@ await withUiStack(
       // The clip: one full walk at 1440.
       await recordClip(browser, consoleUrl, await newThread(), 'uc-743-slash-menu', async (page) => {
         await pickPartAndSend(page, 'Prepare a client meeting', 'Okafor Family Trust', 'Prepare my meeting');
-        await usedSkills(page).waitFor({ timeout: 60_000 });
+        await usedSkills(page);
       });
     } finally {
       await browser.close();

@@ -3,7 +3,7 @@ cannot open the copy it came from, and an old copy kept for ever once a newer on
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterable, AsyncIterator
 from pathlib import Path
 from tempfile import mkdtemp
 from typing import Any
@@ -19,6 +19,7 @@ from ops_kb.app import create_kb_app
 from ops_kb.files import KnowledgeFiles, Stored
 from ops_service_kit.settings import Settings
 
+from .conftest import Serving
 from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_rebuild import finished
@@ -37,14 +38,15 @@ class Snapshots(KnowledgeFiles):
         self,
         tenant: str,
         team: str,
-        data: bytes,
+        data: bytes | AsyncIterable[bytes],
         *,
         name: str,
         mime: str,
         actor: str,
         purpose: Purpose = "knowledge_source",
+        size: int | None = None,
     ) -> Stored:
-        stored = await super().put(tenant, team, data, name=name, mime=mime, actor=actor, purpose=purpose)
+        stored = await super().put(tenant, team, data, name=name, mime=mime, actor=actor, purpose=purpose, size=size)
         self.purposes[stored.file_id] = purpose
         return stored
 
@@ -69,9 +71,8 @@ async def kb(
         agents=StaticAgents(),
         tools=tools,  # type: ignore[arg-type]
         readings=LocalReadings(snapshots),
-        schedule=False,
     )
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://kb") as c:
+    async with Serving(app, base_url="http://kb") as c:
         yield c
 
 

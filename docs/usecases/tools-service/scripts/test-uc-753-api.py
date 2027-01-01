@@ -40,8 +40,7 @@ with bank_stack() as stack:
     # Non-vacuous: the upstream saw no hold while the card was pending, so the later hold is the approval's doing.
     check("3 nothing reached the upstream while the write waited", not holds(bank), len(holds(bank)))
     url = f"/chat/threads/{thread}/messages/{events[0]['messageId']}/widgets/{(widget or {}).get('id')}/actions"
-    step = data(stack.accounts.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=maya))["token"]
-    approved = api.post(url, json={"type": "approve", "stepUpToken": step}, headers=maya)
+    approved = api.post(url, json={"type": "approve"}, headers=maya)
     check(
         "4 a second person approves and the write runs once",
         approved.status_code == 200 and data(approved)["state"] == "approved" and len(holds(bank)) == 1,

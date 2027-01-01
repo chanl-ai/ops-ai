@@ -13,7 +13,7 @@ import pytest
 from httpx import AsyncClient
 
 from ops_agent_kernel.contract import ModelEndpoint
-from ops_agent_kernel.testing import Answer, Structured, system_text
+from ops_agent_kernel.testing import Answer, Reply, Structured, system_text
 from ops_service_kit.http import Json
 from ops_service_kit.settings import Settings
 from tests.conftest import SEED, FakeGraphModels, asked, empty_engine, model_on, sse_events
@@ -148,14 +148,30 @@ def _filled(usage: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in usage.items() if v is not None}
 
 
-async def test_a_test_reply_says_what_it_spent(database_url: str) -> None:
-    """Each reply carries its model calls, tokens, cost and seconds, read with the thread (no second request). They
-    come from the model gateway's call log, so this app sends its calls through the gateway in process."""
+CACHED = 4
+
+
+async def test_a_test_reply_says_what_it_spent(database_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each reply carries its model calls, tokens, cached input tokens, cost and seconds, read with the thread (no
+    second request). They come from the model gateway's call log, so this app sends its calls through the gateway in
+    process; the provider reports `CACHED` of each call's input as read from its cache."""
     recorder = Recorder()
+
+    def answered_from_cache(messages: list[Json], tools: list[Json]) -> Answer:
+        said = recorder.script(messages, tools)
+        return Reply(text=said, cached_tokens=CACHED) if isinstance(said, str) else said
+
+    recorded: list[Json] = []
+
+    def kept(event: str, _node: str, data: Json | None = None) -> None:
+        if event == "model_call":
+            recorded.append(data or {})
+
+    monkeypatch.setattr("ops_agents.api.budgets.emit", kept)
     settings = Settings(database_url=database_url, seed_dir=SEED)
     async with (
         empty_engine(database_url) as engine,
-        through_gateway(engine, FakeGraphModels(), recorder.script, auth=role_auth(settings)) as g,
+        through_gateway(engine, FakeGraphModels(), answered_from_cache, auth=role_auth(settings)) as g,
     ):
         c = g.client
         await _draft(c, "MARK-COST")
@@ -164,14 +180,25 @@ async def test_a_test_reply_says_what_it_spent(database_url: str) -> None:
         thread = ok(await c.get(f"/chat/threads/{tid}", headers=BUILDER))
         [reply] = [m for m in thread["messages"] if m["role"] == "assistant"]
         trace = ok(await c.get(f"/v1/threads/{tid}/runs/{reply['runId']}/trace", headers=BUILDER))
+        of_reply = list(recorded)
+        turn = ok(await c.post(f"/v1/agents/{ADVISOR}/test", json={"message": "Hello"}, headers=BUILDER))
     usage = reply["usage"]
     assert usage["calls"] >= 1 and usage["inputTokens"] > 0 and usage["outputTokens"] > 0, usage
     assert isinstance(usage["cost"], str) and isinstance(usage["seconds"], float), usage
+    # One step record per answered call of the reply.
+    assert len(of_reply) == usage["calls"], (of_reply, usage)
+    assert usage.get("cachedInputTokens") == CACHED * usage["calls"]
+    # Each answered call's step record holds the count the gateway's answer reported.
+    assert [d.get("cachedInputTokens") for d in recorded] == [CACHED] * len(recorded)
     # The trace's cost is the reply's, from the same call log; each model step carries its own tokens.
     # The reply leaves out a field it has no value for (a test turn's model); the trace sends it as null.
     assert _filled(trace["usage"]) == _filled(usage), (trace["usage"], usage)
     model = [s for s in trace["steps"] if s["kind"] == "model"]
     assert model and all(s["usage"]["inputTokens"] > 0 for s in model), model
+    # A turn's own record, and a test turn's answer, hold the cached count of the calls the turn made.
+    assert [s["usage"].get("cachedInputTokens") for s in model] == [CACHED * s["usage"]["calls"] for s in model]
+    assert sum(s["usage"].get("cachedInputTokens") or 0 for s in model) == usage.get("cachedInputTokens")
+    assert turn["usage"].get("cachedInputTokens") == CACHED * turn["usage"]["calls"]
 
 
 async def test_a_compare_runs_the_same_question_on_two_versions(stack: tuple[AsyncClient, Recorder]) -> None:

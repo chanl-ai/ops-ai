@@ -26,6 +26,9 @@ Pages that match your rules are indexed. Ops AI never requests the pages you exc
 the knowledge base's **Test** panel about a page and the answer cites it. Each later sync reads only what changed, so a
 rate change on your site reaches the agent at the next sync.
 
+A comparison of plans is read as a table with its column names, and an answer folded under its question is read when
+the page publishes it as FAQ data. Text that a page repeats for phones is read once.
+
 If you skip the preview, a rule that is too wide or too narrow shows up only after the whole sync has run.
 
 ## Source options
@@ -34,8 +37,8 @@ If you skip the preview, a rule that is too wide or too narrow shows up only aft
 |---|---|---|
 | Start pages | Start pages or sitemap addresses, all on one site | Required |
 | Follow links | Follows links from the pages it reads, as well as the sitemaps | Off |
-| Depth | How many links deep to follow, from 1 to 5 | 2 |
-| Most pages | A cap on the pages taken in, up to 5000 | 500 |
+| Depth | How many links deep to follow, from 1 to 5 | 3 |
+| Most pages | A cap on the pages taken in, up to 5000 | 1000 |
 | Include, exclude | Path patterns, where exclude wins | Everything, nothing |
 | Rate | Requests per second to the site, from 0.2 to 5. The site's robots.txt Crawl-delay can make it slower | 1 |
 | Schedule | When the source syncs | Daily at 02:00 |
@@ -47,6 +50,15 @@ If you skip the preview, a rule that is too wide or too narrow shows up only aft
   - **It changed**: Only that page is fetched again, and it becomes a new version.
   - **It left the sitemap**: It leaves the knowledge base and search.
   - **It answers 404 or 410**: It stays after the first miss and is removed after the second.
+
+If the site cannot be read in full, for example because its sitemap answers with a server error, the sync removes no
+pages and says what it could not read. The next sync that reads the whole site removes the pages that left.
+
+## When a site moves
+
+If every start page leads to another site, the preview says where the site moved. Press **Use address** to put the new
+address in the form; the preview then reads the site there. A source that already exists stops syncing with the same
+message: open its **Settings** and change the start pages. The new host is approved like any new site.
 
 ## Unreadable pages
 

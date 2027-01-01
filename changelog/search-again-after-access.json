@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Chats search again after knowledge access changes",
+  "description": "When a knowledge search was refused for access, asking again in the same chat searches again once access is back.",
+  "tag": "fix"
+}

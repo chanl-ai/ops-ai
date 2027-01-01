@@ -4,6 +4,7 @@ import * as React from 'react';
 import { Gauge } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { ChatButton } from '@/components/shared/chat-button';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
@@ -48,10 +49,10 @@ export function BudgetCard({ pause, canContinue, canRaise, onAnswer }: { pause: 
     );
   }
   return (
-    <Alert data-testid="budget-card">
+    <Alert className="px-3 py-2" data-testid="budget-card">
       <Gauge className="size-4" />
       <AlertTitle>This conversation reached its budget</AlertTitle>
-      <AlertDescription className="flex flex-col gap-3">
+      <AlertDescription className="flex flex-col gap-2">
         <p>
           It has used {spentText(pause)}. The agent stops here until {canContinue ? 'you continue' : 'its owner continues'}
           {canRaise ? ' or you raise the budget' : ''}.
@@ -59,14 +60,14 @@ export function BudgetCard({ pause, canContinue, canRaise, onAnswer }: { pause: 
         {(canContinue || canRaise) && (
           <div className="flex flex-wrap gap-2">
             {canContinue && (
-              <LoadingButton size="sm" isLoading={pending === 'continue'} loadingText="Continuing…" onClick={() => send({ action: 'continue' })} data-testid="budget-continue">
+              <ChatButton isLoading={pending === 'continue'} loadingText="Continuing…" onClick={() => send({ action: 'continue' })} data-testid="budget-continue">
                 Continue
-              </LoadingButton>
+              </ChatButton>
             )}
             {canRaise && (
-              <Button size="sm" variant="outline" onClick={() => (setCap(''), setError(undefined), setRaising(true))} data-testid="budget-raise">
+              <ChatButton variant="outline" onClick={() => (setCap(''), setError(undefined), setRaising(true))} data-testid="budget-raise">
                 Raise budget
-              </Button>
+              </ChatButton>
             )}
           </div>
         )}
@@ -94,7 +95,7 @@ export function BudgetCard({ pause, canContinue, canRaise, onAnswer }: { pause: 
         }
       >
         <FormField id="budget-cap" label={pause.limit === 'cost' ? 'New cost cap' : 'New model-call cap'} error={error}>
-          <Input id="budget-cap" type="number" min={pause.limit === 'cost' ? 0.01 : 1} step={pause.limit === 'cost' ? 0.01 : 1} value={cap} onChange={(e) => (setCap(e.target.value), setError(undefined))} placeholder={`More than ${pause.spent}`} />
+          <Input id="budget-cap" data-testid="budget-cap" type="number" min={pause.limit === 'cost' ? 0.01 : 1} step={pause.limit === 'cost' ? 0.01 : 1} value={cap} onChange={(e) => (setCap(e.target.value), setError(undefined))} placeholder={`More than ${pause.spent}`} />
         </FormField>
       </DialogShell>
     </Alert>

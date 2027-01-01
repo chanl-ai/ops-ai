@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Human Tasks from chat have readable titles",
+  "description": "The title says what the change does and which agent asked for it, in plain words.",
+  "tag": "fix"
+}

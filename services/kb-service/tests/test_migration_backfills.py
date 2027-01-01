@@ -52,6 +52,8 @@ def _mssql(span: str, monkeypatch: pytest.MonkeyPatch) -> str:
         ("20261207_1200_item_page_readers:20261207_1300_card_digest", "kb_item_cards", "UPDATE kb_item_cards"),
         # The update reads kb_items too, whose policy would hide every item from it.
         ("20261207_1200_item_page_readers:20261207_1300_card_digest", "kb_items", "UPDATE kb_item_cards"),
+        # With the documents hidden, this one would delete every card.
+        ("20261227_2300_mssql_vectors:20261228_0900_claims_no_key", "kb_items", "DELETE FROM kb_item_cards"),
     ],
 )
 def test_a_sql_server_backfill_runs_with_the_table_s_policy_off(
@@ -221,7 +223,7 @@ def _item_with_card(item_id: str, item_version: int, card_version: int) -> list[
     ]
 
 
-def test_a_card_of_its_items_current_version_is_given_the_items_digest_and_an_older_one_is_not(
+def test_a_card_is_given_its_items_digest_when_current_and_is_deleted_when_its_item_is_gone(
     database_url: str,
 ) -> None:
     cfg = Config(str(ROOT / "alembic.ini"))
@@ -234,6 +236,10 @@ def test_a_card_of_its_items_current_version_is_given_the_items_digest_and_an_ol
             _sql(database_url, f"SELECT item_id, content_digest FROM kb_item_cards WHERE tenant_id = '{TENANT}'")  # noqa: S608
         )
         assert dict(rows) == {"itm_now": "text_of_itm_now", "itm_old": None}, rows
+        asyncio.run(_sql(database_url, f"DELETE FROM kb_items WHERE id = 'itm_old' AND tenant_id = '{TENANT}'"))  # noqa: S608
+        command.upgrade(cfg, "head")
+        left = asyncio.run(_sql(database_url, f"SELECT item_id FROM kb_item_cards WHERE tenant_id = '{TENANT}'"))  # noqa: S608
+        assert [item_id for (item_id,) in left] == ["itm_now"]
     finally:
         asyncio.run(
             _sql(

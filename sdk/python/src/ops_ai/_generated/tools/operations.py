@@ -222,6 +222,7 @@ OPERATIONS: dict[str, Operation] = {
             "kind",
             "accountId",
             "hasAccount",
+            "offers",
             "page",
             "pageSize",
             "search",
@@ -283,6 +284,15 @@ OPERATIONS: dict[str, Operation] = {
         "path": "/v1/me/connections",
         "pathParams": [],
         "query": ["app"],
+        "stream": False,
+    },
+    "apps_off_knowledge_sources": {
+        "body": None,
+        "headers": [],
+        "method": "GET",
+        "path": "/v1/knowledge-sources/off",
+        "pathParams": [],
+        "query": [],
         "stream": False,
     },
     "apps_open_connect_link": {
@@ -973,6 +983,7 @@ class Operations:
         kind: list[str] | None = None,
         account_id: list[str] | None = None,
         has_account: list[str] | None = None,
+        offers: str | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -994,6 +1005,7 @@ class Operations:
                 "kind": kind,
                 "accountId": account_id,
                 "hasAccount": has_account,
+                "offers": offers,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -1281,6 +1293,10 @@ class Operations:
     def apps_knowledge_source_hosts(self, body: SourceHostsIn) -> list[SourceHost]:
         "Knowledge Source Hosts"
         return self._t.call(SERVICE, OPERATIONS["apps_knowledge_source_hosts"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    def apps_off_knowledge_sources(self) -> list[KnowledgeSourceView]:
+        "Off Knowledge Sources"
+        return self._t.call(SERVICE, OPERATIONS["apps_off_knowledge_sources"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     def mcp_links_list(
         self,
@@ -1775,6 +1791,7 @@ class AsyncOperations:
         kind: list[str] | None = None,
         account_id: list[str] | None = None,
         has_account: list[str] | None = None,
+        offers: str | None = None,
         page: int | None = None,
         page_size: int | None = None,
         search: str | None = None,
@@ -1796,6 +1813,7 @@ class AsyncOperations:
                 "kind": kind,
                 "accountId": account_id,
                 "hasAccount": has_account,
+                "offers": offers,
                 "page": page,
                 "pageSize": page_size,
                 "search": search,
@@ -2085,6 +2103,10 @@ class AsyncOperations:
     async def apps_knowledge_source_hosts(self, body: SourceHostsIn) -> list[SourceHost]:
         "Knowledge Source Hosts"
         return await self._t.call(SERVICE, OPERATIONS["apps_knowledge_source_hosts"], {}, {}, {}, body)  # type: ignore[no-any-return]
+
+    async def apps_off_knowledge_sources(self) -> list[KnowledgeSourceView]:
+        "Off Knowledge Sources"
+        return await self._t.call(SERVICE, OPERATIONS["apps_off_knowledge_sources"], {}, {}, {}, None)  # type: ignore[no-any-return]
 
     async def mcp_links_list(
         self,

@@ -16,7 +16,6 @@ SharePoint host; the redirect is followed here because tools do not follow redir
 
 from __future__ import annotations
 
-import base64
 import json
 import mimetypes
 import posixpath
@@ -26,11 +25,9 @@ from datetime import UTC, datetime
 from typing import Any, cast
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
 
-from ops_plugin_sdk import BadInput, Context, NotFound, PluginError, Response, TooLarge, tool
+from ops_plugin_sdk import BadInput, Context, NotFound, PluginError, Response, knowledge, tool
 
 GRAPH = "https://graph.microsoft.com/v1.0"
-# tools-service refuses an answer larger than this, so a larger file is listed as skipped instead of failing its fetch.
-MAX_BYTES = 25 * 1024 * 1024
 MAX_REDIRECTS = 3
 REDIRECTS = (301, 302, 303, 307, 308)
 # Site and drive ids are written into a path, so nothing that could end a segment or start a query is accepted.
@@ -191,14 +188,11 @@ def _row(drive: str, item: dict[str, Any], rules: Rules) -> dict[str, Any] | Non
     }
     if item.get("eTag"):
         row["marker"] = item["eTag"]
-    # A file refused for its size is reported with it, so a watched folder's failed file says how large it is.
+    # What reads the source refuses a file over its own limit by this, before asking for it.
     if isinstance(item.get("size"), int):
         row["size"] = item["size"]
     if why := rules.says(path):
         row["skipped"] = why
-    elif int(item.get("size") or 0) > MAX_BYTES:
-        # The code marks a refusal for its size, which a watched folder records as a failed file; a rule's is none.
-        row["skipped"], row["skipped_code"] = "Larger than 25 MB", "TOO_LARGE"
     return row
 
 
@@ -310,7 +304,7 @@ def _mime(meta: dict[str, Any]) -> str:
 def _download(ctx: Context, drive: str, item: str) -> Response:
     url = f"{GRAPH}/drives/{_in_path(drive)}/items/{_in_path(item)}/content"
     for _ in range(MAX_REDIRECTS + 1):
-        r = ctx.http.get(url)
+        r = ctx.http.download(url)
         if r.status_code not in REDIRECTS:
             break
         where = r.headers.get("location") or r.headers.get("Location")
@@ -360,8 +354,7 @@ def get_file(ctx: Context, source: dict[str, Any], id: str, tag: str | None = No
     etag = meta.get("eTag")
     if tag and etag and tag == etag:
         return {"unchanged": True}
-    if int(meta.get("size") or 0) > MAX_BYTES:
-        raise TooLarge(f"{meta.get('name')} is larger than 25 MB.")
+    allowed = _allowed(ctx, drive, item)
     body = _download(ctx, drive, item)
     mime = _mime(meta)
     path = _path(meta.get("webUrl"))
@@ -378,13 +371,10 @@ def get_file(ctx: Context, source: dict[str, Any], id: str, tag: str | None = No
             "library": drive,
         },
     }
-    if _is_text(mime):
-        out |= {"encoding": "text", "content": body.content.decode("utf-8-sig", errors="replace")}
-    else:
-        out |= {"encoding": "base64", "content": base64.b64encode(body.content).decode()}
+    out |= knowledge.carried(body, size=meta.get("size"), text=_is_text(mime))
     if etag:
         out["marker"] = etag
-    if (allowed := _allowed(ctx, drive, item)) is not None:
+    if allowed is not None:
         out["allowed"] = allowed
     return out
 

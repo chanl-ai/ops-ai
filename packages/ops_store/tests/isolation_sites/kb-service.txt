@@ -1,1 +1,5 @@
-# kb-service: 0 raw, 0 broad outside Store.tx() or with no savepoint (packages/ops_store/tests/test_isolation_sites.py). A row may only fall.
+# kb-service: 0 raw, 1 caught, 0 broad outside Store.tx() or with no savepoint (packages/ops_store/tests/test_isolation_sites.py). A row may only fall.
+# deadlock.py: runs a write again after SQL Server ended its transaction to break a deadlock (40001 with error 1205;
+# any other error is raised). It catches outside the write's own transaction, which is already rolled back whole, and
+# opens a new one; a savepoint does not outlive that rollback.
+1 caught services/kb-service/src/ops_kb/store/deadlock.py

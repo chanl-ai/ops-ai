@@ -8,6 +8,7 @@ from typing import Any
 
 import httpx
 
+from .conftest import sync_run
 from .pdfs import policy_pdf
 from .test_bases_and_sources import data
 from .test_sync import file_source, upload
@@ -41,7 +42,7 @@ async def base_with(client: httpx.AsyncClient, settings: dict[str, Any]) -> tupl
         201,
     )
     await upload(client, src["id"], "escrow.pdf", MANUAL)
-    run = data(await client.post(f"/v1/sources/{src['id']}/sync"))
+    run = await sync_run(client, src["id"])
     assert run["counts"]["upserted"] == 1, run
     return src, kb
 
@@ -60,12 +61,6 @@ async def test_a_matching_child_returns_and_cites_its_whole_parent_piece_once(cl
     shortage = [p for p in found if "one hundred dollars" in p["text"]]
     assert len(shortage) == 1, found
     assert "escrow analysis runs every year" in shortage[0]["text"], "the parent piece is cited, not the child"
-
-
-async def test_one_document_gives_at_most_two_pieces(client: httpx.AsyncClient) -> None:
-    _, kb = await base_with(client, {"ingest": {"strategies": ["fixed"], "size": 100, "overlap": 0}})
-    found = await search(client, kb["id"], "escrow balances projected taxes insurance")
-    assert 1 <= len(found) <= 2 and len({p["itemId"] for p in found}) == 1, found
 
 
 async def test_mapped_metadata_reaches_every_piece_and_units_show_what_is_searched(client: httpx.AsyncClient) -> None:

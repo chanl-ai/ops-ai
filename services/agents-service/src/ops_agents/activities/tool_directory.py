@@ -33,6 +33,10 @@ from ops_service_kit.http import Json
 from ..store.tenancy import current_team, current_tenant
 from .catalog import Catalog
 
+# The Files app's document tools (tools-service seed.DOCUMENT_TOOLS): what they write opens beside the chat.
+DOCUMENT_TOOLS = ("create_document", "view_document", "edit_document")
+# How the id of every team's copy of the built-in Files app starts (tools-service built_in_module).
+FILES_APP = "mod_builtin_files_"
 # How long tools-service may take to answer about every tool one save or publish asks about, a second try included:
 # a person waits for it with the page open.
 LOADING_ANSWER_S = 5.0
@@ -55,7 +59,7 @@ class OperationRef:
     approvers: int = 1
     # The operation's declared result shape (`x-ops-shape`), for the shaper; None when it declares none.
     output_shape: str | None = None
-    # Approving a call asks for a step-up: set on the operation, or two approvers.
+    # Approving a call asks for a step-up: set on the operation, off by default.
     step_up: bool = False
     # What people see in place of the name: a plugin tool's manifest title; None for any other tool.
     title: str | None = None
@@ -78,6 +82,8 @@ class OperationRef:
             cast(Access, self.access),
             self.input_schema,
             self.requires_approval,
+            # By the app as well as the name: a team's own tool may be called the same.
+            opens_beside=self.name in DOCUMENT_TOOLS and (self.module_id or "").startswith(FILES_APP),
         )
 
 
@@ -121,6 +127,13 @@ async def off_operations(directory: ToolDirectory) -> list[OperationRef]:
     return list(await listed()) if listed is not None else []
 
 
+def read_apart(directory: ToolDirectory) -> ToolDirectory:
+    """`directory` for a check, which needs the tools as they are now: it asks once itself, and the list kept for the
+    team's turns is neither read nor dropped. A directory that keeps no list is itself."""
+    apart = getattr(directory, "apart", None)
+    return cast(ToolDirectory, apart()) if apart is not None else directory
+
+
 async def loading_tools(directory: ToolDirectory, names: Iterable[str]) -> dict[str, LoadingTool]:
     """Each of `names` that only loads knowledge. No agent is offered one, yet an agent, a skill or a
     workflow may hold one: what is missing from the offer is asked here before it is refused. None for a directory that
@@ -138,6 +151,10 @@ class ToolsOperations:
         self.clock = clock
         # Per tenant and team: a team's appChanges and appChangesByApp change which of its writes wait (tools-service).
         self._cache: dict[tuple[str, str | None], tuple[float, list[OperationRef]]] = {}
+
+    def apart(self) -> ToolsOperations:
+        """The same tools-service with no list kept yet."""
+        return ToolsOperations(self.tools, ttl_s=self.ttl_s, clock=self.clock)
 
     async def operations(self) -> list[OperationRef]:
         """The operations agents may be granted and offered: those the team has added."""
@@ -204,7 +221,7 @@ class ToolsOperations:
                 module_name=str(o["moduleName"]),
                 approvers=int(o.get("approvers") or 1),
                 output_shape=o.get("outputShape"),
-                step_up=bool(o.get("stepUp")) or int(o.get("approvers") or 1) > 1,
+                step_up=bool(o.get("stepUp")),
                 title=o.get("title"),
                 test_account=bool(o.get("testAccount")),
                 added=o.get("added") is not False,
@@ -216,6 +233,12 @@ class ToolsOperations:
         ]
         self._cache[key] = (self.clock(), refs)
         return refs
+
+    def kept(self) -> list[OperationRef]:
+        """The list last read for the current tenant and team, whatever its age and with no call: what a tool is
+        when tools-service itself does not answer. Empty when none was read."""
+        hit = self._cache.get((current_tenant(), current_team()))
+        return hit[1] if hit is not None else []
 
     def forget(self) -> None:
         """Drops the current tenant and team's kept list, so the next read asks again (a tool offered moments ago)."""
@@ -248,7 +271,7 @@ class CatalogTools:
                 module_id=None,
                 module_name=t.server,
                 approvers=t.approvers,
-                step_up=t.step_up or t.approvers > 1,
+                step_up=t.step_up,
             )
             for t in self.catalog.tools
         ]

@@ -16,16 +16,18 @@ WORKERS=(worker)
 # What the demos need beside the services (the mailbox demo): models-service with the fake OpenAI behind
 # it (the committed demo rules, so no turn reaches a real provider) and the fake bank the levy cases look customers up
 # in. Ahead of the services: tools-service trusts the fake bank's certificate, which the bank writes on its first start.
-FAKES=(fakeai models fakebank)
+FAKES=(fakeai models fakebank fakeapps)
 # `make up` starts all of it, so after a reboot it is enough for `make court-order-demo`.
-# OPS_INFRA=external: the fake bank is the compose sidecar aliased as api.bank.test, not a process in this container.
+# OPS_INFRA=external: the fake bank is the compose sidecar aliased as api.bank.test, not a process in this container,
+# and the fake apps (SharePoint and Confluence for knowledge sources) run only where a box set them up as a service.
+# OPS_FAKEAPPS=off starts no fake app anywhere and maps none of their names, so Microsoft's own are reached as usual.
 if [[ "${OPS_INFRA:-}" == external ]]; then
   UP_SERVICES=(fakeai models "${SERVICES[@]}" worker)
 else
   UP_SERVICES=("${FAKES[@]}" "${SERVICES[@]}" worker)
 fi
 # The Python services and fakes do not reload code; the console does (next dev), so only these can run code older than HEAD.
-PY_SERVICES=(platform agents runner tools files documents kb models worker fakeai fakebank)
+PY_SERVICES=(platform agents runner tools files documents kb models worker fakeai fakebank fakeapps)
 LOG_DIR=${OPS_LOG_DIR:-.logs}
 RUN_DIR=${OPS_RUN_DIR:-.run}
 AGENTS_PORT=${OPS_AGENTS_PORT:-8700}
@@ -47,6 +49,9 @@ FAKE_OPENAI_PORT=${OPS_FAKE_OPENAI_PORT:-8746}
 API_DOCS_PORT=${OPS_API_DOCS_PORT:-8799}
 # Fixed in services/tools-service/scripts/fake_bank, which serves on this machine's private address, not loopback.
 FAKE_BANK_PORT=${OPS_FAKE_BANK_PORT:-8745}
+# The fake apps (services/tools-service/scripts/fake_apps): https on the private address, control on loopback.
+FAKE_APPS_PORT=${OPS_FAKE_APPS_PORT:-8747}
+FAKE_APPS_CONTROL_PORT=${OPS_FAKE_APPS_CONTROL_PORT:-8748}
 # A restart must start a service the way the stack is already running: the dev .env (model and provider settings) is
 # loaded, and the sign-in mode defaults to the one recorded when the stack started.
 if [ -f ".env" ]; then set -a; . ".env" >/dev/null 2>&1 || true; set +a; fi
@@ -97,7 +102,7 @@ MONO_GO=$MONO_DIR/worker.go
 # RAW_UNITS=1 names a service's own process whatever the mode, to stop a stack left running the other way.
 unit_of() { if [[ "${MONO:-0}" == 1 && "${RAW_UNITS:-0}" != 1 && " ${MONO_SERVICES[*]} " == *" $1 "* ]]; then echo mono; else echo "$1"; fi; }
 
-port_of() { case "$1" in platform) echo "$PLATFORM_PORT" ;; agents) echo "$AGENTS_PORT" ;; tools) echo "$TOOLS_PORT" ;; kb) echo "$KB_PORT" ;; files) echo "$FILES_PORT" ;; documents) echo "$DOCUMENTS_PORT" ;; runner) echo "$RUNNER_PORT" ;; console) echo "$CONSOLE_PORT" ;; embed) echo "$EMBED_PORT" ;; models) echo "$MODELS_PORT" ;; fakeai) echo "$FAKE_OPENAI_PORT" ;; fakebank) echo "$FAKE_BANK_PORT" ;; apidocs) echo "$API_DOCS_PORT" ;; esac; }
+port_of() { case "$1" in platform) echo "$PLATFORM_PORT" ;; agents) echo "$AGENTS_PORT" ;; tools) echo "$TOOLS_PORT" ;; kb) echo "$KB_PORT" ;; files) echo "$FILES_PORT" ;; documents) echo "$DOCUMENTS_PORT" ;; runner) echo "$RUNNER_PORT" ;; console) echo "$CONSOLE_PORT" ;; embed) echo "$EMBED_PORT" ;; models) echo "$MODELS_PORT" ;; fakeai) echo "$FAKE_OPENAI_PORT" ;; fakebank) echo "$FAKE_BANK_PORT" ;; fakeapps) echo "$FAKE_APPS_PORT" ;; apidocs) echo "$API_DOCS_PORT" ;; esac; }
 
 url_of() {
   case "$1" in
@@ -113,6 +118,7 @@ url_of() {
     embed) echo "http://127.0.0.1:$EMBED_PORT/embed/v1.js" ;;
     models) echo "http://127.0.0.1:$MODELS_PORT/health" ;;
     fakeai) echo "http://127.0.0.1:$FAKE_OPENAI_PORT/health" ;;
+    fakeapps) echo "http://127.0.0.1:$FAKE_APPS_CONTROL_PORT/health" ;;
     apidocs) echo "http://127.0.0.1:$API_DOCS_PORT/health" ;;
     # The fake bank answers https on the private address under its own certificate; health checks that it runs.
     worker | fakebank) echo "" ;;
@@ -159,12 +165,23 @@ fake_salesforce_up() {
   owner=$(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).readline())["owner"])' "$FAKE_SF_DIR/info.json" 2>/dev/null) || return 1
   [[ -n "$owner" && -f "$FAKE_SF_DIR/ca.pem" ]] && kill -0 "$owner" 2>/dev/null
 }
+# The fake apps write where they listen to $RUN_DIR/fake-apps/info.json. tools-service trusts and resolves them only
+# while their process lives and OPS_FAKEAPPS is not off: two of their names are Microsoft's own, which must reach
+# Microsoft again as soon as the fakes are off.
+FAKE_APPS_DIR=$RUN_ABS/fake-apps
+fake_apps_up() {
+  local owner
+  [[ "${OPS_FAKEAPPS:-}" != off ]] || return 1
+  owner=$(python3 -c 'import json,sys; print(json.loads(open(sys.argv[1]).read())["owner"])' "$FAKE_APPS_DIR/info.json" 2>/dev/null) || return 1
+  [[ -n "$owner" && -f "$FAKE_APPS_DIR/apps.crt" ]] && kill -0 "$owner" 2>/dev/null
+}
 # The CA tools-service trusts: the fake bank's, plus OPS_EGRESS_EXTRA_CA (a plugin developer's own fake system, set in
-# .env) and the fake Salesforce's while it runs, bundled into one file since tools-service reads one.
+# .env), the fake Salesforce's and the fake apps' while each runs, bundled into one file since tools-service reads one.
 egress_ca() {
   local bank=${OPS_EGRESS_CA_FILE:-$RUN_ABS/fake-bank/bank.crt} extra=()
   [[ -n "${OPS_EGRESS_EXTRA_CA:-}" && -f "$OPS_EGRESS_EXTRA_CA" ]] && extra+=("$OPS_EGRESS_EXTRA_CA")
   fake_salesforce_up && extra+=("$FAKE_SF_DIR/ca.pem")
+  fake_apps_up && extra+=("$FAKE_APPS_DIR/apps.crt")
   if ((${#extra[@]})); then
     cat "$bank" "${extra[@]}" >"$RUN_ABS/egress-ca.pem" 2>/dev/null
     echo "$RUN_ABS/egress-ca.pem"
@@ -176,9 +193,10 @@ egress_ca() {
 # that does not exist.
 egress_ca_env() { local ca; ca=$(egress_ca); if [[ -n "$ca" ]]; then echo "OPS_EGRESS_CA_FILE=$ca"; fi; }
 dev_egress_resolve() {
-  local sf=""
+  local sf="" apps=""
   fake_salesforce_up && sf=$FAKE_SF_DIR/info.json
-  SF_INFO=$sf IP=$(private_address) GM_HOST=$GREENMAIL_HOST MP_HOST=$MAILPIT_HOST python3 -c 'import json,os,socket
+  fake_apps_up && apps=$FAKE_APPS_DIR/info.json
+  SF_INFO=$sf APPS_INFO=$apps IP=$(private_address) GM_HOST=$GREENMAIL_HOST MP_HOST=$MAILPIT_HOST python3 -c 'import json,os,socket
 def host_ip(name, fallback):
     if name in ("127.0.0.1", "localhost", ""):
         return fallback
@@ -192,6 +210,9 @@ bank=host_ip("api.bank.test", "")
 m["api.bank.test"]=(bank or ip)+":"+os.environ["FB"]
 if os.environ.get("SF_INFO"):
     m.update(json.loads(json.loads(open(os.environ["SF_INFO"]).readline())["settings"]["OPS_EGRESS_RESOLVE"]))
+if os.environ.get("APPS_INFO"):
+    apps=json.loads(open(os.environ["APPS_INFO"]).read())
+    m.update(dict.fromkeys(apps["hosts"], apps["address"]+":"+str(apps["port"])))
 print(json.dumps(m,separators=(",",":")))' 2>/dev/null
 }
 MAIL_OUT_ENV="OPS_MAIL_PROVIDER=smtp OPS_MAIL_FROM=ops@harborpine.example OPS_SMTP_HOST=$SMTP_HOST OPS_SMTP_PORT=$MAILPIT_SMTP OPS_SMTP_STARTTLS=false"
@@ -203,7 +224,7 @@ cmd_of() {
     # identity providers send people back to platform-service's public URL and on to the console; reset links
     # go out through Mailpit like every other mail the stack sends (read them at http://localhost:$OPS_MAILPIT_HTTP_PORT).
     # OPS_TOOLS_PUBLIC_URL is where a team's MCP address lives, so platform-service issues an assistant's token for it.
-    platform) echo "env OPS_AGENTS_URL=http://127.0.0.1:$AGENTS_PORT OPS_KB_URL=http://127.0.0.1:$KB_PORT OPS_MODELS_URL=http://127.0.0.1:$MODELS_PORT OPS_PLATFORM_PUBLIC_URL=http://localhost:$PLATFORM_PORT OPS_TOOLS_PUBLIC_URL=http://localhost:$TOOLS_PORT OPS_CONSOLE_URL=http://localhost:$CONSOLE_PORT $MAIL_OUT_ENV uv run --directory services/platform-service python -m ops_platform" ;;
+    platform) echo "env OPS_AGENTS_URL=http://127.0.0.1:$AGENTS_PORT OPS_KB_URL=http://127.0.0.1:$KB_PORT OPS_DOCUMENTS_URL=http://127.0.0.1:$DOCUMENTS_PORT OPS_MODELS_URL=http://127.0.0.1:$MODELS_PORT OPS_PLATFORM_PUBLIC_URL=http://localhost:$PLATFORM_PORT OPS_TOOLS_PUBLIC_URL=http://localhost:$TOOLS_PORT OPS_CONSOLE_URL=http://localhost:$CONSOLE_PORT $MAIL_OUT_ENV uv run --directory services/platform-service python -m ops_platform" ;;
     # Agents call tools through tools-service's gateway and are seeded with agents granted its operations.
     # services/agents-service/scripts/send_levy_email.py emails the levy notice to levy@ on GreenMail.
     agents) echo "$(auth_env)env $AGENTS_URLS $MAILBOX_ENV uv run --directory services/agents-service python -m ops_agents.api" ;;
@@ -220,6 +241,7 @@ cmd_of() {
     models) echo "$(auth_env)env OPS_MODELS_PORT=$MODELS_PORT OPS_AGENTS_URL=http://127.0.0.1:$AGENTS_PORT OPS_MODELS_FAKE_OPENAI_URL=http://127.0.0.1:$FAKE_OPENAI_PORT/v1 uv run --directory services/models-service python -m ops_models" ;;
     fakeai) echo "env FAKE_OPENAI_PORT=$FAKE_OPENAI_PORT uv run --directory services/models-service/scripts --project .. python -m fake_openai $PWD/services/models-service/seed/demo-fake-openai" ;;
     fakebank) echo "env FAKE_BANK_PORT=$FAKE_BANK_PORT uv run --directory services/tools-service/scripts --project .. python -m fake_bank $RUN_ABS/fake-bank" ;;
+    fakeapps) echo "env FAKE_APPS_PORT=$FAKE_APPS_PORT FAKE_APPS_CONTROL_PORT=$FAKE_APPS_CONTROL_PORT uv run --directory services/tools-service/scripts --project .. python -m fake_apps $FAKE_APPS_DIR" ;;
     apidocs) echo "env OPS_API_DOCS_PORT=$API_DOCS_PORT OPS_PLATFORM_PORT=$PLATFORM_PORT OPS_AGENTS_PORT=$AGENTS_PORT OPS_TOOLS_PORT=$TOOLS_PORT OPS_MODELS_PORT=$MODELS_PORT OPS_KB_PORT=$KB_PORT OPS_FILES_PORT=$FILES_PORT OPS_DOCUMENTS_PORT=$DOCUMENTS_PORT python3 scripts/api_docs.py" ;;
     # Uploads go to files-service; kb-service keeps no file store of its own on the stack.
     # Plugin knowledge sources are read through tools-service's gateway, when the plugins folder holds any.
@@ -446,6 +468,7 @@ module_of() {
     models) echo "-m ops_models" ;;
     runner) echo "-m ops_runner" ;;
     fakebank) echo "-m fake_bank" ;;
+    fakeapps) echo "-m fake_apps" ;;
     mono) echo "-m ops_mono" ;;
   esac
 }
@@ -512,6 +535,7 @@ start() {
     stop "$svc"
   fi
   if alive "$svc"; then echo "$svc: already running (pid $(cat "$(pidfile "$svc")"), auth $AUTH)"; return; fi
+  if [[ "$svc" == fakeapps && "${OPS_FAKEAPPS:-}" == off ]]; then echo "$svc: off (OPS_FAKEAPPS=off)"; return; fi
   # A worker whose pidfile was lost is still this stack's: record it instead of starting a second one (three leftovers
   # were still claiming work and the mail listener's lease after make up).
   if [[ "$svc" == worker ]]; then
@@ -603,6 +627,8 @@ stop() {
     stop_pids $(stack_cmd_pids "ops_agents.api.worker")
   elif [[ "$svc" == fakebank ]]; then
     stop_pids $(pgrep -f "fake_bank $RUN_ABS/fake-bank" || true)
+  elif [[ "$svc" == fakeapps ]]; then
+    stop_pids $(pgrep -f "fake_apps $FAKE_APPS_DIR" || true)
   elif [[ "$svc" == console || "$svc" == embed ]]; then
     # pnpm's child (next dev or next-server) can outlive the process group kill and keep the port, so the next start
     # fails with EADDRINUSE and serves nothing; the Next process of ours that holds this app's port goes too.
@@ -616,8 +642,8 @@ stop() {
 # Seconds since a process started, from ps's etime ([[dd-]hh:]mm:ss), which macOS and Linux both print.
 
 # What a service's process has loaded and does not reload: a Python service's own folder (code and migrations),
-# packages/ and the lock; for the Next apps only their package.json and config and the lock (next dev reloads sources).
-code_dirs() { case "$1" in platform) echo services/platform-service packages uv.lock ;; agents | worker) echo services/agents-service packages uv.lock ;; models) echo services/models-service packages uv.lock ;; tools) echo services/tools-service packages uv.lock ;; kb) echo services/kb-service packages uv.lock ;; files) echo services/files-service packages uv.lock ;; documents) echo services/documents-service packages uv.lock ;; runner) echo services/runner-service packages uv.lock ;; fakeai) echo services/models-service/scripts/fake_openai services/models-service/seed/demo-fake-openai ;; fakebank) echo services/tools-service/scripts/fake_bank ;; console) if [[ "${OPS_CONSOLE_MODE:-dev}" == prod ]]; then echo apps/console packages pnpm-lock.yaml; else echo apps/console/package.json apps/console/next.config.ts pnpm-lock.yaml; fi ;; embed) echo apps/embed/package.json apps/embed/next.config.ts pnpm-lock.yaml ;; apidocs) echo scripts/api_docs.py ;; mono) echo services packages uv.lock ;; esac; }
+# packages/ and the lock; the scripted model also imports models-service's own code; for the Next apps only their package.json and config and the lock (next dev reloads sources).
+code_dirs() { case "$1" in platform) echo services/platform-service packages uv.lock ;; agents | worker) echo services/agents-service packages uv.lock ;; models) echo services/models-service packages uv.lock ;; tools) echo services/tools-service packages uv.lock ;; kb) echo services/kb-service packages uv.lock ;; files) echo services/files-service packages uv.lock ;; documents) echo services/documents-service packages uv.lock ;; runner) echo services/runner-service packages uv.lock ;; fakeai) echo services/models-service/scripts/fake_openai services/models-service/seed/demo-fake-openai services/models-service/src packages uv.lock ;; fakebank) echo services/tools-service/scripts/fake_bank ;; fakeapps) echo services/tools-service/scripts/fake_apps docs/usecases/lib/fake_token_endpoint.py ;; console) if [[ "${OPS_CONSOLE_MODE:-dev}" == prod ]]; then echo apps/console packages pnpm-lock.yaml; else echo apps/console/package.json apps/console/next.config.ts pnpm-lock.yaml; fi ;; embed) echo apps/embed/package.json apps/embed/next.config.ts pnpm-lock.yaml ;; apidocs) echo scripts/api_docs.py ;; mono) echo services packages uv.lock ;; esac; }
 # Every service `make up` checks before it starts the rest: the Python ones and the fakes, and the Next apps and the
 # API docs page, which run from whichever checkout started them.
 CHECKED=("${PY_SERVICES[@]}" console embed apidocs)
@@ -639,7 +665,7 @@ stale_why() {
     echo "runs ${rev:0:8}, and its code differs at $(git rev-parse --short HEAD)"
     return 0
   fi
-  case "$1" in fakeai | fakebank | console | embed | apidocs) return 0 ;; esac # these hold no tables
+  case "$1" in fakeai | fakebank | fakeapps | console | embed | apidocs) return 0 ;; esac # these hold no tables
   [[ -f "$RUN_DIR/migrated-at" ]] || return 0
   # Compared by the two files' times, both written by this script, not by the process's elapsed time.
   if (($(mtime_of "$(stampfile "$1")") < $(mtime_of "$RUN_DIR/migrated-at"))); then
@@ -700,6 +726,7 @@ stop_moved() {
     || { ! nc -z -w 3 "$now" "$FAKE_BANK_PORT" 2>/dev/null && { alive fakebank || ours_listener fakebank >/dev/null; }; }; then
     echo "this machine's private address is $now (was ${was:-unknown}); restarting the dev fakes that bind it"
     stop fakebank
+    stop fakeapps
     stop tools
   fi
   echo "$now" >"$RUN_DIR/dev-address"
@@ -897,6 +924,11 @@ health() {
       # A CI runner has no bank sidecar and no use case there calls the bank: OPS_FAKEBANK=off leaves it out of the check.
       if [[ "$svc" == fakebank && "${OPS_FAKEBANK:-}" == off ]]; then
         row "$svc" "$(port_of "$svc")" - "off" "OPS_FAKEBANK=off"
+      elif [[ "$svc" == fakeapps && "${OPS_FAKEAPPS:-}" == off ]]; then
+        row "$svc" "$(port_of "$svc")" - "off" "OPS_FAKEAPPS=off"
+      elif [[ "$svc" == fakeapps && "${OPS_INFRA:-}" == external ]] && ! fake_apps_up; then
+        # Side containers start no fake app; a box that set one up as its own service has it running.
+        row "$svc" "$(port_of "$svc")" - "off" "not set up on this machine"
       elif [[ -n "$(url_of "$svc")" ]]; then
         code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$(url_of "$svc")" || true)
         if [[ "$code" == 2* ]]; then state="ok ($code)"; else state=DOWN; failed=1; fi
@@ -1044,9 +1076,9 @@ logs() {
 }
 
 MONO=${OPS_STACK_MONO:-$(started_mode)}
-# The one process starts at its first service, models, and its tools-service trusts the certificate that is there then:
-# the fake bank goes first, and `up` waits for it as it does before tools-service of its own.
-if [[ "$MONO" == 1 && "${OPS_INFRA:-}" != external ]]; then UP_SERVICES=(fakeai fakebank models "${SERVICES[@]}" worker); fi
+# The one process starts at its first service, models, and its tools-service trusts the certificates that are there
+# then: the fake bank and the fake apps go first, and `up` waits for them as it does before tools-service of its own.
+if [[ "$MONO" == 1 && "${OPS_INFRA:-}" != external ]]; then UP_SERVICES=(fakeai fakebank fakeapps models "${SERVICES[@]}" worker); fi
 
 case "${1:-}" in
   up)
@@ -1058,6 +1090,10 @@ case "${1:-}" in
       # tools-service loads the fake bank's certificate when it starts, and the bank writes it on its first start.
       if [[ "$svc" == fakebank ]]; then
         for _ in $(seq 1 60); do [[ -s "$RUN_ABS/fake-bank/bank.crt" ]] && listener "$FAKE_BANK_PORT" >/dev/null && break; sleep 0.5; done
+      fi
+      # The same for the fake apps: their names and certificate reach tools-service only once they listen.
+      if [[ "$svc" == fakeapps && "${OPS_FAKEAPPS:-}" != off ]]; then
+        for _ in $(seq 1 60); do fake_apps_up && listener "$FAKE_APPS_PORT" >/dev/null && break; sleep 0.5; done
       fi
     done
     wait_ready

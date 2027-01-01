@@ -29,11 +29,12 @@ from ops_store import isolation
 
 from ...app import skill_text
 from ...app.skill_content import runs_of
-from ...store.agent_registry import digest_of, refuse_stale
+from ...store.agent_registry import digest_of
 from ...store.publish_log import AUTO_APPROVED_BY
 from ...store.skill_list import View, menu_versions, newest_specs, offered_by, skills_page
 from ...store.skills import SkillRow, SkillVersionRow
 from ...store.template_copies import TemplateCopies
+from ...store.versioned import refuse_stale
 from ..agent_registry import AgentSpec, require_owner_or_admin
 from ..agent_registry import registry as agent_registry
 from ..auth import Principal, caller_in, caller_of, principal, reader_of, require_builder, teams_holding
@@ -319,26 +320,27 @@ async def _request_review(rt: Runtime, skill_id: str, note: str, by: str) -> Non
     live = await reg.version(skill_id, row.published_version) if row.published_version else None
     decision = await decide(rt, area="skills", team_id=row.team_id, old=live.content if live else None, new=v.content)
     approved = not decision.review_required
-    req = await agent_registry(rt).open_request(
-        "skill",
-        skill_id,
-        version,
-        note=note,
-        by=by,
-        body={
-            "skillId": skill_id,
-            "skillName": v.content["name"],
-            "savedBy": v.saved_by,
-            **decision.record(),
-            "changes": v.changes,
-            # What the reviewer approves, kept as it was when the request opened: a returned draft is saved over in
-            # place, and once approved the published version is this one.
-            **review_record(live, v, d["publishCheck"]["warnings"]),
-        },
-        approved=approved,
-    )
-    if approved:
-        await publish(rt, req, AUTO_APPROVED_BY)
+    async with reg.held(skill_id, v):  # a publish that fails leaves no approved request behind
+        req = await agent_registry(rt).open_request(
+            "skill",
+            skill_id,
+            version,
+            note=note,
+            by=by,
+            body={
+                "skillId": skill_id,
+                "skillName": v.content["name"],
+                "savedBy": v.saved_by,
+                **decision.record(),
+                "changes": v.changes,
+                # What the reviewer approves, kept as it was when the request opened: a returned draft is saved over in
+                # place, and once approved the published version is this one.
+                **review_record(live, v, d["publishCheck"]["warnings"]),
+            },
+            approved=approved,
+        )
+        if approved:
+            await publish(rt, req, AUTO_APPROVED_BY)
 
 
 async def changeable(rt: Runtime, me: Principal, skill_id: str, action: str) -> SkillRow:
@@ -455,6 +457,7 @@ async def delete_skill(rt: Rt, me: Me, _: Tx, skill_id: str) -> Response:
     row = await skills(rt).row(skill_id)
     require_owner_or_admin(me, area="skills", team_id=row.team_id, created_by=row.created_by or "", what=row.slug)
     require_unpinned(await pinned_by(rt, skill_id), row.slug)
+    await skills(rt).hold(skill_id)
     await agent_registry(rt).withdraw_for_delete(
         "skill",
         skill_id,

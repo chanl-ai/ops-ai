@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "An app sync keeps what it read before it stopped",
+  "description": "When an app stops part way through its list, what it already named is brought in and nothing unread is removed.",
+  "tag": "fix"
+}

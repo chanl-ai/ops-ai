@@ -381,8 +381,13 @@ class ToolCallView(Out):
 
 
 class CitationView(Out):
+    # The number the reply's marker cites it by.
+    n: int | None = None
     source: str
     section: str
+    # The cited document and the version the passage was read from.
+    document_id: str | None = None
+    version: str | None = None
     # Which knowledge base, page and words the reply cited.
     kb_id: str | None = None
     kb_name: str | None = None
@@ -1577,7 +1582,7 @@ class ThreadReview(Out):
     created_at: str
     reasoning: list[str]
     evidence: list[Evidence]
-    # The operation needs two approvers, so approving asks for a step-up.
+    # Approving asks for a step-up: the operation or the workspace is set to ask.
     step_up: bool
     origin: ReviewOrigin
     decided_by: str | None = None

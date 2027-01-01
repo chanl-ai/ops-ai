@@ -5,7 +5,15 @@ from __future__ import annotations
 from .acting_for import HEADER as ACTING_FOR_HEADER
 from .acting_for import NO_PERSON as ACTING_FOR_NO_PERSON
 from .acting_for import ActingForPerson, ActingForTokens
-from .client import ServiceCallError, ServiceClient, ServiceUnreachable, own_request_answer, segment
+from .client import (
+    Arriving,
+    ServiceCallError,
+    ServiceClient,
+    ServiceUnreachable,
+    collector_client,
+    own_request_answer,
+    segment,
+)
 from .fastapi import (
     ActingPerson,
     Auth,
@@ -32,6 +40,7 @@ __all__ = [
     "ActingForPerson",
     "ActingForTokens",
     "ActingPerson",
+    "Arriving",
     "Auth",
     "CurrentCaller",
     "CurrentPrincipal",
@@ -45,6 +54,7 @@ __all__ = [
     "ServiceCallError",
     "ServiceClient",
     "ServiceUnreachable",
+    "collector_client",
     "current_caller",
     "current_principal",
     "current_service",

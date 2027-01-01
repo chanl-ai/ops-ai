@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from 'recharts';
 import { AppWindow, ArrowUpRight, CheckCircle2, Clock, ShieldCheck, XCircle } from 'lucide-react';
 
+import { ChatButton } from '@/components/shared/chat-button';
+import { isQuestion, QuestionSteps } from '@/components/chat/question-card';
 import { RiskBadge } from '@/components/status-badges';
 import { ConfirmActionDialog } from '@/components/shared/confirm-action-dialog';
 import { DialogShell } from '@/components/shared/dialog-shell';
@@ -16,11 +18,13 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { relativeTime } from '@/lib/format';
+import { relativeTime, shortNumber } from '@/lib/format';
 import { inputShown } from '@/lib/masked-values';
 import type { ApprovalWidget, ChartWidget, ChatWidget, FormWidget, MetricWidget, RecordWidget, TableWidget, WidgetAction, WidgetKind } from '@/lib/types/chat';
 import { cn } from '@/lib/utils';
 import { dateCell, isEmptyColumn, isIsoDate, shownLabel } from '@/lib/widgets/table-columns';
+
+import { FACTS } from './widgets/widget-card';
 
 /**
  * In-chat views of MCP App results. In production each app ships its own UI, rendered in a sandboxed iframe
@@ -32,6 +36,8 @@ export interface WidgetProps<W extends ChatWidget = ChatWidget> {
   widget: W;
   /** Undefined when the conversation is read-only (someone else's, or archived). */
   onAction?: (action: WidgetAction) => Promise<unknown>;
+  /** The reply the card belongs to is still being written, and this person may act on the card when it ends. */
+  arriving?: boolean;
 }
 
 function WidgetFrame({ widget, actions, children }: { widget: ChatWidget; actions?: React.ReactNode; children: React.ReactNode }) {
@@ -43,15 +49,15 @@ function WidgetFrame({ widget, actions, children }: { widget: ChatWidget; action
         <h4 className="min-w-0 flex-1 truncate text-sm font-medium">{widget.title}</h4>
         {actions}
         {href && (
-          <Button asChild variant="ghost" size="sm" className="h-6 gap-1 px-2 text-xs">
+          <ChatButton asChild variant="outline">
             <Link href={href}>
               Open <ArrowUpRight className="size-3" />
             </Link>
-          </Button>
+          </ChatButton>
         )}
       </header>
       <div className="min-w-0">{children}</div>
-      <footer className="flex flex-wrap gap-x-2 border-t bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+      <footer className="flex flex-wrap gap-x-2 border-t bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
         <span>{widget.app}</span>
         <span>·</span>
         <span>{widget.toolLabel}</span>
@@ -103,7 +109,7 @@ function ChartView({ widget }: WidgetProps<ChartWidget>) {
     <>
       <CartesianGrid vertical={false} />
       <XAxis dataKey={widget.xKey} tickLine={false} axisLine={false} tickMargin={8} fontSize={11} interval={0} tickFormatter={(v: string) => (v.length > 12 ? `${v.slice(0, 11)}…` : v)} />
-      <YAxis tickLine={false} axisLine={false} width={widget.yLabel ? 44 : 32} fontSize={11} allowDecimals={false} label={widget.yLabel ? { value: widget.yLabel, angle: -90, position: 'insideLeft', fontSize: 11, style: { textAnchor: 'middle', fill: 'var(--muted-foreground)' } } : undefined} />
+      <YAxis tickLine={false} axisLine={false} width={widget.yLabel ? 56 : 'auto'} fontSize={11} allowDecimals={false} tickFormatter={shortNumber} label={widget.yLabel ? { value: widget.yLabel, angle: -90, position: 'insideLeft', fontSize: 11, style: { textAnchor: 'middle', fill: 'var(--muted-foreground)' } } : undefined} />
       <ChartTooltip content={<ChartTooltipContent indicator="dot" />} />
       <ChartLegend content={<ChartLegendContent />} />
     </>
@@ -140,10 +146,10 @@ function ChartView({ widget }: WidgetProps<ChartWidget>) {
 
 function Fields({ fields }: { fields: { label: string; value: string }[] }) {
   return (
-    <dl className="grid gap-x-4 gap-y-2 p-3 text-sm sm:grid-cols-[minmax(8rem,auto)_1fr]">
+    <dl className={cn(FACTS, 'px-3 py-2.5')}>
       {fields.map((f, i) => (
         <React.Fragment key={i}>
-          <dt className="text-xs text-muted-foreground sm:pt-0.5">{f.label}</dt>
+          <dt>{f.label}</dt>
           <dd className="min-w-0 break-words">{f.value}</dd>
         </React.Fragment>
       ))}
@@ -153,7 +159,7 @@ function Fields({ fields }: { fields: { label: string; value: string }[] }) {
 
 function RecordView({ widget }: WidgetProps<RecordWidget>) {
   return (
-    <WidgetFrame widget={widget} actions={widget.status && <span className="rounded-full border px-2 py-0.5 text-[11px] text-muted-foreground">{widget.status}</span>}>
+    <WidgetFrame widget={widget} actions={widget.status && <span className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground">{widget.status}</span>}>
       {widget.subtitle && <p className="px-3 pt-3 text-xs text-muted-foreground">{widget.subtitle}</p>}
       <Fields fields={widget.fields} />
     </WidgetFrame>
@@ -165,9 +171,9 @@ function MetricView({ widget }: WidgetProps<MetricWidget>) {
     <WidgetFrame widget={widget}>
       <div className="grid grid-cols-2 gap-px bg-border lg:grid-cols-4">
         {widget.metrics.map((m) => (
-          <div key={m.label} className="bg-card p-3">
+          <div key={m.label} className="bg-card px-3 py-2">
             <p className="text-xs text-muted-foreground">{m.label}</p>
-            <p className="text-xl font-semibold tabular-nums">{m.value}</p>
+            <p className="text-xl leading-7 font-semibold tabular-nums">{m.value}</p>
             {m.delta && <p className={cn('text-xs', m.tone === 'good' ? 'text-success-text' : m.tone === 'bad' ? 'text-destructive-text' : 'text-muted-foreground')}>{m.delta}</p>}
           </div>
         ))}
@@ -209,7 +215,7 @@ function AskFirstView({ widget, onAction }: WidgetProps<ApprovalWidget>) {
   };
   return (
     <WidgetFrame widget={widget} actions={<RiskBadge risk={widget.risk} />}>
-      <div className="space-y-1 px-3 pt-3">
+      <div className="px-3 pt-2.5">
         <p className="text-sm font-medium">{widget.action}</p>
         <p className="text-xs text-muted-foreground">{widget.consequence ?? widget.summary}</p>
       </div>
@@ -220,12 +226,12 @@ function AskFirstView({ widget, onAction }: WidgetProps<ApprovalWidget>) {
         </span>
         {open && onAction && widget.canDecide !== false && (
           <span className="ml-auto flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => act('deny')} disabled={!!busy} data-testid="ask-first-deny">
+            <ChatButton variant="outline" onClick={() => act('deny')} disabled={!!busy} data-testid="ask-first-deny">
               Deny
-            </Button>
-            <LoadingButton size="sm" isLoading={busy === 'allow'} loadingText="Allowing…" onClick={() => act('allow')} disabled={!!busy} data-testid="ask-first-allow">
+            </ChatButton>
+            <ChatButton isLoading={busy === 'allow'} loadingText="Allowing…" onClick={() => act('allow')} disabled={!!busy} data-testid="ask-first-allow">
               Allow
-            </LoadingButton>
+            </ChatButton>
           </span>
         )}
       </div>
@@ -254,7 +260,7 @@ function ReviewerApprovalView({ widget, onAction }: WidgetProps<ApprovalWidget>)
   };
   return (
     <WidgetFrame widget={widget} actions={<RiskBadge risk={widget.risk} />}>
-      <div className="space-y-1 px-3 pt-3">
+      <div className="px-3 pt-2.5">
         <p className="text-sm font-medium">{widget.action}</p>
         <p className="text-xs text-muted-foreground">{widget.summary}</p>
       </div>
@@ -264,18 +270,18 @@ function ReviewerApprovalView({ widget, onAction }: WidgetProps<ApprovalWidget>)
           <s.icon className="size-3.5" /> <span data-testid="approval-waiting-on">{waiting}</span>
           {widget.decidedBy && widget.state !== 'pending' && <span className="font-normal text-muted-foreground">by {widget.decidedBy}</span>}
         </span>
-        <Link href={`/work/tasks?review=${widget.reviewId}`} className="font-mono text-xs text-muted-foreground underline-offset-4 hover:underline">
+        <Link href={`/work/tasks?review=${widget.reviewId}`} className="font-mono text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">
           {widget.reviewId}
         </Link>
         {/* The server says whether the reader may decide; otherwise the line above names whom it waits on. */}
         {open && onAction && widget.canDecide !== false && (
           <span className="ml-auto flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => setRejecting(true)} disabled={!!busy}>
+            <ChatButton variant="outline" onClick={() => setRejecting(true)} disabled={!!busy}>
               Reject
-            </Button>
-            <LoadingButton size="sm" isLoading={busy === 'approve'} loadingText="Approving…" onClick={() => (widget.consequence ? setConfirming(true) : act({ type: 'approve' }))} disabled={!!busy}>
+            </ChatButton>
+            <ChatButton isLoading={busy === 'approve'} loadingText="Approving…" onClick={() => (widget.consequence ? setConfirming(true) : act({ type: 'approve' }))} disabled={!!busy}>
               Approve
-            </LoadingButton>
+            </ChatButton>
           </span>
         )}
       </div>
@@ -311,7 +317,7 @@ function ReviewerApprovalView({ widget, onAction }: WidgetProps<ApprovalWidget>)
         }
       >
         <FormField id="reject-reason" label="Reason">
-          <Textarea id="reject-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. The merchant already refunded the second charge" autoFocus />
+          <Textarea id="reject-reason" data-testid="reject-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. The merchant already refunded the second charge" autoFocus />
         </FormField>
       </DialogShell>
     </WidgetFrame>
@@ -339,14 +345,14 @@ function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
   return (
     <WidgetFrame widget={widget}>
       <form
-        className="space-y-3 p-3"
+        className="space-y-2.5 px-3 py-2.5"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
         <p className="text-xs text-muted-foreground">{widget.description}</p>
-        <fieldset disabled={submitted || busy || !onAction} className="grid gap-3 sm:grid-cols-2">
+        <fieldset disabled={submitted || busy || !onAction} className="grid gap-2.5 sm:grid-cols-2">
           {widget.fields.map((f) => {
             const fid = `${widget.id}-${f.key}`;
             const error = !submitted && touched[f.key] && f.required && !values[f.key]?.trim() ? `${f.label} is required.` : undefined;
@@ -356,7 +362,7 @@ function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
               <FormField key={f.key} id={fid} label={f.label} optional={!f.required} error={error} className={f.type === 'textarea' ? 'sm:col-span-2' : undefined}>
                 {f.type === 'select' ? (
                   <Select value={values[f.key]} onValueChange={(v) => set(f.key, v)} onOpenChange={(open) => !open && leave(f.key)} disabled={submitted || busy || !onAction}>
-                    <SelectTrigger id={fid} className="w-full" aria-invalid={!!error}>
+                    <SelectTrigger id={fid} data-testid={`chat-form-${f.key}`} className="w-full" aria-invalid={!!error}>
                       <SelectValue placeholder="Choose…" />
                     </SelectTrigger>
                     <SelectContent>
@@ -368,9 +374,9 @@ function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
                     </SelectContent>
                   </Select>
                 ) : f.type === 'textarea' ? (
-                  <Textarea id={fid} rows={2} value={typed.value} placeholder={typed.placeholder} onChange={(e) => set(f.key, e.target.value)} onBlur={() => leave(f.key)} aria-invalid={!!error} />
+                  <Textarea id={fid} data-testid={`chat-form-${f.key}`} rows={2} value={typed.value} placeholder={typed.placeholder} onChange={(e) => set(f.key, e.target.value)} onBlur={() => leave(f.key)} aria-invalid={!!error} />
                 ) : (
-                  <Input id={fid} value={typed.value} placeholder={typed.placeholder} onChange={(e) => set(f.key, e.target.value)} onBlur={() => leave(f.key)} aria-invalid={!!error} />
+                  <Input id={fid} data-testid={`chat-form-${f.key}`} value={typed.value} placeholder={typed.placeholder} onChange={(e) => set(f.key, e.target.value)} onBlur={() => leave(f.key)} aria-invalid={!!error} />
                 )}
               </FormField>
             );
@@ -384,9 +390,9 @@ function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
           onAction && (
             <div className="flex items-center justify-end gap-3">
               {missing && <span className="text-xs text-muted-foreground">Fill in the required fields to continue.</span>}
-              <LoadingButton type="submit" size="sm" isLoading={busy} loadingText="Submitting…" disabled={missing}>
+              <ChatButton type="submit" isLoading={busy} loadingText="Submitting…" disabled={missing}>
                 {widget.submitLabel}
-              </LoadingButton>
+              </ChatButton>
             </div>
           )
         )}
@@ -395,17 +401,22 @@ function FormView({ widget, onAction }: WidgetProps<FormWidget>) {
   );
 }
 
+/** The agent's question has its own slim card; every other form is one form in a frame. */
+function FormCard(props: WidgetProps<FormWidget>) {
+  return isQuestion(props.widget) ? <QuestionSteps {...props} /> : <FormView {...props} />;
+}
+
 const REGISTRY: { [K in WidgetKind]: React.ComponentType<WidgetProps<Extract<ChatWidget, { kind: K }>>> } = {
   table: TableView,
   chart: ChartView,
   record: RecordView,
   metric: MetricView,
   approval: ApprovalView,
-  form: FormView,
+  form: FormCard,
 };
 
 /** Renders any widget by kind. A new MCP App view is one entry in the registry. */
-export function ChatWidgetView({ widget, onAction }: WidgetProps) {
+export function ChatWidgetView({ widget, onAction, arriving }: WidgetProps) {
   const View = REGISTRY[widget.kind] as React.ComponentType<WidgetProps>;
-  return <View widget={widget} onAction={onAction} />;
+  return <View widget={widget} onAction={onAction} arriving={arriving} />;
 }

@@ -10,8 +10,9 @@ from typing import Any, cast
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_files.store.files import service_outbox
+from ops_files.store.files import SYSTEM_ROLE, service_outbox
 from ops_files.store.read_requests import ReadRequestsStore
+from ops_store import isolation
 from ops_store.outbox import Relay, relay
 from ops_store.testing import send_all
 from tests import test_api
@@ -22,9 +23,11 @@ client = test_api.client
 
 
 async def events(engine: AsyncEngine, tenant: str) -> list[dict[str, object]]:
-    async with engine.connect() as c:
-        rows = await c.execute(sa.select(service_outbox).where(service_outbox.c.tenant_id == tenant))
-        return [dict(r) for r in rows.mappings()]
+    # SQL Server's row policy shows a connection with no team set no rows at all.
+    with isolation.scope(tenant, "team_ops"):
+        async with isolation.isolated_tx(engine) as c:
+            rows = await c.execute(sa.select(service_outbox).where(service_outbox.c.tenant_id == tenant))
+            return [dict(r) for r in rows.mappings()]
 
 
 async def test_a_deleted_file_reports_file_deleted_and_a_refused_delete_reports_nothing(
@@ -55,7 +58,7 @@ def files_relay(engine: AsyncEngine, agents: Agents) -> Relay:
     """The relay as files-service wires it: every event to agents-service, a read request's run recorded on it."""
     enrich = ReadRequestsStore(engine).record_run
     return relay(
-        engine, service_outbox, routes={"*": ("agents",)}, targets={"agents": agents}, role=None, enrich=enrich
+        engine, service_outbox, routes={"*": ("agents",)}, targets={"agents": agents}, role=SYSTEM_ROLE, enrich=enrich
     )
 
 

@@ -1,12 +1,13 @@
 import type { ItemText, ItemWithDetail } from '@/lib/types/knowledge';
 
 import { ERROR_CLASS_LABEL } from './error-class-label.ts';
+import { stillAnswers } from './still-answers.ts';
 
 /** What a document's two views, the sheet and the full page, both say about it before any text: why it was not read,
  * why it is not searched, and what a refusal says. One model, drawn by `DocumentNotices`, so one document reads the
  * same in either view. */
 export type CoreNotice = {
-  kind: 'failed' | 'held' | 'excluded' | 'duplicate' | 'warning' | 'superseded';
+  kind: 'failed' | 'answering' | 'held' | 'excluded' | 'duplicate' | 'warning' | 'superseded';
   title: string;
   body: string;
   /** Whether the notice offers a retry (a read that failed is tried again by syncing its source). */
@@ -14,7 +15,7 @@ export type CoreNotice = {
 };
 
 type CoreItem = Pick<ItemWithDetail, 'status' | 'versionStatus'> &
-  Partial<Pick<ItemWithDetail, 'error' | 'errorClass' | 'held' | 'excludedBy' | 'duplicateOf' | 'duplicateCopy' | 'supersededBy' | 'warning'>>;
+  Partial<Pick<ItemWithDetail, 'error' | 'errorClass' | 'held' | 'excludedBy' | 'duplicateOf' | 'duplicateCopy' | 'supersededBy' | 'warning' | 'answeringVersion'>>;
 
 export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
   const notices: CoreNotice[] = [];
@@ -22,6 +23,10 @@ export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
     // "No readable text" already says what was wrong; the other labels name the step that failed and take "error".
     const kind = item.errorClass ? `${ERROR_CLASS_LABEL[item.errorClass]}${item.errorClass === 'no_text' ? '' : ' error'}. ` : '';
     notices.push({ kind: 'failed', title: item.error || 'This document could not be read.', body: `${kind}Fix the file at the source or upload an unlocked copy, then sync the source.`, retry: true });
+  }
+  if (item.answeringVersion) {
+    const why = item.status === 'failed' ? 'The newest version could not be read, for the reason above.' : 'The newest version is still being read.';
+    notices.push({ kind: 'answering', title: stillAnswers(item.answeringVersion), body: why, retry: false });
   }
   if (item.status === 'held' && item.held) {
     const names = item.held.kbNames.join(', ');
@@ -52,7 +57,7 @@ export function documentCore(item: CoreItem): { notices: CoreNotice[] } {
 /** What a document or base that cannot be opened says, one sentence for each case: gone, not yours, or a failed load.
  * It says what happened and what to do, whatever the server answered. */
 documentCore.refusal = (status: number, what = 'document'): string => {
-  if (status === 404) return `This ${what} was not found. It may have been deleted. Go back and choose another.`;
+  if (status === 404) return `This ${what} was not found. It may have been deleted, or belong to another team. Go back and choose another.`;
   if (status === 403) return `You do not have access to this ${what}. Ask a member of the team that owns it, or switch to that team.`;
   return `This ${what} could not be opened. Try again in a moment.`;
 };
@@ -88,4 +93,51 @@ documentCore.claimTarget = (blocks: { id: string; text: string }[], quote: strin
   const needle = squash(quote);
   const hit = needle ? blocks.find((b) => squash(b.text).includes(needle)) : undefined;
   return hit ? { state: 'found', id: hit.id } : { state: 'none' };
+};
+
+const MIN_RUN = 4;
+const wordsOf = (x: string) => x.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+
+/** The longest run of consecutive words two texts share, in words. */
+function sharedRun(a: string[], b: string[]): number {
+  let best = 0;
+  let before = new Array<number>(b.length + 1).fill(0);
+  for (const word of a) {
+    const row = new Array<number>(b.length + 1).fill(0);
+    for (let j = 0; j < b.length; j++) {
+      if (word !== b[j]) continue;
+      row[j + 1] = before[j] + 1;
+      if (row[j + 1] > best) best = row[j + 1];
+    }
+    before = row;
+  }
+  return best;
+}
+
+/** The paragraph a found passage's link opens: the first one, in reading order, that shares a run of words with the
+ * passage. A passage is cut by size, so it can start in the middle of a paragraph, run over several, and carry a title
+ * in front that the page does not show; its words are compared, never its characters. Waits while the page is loading,
+ * as a claim does. */
+documentCore.passageTarget = (blocks: { id: string; text: string }[], passage: string, loading: boolean): { state: 'wait' | 'none' | 'found'; id?: string } => {
+  if (loading) return { state: 'wait' };
+  const wanted = wordsOf(passage);
+  const enough = Math.min(MIN_RUN, wanted.length);
+  const hit = enough ? blocks.find((b) => sharedRun(wordsOf(b.text), wanted) >= enough) : undefined;
+  return hit ? { state: 'found', id: hit.id } : { state: 'none' };
+};
+
+/** Every paragraph of a page a passage runs over: the one its link opens, then those after it for as long as each
+ * shares a run of words with the passage, or is shorter than a run and wholly in it (a heading between two). */
+documentCore.passageBlocks = (blocks: { id: string; text: string }[], passage: string): string[] => {
+  const start = blocks.findIndex((b) => b.id === documentCore.passageTarget(blocks, passage, false).id);
+  if (start < 0) return [];
+  const wanted = wordsOf(passage);
+  const ids = [blocks[start].id];
+  for (const block of blocks.slice(start + 1)) {
+    const words = wordsOf(block.text);
+    if (!words.length) continue;
+    if (sharedRun(words, wanted) < Math.min(MIN_RUN, words.length)) break;
+    ids.push(block.id);
+  }
+  return ids;
 };

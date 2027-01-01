@@ -9,7 +9,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortc
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useFlag } from '@/hooks/flag-queries';
 import { useMyPermissions, useNavAllows, useWorkspaceIdentity } from '@/hooks/me-queries';
-import { AREA_LABEL, areaOf, type AreaName, firstPageOf, offeredAreas, rowsOfArea } from '@/lib/nav';
+import { goUnlessHeld } from '@/lib/leave';
+import { AREA_LABEL, areaOf,type AreaName, firstPageOf, offeredAreas, rowsOfArea } from '@/lib/nav';
 
 const ICONS: Record<AreaName, LucideIcon> = { Work: Briefcase, Build: Hammer, Data: Database, Govern: ShieldCheck };
 
@@ -69,9 +70,8 @@ export function useAreas() {
     return last && areaOf(last) === area && (last !== '/overview' || overview) ? last : firstPageOf(area, allows);
   };
   const select = (area: AreaName) => {
-    writeMemory(person, { ...memory, area });
-    bump();
-    router.push(pageFor(area));
+    const href = pageFor(area);
+    goUnlessHeld(href, () => { writeMemory(person, { ...memory, area }); bump(); router.push(href); });
   };
   return {
     areas,

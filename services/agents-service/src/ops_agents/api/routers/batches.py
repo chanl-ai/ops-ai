@@ -22,6 +22,7 @@ from ops_engine.node_types import start_form
 from ops_engine.store import DefinitionRow
 from ops_files_client import FileNotFound, FilesClient, readable_by
 from ops_identity.fastapi import Tx
+from ops_ingest.parsers import UnreadableFileError
 from ops_ingest.parsers.spreadsheet import spreadsheet_rows
 from ops_service_kit.errors import NotFound, ServiceUnavailable, Unprocessable
 from ops_service_kit.http import Envelope, In, Json, JsonValue, ListResult, Out
@@ -174,7 +175,11 @@ def _mapping(header: list[str], inputs: Json) -> tuple[dict[str, str], list[str]
     return mapping, [h for h in header if h not in mapping and h.strip()]
 
 
-@router.post("/v1/workflows/{workflow_id}/batches", response_model=Envelope[DryRun | BatchStarted])
+@router.post(
+    "/v1/workflows/{workflow_id}/batches",
+    response_model=Envelope[DryRun | BatchStarted],
+    responses={202: {"model": Envelope[BatchStarted], "description": "The batch is written; its rows start soon"}},
+)
 async def start_batch(rt: Rt, me: Me, workflow_id: str, body: BatchIn) -> JSONResponse:
     """Reads the file's rows and either shows how they map (dryRun) or writes the batch, whose rows the workflow
     worker starts a few at a time (202). No request transaction: the file is read from Files between the workflow
@@ -190,7 +195,10 @@ async def start_batch(rt: Rt, me: Me, workflow_id: str, body: BatchIn) -> JSONRe
         data = await files.read(tenant, me.team_id, body.file_id)
     except FileNotFound:
         raise NotFound(f"File {body.file_id}") from None
-    header, rows = spreadsheet_rows(data, filename=info.name)
+    try:
+        header, rows = spreadsheet_rows(data, filename=info.name)
+    except UnreadableFileError as e:
+        raise Unprocessable(f"{e}. Save it again as an Excel or CSV file and upload it.", code=e.code) from None
     if len(rows) > MAX_ROWS:
         raise Unprocessable(
             f"{info.name} has {len(rows)} rows. A batch takes up to {MAX_ROWS}. Split the file and start each part.",

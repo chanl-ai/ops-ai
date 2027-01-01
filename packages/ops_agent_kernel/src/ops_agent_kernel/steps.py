@@ -220,6 +220,11 @@ def _owes(f: RunningSkill | SubRun) -> bool:
     return f.step == len(f.program.steps) and last is not None and last.passed is True
 
 
+def step_to_do(run: SkillRunState) -> bool:
+    """Whether a skill runs and has a step left to do: one that waits for its exit alone has none."""
+    return run.running is not None and not _owes(_frame(run.running))
+
+
 def _kept(value: Any, passed: bool | None) -> StepResult:
     try:
         size = len(json.dumps(value))

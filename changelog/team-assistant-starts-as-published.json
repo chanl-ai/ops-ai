@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "The team's assistant starts at its published version",
+  "description": "A first chat uses the assistant as your team published it. While it is paused, the chat says so.",
+  "tag": "fix"
+}

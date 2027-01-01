@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import base64
-from collections.abc import Generator, Mapping, Sequence
+import re
+from collections.abc import Awaitable, Callable, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -28,6 +29,7 @@ from ops_agent_kernel.events import (
 from ops_agent_kernel.kernel import run_turn
 from ops_agent_kernel.ports import KernelPorts, ToolExecutor, ToolOutcome
 from ops_agent_kernel.types import (
+    CITED_CHARS,
     Access,
     AgentSettings,
     EarlierRun,
@@ -45,12 +47,14 @@ from ops_agents.activities.attachments import ATTACHMENT_KB
 from ops_agents.activities.catalog import AgentDefinition, Catalog
 from ops_agents.activities.tool_directory import CatalogTools, ToolDirectory, grants_for
 from ops_agents.activities.tools import ReplySender
+from ops_agents.domain.turn_person import TURN_PERSON
 from ops_contracts.skill_run import AGENT_TOOL_PREFIX, WORKFLOW_TOOL_PREFIX, SkillRunState
 from ops_metering import Usage
 from ops_service_kit.http import Json, JsonValue
 from ops_store.schedule import InvalidSchedule
 from ops_store.schedule.wall_time import zone
 
+from ..store.outbox import WITHHELD
 from .metering import Meter, metered
 from .models import GraphModels
 from .usage import report_usage
@@ -75,6 +79,60 @@ def today(time_zone: str | None = None, at: datetime | None = None) -> str:
     name = known_zone(time_zone) or "UTC"
     day = (at or now_utc()).astimezone(zone(name))
     return f"Today is {day:%A}, {day.day} {day:%B} {day.year} ({name})."
+
+
+# files-service's code for an edit that reached outside the part a message chose.
+OUTSIDE_CHOICE = "outside_choice"
+CHOSEN_PART_GONE = "chosen_part_gone"
+
+
+def item_id(value: object) -> str | None:
+    """`value` when it is written as an id, else None: a client's text reaches the agent's instructions only so."""
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", value) else None
+
+
+def chosen_part(pieces: Sequence[str], words: str | None, after: str | None) -> Json | None:
+    """The part of a document a message is about, as a run keeps it: only ids are read as ids."""
+    if ids := [p for p in dict.fromkeys(pieces) if item_id(p)]:
+        return {"pieces": [*ids], **({"words": words} if words else {})}
+    return {"after": at} if (at := item_id(after)) else None
+
+
+def part_limit(document: object, chosen: Json | None, left: Sequence[str] | None = None) -> Json | None:
+    """What a reply's edits are held to: the part of the open document the message chose, and `left`, the
+    documents a question offered and the person did not take."""
+    if (known := item_id(document)) is None or not (chosen or left):
+        return None
+    at = {} if not chosen else {"after": chosen["after"]} if "after" in chosen else {"pieces": chosen["pieces"]}
+    return {"documentId": known, **at, **({"notDocuments": [*left]} if left else {})}
+
+
+def open_beside(document: object, chosen: Json | None = None) -> str | None:
+    """The line that tells an agent which document the person has open beside the chat, and which part of it they
+    chose for this message."""
+    if (known := item_id(document)) is None:
+        return None
+    return (
+        f"The person has the document {known} open beside this chat. When they say this document, or ask for a "
+        "change without naming one, they mean it. Read it as it is now before you change it." + _chosen_line(chosen)
+    )
+
+
+def _chosen_line(chosen: Json | None) -> str:
+    if not chosen:
+        return ""
+    if after := chosen.get("after"):
+        return (
+            f" They ask for something new right after the piece {after}: add it there, in the document and not only "
+            "in your reply, and leave every other piece as it is."
+        )
+    pieces = ", ".join(str(p) for p in cast("list[JsonValue]", chosen["pieces"]))
+    only = " Of its text they chose only the words given as `chosen`; keep the rest." if chosen.get("words") else ""
+    return (
+        f" They chose this part of it for this message: {pieces}. By this they mean that part. Make "
+        "the change they ask for in the document: new wording that is only in your reply changes nothing. Leave every "
+        f"other piece as it is.{only}"
+    )
 
 
 def sent_now() -> str:
@@ -142,12 +200,17 @@ class GraphDeps:
     ops: OpsRunner | None = None
     # Which agents the run's tenant holds (the agent registry); None checks nothing (unit tests).
     held_agents: HeldAgents | None = None
+    # Which of some replies saved a document (GatewayClient.written_turns); None says nothing of any reply.
+    written: Callable[[Sequence[str]], Awaitable[list[str]]] | None = None
+    # The tool port of an agent's reply, which goes on when a call gets no answer; a workflow's step runs on
+    # `ports.tools`, which raises then. None replies on `ports.tools` too (unit tests).
+    reply_tools: ToolExecutor | None = None
 
 
 async def needs_step_up(deps: GraphDeps, tool: str) -> bool:
-    """Whether approving a call to `tool` needs a step-up: its operation asks for one, or two people approve it."""
+    """Whether approving a call to `tool` needs a step-up: only when its operation asks for one."""
     ops = await (deps.tools or CatalogTools(deps.catalog)).operations()
-    return any(o.name == tool and (o.approvers > 1 or o.step_up) for o in ops)
+    return any(o.name == tool and o.step_up for o in ops)
 
 
 async def agent_grants(deps: GraphDeps, agent: AgentDefinition) -> list[ToolGrant]:
@@ -161,6 +224,10 @@ class WorkflowRunner(Protocol):
 
     async def offers(self, granted: list[str]) -> list[ToolGrant]:
         """Tool grants for the `workflow:<id>` names an agent holds whose workflow is published."""
+        ...
+
+    async def holds(self, granted: list[str]) -> set[str]:
+        """Those same workflows, by tool name, whoever the turn is for; asked by `held_with_no_person` alone."""
         ...
 
     async def run(
@@ -222,6 +289,10 @@ class OpsRunner(Protocol):
         """The Ops tools when `agent_id` is its team's default agent and the turn has a person; none otherwise."""
         ...
 
+    async def holds(self, agent_id: str) -> set[str]:
+        """The Ops tools the agent itself holds, whoever the turn is for; asked by `held_with_no_person` alone."""
+        ...
+
     async def run(self, tool: str, arguments: Json) -> ToolOutcome: ...
 
 
@@ -248,6 +319,10 @@ class MemoryRunner(Protocol):
 
     async def offers(self, agent_id: str) -> list[ToolGrant]:
         """The `search_memory` grant when the agent remembers and the turn has a person."""
+        ...
+
+    async def holds(self, agent_id: str) -> set[str]:
+        """`search_memory` when the agent remembers, whoever the turn is for; asked by `held_with_no_person` alone."""
         ...
 
     async def run(self, arguments: Json) -> ToolOutcome: ...
@@ -289,6 +364,11 @@ class AgentRunner(Protocol):
         """`agent__<id>` grants for the agents `asker` may ask on this turn: its own `agent:<id>` grants, every
         specialist for its team's default agent on a turn with a person, and none its chain refuses. `resuming` is
         the key of the paused call a resumed turn goes on with: the agent that call already asked stays offered."""
+        ...
+
+    async def holds(self, asker: Asker) -> set[str]:
+        """The agents `asker` itself may ask, by tool name, whoever the turn is for; asked by `held_with_no_person`
+        alone."""
         ...
 
     async def run(
@@ -335,6 +415,8 @@ async def ports_with_workflows(
     specialists the person may ask. `granted` and `version` are those of the definition the turn runs, so a draft
     under test is offered what the draft grants."""
     ports, offers = deps.ports, list[ToolGrant]()
+    if deps.reply_tools is not None:
+        ports = replace(ports, tools=deps.reply_tools)
     if deps.workflows is not None and (
         found := await deps.workflows.offers([g for g in granted if g.startswith("workflow:")])
     ):
@@ -348,6 +430,25 @@ async def ports_with_workflows(
         names = frozenset(g.name for g in reads)
         ports, offers = replace(ports, tools=OpsTools(ports.tools, deps.ops, names)), [*offers, *reads]
     return ports, offers
+
+
+async def held_with_no_person(deps: GraphDeps, granted: list[str], *, agent_id: str, version: int) -> set[str]:
+    """The tools of `ports_with_workflows` that the agent itself holds now, by name, on a turn that has no person, such
+    as one that goes on after a review: by the checks of an offer, less those on the person. Empty on a turn with one,
+    whose offers already say it all, asked here once for every `holds`. It answers what the agent may still be told, so
+    none of them is offered or run."""
+    held = set[str]()
+    if TURN_PERSON.get() is not None:
+        return held
+    if deps.workflows is not None:
+        held |= await deps.workflows.holds([g for g in granted if g.startswith("workflow:")])
+    if deps.agents is not None:
+        held |= await deps.agents.holds(Asker.of(agent_id, version, granted))
+    if deps.memory is not None:
+        held |= await deps.memory.holds(agent_id)
+    if deps.ops is not None:
+        held |= await deps.ops.holds(agent_id)
+    return held
 
 
 class AppsRunner(Protocol):
@@ -414,13 +515,23 @@ def emit(event: str, node: str, data: Any = None) -> None:
 
 
 async def kernel_turn(
-    node: str, req: TurnRequest, ports: KernelPorts, meter: Meter | None = None, alias: str = "-"
+    node: str,
+    req: TurnRequest,
+    ports: KernelPorts,
+    meter: Meter | None = None,
+    alias: str = "-",
+    *,
+    unchanged: Callable[[], Awaitable[bool]] | None = None,
+    changed: Callable[[], Awaitable[bool]] | None = None,
+    gone: Callable[[], Awaitable[bool]] | None = None,
 ) -> TurnResult:
     """Runs one kernel turn, streaming its text and tool events from this node, once its budget is not spent (E12).
-    A turn that was not told the date is told it in UTC."""
+    A turn that was not told the date is told it in UTC. `unchanged`, given when the person chose a part of a
+    document, answers after the reply whether that document is as it was, and `gone` whether the part is no longer
+    in it."""
     if req.today is None:
         req = replace(req, today=today())
-    return await metered(meter, lambda: _kernel_turn(node, req, ports))
+    return await metered(meter, lambda: _kernel_turn(node, req, ports, unchanged=unchanged, changed=changed, gone=gone))
 
 
 def _call_data(c: ToolCallRecord) -> Json:
@@ -437,10 +548,30 @@ def _call_data(c: ToolCallRecord) -> Json:
         "view": c.view,
         **({"cached": True} if c.cached else {}),
         **({"signedIn": c.signed_in} if c.signed_in else {}),
+        **({"writesDocument": True} if c.writes_beside else {}),
     }
 
 
-async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnResult:
+def _may_still_save(calls: Sequence[ToolCallRecord]) -> bool:
+    """Whether a document may still change after the turn: a write of one that was sent and never answered, or a
+    helper or a workflow, which can write one, that was not answered, did not end well or goes on."""
+    others = (AGENT_TOOL_PREFIX, WORKFLOW_TOOL_PREFIX)
+    return any(
+        (c.unanswered and c.writes_beside)
+        or (c.tool.startswith(others) and (c.unanswered or c.status != "ok" or bool(c.not_ended)))
+        for c in calls
+    )
+
+
+async def _kernel_turn(
+    node: str,
+    req: TurnRequest,
+    ports: KernelPorts,
+    *,
+    unchanged: Callable[[], Awaitable[bool]] | None,
+    changed: Callable[[], Awaitable[bool]] | None,
+    gone: Callable[[], Awaitable[bool]] | None,
+) -> TurnResult:
     def tell(ev: ToolInputAvailable | ToolOutput) -> None:
         emit("tool_start" if isinstance(ev, ToolInputAvailable) else "tool_end", node, _call_data(ev.call))
 
@@ -471,7 +602,9 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                             **({"pieceNumber": r.passage.piece_number} if r.passage.piece_number else {}),
                             # An attached file opens in Files; every other passage is a knowledge item.
                             **({"fileId": r.passage.document_id} if r.passage.kb_id == ATTACHMENT_KB else {}),
-                            "snippet": r.passage.text[:280],
+                            **({"verified": True} if r.passage.verified else {}),
+                            **({"reviewOverdue": True} if r.passage.review_overdue else {}),
+                            "snippet": r.passage.text[:CITED_CHARS],
                         }
                         for r in refs
                     ],
@@ -502,7 +635,25 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
                             node,
                             {"guardrail": r.guardrail, "stopReason": r.stop_reason, "text": text},
                         )
-                emit("turn", node, turn_event(r, loop=req.loop.kind, version=req.settings.version))
+                # Not said of a reply that waits for a review, or that a change may still land after.
+                settled = r.status != "interrupted" and not _may_still_save(r.tool_calls)
+                saved = changed is not None and await changed()
+                # A part this reply removed itself is a change it made, so nothing is lost to it.
+                wrote = saved or any(c.writes_beside and c.status == "ok" for c in r.tool_calls)
+                lost = gone is not None and settled and not wrote and await gone()
+                said = lost or (unchanged is not None and settled and await unchanged())
+                event = turn_event(r, loop=req.loop.kind, version=req.settings.version, document_unchanged=said)
+                if lost:
+                    event["documentUnchangedReason"] = CHOSEN_PART_GONE
+                elif said and any(_refused_outside(c) for c in r.tool_calls):
+                    event["documentUnchangedReason"] = OUTSIDE_CHOICE
+                if saved:
+                    event["documentChanged"] = True
+                emit("turn", node, event)
+                asked = req.search_text or req.user_turn
+                # A question whose search did not finish is not yet one the bases cannot answer.
+                if r.no_answer and not r.search_unfinished and req.kb_ids and asked:
+                    emit(WITHHELD, node, {"kbIds": list(req.kb_ids), "question": asked})
             case _:
                 pass
     assert result is not None, "run_turn always ends with TurnFinished"
@@ -511,7 +662,13 @@ async def _kernel_turn(node: str, req: TurnRequest, ports: KernelPorts) -> TurnR
     return result
 
 
-def turn_event(r: TurnResult, *, loop: str, version: int | None) -> Json:
+def _refused_outside(c: ToolCallRecord) -> bool:
+    """Whether this call was an edit refused for reaching outside the chosen part."""
+    output = cast("object", c.output)
+    return isinstance(output, dict) and cast(Json, output).get("code") == OUTSIDE_CHOICE
+
+
+def turn_event(r: TurnResult, *, loop: str, version: int | None, document_unchanged: bool = False) -> Json:
     """The `turn` event a finished turn is journalled as; the run trace reads it back (api/run_trace.py)."""
     return {
         "model": r.model_name,
@@ -519,6 +676,7 @@ def turn_event(r: TurnResult, *, loop: str, version: int | None) -> Json:
         # Why the turn ended (TurnResult.stop_reason); the run trace shows it.
         "stopReason": r.stop_reason,
         "noAnswer": r.no_answer,
+        "documentUnchanged": document_unchanged,
         "error": r.error,
         "errorCode": r.error_code,
         # Which guardrails this turn checked and which the builder switched off.
@@ -532,6 +690,9 @@ def turn_event(r: TurnResult, *, loop: str, version: int | None) -> Json:
             "inputTokens": r.usage.input_tokens,
             "outputTokens": r.usage.output_tokens,
         },
+        # Beside `usage`, whose fields a version without this count reads with a model that refuses any other. Left
+        # out when no call of the turn reported the count: 0 would say none was read from a cache.
+        **({"cachedInputTokens": n} if (n := r.usage.cached_input_tokens) is not None else {}),
         **({"barMet": r.bar_met} if r.bar_met is not None else {}),
         # The discovery cap a call reached; the turn may still have answered, so the stop reason alone does not say.
         **({"discoveryCapReached": r.discovery_cap_reached} if r.discovery_cap_reached is not None else {}),
@@ -563,6 +724,8 @@ class PendingApproval(TypedDict):
     held: NotRequired[dict[str, list[str]]]
     # A helper agent's pause the turn waits on (Interrupt.nested); absent for the turn's own call.
     nested: NotRequired[Json]
+    # What the turn's person may not use (Interrupt.withheld); absent on a pause stored without it.
+    withheld: NotRequired[list[str]]
 
 
 def pending_approval(i: Interrupt) -> PendingApproval:
@@ -584,6 +747,7 @@ def pending_approval(i: Interrupt) -> PendingApproval:
         "plan": i.plan,
         "run": i.run.model_dump(mode="json", by_alias=True) if i.run is not None else None,
         "held": {k: [*v] for k, v in i.held.items()},
+        "withheld": [*i.withheld],
     }
     if i.nested:
         out["nested"] = i.nested
@@ -621,4 +785,5 @@ def interrupt_from_state(d: Json) -> Interrupt:
         SkillRunState.model_validate(run) if (run := v.get("run")) else None,
         {k: [*held] for k, held in (v.get("held") or {}).items()},
         v.get("nested"),
+        [*(v.get("withheld") or [])],
     )

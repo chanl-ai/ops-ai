@@ -105,10 +105,11 @@ def test_the_long_suites_run_as_shards_beside_their_checks(tmp_path: Path) -> No
     verify = [j["service"] for j in jobs if j["part"] == "verify"]
     assert {"files-service", "models-service", "runner-service"} in [set(v.split()) for v in verify]
     assert "documents-service" in verify, verify
-    # platform-service's SQL Server tests run as three jobs, each with its own server; every other unit stays one.
+    # The three longest SQL Server suites run as several jobs, each with its own server; every other unit stays one.
     mssql = json.loads(plan(tmp_path, "make/env.mk")["mssql_jobs"])
-    assert [e.get("shard") for e in mssql if e["unit"] == "platform-service"] == ["1/3", "2/3", "3/3"], mssql
-    assert [e for e in mssql if e["unit"] != "platform-service" and "shard" in e] == [], mssql
+    split = [(e["unit"], e["shard"]) for e in mssql if "shard" in e]
+    shards = {"agents-service": 2, "kb-service": 3, "platform-service": 3}
+    assert split == [(unit, f"{i}/{n}") for unit, n in shards.items() for i in range(1, n + 1)], mssql
     # A matrix key an entry does not set is empty, as on GitHub, so a local run of an unsharded unit still works.
     assert ci_local.substitute("${{ matrix.unit }}/${{ matrix.shard }}", {"unit": "packages"}) == "packages/"
 
@@ -742,7 +743,7 @@ def test_a_hung_sql_server_run_prints_the_hang_report_after_any_number_of_failur
     uv.parent.mkdir()
     uv.write_text(f'#!/bin/sh\n[ "$2" = pytest ] || exit 0\ncat "{tmp_path}/pytest.txt"\nexit 1\n')
     uv.chmod(0o755)
-    name = "The service's store tests on both databases"
+    name = "The service's store tests on SQL Server"
     action = yaml.safe_load((ROOT / ".github/actions/store-mssql/action.yml").read_text())
     step = next(s for s in action["runs"]["steps"] if s.get("name") == name)
     env = {

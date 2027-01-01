@@ -109,6 +109,9 @@ async def test_too_many_rows_or_a_header_naming_no_input_is_refused_before_any_r
     fid = await ready(c, files, csv(3))
     unknown = await c.post(f"/v1/workflows/{WID}/batches", json={"fileId": fid, "rows": 3}, headers=BUILDER)
     assert unknown.status_code == 400, unknown.text
+    broken = await batch(c, await ready(c, files, b"not a workbook", name="claims.xlsx"))
+    assert broken.status_code == 422 and broken.json()["error"]["code"] == "unreadable_file", broken.text
+    assert "claims.xlsx" in broken.json()["error"]["message"], broken.text
     await tick(rt)
     assert await runs_of(c, WID) == []
 

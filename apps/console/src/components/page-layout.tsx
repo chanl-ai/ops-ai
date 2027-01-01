@@ -52,6 +52,11 @@ interface PageLayoutProps {
   // Metadata
   badge?: ReactNode;
   tabs?: ReactNode;
+  /**
+   * With `compact`, a second header row, such as an editor's buttons. Given at all (null too), the header spans the
+   * panel, has one line under it and stays in place while the page scrolls.
+   */
+  toolbar?: ReactNode;
   /** Overrides the page's own preview check, for a page that reads a real service where its area does not. */
   preview?: boolean;
   /**
@@ -152,6 +157,7 @@ export function PageLayout({
   breadcrumbs,
   badge,
   tabs,
+  toolbar,
   preview: previewProp,
   switcher,
   compact = false,
@@ -281,7 +287,7 @@ export function PageLayout({
           </Link>
         </Button>
       )}
-      <h1 className="min-w-16 text-lg font-semibold max-lg:flex-1" data-testid="page-title">
+      <h1 className="min-w-16 text-base font-semibold max-lg:flex-1" data-testid="page-title">
         {typeof title === 'string' ? <FullTitle text={title} /> : title}
       </h1>
       {(badge || preview || tabs) && (
@@ -305,7 +311,8 @@ export function PageLayout({
     <SampleOnPage.Provider value={reportSample}>
     <SampleNoteOnPage.Provider value={reportNote}>
     <BulkSelectionContext.Provider value={ctxValue}>
-      <div className={cn('flex flex-col h-full space-y-4 px-6 lg:px-8 py-6', compact && 'space-y-3 px-4 pt-3 pb-4 lg:px-6', className)}>
+      {/* A header that stays needs a page as tall as its content, or it leaves with the first screenful. */}
+      <div className={cn('flex flex-col h-full space-y-4 px-6 lg:px-8 py-6', compact && 'space-y-3 px-4 pt-3 pb-4 lg:px-6', toolbar !== undefined && 'h-auto min-h-full shrink-0', className)}>
         {/* Breadcrumbs */}
         {showBreadcrumbs && breadcrumbs && breadcrumbs.length > 0 && (
           <nav className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -327,7 +334,12 @@ export function PageLayout({
         {/* Header: the title group starts at its own width (its title on one line), so when the title and the actions
             do not fit on one row the actions wrap under it instead of squeezing the title. The description and badges
             add nothing to that width ([contain:inline-size]); they fill whatever the title takes. */}
-        {compact ? compactHeader : (
+        {compact ? (toolbar === undefined ? compactHeader : (
+          <div className="sticky top-0 z-10 -mx-4 -mt-3 shrink-0 border-b bg-card px-4 pt-2 pb-1 lg:-mx-6 lg:px-6" data-testid="page-header-block">
+            {compactHeader}
+            {toolbar}
+          </div>
+        )) : (
         <div
           className={cn(
             'flex flex-wrap items-center justify-between gap-x-4 gap-y-3',

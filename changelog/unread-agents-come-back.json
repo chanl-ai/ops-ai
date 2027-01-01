@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Agents return by themselves after a database hiccup at start",
+  "description": "Agents a starting service could not read stay out of chat and come back once the database answers. No restart is needed.",
+  "tag": "fix"
+}

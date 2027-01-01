@@ -32,6 +32,11 @@ test('an entry for a feature behind a release switch shows only while that switc
   assert.deepEqual(parseChangelog(source).map((e) => e.id), ['everyone']);
 });
 
+test('a note for developers, folded or not, stays out of What’s new', () => {
+  const source = JSON.stringify([{ ...entry('cli', '2026-12-29'), audience: 'developer' }, { ...entry('api', '2026-12-21', '2.0.0'), audience: 'developer' }, entry('page', '2026-12-29')]);
+  assert.deepEqual(parseChangelog(source).map((e) => e.id), ['page']);
+});
+
 test('the upcoming release comes first, then versions newest first (numerically), then the folded history', () => {
   const source = JSON.stringify([
     entry('h', '2026-10-01', 'earlier'),

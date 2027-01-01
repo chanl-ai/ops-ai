@@ -193,12 +193,14 @@ class Script:
     def __init__(self, actions: list[tuple[str, str]], classify: Callable[[str], str] = lambda m: "none") -> None:
         self.actions, self.classify = list(actions), classify
         self.answered = 0
+        self.instructions: list[str] = []
 
     def respond(self, messages: list[Json], tools: list[Json]) -> Answer:
         prompt = last_user_text(messages)
         if prompt.startswith("Blocked topics:"):
             return Structured({"topic": self.classify(prompt.split("Message:\n", 1)[1])})
         self.answered += 1
+        self.instructions.append(system_text(messages))
         kind, value = self.actions.pop(0)
         if kind == "load":
             return Reply(tool_calls=[ToolCall("load_skill", {"slug": value, "matched": "cannot pay"})])
@@ -246,6 +248,24 @@ async def test_a_skill_loaded_before_an_approval_still_guards_the_answer_after_i
     assert not any(isinstance(e, SkillLoaded) for e in events), "a load is journalled once, before the pause"
 
 
+async def test_a_skill_from_an_earlier_reply_is_still_in_the_instructions_after_an_approval() -> None:
+    settings = AgentSettings("ag_advisor", 1, [PromptFragment("You help bankers.")], "m", skills=[HARDSHIP])
+    earlier: Json = {"skillId": "sk_1", "version": 1, "name": HARDSHIP.name, "matched": "cannot pay"}
+    asks, goes_on = Script([("call", "place_hold")]), Script([("say", "Done.")])
+    ask = TurnRequest(
+        "t1", "th1", settings, [HOLD], user_turn="Hold it.", carried_skills=[earlier], loop=LoopSettings("single")
+    )
+    first, _ = await _run(ask, asks, Recording())
+    assert first.interrupt is not None, first
+    resume = Resume(first.interrupt, "approved", approval_token="tok")
+    after, _ = await _run(
+        TurnRequest("t2", "th1", settings, [HOLD], resume=resume, loop=LoopSettings("single")), goes_on, Recording()
+    )
+    assert HARDSHIP.instructions in asks.instructions[0], asks.instructions
+    assert goes_on.instructions == asks.instructions, goes_on.instructions
+    assert after.skills == [earlier], after.skills
+
+
 async def test_an_always_on_skills_guardrail_refuses_the_question() -> None:
     policy = Skill(
         "sk_3", 1, "Advice policy", "advice-policy", "", "always", "Never give advice.", ("investment advice",), 10
@@ -291,11 +311,10 @@ async def test_load_skill_refuses_a_slug_the_agent_has_not_attached() -> None:
     assert "No skill named someone-elses-skill" in json.dumps(model.results)
 
 
-async def test_a_follow_up_keeps_the_skill_an_earlier_turn_loaded_and_the_records_it_read() -> None:
-    # Each turn of a meeting log loaded the same skill and searched the account again: five model calls a turn.
+async def test_a_follow_up_keeps_the_skill_an_earlier_turn_loaded() -> None:
+    # Each turn of a meeting log loaded the same skill again: a model call spent on nothing.
     model = Model([], "Updating Education savings.")
     settings = AgentSettings("ag_advisor", 1, [PromptFragment("You help bankers.")], "m", skills=[HARDSHIP])
-    read = 'salesforce_query {"q": "SELECT Id FROM Account"} answered {"records": [{"Id": "001A"}]}'
     req = TurnRequest(
         "t2",
         "r2",
@@ -303,7 +322,6 @@ async def test_a_follow_up_keeps_the_skill_an_earlier_turn_loaded_and_the_record
         [],
         user_turn="Update Education savings",
         carried_skills=[{"skillId": "sk_1", "version": 1, "name": HARDSHIP.name, "matched": "cannot pay"}],
-        earlier_reads=[read],
     )
     events = [
         e async for e in run_turn(req, KernelPorts(model=model.build(), tools=NoTools(), knowledge=NoKnowledge()))
@@ -312,7 +330,7 @@ async def test_a_follow_up_keeps_the_skill_an_earlier_turn_loaded_and_the_record
     assert isinstance(last, TurnFinished)
     result = last.result
     sent = model.instructions[0]
-    assert HARDSHIP.instructions in sent and read in sent, sent
+    assert HARDSHIP.instructions in sent, sent
     assert result.skills == [{"skillId": "sk_1", "name": HARDSHIP.name, "version": 1, "matched": "cannot pay"}]
     # After a Connect pause the model loaded the carried skill again, a model call spent on nothing: a carried skill is
     # neither in the index of skills to load nor among load_skill's slugs.

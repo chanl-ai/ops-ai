@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Approving many changes at once",
+  "description": "When some of the changes you approve or reject together cannot be decided, the others are, and the message says how many and why.",
+  "tag": "fix"
+}

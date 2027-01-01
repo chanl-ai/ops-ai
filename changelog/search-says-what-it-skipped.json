@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Command line search says what it skipped",
+  "description": "The command line now prints each search step that did not run, with the reason, and the tokens of those that did.",
+  "tag": "improved"
+}

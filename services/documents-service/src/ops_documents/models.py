@@ -321,6 +321,8 @@ class ReadingCost(Out):
     dialog read it here."""
 
     tiers: list[TierCost]
+    # The tier a read that names none, by a type that names none, runs at for the team now.
+    team_default: ReadingTier
 
 
 class DocumentTypeIn(In):
@@ -362,10 +364,14 @@ class DocumentTypeVersionIn(In):
     # The fields, or `fieldsFrom` to make them from a JSON Schema; one of the two.
     fields: list[dict[str, Any]] | None = Field(default=None, min_length=1, description=FIELDS_DESCRIPTION)
     fields_from: FieldsFrom | None = None
-    many: bool = False
+    # Several records a document; left out, the latest version's choice carries forward.
+    many: bool | None = None
+    # Values read with less confidence than this go to review; null clears it, and left out, the latest version's
+    # carries forward.
     review_below: float | None = Field(default=None, ge=0, le=1)
-    # How a numeric date reads: MDY (03/04/2026 is March 4, US documents) or DMY (4 March); MDY when not given.
-    date_order: Literal["MDY", "DMY"] = "MDY"
+    # How a numeric date reads: MDY (03/04/2026 is March 4, US documents) or DMY (3 April); left out, the latest
+    # version's order carries forward.
+    date_order: Literal["MDY", "DMY"] | None = None
     # Layout templates: {id, pages: [{page, anchors: [{text, box, required?}], zones: [{field, box}]}]}, boxes
     # as [x0, top, x1, bottom] fractions of the page. A file printed from one is read from its zones with no model call.
     # Left out, the latest version's templates are carried forward, each flagged needsRebuild when a field it reads is
@@ -379,8 +385,8 @@ class DocumentTypeVersionIn(In):
     # The deprecated alias of readingTier: true means accurate, false fast.
     page_images: bool | None = None
     # The tier reads of the version ask for: accurate shows the model the pages where the team's pageImages policy and
-    # the model alias allow it, and asking for it needs documents.manage. Left out, the latest version's carries
-    # forward; null on every version reads the team's default.
+    # the model alias allow it, and asking for it needs documents.manage. Null reads the team's default; left out,
+    # the latest version's carries forward.
     reading_tier: ReadingTier | None = None
     # What every reader of this kind of document is told ("the department is the name in the export title"); left
     # out, the latest version's carry forward.
@@ -394,6 +400,12 @@ class DocumentTypeVersionIn(In):
         if (self.fields is None) == (self.fields_from is None):
             raise ValueError("give fields or fieldsFrom, one of the two")
         return self
+
+    def asked(self) -> Json:
+        """The version as `DocumentTypes` takes it: `reviewBelow` and `readingTier` only when sent, since null clears
+        them."""
+        unsent = {"review_below", "reading_tier"} - self.model_fields_set
+        return self.model_dump(mode="json", by_alias=True, exclude=unsent)
 
 
 class DocumentTypeVersion(Out):
@@ -416,6 +428,117 @@ class DocumentTypeVersion(Out):
     note: str | None
     created_by: str
     created_at: datetime
+
+
+class DocumentTypePrompt(Out):
+    """What a document type's version asks the model that reads a document first, with a marker where the document's
+    pages go. The second reader and the judge, asked only about fields in doubt, are not in it."""
+
+    type_id: str
+    version: int
+    system: str
+    user: str
+    # The JSON Schema the answer must match.
+    answer_schema: dict[str, JsonValue]
+    # How many corrections people made on earlier reads are in it.
+    examples: int
+    # Those left out because the caller may not read the file they were made on; a read is still given them.
+    hidden_examples: int
+
+
+class DocumentTypeTryIn(In):
+    """A version to try, given as a new version is, and the files to read with it."""
+
+    version: DocumentTypeVersionIn
+    file_ids: list[str] = Field(min_length=1, max_length=5)
+
+
+class TryEstimate(Out):
+    """What a try spends, counted and priced as a test of the type is (`TestEstimate`)."""
+
+    reading_tier: Literal["fast", "accurate"]
+    calls: int
+    max_calls: int
+    alias: str
+    estimated_cost: str | None
+    max_cost: str | None = None
+    basis: Literal["type", "tenant", "default"] = "default"
+
+
+class TriedField(Out):
+    """A field's value as tried, and the one the file's newest read of the type holds. A file with no such read has
+    `stored` and `changed` null."""
+
+    value: JsonValue
+    stored: JsonValue
+    changed: bool | None
+
+
+class TriedRecord(Out):
+    fields: dict[str, TriedField]
+
+
+class TryError(Out):
+    code: str
+    message: str | None
+
+
+class TriedFile(Out):
+    file_id: str
+    name: str
+    status: Literal["queued", "done", "failed", "unreadable"]
+    error: TryError | None
+    # The newest read the values stand beside; null when the file has none.
+    extraction_id: str | None
+    # How many values differ from that read's; null when there is none, no value was read yet, or values are hidden.
+    changed_values: int | None
+    # One record, or as many as a type reading several found; empty until the file is read.
+    records: list[TriedRecord]
+
+
+class TryCounts(Out):
+    """The files of a try the caller may read, counted. The last three are null when values are hidden."""
+
+    files: int
+    read: int
+    not_read: int
+    # Read by the type for the first time, so with nothing stored to compare.
+    first_reads: int | None
+    changed_files: int | None
+    changed_values: int | None
+
+
+class ReadFile(Out):
+    file_id: str
+    name: str
+    # The file's newest read of the whole file as the type, which a try's values stand beside, and when it ended.
+    extraction_id: str
+    read_at: datetime
+
+
+class ReadFiles(Out):
+    """Files the type has read, the one read last first."""
+
+    files: list[ReadFile]
+
+
+class DocumentTypeTry(Out):
+    """A try of a version that is not saved."""
+
+    id: str
+    type_id: str
+    status: Literal["running", "done"]
+    files: list[TriedFile]
+    counts: TryCounts
+    # Files asked for that the caller may not read, or that were deleted since.
+    hidden_files: int
+    # True for a person whose team hides personal data from them: every file's records are left out.
+    values_hidden: bool
+    asked_by: str
+    asked_at: datetime
+    finished_at: datetime | None
+    # Only on the answer that starts the try.
+    estimate: TryEstimate | None = None
 
 
 class TemplateSuggestIn(In):
@@ -507,9 +630,12 @@ class DocumentType(DocumentTypeRow):
 
 
 class TestEstimate(Out):
-    """What testing a version spends, before it runs: priced at the type's measured tokens per call, the
-    tenant's when the type has none yet, else a fixed guess; `basis` says which."""
+    """What testing a version spends, before it runs. `calls` is a read whose readers agree, `maxCalls` the most a read
+    asks; `accurate` adds one call a page to both. The cost is what the type's reads at that level measured, the
+    tenant's when the type has none yet, else a fixed guess (`basis` says which); null when no accurate read is
+    measured yet, or the model has no price."""
 
+    reading_tier: Literal["fast", "accurate"]
     samples: int
     calls: int
     max_calls: int
@@ -534,6 +660,8 @@ class LayoutPage(Out):
     source: Literal["text", "ocr", "mixed", "model", "none"]
     # The clockwise turn, in degrees, that shows the page upright as drawn; null when OCR did not read the whole page.
     turn: int | None = None
+    # Why the page was not read; absent on a page that was read, and on one that was looked at and holds no words.
+    unread_reason: str | None = None
 
 
 class LayoutCell(Out):
@@ -658,6 +786,7 @@ READING_WORDS: dict[str, str] = {
     ),
     "unreadable_file": "The file could not be opened as a PDF or image.",
     "locked_file": "The file is locked with a password. Send a copy saved without a password.",
+    "too_slow": "The file took too long to read. Split it into smaller files.",
 }
 
 
@@ -700,6 +829,9 @@ class ReadingBlock(Out):
     read_by: Literal["text", "ocr", "model"] = "text"
     furniture: bool = False
     main: bool = False
+    # True for a block of a drawn Word file whose words are on no drawn page: it is listed where it reads, beside the
+    # blocks of the page before it, with no box, and a citation of it names no page.
+    unplaced: bool = False
 
 
 class ReadingWord(Out):
@@ -755,7 +887,17 @@ class FileFacts(Out):
     modified: str | None = None
     paged: bool = True
     removed_chars: int = 0
+    # How many blocks of a drawn Word file were found on no drawn page (`unplaced` on each).
+    unplaced_blocks: int = 0
     warnings: list[str] = Field(default_factory=list[str])
+
+
+class ReadAgain(Out):
+    """Where the file's reading by today's reader stands, on a reading an older reader kept: never asked for, waiting,
+    or failed with the reason."""
+
+    status: Literal["none", "queued", "reading", "failed"]
+    error: ReadingError | None = None
 
 
 class FileReading(Out):
@@ -774,6 +916,8 @@ class FileReading(Out):
     facts: FileFacts | None = None
     duration_ms: int | None = None
     pages: list[ReadingPage] | None = None
+    # On a reading an older reader kept, shown until the file is read again; absent on today's reading.
+    read_again: ReadAgain | None = None
     # The tier the kept Markdown was made at and who read each page (`asked` and `reason` are an extraction's); absent
     # until an extraction has read the file.
     reading_tier: ReadingTierUsed | None = None
@@ -844,11 +988,13 @@ class SplitError(Out):
 
 
 class Split(Reply):
-    """A file split into its documents: its state, the revision a saved partition raises, and each document."""
+    """A file split into its documents: its state, the revision a saved partition raises, and each document. `current`
+    is false once the file has a newer version; the split can then be read and no longer changed."""
 
     id: str
     file_id: str
     status: Literal["queued", "running", "done", "failed"]
+    current: bool
     revision: int
     page_count: int | None
     segments: list[SplitSegment]
@@ -856,3 +1002,33 @@ class Split(Reply):
     asked_at: datetime
     finished_at: datetime | None
     error: SplitError | None
+
+
+class SplitValue(Reply):
+    """One document's value of a field, and the page it was read from (null when a person typed it, or the
+    page cited is not one of the document's)."""
+
+    segment_id: str
+    type_id: str | None
+    page: int | None
+    value: JsonValue
+
+
+class SplitDifference(Reply):
+    """A field two or more documents of the file do not agree on. `masked`: the caller's team sees one of the values
+    masked, so every value is null and only the documents and pages are named."""
+
+    field: str
+    label: str
+    masked: bool
+    values: list[SplitValue]
+
+
+class SplitDifferences(Reply):
+    """The values that differ between a split's documents. `documentsRead` counts the finished reads compared."""
+
+    split_id: str
+    revision: int
+    current: bool
+    documents_read: int
+    differences: list[SplitDifference]

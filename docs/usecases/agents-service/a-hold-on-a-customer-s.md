@@ -17,14 +17,14 @@ system is told by webhook. Nothing is faked but the bank. No model call.
 | The run | `make usecase-test UC=uc-248 LAYER=ui` |
 
 The stack is the banker demo (`withUiStack({ demo: true })`) with the core fake bank and its webhook stand-in. Placing
-a hold needs two approvers, each re-authenticating first (the operation's approval policy).
+a hold waits for the people the operation's approval policy names, and none of them signs in again to approve.
 
 ## Steps and expected results
 
 | # | Step | Expected |
 |---|---|---|
 | 1 | James starts a hold of 2000 on Marcus Bell (last four 4471) | Request, Look up the customer (`search:ok`), Is it them? (`match:matched`), Their accounts (`accounts:ok`), The account to hold (`facts:out`), Work out the hold (`calc:out`, hold 2000), Anything to hold? (`enough:true`); it waits at Approve the hold |
-| 2 | Maya approves on Human Tasks with a step-up, then Priya | Place the hold (`hold:ok`), Open a case (`case:opened`, field `held` 2000), Note the hold on the case (`note:added`, a `holdId`), Tell the outside system (`notify:ok`, one `hold.placed` payload for the case); outcome `held` |
+| 2 | Maya approves on Human Tasks, then Priya if the hold still waits | Place the hold (`hold:ok`), Open a case (`case:opened`, field `held` 2000), Note the hold on the case (`note:added`, a `holdId`), Tell the outside system (`notify:ok`, one `hold.placed` payload for the case); outcome `held` |
 | 3 | A hold on a name the bank does not know | `match:none`, outcome `customer_not_found` |
 | 4 | A hold of 0 on Jordan Whitfield | `enough:false`, outcome `nothing_to_hold` |
 | 5 | A copy with a deadline under two seconds, on Priya Natarajan | `review:timeout`; a supervisor's review; Priya and Maya approve; `hold_by_supervisor:ok`, `case:opened`, `note:added`, outcome `held` |
@@ -38,5 +38,5 @@ a hold needs two approvers, each re-authenticating first (the operation's approv
 
 ## Non-vacuous check
 
-Step 2 failed while the approvals were sent without a step-up (422 `step_up_required`) and while only one person
-approved. Step 5 failed while the copy's publish was not approved: the start was refused and no review timed out.
+Step 2 fails when the hold's policy asks for a step-up: the decision is refused with 422 `step_up_required` and the run
+stays at Approve the hold. Step 5 failed while the copy's publish was not approved: the start was refused and no review timed out.

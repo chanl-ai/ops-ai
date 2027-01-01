@@ -1,6 +1,7 @@
 """The reviews list draws every waiting typed task without a query per task: a
 task's type, its assist and the cases its run opened are read once for the list, so a team with five tasks waiting
-reads them in as many statements as a team with one."""
+reads them in as many statements as a team with one. So does a team with four chats that wait on a helper's
+change."""
 
 from __future__ import annotations
 
@@ -14,12 +15,35 @@ from ops_agents.api.task_type_seeds import seeded_store
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store import RunStore
+from tests.api.test_action_roles import REVIEWER
 from tests.api.test_case_page import data, typed_case
 from tests.api.test_case_routes import started_run
-from tests.api.test_team_default_agent import Stack, stack  # noqa: F401  # pyright: ignore[reportUnusedImport]
-from tests.engine.test_lifecycle_rights import BUILDER, TENANT
+from tests.api.test_handed_on_kind import (
+    HELPER,
+    Office,
+    live_or_test_chat,
+    office,  # noqa: F401  # pyright: ignore[reportUnusedImport]
+)
+from tests.api.test_team_default_agent import (
+    Stack,
+    ask,
+    say,
+    stack,  # noqa: F401  # pyright: ignore[reportUnusedImport]
+)
+from tests.api.test_whom_a_tool_call_acts_for import WRITE
+from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, TENANT
 
 TABLES = ("task_types", "task_type_versions", "task_assists", "engine_steps", "cases")
+# What the list reads for chats that wait. Only these are compared, since the app can run other work during the read.
+CHAT_TABLES = (
+    "graph_threads",
+    "review_decisions",
+    "review_approvals",
+    "review_assignments",
+    "registry_publish_requests",
+    "engine_runs",
+    "timers",
+)
 
 
 async def typed_waiting(s: Stack, case_id: str, n: int) -> None:
@@ -44,9 +68,9 @@ async def typed_waiting(s: Stack, case_id: str, n: int) -> None:
             await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
 
 
-def _reads(statements: list[str]) -> dict[str, int]:
+def _reads(statements: list[str], tables: tuple[str, ...] = TABLES) -> dict[str, int]:
     selects = [s for s in statements if s.lstrip().upper().startswith("SELECT")]
-    return {t: sum(f"FROM {t} " in f"{s} " or f"FROM {t}\n" in s for s in selects) for t in TABLES}
+    return {t: sum(f"FROM {t} " in f"{s} " or f"FROM {t}\n" in s for s in selects) for t in tables}
 
 
 async def test_typed_tasks_on_the_reviews_list_read_their_types_assists_and_cases_once(stack: Stack) -> None:  # noqa: F811
@@ -132,3 +156,24 @@ async def test_old_reviews_on_the_reviews_list_read_their_runs_steps_once(stack:
         assert all(r["task"]["regions"][0]["data"]["title"] == "Refund for C-1?" for r in drawn), drawn[0]["task"]
         counts.append(_reads(seen))
     assert counts[0]["engine_steps"] == counts[1]["engine_steps"], counts
+
+
+async def test_chats_that_wait_on_a_helper_are_listed_in_as_many_reads_as_one(office: Office) -> None:  # noqa: F811
+    counts: list[dict[str, int]] = []
+    async with office.open() as (app, c):
+        for n in (1, 4):
+            for _ in range(n - len(counts)):
+                await say(c, await live_or_test_chat(c, "live"), ask(HELPER, WRITE), ADMIN)
+            await c.get("/reviews", headers=REVIEWER)  # what is read once per process is read before the count
+            seen: list[str] = []
+
+            def record(_conn: Any, _cursor: Any, statement: str, *_: Any, into: list[str] = seen) -> None:
+                into.append(statement)
+
+            engine = app.state.runtime.db.sync_engine
+            event.listen(engine, "before_cursor_execute", record)
+            listed = data(await c.get("/reviews", params={"view": "open"}, headers=REVIEWER))["data"]
+            event.remove(engine, "before_cursor_execute", record)
+            assert len(listed) == n and all("asked by" in r["title"] for r in listed), listed
+            counts.append(_reads(seen, CHAT_TABLES))
+    assert counts[0] == counts[1] and all(counts[0].values()), counts

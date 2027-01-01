@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Documents survive a short outage while being read",
+  "description": "A document whose reading meets an unexpected error is tried again after 30 seconds, then two minutes, instead of failing for good within seconds.",
+  "tag": "fix"
+}

@@ -15,6 +15,10 @@ export function closedTaskToast(e: unknown): { title: string; description: strin
   return null;
 }
 
+/** What a person reads once their answer is recorded and the task still waits: the same words the task says it in. */
+export const waitsForSameAnswer = (reviewers?: string) =>
+  `Your answer is recorded. Another person${reviewers ? ` in ${reviewers}` : ''} has to give the same answer before it goes ahead.`;
+
 /**
  * What the toast says once a review is decided, for the kinds whose payload names what was decided: a tool module
  * publish, and anything else by its own title. Only a paused step (a workflow or chat thread) "resumes"; a publish

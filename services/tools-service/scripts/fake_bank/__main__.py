@@ -70,6 +70,9 @@ def main() -> None:
                 "ec",
                 "-pkeyopt",
                 "ec_paramgen_curve:prime256v1",
+                # LibreSSL writes the curve out in full unless told to name it, which a browser refuses.
+                "-pkeyopt",
+                "ec_param_enc:named_curve",
                 "-nodes",
                 "-days",
                 "30",

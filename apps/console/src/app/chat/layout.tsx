@@ -20,7 +20,8 @@ export default function ChatSectionLayout({ children }: { children: React.ReactN
   useSidebarFoldsWhenNarrow(FOLD_BELOW, place === 'column');
   if (place !== 'column') return <>{children}</>;
   return (
-    <div className="flex min-w-0">
+    // On a phone an open document fills the screen, so the list's strip stands aside.
+    <div className="flex min-w-0 max-md:has-[[data-covers-chat]]:[&>[data-testid=chat-list-strip]]:hidden">
       <ChatListColumn />
       <div className="min-w-0 flex-1">{children}</div>
     </div>

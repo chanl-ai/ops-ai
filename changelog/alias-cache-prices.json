@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Alias versions hold cache prices",
+  "description": "An alias version takes a price for cached input and one for cache writes. A call is held at the higher input price.",
+  "tag": "new"
+}

@@ -1,7 +1,6 @@
 -- Ops AI schema for SQL Server, compiled from the store models by deploy/database/mssql.py; do not edit.
 -- For review; apply bundle.sql, not these.
--- kb-service, stamped at 20261222_0900_source_access
--- not on SQL Server yet: table kb_unit_vectors (PostgreSQL only)
+-- kb-service, stamped at 20261228_0900_claims_no_key
 -- not on SQL Server yet: kb_units.tsv (TSVECTOR)
 CREATE TABLE kb_bases (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -43,6 +42,7 @@ CREATE TABLE kb_sources (
 	tags NVARCHAR(max) NOT NULL, 
 	file_ids NVARCHAR(max) NOT NULL, 
 	file_names NVARCHAR(max) NULL, 
+	file_writers NVARCHAR(max) NULL, 
 	created_by VARCHAR(200) NOT NULL, 
 	created_at DATETIMEOFFSET NOT NULL, 
 	last_sync_at DATETIMEOFFSET NULL, 
@@ -56,6 +56,10 @@ CREATE TABLE kb_sources (
 	failures_in_row INTEGER NOT NULL DEFAULT '0', 
 	CONSTRAINT kb_sources_pkey PRIMARY KEY (tenant_id, id)
 );
+GO
+CREATE INDEX ix_kb_sources_status ON kb_sources (tenant_id, team_id, status);
+GO
+CREATE INDEX ix_kb_sources_type ON kb_sources (tenant_id, team_id, type);
 GO
 CREATE TABLE kb_retired_bases (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -92,6 +96,55 @@ CREATE TABLE kb_item_cards (
 	CONSTRAINT kb_item_cards_pkey PRIMARY KEY (tenant_id, item_id)
 );
 GO
+CREATE TABLE kb_usage_since (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	started_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT kb_usage_since_pkey PRIMARY KEY (tenant_id, team_id)
+);
+GO
+CREATE TABLE kb_unanswered (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	kb_id VARCHAR(64) NOT NULL, 
+	[key] VARCHAR(64) NOT NULL, 
+	question VARCHAR(max) NOT NULL, 
+	kind VARCHAR(16) NOT NULL, 
+	reasons NVARCHAR(max) NOT NULL, 
+	cited NVARCHAR(max) NOT NULL, 
+	events NVARCHAR(max) NOT NULL, 
+	asked INTEGER NOT NULL, 
+	first_asked_at DATETIMEOFFSET NOT NULL, 
+	last_asked_at DATETIMEOFFSET NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	assignee VARCHAR(200) NULL, 
+	solved_by VARCHAR(200) NULL, 
+	solved_at DATETIMEOFFSET NULL, 
+	fixed_item_id VARCHAR(64) NULL, 
+	CONSTRAINT kb_unanswered_pkey PRIMARY KEY (tenant_id, id), 
+	CONSTRAINT uq_kb_unanswered_key UNIQUE (tenant_id, kb_id, [key])
+);
+GO
+CREATE INDEX ix_kb_unanswered_assignee ON kb_unanswered (tenant_id, team_id, assignee);
+GO
+CREATE INDEX ix_kb_unanswered_expiry ON kb_unanswered (tenant_id, last_asked_at);
+GO
+CREATE INDEX ix_kb_unanswered_kind ON kb_unanswered (tenant_id, team_id, kind);
+GO
+CREATE INDEX ix_kb_unanswered_list ON kb_unanswered (tenant_id, kb_id, status, last_asked_at);
+GO
+CREATE INDEX ix_kb_unanswered_status ON kb_unanswered (tenant_id, team_id, status);
+GO
+CREATE TABLE kb_unit_claims (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	unit_id VARCHAR(64) NOT NULL, 
+	owner VARCHAR(64) NOT NULL, 
+	until DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT kb_unit_claims_pkey PRIMARY KEY (tenant_id, unit_id)
+);
+GO
 CREATE TABLE kb_changes (
 	tenant_id VARCHAR(64) NOT NULL, 
 	team_id VARCHAR(64) NOT NULL, 
@@ -119,6 +172,28 @@ CREATE INDEX ix_kb_changes_at ON kb_changes (tenant_id, changed_at);
 GO
 CREATE INDEX ix_kb_changes_item_origin ON kb_changes (tenant_id, item_id, origin);
 GO
+CREATE TABLE kb_jobs (
+	id BIGINT NOT NULL IDENTITY, 
+	tenant_id VARCHAR(64) NOT NULL, 
+	team VARCHAR(64) NOT NULL, 
+	kind VARCHAR(32) NOT NULL, 
+	[key] VARCHAR(255) NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	claimed_by VARCHAR(200) NULL, 
+	lease_expires_at FLOAT NULL, 
+	available_at FLOAT NOT NULL, 
+	attempts INTEGER NOT NULL, 
+	lapses INTEGER NOT NULL, 
+	generation INTEGER NOT NULL, 
+	error VARCHAR(2000) NULL, 
+	created_at FLOAT NOT NULL, 
+	finished_at FLOAT NULL, 
+	CONSTRAINT kb_jobs_pkey PRIMARY KEY (id), 
+	CONSTRAINT uq_kb_jobs_key UNIQUE (tenant_id, kind, [key])
+);
+GO
+CREATE INDEX ix_kb_jobs_due ON kb_jobs (status, available_at);
+GO
 CREATE TABLE kb_outbox (
 	id VARCHAR(64) NOT NULL, 
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -136,6 +211,20 @@ CREATE TABLE kb_outbox (
 );
 GO
 CREATE INDEX ix_kb_outbox_due ON kb_outbox (sent_at, next_at);
+GO
+CREATE TABLE kb_heartbeats (
+	process VARCHAR(64) NOT NULL, 
+	instance VARCHAR(200) NOT NULL, 
+	started_at FLOAT NOT NULL, 
+	last_run_at FLOAT NULL, 
+	last_ok_at FLOAT NULL, 
+	next_run_at FLOAT NULL, 
+	done_hour INTEGER NOT NULL DEFAULT '0', 
+	waiting INTEGER NULL, 
+	last_error VARCHAR(2000) NULL, 
+	last_error_at FLOAT NULL, 
+	CONSTRAINT kb_heartbeats_pkey PRIMARY KEY (process, instance)
+);
 GO
 CREATE TABLE kb_base_sources (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -166,6 +255,7 @@ CREATE TABLE kb_items (
 	error VARCHAR(max) NULL, 
 	warning VARCHAR(max) NULL, 
 	page_count INTEGER NULL, 
+	last_used_at DATETIMEOFFSET NULL, 
 	chunk_count INTEGER NOT NULL, 
 	owner VARCHAR(200) NOT NULL, 
 	verified BIT NOT NULL DEFAULT 0, 
@@ -188,12 +278,22 @@ CREATE TABLE kb_items (
 	lines NVARCHAR(max) NULL, 
 	gone_count INTEGER NOT NULL DEFAULT '0', 
 	reading_run VARCHAR(64) NULL, 
+	review_by DATE NULL, 
+	review_due_told DATE NULL, 
+	outdated_at DATETIMEOFFSET NULL, 
+	outdated_by VARCHAR(200) NULL, 
+	outdated_note VARCHAR(max) NULL, 
+	retired_at DATETIMEOFFSET NULL, 
+	retired_by VARCHAR(200) NULL, 
+	retired_reason VARCHAR(max) NULL, 
 	CONSTRAINT kb_items_pkey PRIMARY KEY (tenant_id, id), 
 	CONSTRAINT fk_kb_item_source FOREIGN KEY(tenant_id, source_id) REFERENCES kb_sources (tenant_id, id) ON DELETE CASCADE, 
 	CONSTRAINT uq_kb_items_path UNIQUE (tenant_id, source_id, path)
 );
 GO
 CREATE INDEX ix_kb_items_content ON kb_items (tenant_id, content_digest);
+GO
+CREATE INDEX ix_kb_items_owner ON kb_items (tenant_id, team_id, owner);
 GO
 CREATE INDEX ix_kb_items_processed_at ON kb_items (tenant_id, team_id, processed_at);
 GO
@@ -215,9 +315,15 @@ CREATE TABLE kb_runs (
 	counts NVARCHAR(max) NOT NULL, 
 	errors NVARCHAR(max) NOT NULL, 
 	log NVARCHAR(max) NOT NULL, 
+	documents NVARCHAR(max) NULL, 
 	started_by VARCHAR(200) NOT NULL, 
 	finished_at DATETIMEOFFSET NULL, 
 	cancelled_by VARCHAR(200) NULL, 
+	job_kind VARCHAR(16) NULL, 
+	queued_at DATETIMEOFFSET NULL, 
+	job_options NVARCHAR(max) NULL, 
+	attempt INTEGER NULL, 
+	next_try_at DATETIMEOFFSET NULL, 
 	CONSTRAINT kb_runs_pkey PRIMARY KEY (tenant_id, id), 
 	CONSTRAINT fk_kb_run_source FOREIGN KEY(tenant_id, source_id) REFERENCES kb_sources (tenant_id, id) ON DELETE CASCADE
 );
@@ -225,6 +331,30 @@ GO
 CREATE INDEX ix_kb_runs_source ON kb_runs (tenant_id, source_id, started_at);
 GO
 CREATE INDEX ix_kb_runs_started_at ON kb_runs (tenant_id, team_id, started_at);
+GO
+CREATE INDEX ix_kb_runs_status ON kb_runs (tenant_id, team_id, status);
+GO
+CREATE UNIQUE INDEX uq_kb_runs_queued ON kb_runs (tenant_id, source_id, job_kind) WHERE status = 'queued' AND attempt IS NULL AND job_kind IS NOT NULL;
+GO
+CREATE TABLE kb_item_flags (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	id VARCHAR(64) NOT NULL, 
+	item_id VARCHAR(64) NOT NULL, 
+	kind VARCHAR(16) NOT NULL, 
+	note VARCHAR(max) NOT NULL, 
+	raised_by VARCHAR(200) NOT NULL, 
+	raised_at DATETIMEOFFSET NOT NULL, 
+	status VARCHAR(16) NOT NULL, 
+	resolved_by VARCHAR(200) NULL, 
+	resolved_at DATETIMEOFFSET NULL, 
+	CONSTRAINT kb_item_flags_pkey PRIMARY KEY (tenant_id, id), 
+	CONSTRAINT fk_kb_flag_item FOREIGN KEY(tenant_id, item_id) REFERENCES kb_items (tenant_id, id) ON DELETE CASCADE
+);
+GO
+CREATE INDEX ix_kb_item_flags_item ON kb_item_flags (tenant_id, item_id, status);
+GO
+CREATE UNIQUE INDEX uq_kb_flag_open_person ON kb_item_flags (tenant_id, item_id, raised_by) WHERE status = 'open';
 GO
 CREATE TABLE kb_item_versions (
 	tenant_id VARCHAR(64) NOT NULL, 
@@ -251,6 +381,7 @@ CREATE TABLE kb_chunks (
 	title VARCHAR(400) NOT NULL, 
 	section VARCHAR(400) NOT NULL, 
 	page INTEGER NULL, 
+	page_end INTEGER NULL, 
 	tokens INTEGER NOT NULL, 
 	text VARCHAR(max) NOT NULL, 
 	withdrawn_at DATETIMEOFFSET NULL, 
@@ -271,11 +402,44 @@ CREATE TABLE kb_units (
 	position INTEGER NOT NULL, 
 	heading VARCHAR(800) NOT NULL, 
 	text VARCHAR(max) NOT NULL, 
+	word_language VARCHAR(32) NULL, 
 	CONSTRAINT kb_units_pkey PRIMARY KEY (tenant_id, id), 
-	CONSTRAINT fk_kb_unit_chunk FOREIGN KEY(tenant_id, chunk_id) REFERENCES kb_chunks (tenant_id, id) ON DELETE CASCADE
+	CONSTRAINT fk_kb_unit_chunk FOREIGN KEY(tenant_id, chunk_id) REFERENCES kb_chunks (tenant_id, id) ON DELETE CASCADE, 
+	CONSTRAINT uq_kb_units_team UNIQUE (tenant_id, team_id, id)
 );
 GO
 CREATE INDEX ix_kb_units_chunk ON kb_units (tenant_id, chunk_id);
+GO
+CREATE INDEX ix_kb_units_unsplit ON kb_units (tenant_id, id) INCLUDE (team_id) WHERE word_language IS NULL;
+GO
+CREATE TABLE kb_unit_words (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	unit_id VARCHAR(64) NOT NULL, 
+	word VARCHAR(200) NOT NULL, 
+	in_heading INTEGER NOT NULL, 
+	in_text INTEGER NOT NULL, 
+	CONSTRAINT kb_unit_words_pkey PRIMARY KEY (tenant_id, unit_id, word), 
+	CONSTRAINT fk_kb_word_unit FOREIGN KEY(tenant_id, team_id, unit_id) REFERENCES kb_units (tenant_id, team_id, id) ON DELETE CASCADE
+);
+GO
+CREATE INDEX ix_kb_unit_words_word ON kb_unit_words (tenant_id, word, team_id, unit_id) INCLUDE (in_heading, in_text);
+GO
+CREATE TABLE kb_unit_vectors (
+	tenant_id VARCHAR(64) NOT NULL, 
+	team_id VARCHAR(64) NOT NULL, 
+	unit_id VARCHAR(64) NOT NULL, 
+	chunk_id VARCHAR(64) NOT NULL, 
+	item_id VARCHAR(64) NOT NULL, 
+	model VARCHAR(120) NOT NULL, 
+	width INTEGER NOT NULL, 
+	embedding VECTOR(1536) NOT NULL, 
+	embedded_at DATETIMEOFFSET NOT NULL, 
+	CONSTRAINT kb_unit_vectors_pkey PRIMARY KEY (tenant_id, unit_id), 
+	CONSTRAINT fk_kb_vector_unit FOREIGN KEY(tenant_id, unit_id) REFERENCES kb_units (tenant_id, id) ON DELETE CASCADE
+);
+GO
+CREATE INDEX ix_kb_unit_vectors_chunk ON kb_unit_vectors (tenant_id, chunk_id);
 GO
 IF SCHEMA_ID(N'ops_security') IS NULL EXEC (N'CREATE SCHEMA ops_security AUTHORIZATION dbo');
 GO
@@ -325,10 +489,34 @@ CREATE SECURITY POLICY ops_security.kb_item_cards_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_item_cards AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.kb_usage_since_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_usage_since,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_usage_since AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_usage_since AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.kb_unanswered_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_unanswered,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unanswered AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unanswered AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.kb_unit_claims_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_unit_claims,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_claims AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_claims AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.kb_changes_isolation
     ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_changes,
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_changes AFTER INSERT,
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_changes AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.kb_jobs_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team) ON dbo.kb_jobs,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team) ON dbo.kb_jobs AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team) ON dbo.kb_jobs AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
 CREATE SECURITY POLICY ops_security.kb_outbox_tenant
@@ -355,6 +543,12 @@ CREATE SECURITY POLICY ops_security.kb_runs_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_runs AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.kb_item_flags_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_item_flags,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_item_flags AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_item_flags AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE SECURITY POLICY ops_security.kb_item_versions_isolation
     ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_item_versions,
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_item_versions AFTER INSERT,
@@ -373,10 +567,22 @@ CREATE SECURITY POLICY ops_security.kb_units_isolation
     ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_units AFTER UPDATE
     WITH (STATE = ON, SCHEMABINDING = ON);
 GO
+CREATE SECURITY POLICY ops_security.kb_unit_words_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_unit_words,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_words AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_words AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
+CREATE SECURITY POLICY ops_security.kb_unit_vectors_isolation
+    ADD FILTER PREDICATE ops_security.kb_team_read(tenant_id, team_id) ON dbo.kb_unit_vectors,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_vectors AFTER INSERT,
+    ADD BLOCK PREDICATE ops_security.kb_team_write(tenant_id, team_id) ON dbo.kb_unit_vectors AFTER UPDATE
+    WITH (STATE = ON, SCHEMABINDING = ON);
+GO
 CREATE TABLE alembic_version_kb (
     version_num VARCHAR(32) NOT NULL, 
     CONSTRAINT alembic_version_kb_pkc PRIMARY KEY (version_num)
 );
 GO
-INSERT INTO alembic_version_kb (version_num) VALUES ('20261222_0900_source_access');
+INSERT INTO alembic_version_kb (version_num) VALUES ('20261228_0900_claims_no_key');
 GO

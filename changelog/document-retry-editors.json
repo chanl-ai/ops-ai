@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Retry shows only to people who can use it",
+  "description": "A failed document offers Retry to people who may edit knowledge; everyone else sees the reason alone.",
+  "tag": "fix"
+}

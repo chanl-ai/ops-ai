@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Long answers stay responsive",
+  "description": "Stop works at once while a long answer is written, and the page follows the newest line.",
+  "tag": "fix"
+}

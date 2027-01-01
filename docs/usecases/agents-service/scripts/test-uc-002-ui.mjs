@@ -1,10 +1,9 @@
-// uc-002 write tool pauses and approval resumes with step-up, ui layer:
+// uc-002 write tool pauses and an approval resumes it, ui layer:
 // docs/usecases/agents-service/write-tool-approval-step-up.md. Headless Chromium against a console whose chat
 // calls the agents service on the scripted model; the mock signs in the default user.
 import { PLATFORM_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const PASSWORD = 'northfield-demo';
-const TOTP = '123456';
 const ADMIN = 'w.kamau@harborpine.example';
 
 // Whether the person who asked may decide their own request is the Approvals · decide cell of their role: the
@@ -51,16 +50,10 @@ await withUiStack(async (consoleUrl) => {
     const confirmRun = page.getByRole('button', { name: 'Approve and run' });
     if (await confirmRun.waitFor({ timeout: 3_000 }).then(() => true, () => false)) await confirmRun.click();
 
-    const dialog = page.getByRole('dialog', { name: 'Confirm it is you' });
-    const shown = await dialog.waitFor({ timeout: 15_000 }).then(() => true, () => false);
-    // Non-vacuous: the decision must not reach the API before step-up; a console that skipped it would post here.
-    check('step-up dialog shown before the approval is sent', shown && decisions.length === 0, { shown, decisions });
-    await page.locator('#reauth-secret').fill(PASSWORD);
-    if (await page.locator('#reauth-code').count()) await page.locator('#reauth-code').fill(TOTP);
-    await page.getByTestId('reauth-submit').click();
-
     const resumed = await page.getByText('The hold is in place.').waitFor({ timeout: 60_000 }).then(() => true, () => false);
-    check('one decision sent after step-up and accepted', decisions.length === 1 && decisions[0] === 200, decisions);
+    // Non-vacuous: a console or a service that asked for a password would hold the decision behind this dialog.
+    const asked = await page.getByRole('dialog', { name: 'Confirm it is you' }).count();
+    check('one decision sent and accepted, and no password asked', asked === 0 && decisions.length === 1 && decisions[0] === 200, { asked, decisions });
     check('the run resumed and the continuation shows in the thread', resumed);
     check('no page errors', errors.length === 0, errors);
   } finally {

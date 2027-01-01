@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "Numbers written with spaces in a reply",
+  "description": "An agent that hides personal data also hides phone, card, tax and account numbers written with spaces while its reply is being written.",
+  "tag": "fix"
+}

@@ -1,7 +1,7 @@
 import type { Icon } from '@tabler/icons-react';
 import type { FlagName } from './types/flags.ts';
 import { PERSONAL_SETTINGS, SAMPLE_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
-import { IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
+import { IconNotes, IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconStack2, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
 /** A page under its parent item: an indented row in the sidebar and an entry in the page-title switcher. */
 export interface NavChild {
@@ -49,6 +49,9 @@ export interface NavItem {
 /** What the sidebar asks `Allows`: a cell of the roles grid, or whether the install turns a flag on. */
 export type NavGate = NavNeed | { flag: FlagName };
 
+/** Documents are read and made under written.*, not the files cells: the Library row, its pages and New ask these. */
+export const LIBRARY: NavNeed = { area: 'written', action: 'view' };
+export const NEW_DOCUMENT: NavNeed = { area: 'written', action: 'create' };
 /** platform-service reads the audit log for whoever holds audit.view in the team (GET /v1/audit). */
 export const AUDIT_LOG: NavNeed = { area: 'audit', action: 'view' };
 /** The gateway's call log names who called what: tools-service reads it under activity.view (GET /v1/executions). */
@@ -80,6 +83,9 @@ export const SETTINGS_VIEW: NavNeed = cell('settings', 'view');
 /** The Overview is offered to anyone who has work to look at: cases, Human Tasks or workflow runs. */
 export const OVERVIEW_NEEDS: NavNeed[] = [cell('cases', 'view'), cell('reviews', 'view'), cell('workflows', 'view')];
 
+/** Jobs lists what the services that run background work let the person read: each service's own read cell. */
+export const JOBS_NEEDS: NavNeed[] = [cell('workflows', 'view'), cell('documents', 'view'), cell('knowledge', 'view')];
+
 export const NAV: NavGroup[] = [
   {
     label: 'Work',
@@ -91,6 +97,11 @@ export const NAV: NavGroup[] = [
       { title: 'Human Tasks', url: '/work/tasks', icon: IconUserCheck, needs: cell('reviews', 'view') },
       // The team's customer issues, with their deadlines and timelines; workflow runs are under Workflows.
       { title: 'Cases', url: '/work/cases', icon: IconMail, needs: cell('cases', 'view') },
+      // Documents people write here. Files (Data Gateway) lists what was brought in.
+      { title: 'Library', url: '/work/library', icon: IconNotes, needs: LIBRARY },
+      // Background work: what is waiting, running or failed, for whoever may read what one of the owning services runs.
+      // No sidebar row: Settings lists it under Team (settings-tree.ts).
+      { title: 'Jobs', url: '/work/jobs', icon: IconStack2, hidden: true, needs: JOBS_NEEDS[0], or: JOBS_NEEDS.slice(1) },
       // A person's own app sign-ins, for everyone who can chat: last in Work, below every other row.
       { title: MY_CONNECTIONS, url: '/work/connections', icon: IconPlugConnected, needs: cell('chat', 'run') },
     ],
@@ -290,4 +301,11 @@ export function sectionFor(pathname: string): { label: string; pages: SectionPag
   if (!best?.item.children?.length) return null;
   const item = best.item;
   return { label: item.title, pages: [{ href: item.url, label: item.tabTitle ?? item.title, icon: item.tabIcon, needs: item.needs, item }, ...(item.children ?? []).map((c) => ({ href: c.url, label: c.title, icon: c.icon, needs: c.needs, item, child: c }))] };
+}
+
+/** The number beside a sidebar row, with what a screen reader says for it; a row with nothing to count has none. */
+export function sidebarBadges({ waiting }: { waiting?: number }): Record<string, { count: number; label: string } | undefined> {
+  return {
+    '/work/tasks': waiting ? { count: waiting, label: `${waiting} assigned to you` } : undefined,
+  };
 }

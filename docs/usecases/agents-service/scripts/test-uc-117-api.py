@@ -103,7 +103,7 @@ def main() -> None:
             "4 the page has no decide route: approvals are Human Tasks'", own.status_code in (404, 405), own.status_code
         )
 
-        # 5. An approver decides in Reviews, after a step-up; the widget conversation resumes and the hold runs.
+        # 5. An approver decides in Reviews; the widget conversation resumes and the hold runs.
         # The gate step records the call with output {"status": "awaiting_approval"}; the run after approval does not.
         def holds() -> list[str]:
             view = data(api.get(f"/v1/widget/{dep['id']}/threads/{tid}", headers=page(asker))) or {}
@@ -114,9 +114,7 @@ def main() -> None:
             ]
 
         waiting = holds()
-        token = data(api.post("/v1/auth/step-up", json={"password": "northfield-demo"}, headers=APPROVER))["token"]
-        approve = {"decision": "approved", "stepUpToken": token}
-        decided = api.post(f"/reviews/{tid}/decision", json=approve, headers=APPROVER)
+        decided = api.post(f"/reviews/{tid}/decision", json={"decision": "approved"}, headers=APPROVER)
         check("5 an approver decides it in Reviews", decided.status_code == 200, decided.text[:200])
         ran = holds()
         check(

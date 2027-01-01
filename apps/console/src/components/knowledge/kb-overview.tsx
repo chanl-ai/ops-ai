@@ -55,9 +55,9 @@ export function KbOverview({
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <StatTile label="Documents" value={count(kb.stats.documents)} hint={plural(kb.sources.length, 'source')} href={tabHref('sources')} />
+        <StatTile label="Documents" value={count(kb.stats.documents)} hint={plural(kb.syncedSources, 'synced source')} href={tabHref('documents')} />
         {/* No per-document figure: `stats.documents` counts failed documents too, and the reply holds no count of the indexed ones. */}
-        <StatTile label="Passages" value={count(kb.stats.chunks)} hint={kb.stats.chunks ? undefined : 'Nothing indexed'} />
+        <StatTile label="Chunks" value={count(kb.stats.chunks)} hint={kb.stats.chunks ? undefined : 'Nothing indexed'} />
         <EmbeddingTile embedding={kb.embedding} />
         {/* One clock, the one each source row shows; when the content last changed is said under it. */}
         <StatTile label="Last synced" value={kb.lastSyncAt ? relativeTime(kb.lastSyncAt) : 'Never'} hint={kb.lastRefreshedAt ? `Content changed ${relativeTime(kb.lastRefreshedAt)}` : 'Nothing indexed yet'} />
@@ -67,7 +67,7 @@ export function KbOverview({
       <div className="grid gap-4 lg:grid-cols-2">
         <Section
           title="Sources"
-          description="What this knowledge base reads"
+          description="What keeps this knowledge base up to date"
           actions={
             <Button asChild variant="ghost" size="sm" className="h-7">
               <Link href={tabHref('sources')}>
@@ -78,9 +78,10 @@ export function KbOverview({
           flush
         >
           <Rows>
-            {kb.attached.map((l) => (
+            {kb.attached.filter((l) => l.source.feed === 'synced').map((l) => (
               <Row
                 key={l.sourceId}
+                wrap
                 href={`/data/sources/${l.sourceId}`}
                 leading={<SourceKindIcon kind={l.source.kind} />}
                 title={l.source.name}
@@ -88,7 +89,7 @@ export function KbOverview({
                 trailing={<SourceHealthText health={l.source.health} failed={l.source.itemsFailed} />}
               />
             ))}
-            {kb.attached.length === 0 && <li className="px-4 py-6 text-sm text-muted-foreground">This knowledge base reads no sources. Attach one on the Sources tab.</li>}
+            {kb.syncedSources === 0 && <li className="px-4 py-6 text-sm text-muted-foreground">Nothing keeps this knowledge base up to date yet. Uploaded files and typed pages are listed on the Documents tab.</li>}
           </Rows>
         </Section>
 
@@ -133,7 +134,7 @@ export function KbOverview({
                 ))}
               </ul>
               <p className="rounded-md bg-muted/50 p-3 text-xs text-muted-foreground">
-                Healthy: the last refresh succeeded with no failures. Degraded: failures, or more than 10% of documents past their review-by date. Failed: the last refresh failed.
+                Healthy: every document is indexed and no source is failing. Degraded: a document failed to index, a source failed to sync, or a source needs its connection signed in again.
               </p>
               <div className="flex flex-wrap gap-2">
                 {may && !kb.indexing && (
@@ -165,7 +166,7 @@ export function KbOverview({
               </span>
             </li>
           ))}
-          {kb.precedence.length === 0 && <li className="px-4 py-4 text-sm text-muted-foreground">No precedence rules; the highest-scoring passage wins.</li>}
+          {kb.precedence.length === 0 && <li className="px-4 py-4 text-sm text-muted-foreground">No precedence rules; the highest-scoring chunk wins.</li>}
         </ol>
       </Section>
 

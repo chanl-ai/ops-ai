@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Deleting a source removes its document summaries",
+  "description": "Deleting a source also deletes its documents' summaries, and a source deleted before its scheduled sync no longer stops the other sources from syncing.",
+  "tag": "fix"
+}

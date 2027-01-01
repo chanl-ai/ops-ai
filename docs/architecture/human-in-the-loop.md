@@ -28,9 +28,9 @@ code are in [identity-and-tenancy.md](identity-and-tenancy.md).
 | One signed approval token per action, bound to one call's input hash | In code ([token facts](identity-and-tenancy.md#approval-and-step-up-token-facts)). A plan and a question to a helper agent are no calls of the tools service, so approving one takes no token (`hitl_facade.sent_by_tools`) |
 | Any edit to the input after approval invalidates every approval of it | In code: only approvals with the current hash count |
 | The requester cannot decide | The Approvals · decide cell decides (Admin only by default, so anyone else's own request waits for someone else; register row E62), and a step's `notDecidedBy` carries the people it excludes. Today, in code for workflow reviews: `POST /reviews/{id}/decision` refuses the person who started the workflow, by hand or through an agent, or the workflow's process principal, and in a chat the person recorded on the interrupt, with 403. In chat, the person who asked answers a write whose app asks before changes (`appsChangeWithoutAsking`, a team setting; default: no app asks, so writes run, row E49). `POST /v1/threads/{id}/approvals` runs the same decider check as decide (row E51) |
-| Step-up authenticates the approver and approves nothing by itself | In code: verified for signature, subject and five-minute age whenever the operation's approval policy sets `stepUp` (two approvers imply it) or the workspace's `stepUp` policy is on ([token facts](identity-and-tenancy.md#approval-and-step-up-token-facts)) |
+| Step-up authenticates the approver and approves nothing by itself | In code: verified for signature, subject and five-minute age whenever the operation's approval policy sets `stepUp` (two approvers alone do not) or the workspace's `stepUp` policy is on ([token facts](identity-and-tenancy.md#approval-and-step-up-token-facts)) |
 | Money needs two distinct approvers; the API collects both, then resumes once | In code: the approvals route returns a token only at two approvers. The same person approving again gets 403 while a second person is needed; once two have approved, either of them can send the decision again. OPA refuses one |
-| One answer per person per review, and only the same answer counts together | In code (`ReviewStore.approve`, `api/review_answers.py`). An answer is the choice, the call it sends, the corrections and the values typed for the workflow; the reason is not part of it. A person's new answer takes the place of their earlier one on every call of the review, in one transaction under one lock per run or thread. While a review waits, its count is the most people who gave one same answer, and the task says who answered what, with the values they changed and their reason, masked as the task's own values are. Once enough people agree, another answer changes no row |
+| One answer per person per review, and only the same answer counts together | In code (`ReviewStore.approve`, `api/review_answers.py`). An answer is the choice, the call it sends, the corrections and the values typed for the workflow; the reason is not part of it, and a correction that changes nothing or an optional value left empty is the same as none. A person's new answer takes the place of their earlier one on every call of the review, in one transaction under one lock per run or thread. While a review waits, its count is the most people who gave one same answer, and the task says who answered what, with the values they changed and their reason, masked as the task's own values are. Once enough people agree, another answer changes no row. When their answer then cannot be queued, or the gateway gives no token for it, the review takes answers again and the task says that it was not sent |
 | Parallel interrupts resume as one map `{interrupt id: decision}` collected by the API | Designed |
 | A timeout never approves | In code |
 | Review policies live in the workflow draft and are pinned at publish; the policy call is read only | Designed; SLA settings already live in the `human` node's config |
@@ -46,6 +46,7 @@ screen is written for one of them.
 | Task type | A versioned database record: a parameters schema with a fallback per parameter, an ordered list of regions from a fixed set (header, why and source, document with field boxes, facts, write preview, form, message, history), and actions (label, consequence, whether a reason is needed, tone, the output port, and optional inputs such as an assignee) |
 | Seeded types | generic_decision, document_check, write_approval, acknowledgement, data_entry. A specialised type is a copy a builder edits; no type is code |
 | Who picks it | The humanReview step, or a caller of the review API, names a type by id and version and passes its parameters. A task pins the version it was created with |
+| A step's own choices | A choice that sends a call of its own sets its action's inputs: those the step lets an approver change, and none of the type's, which the decision refuses for that call. A `reason` input the call needs is asked once, as the decision's reason. Where a choice other than Approve sends a call, a general type's button that would say the opposite (Do not send on a Reject that sends) takes the step's label, and the line under that choice says what the call does, not what approving it does (`engine_reviews._choice_parts`, `task_types.with_choices`, `review_text.under_choice`) |
 | Bad input | A value of the wrong kind is refused with 422 naming the field. A missing optional value falls back. A missing required step setting warns on save and never blocks it |
 | Many doubtful fields | The workflow or document type marks the key fields. They come first and must be checked; the rest can be accepted together |
 | Reject | Goes to the team's queue; the person deciding may name someone |
@@ -74,8 +75,15 @@ step (`approvalId`) that is no longer the latest answers 409 `approval_changed`.
 decide path records the approver through the approvals route and resumes only once enough approvers exist; until then
 the review reports `in_review` with the approvers so far. A decided review names the approvers of the call it sent.
 
-A chat that waits on its helper agent's review shows that review. The decision is made on the helper's thread and
-copied once to the asking thread, whole: the outcome, the reason, who decided and what was asked. When the process
+A chat that waits on its helper agent's review shows that review: the card and the task name the helper's change, its
+app, which agent asks for whom, and each input by its label (`api/helper_change.py`). The inputs are shown to a reader
+who holds `agents.view` in the helper's team, by the usual masking; any other reader is told they are not shown. The
+frame kept for a live chat holds no input. An approval needs sight of what it sends: the decision and approvals
+routes ask for the same `agents.view` (`helper_change.require_sight`), `canDecide` follows it, and the card and the
+task say who can approve. A rejection sends nothing and needs only the right to decide. The helper's own review,
+opened by its id, follows the same rule. The card and the task count the approvals of the helper's change, as
+many as its tool asks for (`hitl_facade.counted_step`); a reader without that right sees who approved, not why. The
+decision is made on the helper's thread and copied once to the asking thread, whole: the outcome, the reason, who decided and what was asked. When the process
 stops while the helper or the asking turn goes on, the sweeper takes up that run and the asking turn goes on. An asking
 turn that a person stopped ends instead. When the process stops between the two, no run is left to take up: the chat
 keeps showing the review as open, and the same decision sent again, from Reviews or the chat, lets it go on. The
@@ -121,7 +129,7 @@ a pause found again queues none twice (`packages/ops_engine/src/ops_engine/worke
 
 | Setting | What happens |
 |---|---|
-| `slaHours` with `onTimeout: expire` | A `timeout` row keyed by run, step and iteration, due after the deadline (the workspace's `reviewSlaHours` when unset). Due while the review still waits, it resumes the run by the `timeout` port; a review decided first drops it |
+| `slaHours` with `onTimeout: expire` | A `timeout` row keyed by run, step and iteration, due after the deadline (the workspace's `reviewSlaHours` when unset). Due while the review still waits, it resumes the run by the `timeout` port; a review decided first drops it. A decision counts when it was queued before the deadline, by the database's clock |
 | `remindEveryHours` | A `remind` row per reminder, keyed by run, step, iteration and count, timed from the review's `openedAt`. Due while the run still waits at the same pause (same interrupt id), it records a `reminded` run event and a `task.reminder` service event (Activity kind `reminder`), queues the next, and never resumes the run; a decided review takes none |
 
 What a reminder does next, an email or a reassignment, is a workflow a team adds for `task.reminder`; none is shipped.

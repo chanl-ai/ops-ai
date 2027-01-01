@@ -1,0 +1,1 @@
+{"date": "2026-12-30", "title": "A question written as raw data reads as words", "description": "When a model writes its question as raw data in the chat, the person now reads the question with its choices as a list.", "tag": "fix"}

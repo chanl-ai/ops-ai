@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "An agent's question reaches you as written",
+  "description": "When an agent needs a detail only you know, its question is shown as it asked it, along with everything it found.",
+  "tag": "fix"
+}

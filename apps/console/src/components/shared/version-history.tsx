@@ -66,7 +66,7 @@ export function RestoreVersionDialog({
   onClose,
   onRestore,
 }: {
-  target: VersionEntry | null;
+  target: Pick<VersionEntry, 'version' | 'note'> | null;
   newest: number;
   noun: string;
   restoring: boolean;

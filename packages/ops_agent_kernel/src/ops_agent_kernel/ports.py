@@ -10,6 +10,7 @@ from typing import Any, Protocol
 
 from ops_contracts.chat import SignedIn
 from ops_service_kit.http import Json
+from ops_service_kit.settings import STOP_POLL_SECONDS
 
 from .contract import ModelEndpoint
 from .events import ToolInputAvailable, ToolOutput
@@ -29,13 +30,27 @@ class ToolOutcome:
     # What the model is told in place of `output`, when the person is shown the outcome another way (a Connect card):
     # a plain line with no code, link or address to repeat. `output` stays on the call record for the card.
     for_model: Any = None
+    # The call failed in a way that may pass, so the kernel may send the same lookup again in this reply (tool_rules);
+    # the port that knows the failure's code says so. Read as the call ends and kept nowhere.
+    may_pass: bool = False
+    # The system answered that it will not run the call as asked. False for any other failure, one whose reason is not
+    # known included, which is told as an outage.
+    refused_as_asked: bool = False
+    # False for an answer that holds for this reply only: the conversation does not keep it, so the same read asked
+    # again is sent again.
+    keep: bool = True
     # The call did not run and a card in the chat asks the person who asked to act first (sign in, choose an account).
     asks_person: bool = False
+    # The call passes the conversation to another agent, so a reply that says nothing after it has ended.
+    passes_on: bool = False
     # Whose login of the app the call ran as (the gateway's `signedIn`: the team's or the person's), for the chat card.
     signed_in: SignedIn | None = None
     # With `needs_review`: the pause belongs to another turn this call ran (a helper agent's, on its own thread), so the
     # asking turn's interrupt names it ({threadId, interruptId}) and its decision is that turn's.
     nested: Json | None = None
+    # A person declined a change the call's own work asked for (a helper agent's), so the plan step it was made for
+    # ends as not approved.
+    declined: bool = False
     # The work the call started goes on, or has stopped part-way, after it answered: the words that name it (a workflow
     # and its run). The call worked, but has no result yet.
     not_ended: str | None = None
@@ -149,6 +164,66 @@ class KnowledgePort(Protocol):
 
 
 @dataclass(frozen=True)
+class Waiting:
+    """Words the person sent while the reply runs, not yet read by it."""
+
+    id: str
+    text: str
+
+
+@dataclass(frozen=True)
+class Joined:
+    """Words a run of the reply took. `place` is the id of the last tool call before them, or joining.START."""
+
+    id: str
+    text: str
+    place: str
+
+
+class JoinPort(Protocol):
+    """The words a person adds to one running reply (joining.py). The caller gives one per turn, for that reply and
+    that person. A run that repeats the reply (a recovery, a retry) answers `waiting` with nothing: the kernel cannot
+    tell a repeat from a first run, and only puts back what `recorded` returns.
+
+    Each call must come back, or raise, within a short limit of its own. The kernel sets none except on `release`,
+    and a call that hangs holds up the reply and its Stop."""
+
+    async def recorded(self) -> list[Joined]:
+        """What earlier runs of this reply took, with the places. Read once, before the run's first model call. When
+        it raises, the reply ends as failed."""
+        ...
+
+    async def waiting(self) -> list[Waiting]:
+        """What waits for this reply, oldest first. When it raises, the reply goes on and the words wait."""
+        ...
+
+    async def allowed(self) -> bool | None:
+        """Whether the person may use the agent, by their rights as they are now; None when that cannot be told: the
+        words then wait."""
+        ...
+
+    async def join(self, ids: list[str], place: str) -> list[str]:
+        """Records the words as taken at `place` and returns the ids really taken, as one may have been taken back
+        since it was read. When it raises, the reply ends as failed and the ids are given to `release`, as they may
+        have been taken."""
+        ...
+
+    async def answered(self, ids: list[str]) -> None:
+        """The model's answer to a request that carried the words is written: they count as read. When it raises, the
+        reply ends as failed before a tool of that answer starts."""
+        ...
+
+    async def release(self, ids: list[str]) -> None:
+        """The run ended with no answer to a request that carried the words: they wait again. An id that was never
+        taken, or is read, refused or waiting, is left as it is and is no error."""
+        ...
+
+    async def refuse(self, id: str, reason: str) -> None:
+        """The words are not taken and no longer wait; `reason` is what the person is told."""
+        ...
+
+
+@dataclass(frozen=True)
 class KernelPorts:
     model: ModelEndpoint
     tools: ToolExecutor
@@ -157,8 +232,14 @@ class KernelPorts:
     models: ModelSource | None = None
     # The reads of the conversation and person a call is made for (tool_cache.py); None reads every time.
     tool_caches: ToolCaches | None = None
-    # Whether a person stopped the turn under way, asked before each model call and each tool call; None never stops.
+    # Whether a person stopped the turn under way, asked before each model call and each tool call, and every
+    # `stop_every_s` seconds while a model answers; None never stops. Nobody waits for an ask made while a model
+    # answers, and one that fails counts as not stopped.
     stop: Callable[[], Awaitable[bool]] | None = None
+    stop_every_s: float = STOP_POLL_SECONDS
     # Told each call that says what it started while it still waits (`started`), as the call and the plan then stand, so
     # a reply that is never finished has kept it; None tells nobody.
     told: Callable[[ToolInputAvailable | ToolOutput], None] | None = None
+    # The words a person adds to this reply while it runs, read before a model call; None reads none, and the turn's
+    # requests are what they are without it.
+    joins: JoinPort | None = None

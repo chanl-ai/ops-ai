@@ -110,7 +110,9 @@ export function useStartExtraction() {
 export function useFilePreviewUrl(fileId: string, enabled: boolean, asLink = false) {
   // A side read: the preview says in its own place when the bytes cannot be had, and the page around it still works.
   const link = useTeamQuery({ queryKey: ['files', 'preview-link', fileId], queryFn: () => api.files.downloadUrl(fileId), enabled, staleTime: Infinity, gcTime: 0, retry: false, meta: { side: true } });
-  const [state, setState] = React.useState<{ url: string | null; error: string | null; missing: boolean }>({ url: null, error: null, missing: false });
+  // Kept with the file it was read for, so one taken off or swapped is never shown in its place.
+  const [read, setState] = React.useState<{ of: string; url: string | null; error: string | null; missing: boolean }>({ of: '', url: null, error: null, missing: false });
+  const state = enabled && read.of === fileId ? read : { url: null, error: null, missing: false };
   const signed = link.data?.url;
   React.useEffect(() => {
     if (!signed) return;
@@ -123,12 +125,12 @@ export function useFilePreviewUrl(fileId: string, enabled: boolean, asLink = fal
       : fetch(signed)
           .then((r) => (r.ok ? r.blob() : Promise.reject(Object.assign(new Error('The file could not be read.'), { status: r.status }))))
           .then((b) => (created = URL.createObjectURL(b)));
-    bytes.then((u) => live && setState({ url: u, error: null, missing: false })).catch((e: Error & { status?: number }) => live && setState({ url: null, error: e.message, missing: e.status === 404 }));
+    bytes.then((u) => live && setState({ of: fileId, url: u, error: null, missing: false })).catch((e: Error & { status?: number }) => live && setState({ of: fileId, url: null, error: e.message, missing: e.status === 404 }));
     return () => {
       live = false;
       if (created) URL.revokeObjectURL(created);
     };
-  }, [signed, asLink]);
+  }, [signed, asLink, fileId]);
   // A file whose bytes are gone answers 404 when they are read (files-service app.py:714): from the link call on the local
   // backend, which reads them itself, and from the signed link's fetch on a storage-backed host. The viewer says so in its
   // own words, not as a failure to try again.

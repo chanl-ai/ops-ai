@@ -34,6 +34,7 @@ from ..store.engine import DatabaseError, EngineTransactions
 from ..store.events import EventLog
 from ..store.reviews import ReviewStore
 from ..store.tenancy import NoTenantError, current_team
+from ..task_types import ChoiceParts
 from .acting_for import person_of
 from .auth import (
     Principal,
@@ -46,10 +47,19 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .engine_resume import REQUEST_REVOKED, enqueue_resume, finishers, resumed, withdraw_resume
+from .engine_resume import (
+    REQUEST_REVOKED,
+    TOO_LATE,
+    TimeLimitPassedError,
+    enqueue_resume,
+    finishers,
+    limit_passed,
+    resumed,
+    withdraw_resume,
+)
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
-from .option_inputs import held_calls, held_steps
+from .option_inputs import held_calls, held_steps, is_blank
 from .platform_policies import PolicyUnread
 from .review_answers import (
     ANSWERS,
@@ -66,7 +76,7 @@ from .review_answers import (
     typed_inputs,
 )
 from .review_sla import sla_hours
-from .review_text import CallWords, currency_of, describe_call, question, requester, source_file
+from .review_text import CallWords, currency_of, describe_call, question, requester, source_file, under_choice
 from .task_type_seeds import task_type_store
 from .task_view import TaskReads, typed_task
 from .team_names import deciding_team
@@ -581,6 +591,29 @@ def _named_choices(payload: ReviewPayload) -> bool:
     """Whether a choice other than Approve sends a call. What each choice sends then stands under its name, and the
     review itself says none of it until a choice is taken."""
     return any(isinstance(c, dict) for name, c in _choice_calls(payload).items() if name != "approve")
+
+
+def _choice_parts(payload: ReviewPayload, labels: dict[str, str]) -> dict[str, ChoiceParts]:
+    """What each choice sets on its task action. A choice with a call of its own takes that call's inputs alone, as its
+    decision does (option_inputs.apply_inputs). An input the decision's reason fills (hitl_facade.option_call) is the
+    action's reason, so a person gives it once. The step's own label stands on a Reject that sends a call and on an
+    Approve that sends none beside a choice that does, where a general type's button would say the opposite."""
+    sends = _choice_calls(payload)
+    named = _named_choices(payload)
+    out: dict[str, ChoiceParts] = {}
+    for option in _listed_options(payload):
+        name = str(option.get("name"))
+        own = option.get("call")
+        asks = [an_object(i, "a choice's input") for i in entries(option.get("inputs"))]
+        held = json_object(own.get("input")) if isinstance(own, dict) else {}
+        reason = [i for i in asks if i.get("name") == "reason" and i.get("required") and is_blank(held.get("reason"))]
+        opposite = isinstance(sends.get(name), dict) != (name == "approve")
+        out[name] = {
+            "label": labels.get(name) if named and opposite else None,
+            "inputs": [i for i in asks if i not in reason] if own else None,
+            "reason": bool(own and reason),
+        }
+    return out
 
 
 def _sent(payload: ReviewPayload, decided: Json | None) -> bool:
@@ -1170,7 +1203,7 @@ async def view(
         return {
             "name": name,
             "label": labels.get(name, name.capitalize()),
-            "consequence": (d["consequence"] or d["sentence"]) if d else None,
+            "consequence": under_choice(name, d) if d else None,
             "fields": d["fields"] if d else [],
             # The inputs an approver may change (the hold's amount); without them the console draws no field for it.
             "inputs": inputs_of.get(name, []),
@@ -1180,6 +1213,7 @@ async def view(
     # What a typed task's buttons say when the step does not word them: each choice's own call.
     does = {o["name"]: o["consequence"] for o in choices if o["consequence"]}
     says = {"approve": "The workflow continues.", **does} if _named_choices(payload) else {}
+    parts = _choice_parts(payload, labels)
     # The call the task itself says: none when choices have names to say theirs under, taken or not.
     by_task = [] if says else plain
     if decided is not None:
@@ -1252,7 +1286,7 @@ async def view(
     if answers:
         out[ANSWERS] = answers
     holds = by_task if held else None
-    if task := await typed_task(rt, json_object(payload), describe, run, reads, holds=holds, words=says):
+    if task := await typed_task(rt, json_object(payload), describe, run, reads, holds=holds, words=says, choices=parts):
         out["task"] = task = _own_message(task, held, by_task)
         # Each of these keys is already in `out`, so setting them one by one keeps the reply's key order.
         words = _task_words(task, payload)
@@ -1312,6 +1346,7 @@ async def view(
             describe,
             holds=by_task,
             words=says,
+            choices=parts,
             live=titles.get("live", NOT_READ),
             reads=reads,
         )
@@ -1691,7 +1726,11 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
 QUESTION_ANSWERED = "This question already has its answer, and the run went on with it."
 
 
-def _require_same(by: frozenset[Finisher], was: Decision, now: Decision) -> None:
+def _hash_of(paused: ReviewPayload, resume: Decision) -> str:
+    return answer_hash(cast(Json, resume), json_object(paused.get("editable")).get("value"))
+
+
+def _require_same(by: frozenset[Finisher], paused: ReviewPayload, was: Decision, now: Decision) -> None:
     """Refuses an answer to a decided step that is not the one it was decided with, so nobody is told their values were
     used when they were not. A question's answer is its reason; a review's reason explains its decision and does not
     change it."""
@@ -1703,7 +1742,7 @@ def _require_same(by: frozenset[Finisher], was: Decision, now: Decision) -> None
         raise Conflict(
             f"This review was already decided: {was.get('option') or was.get('decision')}.", code="already_decided"
         )
-    elif answer_hash(cast(Json, was)) != answer_hash(cast(Json, now)):
+    elif _hash_of(paused, was) != _hash_of(paused, now):
         raise Conflict(OTHER_VALUES, code="already_decided")
 
 
@@ -1728,7 +1767,8 @@ async def decide(
 ) -> EngineReview:
     """Records the decision as the run's resume work row; a repeat of the same decision returns the review, a
     different one is refused. The person who started the run decides its review only while they hold Approvals decide
-    in the run's team.
+    in the run's team. 409 `run_not_waiting` once the step's time limit has passed, whether or not a worker has come
+    to it.
 
     A decision that approves a write (an option's call, or Approve on a step that `approves` a tool node) follows the
     v1 levy rule (hitl_facade.decide): the reviewer's inputs are validated against the option's declaration, the
@@ -1762,7 +1802,7 @@ async def decide(
                     )
                 except ValidationFailed as e:
                     raise Conflict(OTHER_VALUES, code="already_decided") from e
-            _require_same(by, was, now)
+            _require_same(by, decided, was, now)
             return await view(rt, run, earlier)
         raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
     paused = PAYLOAD(waiting.get("payload") or {})
@@ -1774,6 +1814,8 @@ async def decide(
     await _check_decider(rt, approver, run, [call] if call is not None else held_calls(json_object(paused)))
     review_id = step_id(run, paused)
     if call is not None:
+        if await limit_passed(rt.db, run_id, json_object(waiting)):
+            raise Conflict(TOO_LATE, code="run_not_waiting")
         # Every review step records when it opened. For one that did not, the run's last change stands in: its round
         # starts with no approvals, keeps those given since, and starts over if the run is recorded as waiting again.
         opened = str(paused.get("openedAt") or run["updated_at"])
@@ -1785,7 +1827,19 @@ async def decide(
         # A reference to the recorded approvals, never the token: the worker mints the token from them when it calls
         # the gateway, so no token is stored in the queue, the journal or a run's detail.
         resume["approval"] = approval
-    row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
+    try:
+        row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
+    except TimeLimitPassedError as e:
+        if call is not None:
+            await ReviewStore(rt.db).withdraw(run_id, review_id, str(call["step"]), approver.email)
+        _refuse_revoked(await _visible(rt, run_id))
+        raise Conflict(TOO_LATE, code="run_not_waiting") from e
+    except BaseException:
+        # Nothing was queued, so the review takes another answer again, unless someone's was queued meanwhile.
+        if call is not None and await _decision_of(rt, run, review_id) is None:
+            await ReviewStore(rt.db).reopen(run_id, review_id)
+            await _tell(rt, approver, run, paused, resume, unsent=True)
+        raise
     if created:
         await runs.update(run_id, status="queued", waiting=None)
     # A revoke that landed since the run was read, whoever queued the decision: a cancelled run is never written
@@ -1798,7 +1852,7 @@ async def decide(
             await ReviewStore(rt.db).withdraw(run_id, review_id, str(call["step"]), approver.email)
     _refuse_revoked(after)
     if not created:
-        _require_same(by, DECISION(RESUME_ROW(row["payload"]).get("resume") or {}), resume)
+        _require_same(by, paused, DECISION(RESUME_ROW(row["payload"]).get("resume") or {}), resume)
         return await view(rt, run, row["payload"])
     await EventLog(rt.db).append(
         thread_id=run_id,
@@ -1899,7 +1953,6 @@ async def _approve_call(
         require_step_up(rt, approver.email, step_up_token)
     digest = input_hash(call["input"])
     run_id, team_id, review = str(run["id"]), str(run["team_id"]), step_id(run, paused)
-    answer = answer_hash(cast(Json, resume))
     found = await ReviewStore(rt.db).approve(
         run_id,
         str(call["step"]),
@@ -1909,25 +1962,32 @@ async def _approve_call(
         team_id=team_id,
         asked_at=opened,
         review=review,
-        answer=answer,
+        answer=_hash_of(paused, resume),
         others=held_steps(json_object(paused)),
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")
     if len(found) < policy.approvers:
-        said = _said(paused, resume)
-        await tell(
-            rt.db,
-            thread_id=run_id,
-            team_id=team_id,
-            run_id=run_id,
-            review=review,
-            by=approver.email,
-            answer=answer,
-            said=said,
-        )
+        await _tell(rt, approver, run, paused, resume)
         return None
     return {"step": str(call["step"]), "tool": tool, "inputHash": digest, "approvers": found}
+
+
+async def _tell(
+    rt: Runtime, approver: Principal, run: Json, paused: ReviewPayload, resume: Decision, *, unsent: bool = False
+) -> None:
+    """Logs `approver`'s answer `resume` to the step `paused`, for whoever reads the review next."""
+    await tell(
+        rt.db,
+        thread_id=str(run["id"]),
+        team_id=str(run["team_id"]),
+        run_id=str(run["id"]),
+        review=step_id(run, paused),
+        by=approver.email,
+        answer=_hash_of(paused, resume),
+        said=_said(paused, resume),
+        unsent=unsent,
+    )
 
 
 def _said(paused: ReviewPayload, resume: Decision) -> Said:
@@ -2106,7 +2166,7 @@ async def _check_required_fields(
 async def run_as_team_account(rt: Runtime, me: Principal, review_id: str) -> EngineReview:
     """Run as the team account: the step waiting for a person's own account goes on with the app's team
     account in its place, for someone the roles grid lets use it, on an app that has one. The run is queued; the view
-    of the task is returned as it now stands."""
+    of the task is returned as it now stands. 409 `run_not_waiting` once the step's time limit has passed."""
     run = await _visible(rt, run_of(review_id))
     waiting = WAITING(run.get("waiting") or {})
     paused = PAYLOAD(waiting.get("payload") or {})
@@ -2120,7 +2180,9 @@ async def run_as_team_account(rt: Runtime, me: Principal, review_id: str) -> Eng
             f"{app} has no team login to run as; its person signs in with their own.", code="no_team_account"
         )
     resume: Decision = {"teamAccount": {"by": me.email}}
-    await resumed(
-        rt.db, str(run["id"]), str(run["team_id"]), json_object(dict(waiting)), dict(resume), source="team_account"
-    )
+    run_id, team_id, pause = str(run["id"]), str(run["team_id"]), json_object(dict(waiting))
+    try:
+        await resumed(rt.db, run_id, team_id, pause, dict(resume), source="team_account")
+    except TimeLimitPassedError as e:
+        raise Conflict(TOO_LATE, code="run_not_waiting") from e
     return await view(rt, await _visible(rt, str(run["id"])))

@@ -26,7 +26,7 @@ Status: passing. Id: `uc-049`. Service: `agents-service`. Layers: api, ui.
 | # | Step | Expected |
 |---|---|---|
 | 1 | A draft module with one write on the fake bank; `PATCH` its operation to `approvers: 2`; Security approves the review | 200; `GET /v1/tools/{name}` answers `approval.approvers` 2 |
-| 2 | Grant the write to a new agent, publish it, and have the scripted model call it in chat | the turn stops on an approval card; the reviewer's open queue lists the held write as waiting |
+| 2 | Grant the write to a new agent, publish it, and have the scripted model call it in chat | the turn stops on an approval card that asks neither approver to sign in again; the reviewer's open queue lists the held write as waiting |
 | 3 | Maya opens the held write in Human Tasks, sees it waiting for her, and approves | 200, state `awaiting_second`; the fake bank receives nothing |
 | 4 | Maya approves again | refused; still nothing at the bank |
 | 5 | Priya approves | 200, state `approved`; the bank receives the POST once |

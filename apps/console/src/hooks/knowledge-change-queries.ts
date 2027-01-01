@@ -16,7 +16,8 @@ export const useKnowledgeChange = (id: string | null) => useTeamQuery({ queryKey
 function useChangeWrite<A, R>(fn: (a: A) => Promise<R>) {
   const qc = useQueryClient();
   // Under 'knowledge': an approved pair is searchable at once, so base counts and item questions refresh too.
-  return useMutation({ mutationFn: fn, onSuccess: () => qc.invalidateQueries({ queryKey: ['knowledge'] }) });
+  // On a refusal too: a change decided somewhere else (409) must show its real state, not the one still on screen.
+  return useMutation({ mutationFn: fn, onSettled: () => qc.invalidateQueries({ queryKey: ['knowledge'] }) });
 }
 
 export const useDecideChanges = () => useChangeWrite((i: ChangeDecisionInput) => api.knowledgeChanges.decide(i));

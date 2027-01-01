@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-29",
+  "title": "A declined plan stays declined",
+  "description": "After you decline a plan, the agent's own follow-up does not request its changes again. A reply that meets a limit gives the reason first.",
+  "tag": "fix"
+}

@@ -9,7 +9,6 @@ apps/console/src/app/build/agents/page.tsx nameOf
 apps/console/src/app/build/skills/page.tsx nameOf
 apps/console/src/app/build/workflows/page.tsx nameOf
 apps/console/src/app/settings/policies/gates/page.tsx nameOf
-apps/console/src/components/access/members-panel.tsx nameOf
 apps/console/src/components/deployments/deployments-table.tsx nameOf
 
 apps/console/src/app/build/skills/[id]/_parts/skill-editor.tsx same
@@ -30,9 +29,6 @@ apps/console/src/components/shell/sidebar-chats.tsx patch
 
 apps/console/src/app/data/knowledge/_parts/kb-settings-tab.tsx render
 apps/console/src/components/agents/agent-model-limits-section.tsx render
-
-apps/console/src/app/data/knowledge/_parts/kb-settings-tab.tsx render
-apps/console/src/app/data/knowledge/_parts/kb-settings-tab.tsx render
 
 apps/console/src/app/data/sources/_parts/source-history-tab.tsx setRun
 apps/console/src/components/knowledge/kb-documents-tab.tsx setDoc
@@ -66,9 +62,6 @@ apps/console/src/components/skills/skill-test-dialog.tsx submit
 
 apps/console/src/components/files/file-reads.tsx NoFieldsRead
 apps/console/src/components/files/file-reads.tsx ValuesHidden
-
-apps/console/src/components/files/watch-folder-dialog.tsx shown
-apps/console/src/components/sources/add-source-wizard.tsx shown
 
 apps/console/src/components/integrations/integration-meta.tsx IntegrationStatusBadge
 apps/console/src/components/status-badges.tsx CaseStatusBadge
@@ -133,17 +126,11 @@ apps/console/src/hooks/account-queries.ts usePolicyWrite
 apps/console/src/hooks/instruction-sections.ts useWriteList
 apps/console/src/hooks/workspace-team-queries.ts useTeamWrite
 
-apps/console/src/hooks/account-queries.ts useAccountWrite
-apps/console/src/hooks/knowledge-change-queries.ts useChangeWrite
-
 apps/console/src/hooks/case-queries.ts useWrite
 apps/console/src/hooks/file-queries.ts useFileWrite
 apps/console/src/hooks/file-queries.ts useWatchWrite
 apps/console/src/hooks/governance-queries.ts useAccessWrite
 apps/console/src/hooks/settings-queries.ts useSettingsWrite
-
-apps/console/src/hooks/chat-queries.ts useWrite
-apps/console/src/hooks/knowledge-queries.ts useWrite
 
 apps/console/src/hooks/guardrail-queries.ts useGuardrailMutation
 apps/console/src/hooks/provider-key-queries.ts useKeyWrite
@@ -212,9 +199,6 @@ packages/usecase-bdd/abilities/versions.ts VersionsUi.shot
 scripts/agents/review_context.py matches
 scripts/agents/seed_canaries.py matches
 
-scripts/demo_model.py data
-services/documents-service/scripts/measure_loan_packet.py _data
-
 scripts/team_isolation_probe.py id_of
 scripts/team_isolation_probe.py team_of
 
@@ -236,7 +220,6 @@ sdk/python/src/ops_ai/_client.py AsyncOpsAI.anonymous
 sdk/typescript/src/words.ts Accounts.connect
 sdk/typescript/src/words.ts Accounts.test
 
-services/agents-service/scripts/check_openapi.py main
 services/documents-service/scripts/check_openapi.py main
 services/files-service/scripts/check_openapi.py main
 services/kb-service/scripts/check_openapi.py main
@@ -270,9 +253,6 @@ services/platform-service/src/ops_platform/store/signin.py SignInStore.team_name
 
 services/platform-service/src/ops_platform/store/keys.py _audit
 services/platform-service/src/ops_platform/store/members.py _audit
-
-services/tools-service/src/ops_tools/executor.py _failure
-services/tools-service/src/ops_tools/plugins/executor.py _failure
 
 services/tools-service/src/ops_tools/modules/review_diff.py _ever_published
 services/tools-service/src/ops_tools/modules/service.py ModuleService._ever_published

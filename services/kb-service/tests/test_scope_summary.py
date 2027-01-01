@@ -22,3 +22,11 @@ def file_source(file_ids: list[str]) -> SourceRow:
 @pytest.mark.parametrize(("n", "want"), [(0, "0 uploaded files"), (1, "1 uploaded file"), (2, "2 uploaded files")])
 def test_file_source_scope_counts_files(n: int, want: str) -> None:
     assert scope_summary(file_source(["f"] * n)) == want
+
+
+def test_an_app_source_reads_as_the_apps_title_and_one_page_as_one() -> None:
+    app = {"plugin": "opsai.sharepoint", "source": "files", "title": "SharePoint and OneDrive"}
+    assert (
+        scope_summary(file_source([]).model_copy(update={"type": "tool", "config": app})) == "SharePoint and OneDrive"
+    )
+    assert scope_summary(file_source(["p"]).model_copy(update={"type": "text"})) == "1 page"

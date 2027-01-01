@@ -25,6 +25,11 @@ from usecase_harness import local_url, in_team, dev_user, ROOT, fake_openai, kb,
 RERANK_RULES = ROOT / "services/kb-service/tests/fixtures/rerank-and-rewrite-fake-openai"
 # The demo fake OpenAI's rules, which hold the ones generated for the loan packet (loan_packet_rules.py).
 DEMO_RULES = ROOT / "services/models-service/seed/demo-fake-openai"
+# What the team's model answers for the documents a page's services row names; the loan packet's are the demo's.
+READ_RULES = {
+    "loan packet": DEMO_RULES,
+    "offer letters": ROOT / "services/documents-service/tests/fixtures/offer-letters-fake-model",
+}
 
 
 PEOPLE = {
@@ -384,7 +389,7 @@ def _platform_stack(
     names: list[str],
     worker: bool = False,
     files_dir: Path | None = None,
-    loan_packet: bool = False,
+    read_rules: Path | None = None,
 ) -> dict[str, dict[str, Any]]:
     """The services the real stack runs, for a page whose row names no stack of its own: platform-service signing the
     page's people in, models-service, tools-service and agents-service (on the scripted model, gateway to that
@@ -422,10 +427,10 @@ def _platform_stack(
     }
     gateway = local_url(TOOLS_PORT)
     api, _inner = stack.enter_context(platform())
-    # The loan packet's split and reads are answered by the demo rules on the shared `default` alias. With them the
+    # A page's own documents (READ_RULES) are answered by their rules on the shared `default` alias. With them the
     # install has no `extract` alias of its own, so extraction asks `default`; the scripted `extract` alias below would
-    # answer the packet from no rule.
-    demo = stack.enter_context(fake_openai(DEMO_RULES)) if loan_packet else None
+    # answer them from no rule.
+    demo = stack.enter_context(fake_openai(read_rules)) if read_rules else None
     models_url = stack.enter_context(models(auth | ({"OPS_MODELS_FAKE_OPENAI_URL": demo} if demo else {})))
     stack.enter_context(tools({**auth, "OPS_AGENTS_URL": local_url(AGENTS_PORT)}))
     services = {
@@ -543,7 +548,7 @@ def _run(ns: argparse.Namespace) -> None:
                 ns.profiles.split(","),
                 "workflow worker" in ns.services,
                 Path(tmp) / "files" if "files" in ns.services else None,
-                "loan packet" in ns.services,
+                next((rules for name, rules in READ_RULES.items() if name in ns.services), None),
             )
             if "loan packet" in ns.services:
                 _loan_packet(Path(ns.config).parent / "work")

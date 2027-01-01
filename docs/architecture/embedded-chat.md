@@ -18,6 +18,8 @@ the console (sources, answer widgets, tool status, approvals) and is served from
 | Messages between page and iframe | Both sides check the sender's window and origin, and post to one exact origin |
 | Limits | 10 messages a minute per person and 60 per deployment; pausing the deployment stops every open conversation |
 
+The one difference from the console chat is documents: the embed has no panel and no route to open a written document.
+
 ## The embed app
 
 `apps/embed` is a small Next app that draws the console's own chat components. Its `@/*` imports resolve into

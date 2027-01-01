@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Words in Word text boxes are found",
+  "description": "A text box in a Word file is now read as text, so a search finds its words. Word files are read once more.",
+  "tag": "fix"
+}

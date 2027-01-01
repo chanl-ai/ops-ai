@@ -3,14 +3,15 @@ reviews, Overview, the review itself, the chat's card or Activity do not load or
 also for a decision kept in the short form that names only the helper's thread; the same decision again records or
 sends it twice, or a different one passes, or it lets the chat go on while its helper still works; a chat whose helper
 ended while its own turn was cut off waits for ever, also when the helper waited more than once or was stopped, or
-goes on though it was stopped itself; and two people who decide at once leave two decisions. On PostgreSQL and SQL
-Server."""
+goes on though it was stopped itself; two people who decide at once leave two decisions; and a change two people
+approve does not say in the chat, its card or its task who approved it so far, tells someone who may not open the
+helper's steps why, or holds a database connection while its policy is asked. On PostgreSQL and SQL Server."""
 
 from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import AsyncGenerator, AsyncIterator, Iterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator
 from contextlib import suppress
 from contextvars import Context
 from typing import Any, cast
@@ -18,18 +19,19 @@ from typing import Any, cast
 import pytest
 import sqlalchemy as sa
 from fastapi import FastAPI
-from httpx import AsyncClient, Request, Response
+from httpx import ASGITransport, AsyncClient, Request, Response
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from ops_agent_kernel.testing import Reply, ToolCall, last_user_text, tool_names
-from ops_agents.api import hitl_facade
+from ops_agents.api import hitl_facade, tool_access
 from ops_agents.api.runs import config, execute, graph_store, pending, resolve
 from ops_agents.api.sweeper import sweep_once
+from ops_agents.api.tool_access import WritePolicy
 from ops_agents.api.turn_stop import request_stop
 from ops_agents.store.leases import db_now, thread_leases
 from ops_agents.store.reviews import ReviewStore, review_decisions
 from ops_service_kit.http import Json
-from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
+from ops_store.testing import DATABASES, NO_SQL_SERVER, held_by_request, sql_server_schema
 from tests import conftest
 from tests.api.test_action_roles import REVIEWER
 from tests.api.test_handed_on_kind import (
@@ -42,7 +44,7 @@ from tests.api.test_handed_on_kind import (
 from tests.api.test_team_default_agent import ask, say
 from tests.api.test_whom_a_tool_call_acts_for import ANA, CALLS, SECOND_REVIEWER, WRITE
 from tests.conftest import emptied, plan_first_refused
-from tests.engine.test_lifecycle_rights import ADMIN, VIEWER
+from tests.engine.test_lifecycle_rights import ADMIN, VIEWER, person
 
 TWO_PAPERS = "Please ask for both papers of C-1042."
 WHY = "The customer sent it last week. " * 20
@@ -331,4 +333,48 @@ async def test_a_decision_sent_again_while_the_helper_works_leaves_the_chat_wait
         messages: list[Any] = (await _data(c, f"/v1/chat/threads/{chat}", ADMIN))["messages"]
         outputs = [t["output"] for m in messages for t in cast(list[Any], m.get("toolCalls") or [])]
         assert outputs[-1]["status"] == "answered" and outputs[-1]["answer"], outputs
+        assert [w for w, _ in office.tools.kinds].count(WRITTEN) == 1
+
+
+async def test_a_change_two_people_approve_says_in_the_chat_who_did(
+    office: Office, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    watch: list[Callable[[], int]] = []
+    held: list[int] = []
+
+    async def two_for_the_change(_: Any, tool: str) -> WritePolicy:
+        held.extend(holds() for holds in watch)
+        return WritePolicy("write", 2 if tool == WRITTEN else 1)
+
+    monkeypatch.setattr(tool_access, "_policy_of", two_for_the_change)
+    unseeing = person("noor", "team_ops", "reviewer", unticked=(("agents", "view"),))
+    async with office.open() as (app, c):
+        thread = await _asked(c)
+
+        async def counts(who: dict[str, str]) -> list[Any]:
+            rows = (await _data(c, "/reviews", who, view="open"))["data"]
+            tasks = [await _data(c, f"/reviews/{thread}", who), *(r for r in rows if r["id"] == thread)]
+            assert len(tasks) == 2
+            return [(t["approvals"], t["approvalsNeeded"], t["viewerApproved"]) for t in tasks]
+
+        with held_by_request(ASGITransport) as holding:
+            watch.append(holding)
+            assert await counts(SECOND_REVIEWER) == [([], 2, False)] * 2
+            watch.clear()
+        assert held and set(held) == {0}, held
+        first = await _decide(c, thread, REVIEWER, "approved", "The branch has the original.")
+        assert first.status_code == 200 and await _open(app, thread), first.text
+        assert await counts(REVIEWER) == [([MAYA], 2, True)] * 2
+        assert await counts(SECOND_REVIEWER) == [([MAYA], 2, False)] * 2
+        card = await _card(c, thread)
+        assert (card["state"], card["waitingOn"]) == ("awaiting_second", "a second approver"), card
+        for who, reads_why in ((SECOND_REVIEWER, True), (unseeing, False)):
+            said = str(await _data(c, f"/reviews/{thread}", who))
+            assert f"{MAYA} approved." in said, said
+            assert ("The branch has the original." in said) is reads_why, said
+        assert (await _decide(c, thread, SECOND_REVIEWER, "approved")).status_code == 200
+        assert not await _open(app, thread)
+        done = await _data(c, f"/reviews/{thread}")
+        assert (done["approvals"], done["approvalsNeeded"]) == ([MAYA, ANA], 2), done
+        assert (await _card(c, thread))["state"] == "approved"
         assert [w for w, _ in office.tools.kinds].count(WRITTEN) == 1

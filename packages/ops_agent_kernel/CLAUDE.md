@@ -14,10 +14,12 @@ rules: [../../CLAUDE.md](../../CLAUDE.md#folder-guides).
 | Module | What it is |
 |---|---|
 | `kernel` | `run_turn(req, ports)`: an async stream of `KernelEvent`s for one turn; the agent object is built per turn and holds no state |
+| `turn_state` | `TurnState`: what one turn holds while it runs (calls, passages, plan, skill, limits), and the errors that end it at a limit |
+| `tool_runner` | `tool`: the path of a tool call, from what may run now to what the model reads of it |
 | `types` | `TurnRequest`, `TurnResult`, `AgentSettings`, `ToolGrant`, `Interrupt`, `Resume`, `ToolCallRecord`, `CitationRef`, `TokenUsage`, `Guardrail`, `Skill`, `WidgetTemplate` |
 | `ports` | `ToolExecutor`, `ModelSource`, `KnowledgePort`, `ToolOutcome`: what the caller supplies; tests swap in fakes |
 | `events` | The events a turn emits; the caller maps them to its stream protocol |
-| `context` | Context in spec 15 section 3.1 order; untrusted content in labelled data blocks whose closing delimiter is escaped |
+| `context` | `build`: the one builder of a model request, with what each part is; context in spec 15 section 3.1 order; untrusted content in labelled data blocks whose closing delimiter is escaped |
 | `models`, `aliases` | `build_model(settings)` (direct provider key; an alias starting `claude-` selects Anthropic) or `ModelsServiceModels` by alias; a job's own alias (`guardrail-check`, memory extraction) falls back to the turn's model only on "no such alias" |
 | `guard` | Blocked-topic guardrails: one structured classification before and after the answer; a failed check raises `GuardrailUnavailable` and the turn fails closed |
 | `skills` | The skill index, always-on bodies and the `load_skill` built-in, with per-turn caps; loading a skill replaces the one carried from an earlier reply |
@@ -84,7 +86,7 @@ rules: [../../CLAUDE.md](../../CLAUDE.md#folder-guides).
     skill a step could not start, and an exit the model calls take none. An escalate, refuse or failed exit still
     keeps the skill's tools from the rest of that reply.
 - A check written as a sentence (a step's check, or a branch test) is decided by the judge (`judge.verdict`, run by
-  `_TurnState.judge` in `kernel.py`), never by the answering model. The kernel asks it when the step's tool result
+  `TurnState.judge` in `turn_state.py`), never by the answering model. The kernel asks it when the step's tool result
   arrives, given only the sentence, the raw result and the skill's inputs; for a step with no tool `step_done` is a
   claim and the judge reads the reply's person message and tool results; for a step that runs a skill, the skill's
   handed-back result. `steps.to_judge` says what waits, `steps.decided` takes the verdict, and both rules and the

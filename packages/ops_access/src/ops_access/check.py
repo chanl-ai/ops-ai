@@ -39,6 +39,7 @@ from .catalogue import (
     BUILTIN_ROLES,
     GROUP_SUFFIX,
     MEMBER_ROLE_TO_BUILTIN,
+    OWN_ONLY,
     SECRET_WRITES,
     SECURITY_TEAM_ACTIONS,
     SELF_APPROVAL,
@@ -143,6 +144,8 @@ class Access:
         scopes = {s for grants in grids.values() for a, x, s in grants if (a, x) == (area, action)}
         widest: Scope | None = "all" if "all" in scopes else "own" if "own" in scopes else None
         if widest == "all" and (area, action) == ("chat", "view") and policy(p, "chatThreadsOwnerOnly"):
+            return "own"
+        if widest == "all" and (area, action) in OWN_ONLY:
             return "own"
         return widest
 

@@ -1,7 +1,7 @@
 """/v1/agents over the registry. Failure modes: a seeded agent stops serving once it is a row; a draft edit leaks
 into what is live; a publish does not reach chat or the agent's graph; a publish of the wrong version or a second
-open request goes through; pause leaves the agent startable; a restart forgets what was published; the test turn acts
-on a write tool instead of stopping at its gate."""
+open request goes through; pause leaves the agent startable; a restart forgets what was published, or is stopped by
+one agent it cannot read; the test turn acts on a write tool instead of stopping at its gate."""
 
 from __future__ import annotations
 
@@ -12,21 +12,27 @@ from typing import Any
 
 import httpx
 import pytest
+import sqlalchemy as sa
 from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine
+from structlog.testing import capture_logs
 
 from ops_agents.api.app import create_app
 from ops_agents.api.model_aliases import HttpModelAliases, ModelsUnavailable, chat_aliases
+from ops_agents.api.sweeper import sweep_once
+from ops_agents.store.agent_registry import registry_agent_versions
 from ops_agents.store.base import metadata
 from ops_agents.store.template_copies import TemplateCopies
+from ops_agents.store.tenancy import LOCAL_TENANT
 from ops_engine.store import metadata as engine_metadata
 from ops_identity import ServiceClient, dev_service_signer
 from ops_service_kit.settings import Settings
 from ops_store.testing import held_by_request
 from tests.conftest import fixture_knowledge
 
-from ..conftest import SEED, FakeGraphModels, scripted_model, sse_events, with_sign_in
+from ..conftest import SEED, FakeGraphModels, empty_engine, scripted_model, sse_events, started, with_sign_in
 from ..contract import response_checker
 from ..saves import save_agent
 
@@ -245,6 +251,80 @@ async def test_what_was_published_survives_a_restart(tmp_path: Path) -> None:
         assert f"agent:{created['id']}" in graphs and "agent:ag_branch" not in graphs
         assert (await _agent(c, "ag_branch"))["availability"] == "paused"
         assert (await _agent(c, created["id"]))["availability"] == "published"
+
+
+@pytest.mark.parametrize("unread", ["a field", "not an object"])
+async def test_a_start_leaves_out_an_agent_it_cannot_read_and_serves_the_others(database_url: str, unread: str) -> None:
+    """The unreadable one is a seeded agent, whose seed file version is in the catalogue before the registry is read: it
+    may not take the published version's place, for a new chat or for a reply under way. Its role differs from the
+    seed file's too, so the start also tries to bring it up to the seed file."""
+    settings = Settings(database_url=database_url, seed_dir=SEED)
+    async with empty_engine(database_url) as engine:
+        async with started(engine, settings, FakeGraphModels()) as (_, c):
+            created = await _create(c)
+            assert (await _publish(c, created["id"], 1)).status_code == 201
+            live = int((await _agent(c, FRAUD))["publishedVersion"])
+        async with engine.begin() as conn:
+            row = sa.and_(registry_agent_versions.c.agent_id == FRAUD, registry_agent_versions.c.version == live)
+            spec = (await conn.execute(sa.select(registry_agent_versions.c.spec).where(row))).scalar_one()
+            pins = [{"skillId": "sk_private_pin", "version": 1}]
+            kept: Any = {**spec, "role": "Saved from an older seed file", "skillPins": pins}
+            if unread == "not an object":
+                kept = "sk_private_pin"
+            await conn.execute(sa.update(registry_agent_versions).where(row).values(spec=kept))
+        with capture_logs() as logged:
+            async with started(engine, settings, FakeGraphModels()) as (app, c):
+                offered = {a["id"] for a in _ok(await c.get("/chat/agents"))}
+                refused = await c.post("/chat/threads", json={"agentId": FRAUD, "kbIds": []})
+                under_way = app.state.runtime.catalog.agent_in_flight(FRAUD)
+                named = {"name": "Payee check", "trigger": "Payee added", "template": "approval"}
+                named["agentSlug"] = "wire-fraud-sentinel"
+                wf = _ok(await c.post("/v1/workflows", json=named), 201)["id"]
+                graph = _ok(await c.get(f"/v1/workflows/{wf}"))["draft"]["graph"]
+                checked = _ok(await c.post(f"/v1/workflows/{wf}/validate", json={"graph": graph, "target": "draft"}))
+    assert created["id"] in offered and FRAUD not in offered, offered
+    assert refused.status_code >= 400 and under_way is None, (refused.text, under_way)
+    said = [e for e in logged if e["log_level"] == "error"]
+    assert [(e["event"], e["agent"], e["version"], e["tenant"]) for e in said] == [
+        ("published_agent_not_served", FRAUD, live, LOCAL_TENANT)
+    ], said
+    failures = [r["draft"]["failure"] for r in checked["results"] if not r["draft"]["passed"]]
+    assert failures == [f"wire-fraud-sentinel v{live} cannot be read; publish a corrected version of it."], checked
+    assert "sk_private_pin" not in str(logged), "the log holds part of the agent's settings"
+
+
+async def test_agents_the_start_could_not_read_are_served_once_the_database_answers(database_url: str) -> None:
+    """Until then none of them is offered, a seeded one from its seed file neither. They come back as they stand when
+    they are read: one paused meanwhile stays out."""
+    settings = Settings(database_url=database_url, seed_dir=SEED)
+    asked = "SELECT registry_agent_versions.agent_id, registry_agent_versions.version, registry_agent_versions.spec"
+    lost: list[str] = []
+
+    def lose(_c: Any, _cursor: Any, statement: str, _p: Any, _ctx: Any, _many: bool) -> None:
+        if statement.startswith(asked) and len(lost) < 2:
+            lost.append(statement)
+            raise ConnectionError("the database went away")
+
+    async with empty_engine(database_url) as engine:
+        async with started(engine, settings, FakeGraphModels()) as (_, c):
+            kept, paused = (await _create(c))["id"], (await _create(c))["id"]
+            for aid in (kept, paused):
+                assert (await _publish(c, aid, 1)).status_code == 201
+        event.listen(engine.sync_engine, "before_cursor_execute", lose)
+        async with started(engine, settings, FakeGraphModels()) as (app, c):
+            rt = app.state.runtime
+            ours = {kept, paused, FRAUD}
+
+            async def offered() -> set[str]:
+                return ours & {a["id"] for a in _ok(await c.get("/chat/agents"))}
+
+            assert len(lost) == 1 and await offered() == set(), "an agent nobody could read was offered"
+            assert rt.catalog.agent_in_flight(FRAUD) is None, "a reply would go on with the seed file's version"
+            _ok(await c.post(f"/v1/agents/{paused}/paused", json={"paused": True}))
+            await sweep_once(rt)
+            assert len(lost) == 2 and await offered() == set(), "the second read failed too"
+            await sweep_once(rt)
+            assert await offered() == {kept, FRAUD}
 
 
 async def test_tool_ids_come_from_the_catalogue_listing(client: AsyncClient) -> None:

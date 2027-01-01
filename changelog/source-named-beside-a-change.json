@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Sources in replies that also make a change",
+  "description": "When an agent answers from a knowledge base and edits a document in the same reply, the reply names the passage its facts come from.",
+  "tag": "fix"
+}

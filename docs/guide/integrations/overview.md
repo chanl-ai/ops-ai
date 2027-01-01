@@ -18,11 +18,11 @@ a single leaked key does not open every system.
 | [SharePoint and OneDrive](sharepoint.md) | Files in document libraries, kept current in a knowledge base | OAuth, team |
 | [Amazon S3](s3.md) | Files in S3 buckets or any S3-compatible store, in a knowledge base or a watched folder | Access key, team |
 | [Confluence](confluence.md) | Pages of the spaces you pick, kept current in a knowledge base | Key or token, team |
-| [Website](website.md) | Pages of a website, kept current from its sitemaps and links | None |
+| [Zendesk](zendesk.md) | Help centre articles of the categories you pick, kept current in a knowledge base | OAuth, team |
 
 Two more packs ship with every install, and neither needs a sign-in. One holds the case and task types a team starts from, such as complaints, account holds, document checks and write approvals. The other holds starter skills for drafting, reviewing, planning and research.
 
-To try it now, open **Data Gateway › Connected apps** and turn on Website, which needs no sign-in.
+[Website pages](website.md) need no app. Add a site from a knowledge base with **Add data source › Website or sitemap**.
 
 You can also bring in any other REST API as an app. Press **Add custom app** on **Data Gateway › Connected apps** and [build a
 tool](../build-your-first-tool.md) on it, or [build a plugin](build-a-plugin.md) to share it across teams.

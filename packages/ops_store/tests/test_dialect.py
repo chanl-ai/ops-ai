@@ -7,18 +7,19 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import sqlalchemy as sa
-from sqlalchemy.dialects import mssql, mysql, postgresql
+from sqlalchemy.dialects import mssql, mysql, postgresql, sqlite
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from ops_service_kit.settings import Settings
+from ops_service_kit.settings import MSSQL_EMBEDDING_WIDTH, Settings
 from ops_store.backends import backends
 from ops_store.conformance import engine_for
 from ops_store.dialect import (
+    MSSQL_VECTOR_WIDTH,
     claim,
     db_after,
     db_epoch,
@@ -30,14 +31,16 @@ from ops_store.dialect import (
     json_fragment,
     json_text,
     lock_key,
+    lock_limit,
     locked,
     upsert,
-    vector_distance_sql,
+    vector_distance,
     vector_index_ddl,
     vector_search_setup,
     vector_text,
 )
 from ops_store.search import contains
+from ops_store.testing import lock_limit_ms
 
 meta = sa.MetaData()
 work = sa.Table(
@@ -202,6 +205,68 @@ async def test_a_locked_key_holds_a_second_transaction(engine: AsyncEngine) -> N
         await a.commit()
 
 
+async def test_a_lock_limit_ends_a_wait_and_holds_for_its_block_only(engine: AsyncEngine) -> None:
+    row = locked(sa.select(work).where(work.c.id == "old"), work)
+    async with engine.connect() as a, engine.connect() as b:
+        await a.execute(row)
+        # The connection has a limit of its own, as a service's may.
+        server = dialect_of(b) == "mssql"
+        await b.execute(sa.text("SET LOCK_TIMEOUT 10000" if server else "SET lock_timeout = 10000"))
+        await b.commit()
+        with pytest.raises(DBAPIError, match=r"lock timeout|Lock request time out"):
+            async with lock_limit(b, 0.2):
+                await b.execute(row)
+        await b.rollback()
+        assert await lock_limit_ms(b) == 10_000, "a block that failed"
+        async with lock_limit(b, 0.2):
+            async with lock_limit(b, 0.1):
+                assert await lock_limit_ms(b) == 100
+            assert await lock_limit_ms(b) == 200, "the block around it"
+        assert await lock_limit_ms(b) == 10_000
+
+
+class _RefusesTheReset:
+    """A SQL Server connection with a limit of 10 s that a cut-off statement left busy: it takes another limit and
+    refuses to go back to its own."""
+
+    dialect = MS
+    invalidated = False
+
+    def __init__(self, *, cut_off: bool) -> None:
+        self.cut_off = cut_off
+
+    async def scalar(self, _: sa.TextClause) -> int:
+        return 10_000
+
+    async def execute(self, stmt: sa.TextClause) -> None:
+        if self.cut_off and str(stmt) == "SET LOCK_TIMEOUT 200":
+            raise asyncio.CancelledError("cut off")
+        if str(stmt) == "SET LOCK_TIMEOUT 10000":
+            raise DBAPIError(str(stmt), None, Exception("Connection is busy"))
+
+    async def invalidate(self) -> None:
+        self.invalidated = True
+
+
+@pytest.mark.parametrize(
+    ("block", "raised", "said"),
+    [
+        ("cut off as the limit is set", asyncio.CancelledError, "cut off"),
+        ("failed", ValueError, "first"),
+        ("ended well", DBAPIError, "busy"),
+    ],
+)
+async def test_a_connection_that_keeps_its_lock_limit_is_discarded_and_the_first_error_raised(
+    block: str, raised: type[BaseException], said: str
+) -> None:
+    conn = _RefusesTheReset(cut_off=raised is asyncio.CancelledError)
+    with pytest.raises(raised, match=said):
+        async with lock_limit(cast(AsyncConnection, conn), 0.2):
+            if block == "failed":
+                raise ValueError("first")
+    assert conn.invalidated, "it went back to the pool with a limit on it"
+
+
 async def test_an_upsert_inserts_once_and_then_updates(engine: AsyncEngine) -> None:
     async with engine.begin() as c:
         row = {"id": "u", "due": 3.0, "body": {"a": 1}, "n": 1}
@@ -240,16 +305,23 @@ async def test_a_search_for_brackets_matches_the_brackets_only(engine: AsyncEngi
 def test_vector_search_has_one_body_per_database_and_none_where_it_cannot_run() -> None:
     """A width that is not a number would be written into the SQL; a database with no vector type must refuse rather
     than run a distance it cannot compute."""
-    assert vector_distance_sql("postgresql", "v.e", "q", 64) == "((v.e)::vector(64) <=> (:q)::vector(64))"
-    assert "VECTOR_DISTANCE('cosine'" in vector_distance_sql("mssql", "v.e", "q", 64)
+    near = sa.select(vector_distance(sa.column("e"), [1.0], 64))
+    assert "::vector(64) <=> (" in sql(near, PG) and "VECTOR_DISTANCE('cosine'" in sql(near, MS)
+    with pytest.raises(NotImplementedError):
+        near.compile(dialect=sqlite.dialect())
     with pytest.raises(ValueError):
-        vector_distance_sql("sqlite", "v.e", "q", 64)
-    with pytest.raises(ValueError):
-        vector_distance_sql("postgresql", "v.e", "q", "64); DROP TABLE x; --")  # type: ignore[arg-type]
+        vector_distance(sa.column("e"), [1.0], "64); DROP TABLE x; --")  # type: ignore[arg-type]
     assert vector_index_ddl("mssql", "t", "e", 64) is None
-    assert vector_text([1, 0.5]) == "[1.0,0.5]"
+    assert vector_text([1, 0.5], "postgresql") == "[1.0,0.5]"
+    # SQL Server's column has one width: a narrower vector is filled up, a wider one never cut.
+    assert MSSQL_VECTOR_WIDTH == MSSQL_EMBEDDING_WIDTH
+    assert vector_text([1, 0.5], "mssql").split(",")[:3] == ["[1.0", "0.5", "0"]
+    assert vector_text([1, 0.5], "mssql").count(",") == MSSQL_VECTOR_WIDTH - 1
+    with pytest.raises(ValueError, match="holds 1536"):
+        vector_text([0.1] * (MSSQL_VECTOR_WIDTH + 1), "mssql")
 
 
 def test_a_filtered_vector_search_scans_on_past_the_first_candidates() -> None:
-    assert vector_search_setup("postgresql") == ["SET LOCAL hnsw.iterative_scan = relaxed_order"]
+    (setup,) = vector_search_setup("postgresql")
+    assert "'hnsw.iterative_scan', 'relaxed_order', true" in setup and "'force_custom_plan', true" in setup
     assert vector_search_setup("mssql") == []

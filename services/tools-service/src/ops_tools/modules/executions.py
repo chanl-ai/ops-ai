@@ -201,7 +201,7 @@ def call_row(
             run_as["askedBy"] = r.acting_for
     row["runAs"] = run_as
     failed = r.error
-    if failed is not None and row["status"] in ("error", "denied"):
+    if failed is not None and (r.outcome in ("error", "lost") or row["status"] == "denied"):
         # Why the call failed or was refused, and which side a failed one broke on, as the executor or the gateway
         # named it; the message names the host, never an address or a header value.
         row["errorCode"] = str(failed.get("code") or "")

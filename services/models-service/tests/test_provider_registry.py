@@ -1,7 +1,7 @@
-"""Provider types come from the registry, by failure mode: an entry naming an adapter no code registers is served
-anyway (it must stop start-up); an entry added only as a JSON file in the extra folder is missing from the add list; a
-connection's secrets come back in a reply; and a key the provider refuses on a registry type's model list reads as
-working. The provider and DNS are fakes."""
+"""Provider types come from the registry, by failure mode: an entry naming an adapter no code registers, or a
+LiteLLM route no test covers, is served anyway (it must stop start-up); an entry added only as a JSON file in the
+extra folder is missing from the add list; a connection's secrets come back in a reply; and a key the provider
+refuses on a registry type's model list reads as working. The provider and DNS are fakes."""
 
 from __future__ import annotations
 
@@ -49,11 +49,17 @@ def _client(app: object) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=transport, base_url="http://models", event_hooks=hooks)
 
 
-def test_an_entry_naming_an_unknown_adapter_stops_start_up(
-    models: Models, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("named", "unknown"),
+    # The LiteLLM routes served are the ones a test sends a call on.
+    [({"adapter": "acme-sdk"}, "acme-sdk"), ({"litellmProvider": "bedrock"}, "bedrock")],
+    ids=["adapter", "LiteLLM route"],
+)
+def test_an_entry_naming_an_adapter_or_route_no_code_serves_stops_start_up(
+    models: Models, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: dict[str, str], unknown: str
 ) -> None:
-    _extra(tmp_path, monkeypatch, {**FAKE, "adapter": "acme-sdk"})
-    with pytest.raises(RegistryInvalid, match="acme-sdk"):
+    _extra(tmp_path, monkeypatch, {**FAKE, **named})
+    with pytest.raises(RegistryInvalid, match=unknown):
         create_models_app(models.engine)
 
 

@@ -8,6 +8,7 @@ import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useProductName } from '@/hooks/queries';
 import type { MfaSetup } from '@/lib/auth/provider';
 
 import { AuthError, AuthFormWrapper, AuthHeading } from './auth-form-wrapper';
@@ -17,6 +18,7 @@ import { AuthError, AuthFormWrapper, AuthHeading } from './auth-form-wrapper';
  * The setup key and the otpauth link stand in for a QR code until a QR renderer is added to the app.
  */
 export function MfaSetupForm({ setup, loading, pending, error, onEnrol }: { setup?: MfaSetup; loading: boolean; pending: boolean; error: string | null; onEnrol: (code: string) => void }) {
+  const product = useProductName();
   const [code, setCode] = React.useState('');
   return (
     <AuthFormWrapper showPanel={false} className="mx-auto max-w-lg">
@@ -32,7 +34,7 @@ export function MfaSetupForm({ setup, loading, pending, error, onEnrol }: { setu
           <AuthHeading icon={<ShieldCheck className="size-6" />} title="Set up two-step verification" description="Your workspace requires it. It takes a minute with any authenticator app." />
           <ol className="flex flex-col gap-4 text-sm">
             <li className="flex flex-col gap-2">
-              <span className="font-medium">1. Add Harbor & Pine Ops AI to your authenticator</span>
+              <span className="font-medium">1. Add {product} to your authenticator</span>
               {loading || !setup ? (
                 <Skeleton className="h-16 w-full" />
               ) : (

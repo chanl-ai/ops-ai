@@ -19,9 +19,10 @@ from __future__ import annotations
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Protocol
+from typing import Any, Protocol
 
 import sqlalchemy as sa
+from sqlalchemy.sql.selectable import NamedFromClause
 
 from .schema import TEAM_KEY, TEAM_VIA_KEY
 
@@ -74,7 +75,7 @@ def acting_as(team_id: str | None, *, install: bool = False) -> Generator[None]:
         _acting.reset(token)
 
 
-def team_visible(table: sa.Table) -> sa.ColumnElement[bool]:
+def team_visible(table: NamedFromClause[Any]) -> sa.ColumnElement[bool]:
     """The acting team's rows of `table` and its workspace-level rows (null team); every row with no acting team. An
     install-wide block has no team and no tenant, so it raises there rather than read every tenant's rows of a table
     with no row policy."""
@@ -83,10 +84,14 @@ def team_visible(table: sa.Table) -> sa.ColumnElement[bool]:
     team = acting_team()
     if team is None:
         return sa.true()
-    via = table.info.get(TEAM_VIA_KEY)
+    # An alias carries its table's marks; its columns are its own.
+    marked = table.element if isinstance(table, sa.Alias) else table
+    if not isinstance(marked, sa.Table):
+        raise TypeError(f"{table.name} is not a table or an alias of one")
+    via = marked.info.get(TEAM_VIA_KEY)
     if via is not None:
         parent_name, column = via
-        parent = table.metadata.tables[str(parent_name)]
+        parent = marked.metadata.tables[str(parent_name)]
         child: sa.ColumnElement[str] = table.c[str(column)]
         key = list(parent.primary_key.columns)
         if key and key[0].name == "tenant_id" and "tenant_id" in table.c:
@@ -96,13 +101,13 @@ def team_visible(table: sa.Table) -> sa.ColumnElement[bool]:
                 parent.c.tenant_id == table.c.tenant_id, parent.c.id == child, team_visible(parent)
             )
         return child.in_(sa.select(parent.c.id).where(team_visible(parent)))
-    column_name = table.info.get(TEAM_KEY)
+    column_name = marked.info.get(TEAM_KEY)
     if column_name is None:
         raise ValueError(f"{table.name} is not marked TEAM_OWNED or team_owned_via")
-    owner: sa.Column[str] = table.c[str(column_name)]
+    owner: sa.ColumnElement[str] = table.c[str(column_name)]
     # A NOT NULL team column holds no workspace-level rows, and the bare equality lets the planner seek on an index
     # leading (tenant_id, team_id, ...); the OR with IS NULL would not.
-    return owner == team if not owner.nullable else sa.or_(owner == team, owner.is_(None))
+    return owner == team if not marked.c[str(column_name)].nullable else sa.or_(owner == team, owner.is_(None))
 
 
 def any_team(table: sa.Table, reason: str) -> sa.ColumnElement[bool]:

@@ -1,7 +1,8 @@
 """The sweeper: finds threads whose lease expired (their process died mid-run), records the dead run as crashed,
 takes the lease, and continues the thread from its last checkpoint on this process. A chat reply is a queued turn
 that a workflow worker takes over instead (chat_turns.py); this loop keeps the runs that are not turns: approval
-resumes, POST /v1/threads/{id}/runs/stream and the threads of agents and workflows a chat called.
+resumes, POST /v1/threads/{id}/runs/stream and the threads of agents and workflows a chat called. Each sweep also
+serves the agents a start could not read (agent_registry.serve_unread).
 
 LangGraph continues from a checkpoint when invoked with no input: tasks that finished before the crash keep their
 saved writes, and the task that was running when the process died runs again from its start. A run that died before
@@ -30,6 +31,7 @@ from ..store.leases import LeaseHeldError
 from ..store.reviews import ReviewStore
 from ..store.tenancy import RUN_RECONCILER
 from .agent_input import sent_to_agent, turn_input
+from .agent_registry import serve_unread
 from .deps import Runtime
 from .email_trigger import POLL_LEASE_PREFIX
 from .run_person import requester_in_record
@@ -108,6 +110,7 @@ async def recover(
 async def sweep_once(rt: Runtime, jobs: BackgroundJobs | None = None) -> list[str]:
     require_graphs(rt)
     assert rt.leases is not None
+    await serve_unread(rt)
     recovered: list[str] = []
     turns = WorkQueue(EngineTransactions(rt.db), rt.leases.owner, rt.leases.ttl)
     for lease in await rt.leases.expired():

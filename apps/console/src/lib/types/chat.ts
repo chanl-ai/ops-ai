@@ -76,7 +76,7 @@ export interface ApprovalWidget extends WidgetBase {
   risk: 'critical' | 'high' | 'medium' | 'low';
   /** Set when approving changes a production system; the approval is confirmed with this text. */
   consequence?: string;
-  /** True when the operation being approved needs two approvers; the console asks for a step-up first. Set by the server. */
+  /** True when the operation or the workspace is set to ask for a step-up; the console asks for it before approving. Set by the server. */
   stepUp?: boolean;
   /** The paused step the card is for; a decision names it. */
   approvalId?: string;
@@ -94,7 +94,8 @@ export interface ApprovalWidget extends WidgetBase {
 export interface FormWidgetField {
   key: string;
   label: string;
-  type: 'text' | 'select' | 'textarea';
+  /** Every value is a string: "Yes" or "No", a date as YYYY-MM-DD, a number as digits, several choices a line each. */
+  type: 'text' | 'textarea' | 'number' | 'date' | 'select' | 'multi' | 'boolean';
   options?: string[];
   value?: string;
   required?: boolean;
@@ -136,6 +137,8 @@ export interface ToolCall {
   /** waiting: held for an approval and not run yet; it reads success or failed once the approval is decided. */
   status: 'running' | 'waiting' | 'success' | 'failed';
   durationMs: number;
+  /** The call writes a document. */
+  writesDocument?: boolean | null;
   /** Write tools stop at a gate: the call drafts the action and a person decides. */
   gated?: { gate: string; reviewers: string };
   /** Whose login of the app the call ran as: the team's (said under the reply) or the person's own. */
@@ -221,6 +224,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   at: string;
+  /** A message this page has just sent: the document it was written about. A stored message has none. */
+  openDocument?: string;
   /** Assistant messages: the model that answered, as the provider reported it (e.g. gpt-5.5-2026-04-23). */
   model?: string;
   /** What the reply spent: model calls, tokens, cost and seconds; absent when nothing was recorded. */
@@ -247,6 +252,12 @@ export interface ChatMessage {
   noAnswer?: boolean;
   /** The person stopped the reply; the text so far is kept. */
   stopped?: boolean;
+  /** The person chose a part of a document and no change to a document succeeded in this reply. */
+  documentUnchanged?: boolean;
+  /** Why: the reply tried to change more than the chosen part, or that part was removed while it was made. */
+  documentUnchangedReason?: 'outside_choice' | 'chosen_part_gone' | null;
+  /** Some document holds a change this reply saved, as the store says. */
+  documentChanged?: boolean;
   /** The reply failed part-way; the text so far is kept. */
   error?: string;
   /** Set by the page when it lost sight of the reply, so it cannot say how it ended: its own words, shown as they are. */
@@ -287,6 +298,27 @@ export interface ChatMessage {
   turn?: TurnBlocks;
   /** The run that wrote this reply; its trace is /chat/<thread>/runs/<runId>. */
   runId?: string;
+  /** What the reply's saves are recorded under. A retry or a resumed run keeps the first run's id, so it is not `runId`. */
+  turnId?: string | null;
+  /** The "which one?" question this reply ended with. */
+  question?: DocumentQuestion | null;
+}
+
+/** One of the things a "which one?" question offers; `gone` when what it named is no longer there. */
+export interface QuestionChoice {
+  id: string;
+  documentId: string;
+  pieceId?: string | null;
+  label: string;
+  unavailable?: 'gone' | null;
+}
+
+export interface DocumentQuestion {
+  id: string;
+  text: string;
+  choices: QuestionChoice[];
+  /** What answered it, one of the two; null until then. */
+  answer?: { choiceId?: string | null; text?: string | null } | null;
 }
 
 /** One way of working a turn used, as the stream's `mode` frame names it. */
@@ -358,14 +390,17 @@ export interface ChatThread {
   /** A builder's test of the agent, set by the server: runs the newest draft, left out of counts and memory. */
   test?: boolean;
   messages: ChatMessage[];
+  /** The documents the chat is about, the first it met first: the order the agent numbers them in. */
+  documentIds?: string[] | null;
 }
 
-export type ChatThreadRow = Omit<ChatThread, 'messages'> & { preview: string; widgets: number; citations: number };
+export type ChatThreadRow = Omit<ChatThread, 'messages' | 'documentIds'> & { preview: string; widgets: number; citations: number };
 
 export type ChatThreadState = 'active' | 'pinned' | 'archived';
 
 /** Chat lists hold the caller's own chats only, so there is no owner filter. */
-export type ChatFilters = { agentId?: string[]; kbIds?: string[]; state?: string[] };
+/** `documentId` keeps the chats a document was opened beside, made in or changed in. */
+export type ChatFilters = { agentId?: string[]; kbIds?: string[]; state?: string[]; documentId?: string[] };
 
 /** The conversations of the shared list contract (`GET /v1/threads?conversation=true`), paged by `page`. */
 export type ChatThreadListParams = ListParams<ChatFilters> & {
@@ -520,6 +555,12 @@ export interface SendInput {
   skill?: SkillPick;
   /** The person's time zone, for the date the agent is told; the chat hook sets it on every send. */
   timeZone?: string;
+  /** The document open beside the chat, which “this document” means to the agent. */
+  openDocument?: string;
+  /** The part of that document the message is about: its pieces, with the words when only some are chosen, or the piece to add after. */
+  selection?: { pieces?: string[]; words?: string; after?: string };
+  /** The answer to the question the reply before asked: the choice pressed, or words typed instead. */
+  answer?: { questionId: string; choiceId?: string; text?: string };
 }
 
 /** A published skill of the team picked for one reply; 422 when the agent's skill menu setting does not offer it. */
@@ -540,6 +581,8 @@ export type ChatStreamEvent =
   | { type: 'tool_start'; call: ToolCall }
   | { type: 'tool_end'; call: ToolCall }
   | { type: 'widget'; widget: ChatWidget }
+  /** The reply asks which one is meant; the stored message carries the same. */
+  | ({ type: 'question' } & DocumentQuestion)
   | { type: 'part'; part: MessagePart }
   | { type: 'text'; delta: string }
   /** The answer streamed so far is replaced: a guarded answer its after-answer check corrected or refused. What was

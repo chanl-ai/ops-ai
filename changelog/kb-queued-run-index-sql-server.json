@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-26",
+  "title": "Upgrades match new installs on SQL Server",
+  "description": "An upgraded knowledge database gets the same rule for queued syncs as a new install.",
+  "tag": "fix"
+}

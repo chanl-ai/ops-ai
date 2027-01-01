@@ -9,6 +9,7 @@ since a type's actions post those two ports; a step with other options keeps its
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -18,6 +19,7 @@ from ops_engine.store import DefinitionRow
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.narrow import json_list, json_object
 
+from ..task_types import ChoiceParts
 from .deps import Runtime
 from .engine_lifecycle import definitions
 from .task_view import Describe, TaskReads, typed_task, worded
@@ -49,14 +51,15 @@ async def legacy_task(
     *,
     holds: list[Json],
     words: dict[str, str] | None = None,
+    choices: Mapping[str, ChoiceParts] | None = None,
     live: Any = NOT_READ,
     reads: TaskReads | None = None,
 ) -> Json | None:
     """The task screen for an untyped review, or None when it is typed or decided by options other than approve and
     reject. `view` is the review as engine_reviews.view built it, whose words the general types reuse, and
     `describe` how it words a call; `holds` is the call the task itself says (none when each choice says its own, in
-    `words`); `live` is the version now serving the run's workflow (None for none) when a list read it once for all
-    its runs."""
+    `words`); `choices` is what each choice sets on its action; `live` is the version now serving the run's workflow
+    (None for none) when a list read it once for all its runs."""
     if payload.get("taskType"):
         return None
     options = {
@@ -72,7 +75,7 @@ async def legacy_task(
     typed: Json = {"taskType": ref, "params": params, "step_id": payload.get("step_id")}
     # The live version's call is not this review's: only a call the review holds is previewed.
     say = worded if bound else _as_reviewed
-    return await typed_task(rt, typed, describe, run, reads, holds=holds, words=words, say=say)
+    return await typed_task(rt, typed, describe, run, reads, holds=holds, words=words, choices=choices, say=say)
 
 
 def _as_reviewed(value: JsonValue, name: str) -> str:

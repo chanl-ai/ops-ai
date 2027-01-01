@@ -129,8 +129,9 @@ echo "packages=$(json ${packages[@]+"${packages[@]}"})"
 if [ "$full" = true ]; then echo "console=true"; echo "docs=true"; else
   # The console builds on the generated SDK, so an SDK change runs it too; the use-case runner is TypeScript every UI
   # use case imports, so the console job type-checks it; the masker's token list is read from its source by the console's
-  # masked-values test, which fails there when a token has no word.
-  echo "console=$(flag '^(apps/|sdk/|packages/usecase-runner/|packages/ops_pii/)')"
+  # masked-values test, which fails there when a token has no word; its failure-words test reads agents-service's list of
+  # a failed call's codes the same way.
+  echo "console=$(flag '^(apps/|sdk/|packages/usecase-runner/|packages/ops_pii/|services/agents-service/failure-codes\.json$)')"
   # The docs job also runs the docs app's checks (check:links), which read the nav and the changelog fragments, and the
   # guide check, which looks up every make target a guide names: of the make files under make/, only checks.mk plans no
   # full suite. A service's own Makefile plans that service alone, without this check.
@@ -188,7 +189,7 @@ echo "usecases=$usecases"
 echo "usecases_own=$own"
 echo "usecase_shards=[$(seq -s, 1 "$of" | sed 's/,$//')]"
 echo "usecase_of=$of"
-# The SQL Server job runs the store, kit and identity suites and, per service, route tests that reach the database too
+# The SQL Server job runs the store and identity suites and, per service, route tests that reach the database too
 # (platform-service's policies and reply pins among them), so where it runs, any service, package or database script
 # change runs it; documents, the console, the SDK and scripts alone do not.
 if [ "$light" = true ]; then mssql=false; elif [ "$full" = true ]; then mssql=true; else mssql=$(flag '^(services/|packages/|deploy/database/)'); fi

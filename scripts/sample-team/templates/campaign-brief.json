@@ -1,0 +1,62 @@
+{
+  "id": "tpl_campaign-brief",
+  "version": 1,
+  "kind": "document",
+  "name": "Campaign brief",
+  "description": "A brief for a marketing campaign: the idea, who it is for, goals as figures, budget by channel and a timeline.",
+  "page": {
+    "size": "A4",
+    "margins": {"top": 22, "right": 22, "bottom": 20, "left": 22},
+    "header": {
+      "left": [[{"kind": "text", "text": "{campaign}", "bold": true}]],
+      "right": [[{"kind": "text", "text": "{agency} for {client}"}]]
+    },
+    "footer": {
+      "right": [[{"kind": "field", "field": "pageNumber"}]]
+    }
+  },
+  "theme": {
+    "headingFont": "Arial",
+    "textFont": "Arial",
+    "textSize": 10,
+    "colors": {"brand": "5B1A57", "accent": "F0704F", "text": "241F26"},
+    "chart": ["5B1A57", "F0704F", "F2A541", "3B7A8C", "8E8A99"]
+  },
+  "needs": [
+    {"name": "campaign", "label": "Campaign", "type": "text", "required": true, "hint": "A short working name"},
+    {"name": "client", "label": "Client", "type": "text", "required": true, "hint": "Who the campaign is for"},
+    {"name": "agency", "label": "Your team", "type": "text", "required": true, "hint": "The name the client knows you by"},
+    {"name": "lead", "label": "Campaign lead", "type": "text", "required": true, "hint": "Who the client asks"},
+    {"name": "launchDate", "label": "Launch", "type": "date", "required": true, "hint": "The first day people see it"},
+    {"name": "endDate", "label": "Last day", "type": "date", "hint": "The day the campaign stops"},
+    {"name": "budget", "label": "Budget", "type": "money", "required": true, "hint": "The whole budget, media and making"}
+  ],
+  "options": [
+    {"id": "budget", "label": "Budget by channel", "hint": "Left out, the brief shows only the total", "on": true, "parts": ["budget-heading", "budget-text", "budget-chart"]},
+    {"id": "approval", "label": "Approval", "hint": "Left out, nobody signs the brief", "on": true, "parts": ["approval"]}
+  ],
+  "parts": [
+    {"key": "cover", "piece": {"kind": "cover", "label": "Campaign brief", "title": "{campaign}", "subtitle": "For {client}", "figures": [["{budget}", "Budget"], ["{launchDate}", "Launch"]], "facts": [["Client", "{client}"], ["Prepared by", "{lead}\n{agency}"], ["Runs until", "{endDate}"]]}},
+    {"key": "idea-heading", "piece": {"kind": "heading", "level": 1, "text": "The idea"}},
+    {"key": "idea", "piece": {"kind": "text", "text": "[Say the idea in one or two sentences.]", "toConfirm": ["[Say the idea in one or two sentences.]"]}},
+    {"key": "people", "piece": {"kind": "columns", "attrs": {"widths": [50, 50]}, "parts": [
+      [
+        {"kind": "heading", "level": 2, "text": "Who it is for"},
+        {"kind": "text", "text": "[Describe the people you want to reach.]", "toConfirm": ["[Describe the people you want to reach.]"]}
+      ],
+      [
+        {"kind": "heading", "level": 2, "text": "What they should do"},
+        {"kind": "text", "text": "[Name the one thing they do after they see it.]", "toConfirm": ["[Name the one thing they do after they see it.]"]}
+      ]
+    ]}},
+    {"key": "goals-heading", "piece": {"kind": "heading", "level": 1, "text": "Goals"}},
+    {"key": "goals", "piece": {"kind": "figures", "items": [{"value": "[target]", "label": "People reached"}, {"value": "[target]", "label": "People who respond"}, {"value": "[target]", "label": "Sales"}], "toConfirm": ["[target]"]}},
+    {"key": "budget-heading", "piece": {"kind": "heading", "level": 1, "text": "Budget"}},
+    {"key": "budget-text", "piece": {"kind": "text", "text": "The whole budget is **{budget}**. The chart shows the share for each channel."}},
+    {"key": "budget-chart", "piece": {"kind": "chart", "type": "bar", "title": "Budget by channel", "categories": [], "series": [{"name": "Budget", "values": []}], "attrs": {"labels": true, "height": 28}}},
+    {"key": "timeline-heading", "piece": {"kind": "heading", "level": 1, "text": "Timeline"}},
+    {"key": "timeline", "piece": {"kind": "table", "columns": ["When", "What happens", "Who"], "rows": [["[date]", "[what happens]", "[who]"], ["[date]", "[what happens]", "[who]"], ["**{launchDate}**", "**Launch**", "{lead}"], ["[date]", "[what happens]", "[who]"]], "attrs": {"columnWidths": [22, 54, 24]}, "toConfirm": ["[date]", "[what happens]", "[who]"]}},
+    {"key": "need", "piece": {"kind": "text", "attrs": {"style": "callout"}, "text": "**What we need from you**\n[Name what the client sends and by when.]", "toConfirm": ["[Name what the client sends and by when.]"]}},
+    {"key": "approval", "piece": {"kind": "signature", "parties": [{"for": "{client}", "name": "", "role": ""}, {"for": "{agency}", "name": "{lead}", "role": ""}]}}
+  ]
+}

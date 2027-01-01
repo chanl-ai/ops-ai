@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
+import pytest
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -412,6 +413,26 @@ async def test_an_ai_step_the_model_declined_fails_at_once_as_no_answer_not_as_b
     )
     assert (result.ok, result.code, result.output, calls) == (False, "reply_empty", None, 1), result
     assert result.error and "not JSON" not in result.error, result.error
+
+
+@pytest.mark.parametrize(
+    ("said", "code", "asked"),
+    [(Reply(refusal="I can't help with that."), "reply_declined", 1), (Reply(""), "reply_empty", 2)],
+    ids=["declined", "twice nothing"],
+)
+async def test_an_agent_step_with_no_answer_takes_the_error_port_without_a_retry(
+    local_tenant: None, said: Reply, code: str, asked: int
+) -> None:
+    calls = 0
+
+    def answer(messages: list[Json], tools: list[Json]) -> Answer:
+        nonlocal calls
+        calls += 1
+        return said
+
+    port, aid = await port_on(model_on(answer), Reads())
+    result = await port.turn(AgentRequest(agent_id=aid, message="Summarise", turn_id="r:s:1"))
+    assert (result.ok, result.code, result.text, calls) == (False, code, "", asked), result
 
 
 class Writes:

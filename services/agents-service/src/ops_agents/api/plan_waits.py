@@ -1,12 +1,12 @@
-"""A plan step that waits, as a person reads it: who it waits for, and how the wait ended. The wait ends as what it
-waits for does: an approval when it is decided, a question at the person's next message, and an account (a sign-in, or
-which account to use) only once a later reply finished the step.
+"""A plan step or an approval card that waits, as a person reads it: who it waits for, and how a wait ended.
+The wait ends as what it waits for does: an approval when it is decided, a question at the person's next message, and
+an account (a sign-in, or which account to use) only once a later reply finished the step.
 
 The kernel draws the step waiting and says what for (`ops_agent_kernel.plan`); it does not know who is asked. The one
 who may decide a held call is known here, by the rule the decision route checks (`hitl_facade.check_thread_decider`):
-the person who asked, or a reviewer of the conversation's team, narrowed to a role or to a helper's own reviewers. A
-step names the team only when that is the whole rule, the card says no other name, and the reader may read the task,
-which names it too; in every other case it says "a reviewer"."""
+the person who asked, or a reviewer of the conversation's team, narrowed to a role or to a helper's own reviewers. The
+step and the card name the team only when that is the whole rule and the reader may read the task, which names it too;
+in every other case they say "a reviewer"."""
 
 from __future__ import annotations
 
@@ -15,23 +15,37 @@ from typing import cast
 
 from ops_access.check import DEFAULT as ACCESS
 from ops_agent_kernel import plan as planner
-from ops_contracts.chat import ChatMessage, WidgetPart
+from ops_contracts.chat import ApprovalWidget, ChatMessage, WidgetPart
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.narrow import json_list, json_object
 
 from ..store.graphs import StoredThread
 from .auth import Principal, caller_of
 from .chat_history import PLAN_PART
-from .chat_threads import owned_by
+from .chat_threads import A_REVIEWER, THE_TEAM, owned_by
 from .deps import Runtime
 from .team_names import deciding_team
 
-A_REVIEWER = "a reviewer"
 NEXT_REPLY = "continued in the next reply"
 
 
 def _waits(row: Json) -> bool:
     return row.get(planner.ROW_WAITS) in planner.WAITS
+
+
+async def _team(rt: Runtime, me: Principal, row: StoredThread) -> str:
+    """The conversation's team by its name, to a reader who may read its tasks; `A_REVIEWER` to any other reader, and
+    while the name cannot be read."""
+    if not ACCESS.may(caller_of(me), "reviews", "view", team=row.team_id):
+        return A_REVIEWER
+    return (await deciding_team(rt, row.team_id) or {}).get("name") or A_REVIEWER
+
+
+async def card_as_seen_by(rt: Runtime, me: Principal, row: StoredThread, card: ApprovalWidget) -> ApprovalWidget:
+    """`card` with whom it waits for as `me` may read it."""
+    if card.waiting_on != THE_TEAM:
+        return card
+    return card.model_copy(update={"waiting_on": await _team(rt, me, row)})
 
 
 async def _words(rt: Runtime, me: Principal, row: StoredThread, step: Json, asked: bool) -> str:
@@ -40,12 +54,8 @@ async def _words(rt: Runtime, me: Principal, row: StoredThread, step: Json, aske
     decider = json_object(step.get(planner.ROW_DECIDER))
     if decider.get("asker"):
         return "waiting for your approval" if asked else "waiting for the person who asked to approve"
-    name = None
-    if "team" in decider and ACCESS.may(caller_of(me), "reviews", "view", team=row.team_id):
-        name = (await deciding_team(rt, row.team_id) or {}).get("name")
-        said = str(decider["team"] or "")
-        name = name if name and said.casefold() in ("", name.casefold()) else None
-    return f"waiting for {name or A_REVIEWER} to approve"
+    who = await _team(rt, me, row) if "team" in decider else A_REVIEWER
+    return f"waiting for {who} to approve"
 
 
 def _rows(part: WidgetPart) -> list[Json]:
@@ -100,7 +110,12 @@ async def part_as_seen_by(
 async def message_as_seen_by[M: ChatMessage](
     rt: Runtime, me: Principal, row: StoredThread, message: M, *, later: Sequence[ChatMessage] = ()
 ) -> M:
-    """`message` with its plan as `me` reads it (`part_as_seen_by`)."""
+    """`message` with its approval cards (`card_as_seen_by`) and its plan (`part_as_seen_by`) as `me` reads them."""
+    if message.widgets:
+        widgets = [
+            await card_as_seen_by(rt, me, row, w) if isinstance(w, ApprovalWidget) else w for w in message.widgets
+        ]
+        message = message.model_copy(update={"widgets": widgets})
     if not any(p.id == PLAN_PART for p in message.parts or []):
         return message
     parts = [await part_as_seen_by(rt, me, row, p, later=later) for p in message.parts or []]

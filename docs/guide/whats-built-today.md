@@ -14,9 +14,9 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 |---|---|
 | Chat with an agent: streamed answers, citations, tables and charts in the conversation | Built |
 | Tool calls from chat, with a person approving each write and a fresh sign-in for payments | Built |
-| Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which kind of search found it and where its passage sits (page and section), on PostgreSQL with pgvector only; not built on SQL Server. A citation in chat opens the document at the cited passage, and an uploaded file with no title of its own is cited by its file name |
-| A base's own written answer in the Test sheet and on the query route | Built for bases started from Answers with sources or Fewer, safer answers. When no model can write the answer, the passages come back with the reason |
-| Rerank, the subject check and replies that cannot answer | Built: rerank is on in a new base, set under **Settings › Search › Rerank**. In the Test sheet, `opsai kb search` and the query route it scores the best 20 passages and waits 6 seconds for the model. An agent's or a workflow's search reranks too: it scores up to twice the number of passages the bases return, within the whole search's wait of at most 4 seconds (`OPS_KB_SEARCH_WAIT_S`). A model that does not answer in time leaves the search order. A question about a subject no passage names gets the no-answer message, and a base can turn that check off. The check reads English words only. On a base that gives back an answer, a reply that cannot answer cites nothing ([Read an answer and its passages](knowledge.md#read-an-answer-and-its-passages)) |
+| Knowledge bases with answers cited by page and section | Built: search by meaning and keywords together, each result saying which kind of search found it and where its chunk sits (page and section), on PostgreSQL with pgvector. The same search passes its tests on SQL Server 2025, where a full install is not yet proven ([Azure SQL](azure-sql.md)). A citation in chat opens the document at the cited chunk, and an uploaded file with no title of its own is cited by its file name |
+| A base's own written answer in the Test sheet and on the query route | Built for bases started from Answers with sources or Fewer, safer answers. When no model can write the answer, the chunks come back with the reason |
+| Rerank, the subject check and replies that cannot answer | Built: rerank is on in a new base and scores the best 20 chunks (an agent's search scores twice the chunks it returns), with a 6 second wait before the search order is kept. It runs in the Test sheet, `opsai kb search` and the query route, and in an agent's or a workflow's search within the 4 seconds that search's model steps share (`OPS_KB_SEARCH_WAIT_S`). A question about a subject no chunk names gets the no-answer message, and a base can turn that check off. The check reads English words only. On a base that gives back an answer, a reply that cannot answer cites nothing ([Read an answer and its chunks](knowledge.md#read-an-answer-and-its-chunks)) |
 | A document opened beside its original | Built: split view with a page stepper, highlights both ways, the page in the address and, at phone width, tabs. A page with no text of its own is described by a model when the team's policy allows page images, up to 20 pages a file ([Open a document beside its text](knowledge.md#open-a-document-beside-its-text)) |
 | A document card, likely questions and FAQ drafts written by a model at sync | Built: a source chooses the steps, a builder or admin of the team approves them once with a cost estimate, and cards are billed under their own step. A card shows an author or date only when the document's text states one ([Add AI steps to a source](knowledge.md#add-ai-steps-to-a-source)) |
 | Reading a document's text and card from code | Built: `opsai kb text` and `kb card`, with `text` and `card` in both SDKs |
@@ -120,10 +120,11 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 | Versioned aliases over any OpenAI-compatible endpoint, with prices and clearance | Built |
 | Model keys per caller with budgets, tenant shares, rate limits, expiry and rotation | Built |
 | A metadata-only call log | Built |
-| Sending a call again when the provider reports it did not process it, with a 240 second deadline, and a refusal of an `extra_body` that is not a JSON object | Built for OpenAI-compatible connections ([Models](models.md#retries)) |
+| Sending a call again when the provider reports it did not process it, with a 240 second deadline, and a refusal of a request that carries an `extra_body`, `extra_headers`, `extra_query` or `timeout` field | Built: sending again on OpenAI-compatible connections, calls to Claude's own API included; the refusal on every connection ([Models](models.md#retries)) |
 | A data sensitivity gate per alias | Partial: the gate is built; callers do not yet mark each call's level |
 | A console page for connections and aliases | Built: Settings › Workspace › Models |
-| Anthropic's own API, failover between providers | Planned |
+| Anthropic's own API as a connection type | Built ([Models](models.md) says how each provider type was tested) |
+| Failover between providers | Planned |
 
 ## Identity, governance and audit
 
@@ -131,7 +132,7 @@ code. Read the area your use case touches, then start with the [Quickstart](quic
 |---|---|
 | Single sign-on over OIDC and SAML, chosen by verified email domain; password sign-in; step-up | Built |
 | Six built-in roles over a grid of areas and actions, and a page that explains each decision | Built |
-| Custom roles | Planned |
+| Custom roles, made from scratch or as a copy of another role | Built |
 | Teams as the data boundary, enforced in every service's store layer | Built |
 | Teams enforced in the database as well | Partial: files and documents; the other services in progress |
 | Tenants enforced in the database | Partial: agents and platform tables; the other five services planned |

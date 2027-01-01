@@ -6,12 +6,11 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Archive, History, MoreHorizontal, Pencil, Pin, PinOff, RotateCw, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { DeleteDialog } from '@/components/shared/delete-dialog';
+import { DeleteChatDialog, type ChatToDelete } from '@/components/chat/delete-chat-dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { SidebarGroupLabel, SidebarInput, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarMenuSkeleton } from '@/components/ui/sidebar';
 import { SidebarRowAction } from '@/components/shared/sidebar-row-action';
-import { useChatThreadPages, useDeleteThread, useStreamingThreadIds, useUpdateThread } from '@/hooks/chat-queries';
-import { useSticky } from '@/hooks/use-sticky';
+import { useChatThreadPages, useStreamingThreadIds, useUpdateThread } from '@/hooks/chat-queries';
 import type { ChatThreadPatch, ChatThreadRow } from '@/lib/types/chat';
 
 import { RECENT, chatListParams } from '@/app/chat/_parts/chat-list';
@@ -70,11 +69,9 @@ export function SidebarChats({ onNavigate, searchable = false }: { onNavigate?: 
   }, [mayHaveMore, pages]);
   const streaming = useStreamingThreadIds();
   const update = useUpdateThread();
-  const remove = useDeleteThread();
   const [renaming, setRenaming] = React.useState<string | null>(null);
   const [draft, setDraft] = React.useState('');
-  const [deleting, setDeleting] = React.useState<Pick<ChatThreadRow, 'id' | 'title'> | null>(null);
-  const deletingShown = useSticky(deleting);
+  const [deleting, setDeleting] = React.useState<ChatToDelete | null>(null);
 
   const groups = React.useMemo(() => {
     const out = Object.fromEntries(CHAT_GROUPS.map((g) => [g, [] as ChatThreadRow[]])) as Record<ChatGroup, ChatThreadRow[]>;
@@ -100,7 +97,7 @@ export function SidebarChats({ onNavigate, searchable = false }: { onNavigate?: 
   return (
     <div className="group-data-[collapsible=icon]:hidden" data-testid="sidebar-chats">
       {searchable && (
-        <div className="px-2 pb-2">
+        <div className="sticky top-0 z-10 bg-sidebar px-2 pb-2">
           <SidebarInput value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search chats…" aria-label="Search chats" data-testid="chat-list-search" />
         </div>
       )}
@@ -129,7 +126,7 @@ export function SidebarChats({ onNavigate, searchable = false }: { onNavigate?: 
         CHAT_GROUPS.map((g) =>
           groups[g].length ? (
             <div key={g} data-chat-group={g}>
-              <SidebarGroupLabel className="h-7 text-[11px]">{g}</SidebarGroupLabel>
+              <SidebarGroupLabel className="h-7">{g}</SidebarGroupLabel>
               <SidebarMenu>
                 {groups[g].map((t) => (
                   <SidebarMenuItem key={t.id}>
@@ -144,9 +141,11 @@ export function SidebarChats({ onNavigate, searchable = false }: { onNavigate?: 
                           if (e.key === 'Escape') setRenaming(null);
                         }}
                         aria-label="Chat title"
+                        placeholder="Name this chat"
+                        data-testid="chat-list-rename"
                       />
                     ) : (
-                      <SidebarMenuButton asChild isActive={t.id === activeId} tooltip={t.title}>
+                      <SidebarMenuButton asChild isActive={t.id === activeId} tooltip={t.title} className="h-7">
                         <Link href={`/chat/${t.id}`} onClick={onNavigate} aria-current={t.id === activeId ? 'page' : undefined} data-testid="sidebar-chat">
                           {streaming.has(t.id) && <span className="size-1.5 shrink-0 animate-pulse rounded-full bg-primary" role="img" aria-label="Answering" />}
                           <span className="truncate">{t.title}</span>
@@ -200,25 +199,7 @@ export function SidebarChats({ onNavigate, searchable = false }: { onNavigate?: 
           </SidebarMenuItem>
         </SidebarMenu>
       )}
-      <DeleteDialog
-        open={!!deleting}
-        onOpenChange={(o) => !o && setDeleting(null)}
-        entityType="chat"
-        entityName={deletingShown?.title}
-        description="The conversation and its messages are deleted. Decisions made from its widgets stay on their reviews and in the audit trail."
-        isLoading={remove.isPending}
-        onConfirm={async () => {
-          const t = deleting!;
-          try {
-            await remove.mutateAsync(t.id);
-            toast.success(`Deleted ${t.title}`);
-            setDeleting(null);
-            if (t.id === activeId) router.push('/chat');
-          } catch (e) {
-            toast.error(`Couldn’t delete ${t.title}`, { description: (e as Error).message });
-          }
-        }}
-      />
+      <DeleteChatDialog chat={deleting} openId={activeId} onClose={() => setDeleting(null)} />
     </div>
   );
 }

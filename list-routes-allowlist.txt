@@ -28,6 +28,7 @@ agents-service GET /v1/workflows/{workflow_id}/versions  # bounded: one workflow
 documents-service GET /v1/document-types/{type_id}/examples  # bounded: one document type's examples
 documents-service GET /v1/document-types/{type_id}/template-offers  # bounded: one document type's template offers
 documents-service GET /v1/document-types/{type_id}/versions/{version}  # bounded: one version's fields
+documents-service GET /v1/written/layouts  # bounded: the fixed slide layouts this release defines, ten
 files-service GET /v1/settings/storage/credentials  # bounded: the install's storage credentials
 files-service GET /v1/watches/{watch_id}/events  # bounded: a cursor feed of one watch's events (after, limit up to 500)
 kb-service GET /v1/knowledge-bases/refs  # owed: every knowledge base name a reference may name
@@ -53,6 +54,7 @@ tools-service GET /v1/apps/{app_id}/accounts  # owed: every account of an app
 tools-service GET /v1/apps/{app_id}/resources  # bounded: one app's resources
 tools-service GET /v1/grantable-operations  # owed: every operation a grant may name
 tools-service GET /v1/knowledge-sources  # bounded: the plugins' knowledge source kinds
+tools-service GET /v1/knowledge-sources/off  # bounded: the knowledge source kinds of plugins that are off
 tools-service GET /v1/me/accounts  # owed: every account the person holds
 tools-service GET /v1/me/connections  # owed: every connection the person holds
 tools-service GET /v1/plugin-templates  # bounded: one plugin's templates

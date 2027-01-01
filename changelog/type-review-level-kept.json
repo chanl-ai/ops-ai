@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-27",
+  "title": "Document types keep their review level",
+  "description": "A new version of a document type keeps the review level of the one before it unless you change or clear it.",
+  "tag": "fix"
+}

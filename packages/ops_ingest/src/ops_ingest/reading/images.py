@@ -181,6 +181,9 @@ class ImageFile:
             self._refused = f"{UNDECODABLE}: {exc}"
         self.facts = FileFacts(filename=filename, mime_type=mime_type, size_bytes=len(data), page_count=max(count, 1))
 
+    def measure(self) -> None:
+        """Nothing: each page is read from itself."""
+
     def needs_ocr(self, number: int) -> bool:
         del number
         return self._settings.ocr != "off" and self._refused is None

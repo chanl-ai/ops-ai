@@ -21,11 +21,12 @@ from ops_agents.api.auth import Principal
 from ops_agents.api.chat_frames import as_read, seen
 from ops_agents.api.chat_history import history_entry
 from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
+from ops_agents.api.plan_waits import message_as_seen_by
 from ops_agents.api.widget_sessions import WidgetSession
 from ops_agents.graphs.common import _call_data  # pyright: ignore[reportPrivateUsage]
 from ops_agents.store.graphs import StoredThread
 from ops_agents.store.reviews import DecisionOut
-from ops_contracts.chat import PartEvent
+from ops_contracts.chat import ApprovalWidget, PartEvent
 from ops_service_kit.http import Json
 from ops_service_kit.narrow import json_object
 from tests.conftest import SEED
@@ -35,6 +36,8 @@ ASK = ToolCall("ask_person", {"question": "Which day?", "fields": [{"key": "day"
 WRITE = ToolGrant("send", "Mail", "Send", "write", {"type": "object", "properties": {}}, requires_approval=True)
 
 POST = replace(WRITE, name="post", server="Notes")
+# A change nobody has to approve.
+NOTE = replace(POST, name="note", requires_approval=False)
 
 
 class Broken:
@@ -68,6 +71,81 @@ async def _failed_call() -> tuple[str, str]:
     return _first(drawn[-1])
 
 
+async def _stopped() -> tuple[str, str]:
+    working = _reply({"title": "Step 1", "state": "running"}, {"title": "Step 2", "state": "pending"})
+    message, _, _ = await _reply_after([working], [_search("a")], "Never written.", stop=True)
+    [(title, state), *_] = _plan(message)
+    return state, title
+
+
+async def _ends(*calls: list[ToolCall] | str, tools: Systems) -> tuple[str, str]:
+    """The first step after a reply that makes `calls`, the first of them beside its plan."""
+    [first, *rest] = calls
+    message, _, _ = await _reply_after([], [plan_call("doing", "todo"), *cast(Any, first)], *rest, tools=tools)
+    [(title, state), *_] = _plan(message)
+    return state, title
+
+
+async def _approved_after(note: Json, *answers: bool | ToolOutcome, stop: bool = False) -> tuple[str, str]:
+    """The step that waited for the approval of another change than `note`, once that one ran."""
+    first, paused, _ = await _reply_after(
+        [], [plan_call("doing", "todo"), ToolCall("note", note)], [ToolCall("send", {})], tools=Systems(*answers)
+    )
+    assert paused.interrupt is not None
+    [waited] = [n for n, (title, _) in enumerate(_plan(first)) if title.endswith(": waiting for approval")]
+    resume = Resume(paused.interrupt, "approved", None)
+    message, _, _ = await _reply_after([first], "It is sent.", tools=Systems(True), resume=resume, stop=stop)
+    title, state = _plan(message)[waited]
+    return state, title
+
+
+async def _failed_then_approved() -> tuple[str, str]:
+    return await _approved_after({}, False)
+
+
+async def _failed_then_approved_and_stopped() -> tuple[str, str]:
+    return await _approved_after({}, False, stop=True)
+
+
+async def _never_tried_then_approved() -> tuple[str, str]:
+    return await _approved_after({"to": "[email]"})
+
+
+async def _made_with_an_empty_error_then_approved() -> tuple[str, str]:
+    return await _approved_after({}, ToolOutcome(True, {"ok": True, "error": None}))
+
+
+async def _approval_asked_while_a_run_goes_on(*answers: bool) -> tuple[str, str]:
+    """The step once the reply after the one that started its run, and called `note` when there is an answer for it,
+    waits for an approval."""
+    going = ToolOutcome(True, {"status": "running"}, not_ended="running", run_id="run_1")
+    calls = [plan_call("doing", "todo"), _search("a"), *[ToolCall("note", {}) for _ in answers]]
+    first, _, _ = await _reply_after([], calls, "It goes on.", tools=Systems(going, *answers))
+    assert _plan(first)[0] == ("Step 1: not finished" if answers else "Step 1", "running")
+    second, paused, _ = await _reply_after([first], [ToolCall("send", {})])
+    assert paused.interrupt is not None
+    [(title, state), *_] = _plan(second)
+    return state, title
+
+
+async def _failed_beside_a_run_then_an_approval() -> tuple[str, str]:
+    return await _approval_asked_while_a_run_goes_on(False)
+
+
+async def _failed_then_a_sign_in() -> tuple[str, str]:
+    return await _ends([ToolCall("note", {})], [ToolCall("find_mail", {})], "Sign in to Mail.", tools=Systems(False))
+
+
+async def _a_change_that_asks_for_a_sign_in() -> tuple[str, str]:
+    return await _ends([ToolCall("note", {})], "Sign in to Notes.", tools=Systems(ASKS))
+
+
+async def _failed_then_a_sign_in_while_a_run_goes_on() -> tuple[str, str]:
+    going = ToolOutcome(True, {"status": "running"}, not_ended="running", run_id="run_1")
+    calls = [[_search("a")], [ToolCall("note", {})], [ToolCall("find_mail", {})]]
+    return await _ends(*calls, "Sign in to Mail.", tools=Systems(going, False))
+
+
 def _first(part: Any) -> tuple[str, str]:
     [row, *_] = rows(part)
     return str(row["state"]), str(row["title"])
@@ -79,6 +157,16 @@ def _first(part: Any) -> tuple[str, str]:
         (_question, ("waiting", "Step 1: waiting for you")),
         (_refused, ("failed", "Step 1: not approved")),
         (_failed_call, ("failed", "Step 1: not finished")),
+        (_stopped, ("failed", "Step 1: not finished")),
+        (_failed_then_approved, ("failed", "Step 1: not finished")),
+        (_failed_then_approved_and_stopped, ("failed", "Step 1: not finished")),
+        (_never_tried_then_approved, ("done", "Step 1")),
+        (_made_with_an_empty_error_then_approved, ("done", "Step 2")),
+        (_approval_asked_while_a_run_goes_on, ("running", "Step 1: waiting for approval")),
+        (_failed_beside_a_run_then_an_approval, ("running", "Step 1: not finished")),
+        (_failed_then_a_sign_in, ("failed", "Step 1: not finished")),
+        (_a_change_that_asks_for_a_sign_in, ("waiting", "Step 1: waiting for you")),
+        (_failed_then_a_sign_in_while_a_run_goes_on, ("running", "Step 1: not finished")),
     ],
 )
 async def test_a_step_is_drawn_waiting_only_while_a_person_is_asked(ends: Any, drawn: tuple[str, str]) -> None:
@@ -106,13 +194,13 @@ VISITOR = WidgetSession(
         ({"ask_first": True}, OTHER, "waiting for the person who asked to approve"),
         ({"reviewers": OPS}, MAYA, "waiting for Operations to approve"),
         ({"reviewers": OPS}, VISITOR, "waiting for a reviewer to approve"),
-        ({"reviewers": "Fraud Operations"}, MAYA, "waiting for a reviewer to approve"),
+        ({"reviewers": "Fraud Operations"}, MAYA, "waiting for Operations to approve"),
         ({"reviewers": OPS, "reviewer_role": "lead"}, MAYA, "waiting for a reviewer to approve"),
         ({"reviewers": OPS, "nested": {"threadId": "t2"}}, MAYA, "waiting for a reviewer to approve"),
     ],
-    ids=["the asker", "asker, read by another", "the team", "a website visitor", "card differs", "a role", "a helper"],
+    ids=["the asker", "asker, read by another", "the team", "a website visitor", "other team", "a role", "a helper"],
 )
-async def test_a_waiting_step_names_only_who_the_check_asks_and_the_task_shows(
+async def test_a_waiting_step_and_its_card_name_only_who_the_check_asks_and_the_task_shows(
     payload: Json, reader: Principal, words: str
 ) -> None:
     async def name(_team: str) -> str:
@@ -130,6 +218,10 @@ async def test_a_waiting_step_names_only_who_the_check_asks_and_the_task_shows(
     [step] = rows(shown.part.wire())
     assert (step["title"], step["state"]) == (f"Send: {words}", "waiting")
     assert "decider" not in step, "what the check reads stays on the server"
+    [card] = (await message_as_seen_by(rt, reader, row, builder.message)).widgets or []
+    who = words.removeprefix("waiting for ").removesuffix(" to approve")
+    assert isinstance(card, ApprovalWidget)
+    assert card.waiting_on == ("your answer" if payload.get("ask_first") else who)
 
 
 def _plan_call(*steps: Json) -> Json:
@@ -159,6 +251,7 @@ async def test_a_plan_stored_with_the_old_words_opens_waiting_and_goes_on() -> N
 
 NOT_LINKED: Json = {"error": {"code": "CONNECTION_NOT_LINKED", "message": "Sign in to Mail."}}
 DOWN: Json = {"error": "The system is down."}
+ASKS = ToolOutcome(False, NOT_LINKED, asks_person=True)
 
 
 @pytest.mark.parametrize(
@@ -179,16 +272,18 @@ FIND_MAIL = ToolGrant("find_mail", "Mail", "Find mail", "read", {"type": "object
 
 
 class Systems:
-    """Mail asks for a sign-in until `mail` says what it answers; Ops AI answers each search with the next of
+    """Mail asks for a sign-in until `mail` says what it answers; any other tool answers with the next of
     `answers`."""
 
-    def __init__(self, *answers: bool, mail: ToolOutcome | None = None) -> None:
+    def __init__(self, *answers: bool | ToolOutcome, mail: ToolOutcome | None = None) -> None:
         self.answers, self.mail = [*answers], mail
 
     async def execute(self, tool: str, arguments: Json, *, key: str, approval_token: str | None) -> ToolOutcome:
         if tool == FIND_MAIL.name:
-            return self.mail or ToolOutcome(False, NOT_LINKED, asks_person=True)
+            return self.mail or ASKS
         ok = self.answers.pop(0)
+        if isinstance(ok, ToolOutcome):
+            return ok
         return ToolOutcome(ok, {"cases": []} if ok else DOWN)
 
 
@@ -247,7 +342,7 @@ async def _reply_after(
         asked,
         asked,
         settings,
-        [READ, FIND_MAIL, WRITE, POST],
+        [READ, FIND_MAIL, WRITE, POST, NOTE],
         user_turn=None if resume else "Go on.",
         resume=resume,
         carried_plan=carried,
@@ -311,6 +406,15 @@ async def test_an_approval_for_another_app_does_not_finish_the_sign_in_step() ->
         resume = Resume(paused.interrupt, decision, None)
         third, _, _ = await _reply_after([first, second], "It is sent.", resume=resume)
         assert _plan(third)[0] == ("Step 1: waiting for you", "waiting"), decision
+
+
+@pytest.mark.parametrize("left", [[], [("Step 2", "pending")]], ids=["no step is open", "one is open"])
+async def test_a_step_that_ended_does_not_wait_for_a_later_call(left: list[tuple[str, str]]) -> None:
+    before = [("Step 1: not finished", "failed"), *left]
+    rows_before: list[Json] = [{"title": title, "state": state} for title, state in before]
+    first = _reply(*rows_before)
+    second, _, _ = await _reply_after([first], [ToolCall("send", {})])
+    assert _plan(second) == [], "the next message plans anew"
 
 
 async def test_an_approval_for_the_same_app_is_what_the_sign_in_step_then_waits_for() -> None:

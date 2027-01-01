@@ -22,6 +22,13 @@ export function readOverview(o: Partial<Overview> | undefined): OverviewLists {
   };
 }
 
+/** Overview's words when no Human Task is assigned to the person: open tasks nobody gave them are still said, so the
+ * page never reads as if Human Tasks were empty. */
+export function noneAssigned(o: Partial<Overview> | undefined): string {
+  const open = o?.openReviews ?? 0;
+  return open ? `Nothing is assigned to you. ${open} open in Human Tasks.` : 'Nothing is assigned to you.';
+}
+
 export interface Hint {
   id: 'task' | 'case' | 'run';
   label: string;

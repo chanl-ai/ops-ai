@@ -118,6 +118,13 @@ export async function recordClip(browser, consoleUrl, thread, name, walk) {
   videoToGif(videos, 'agents-service', name, started - recording, clipMs);
 }
 
-/** The Used skill lines of the latest reply. */
-export const usedSkills = (page) => page.getByTestId('used-skills').last();
+/** The Used skill lines of the latest reply, behind its quiet line: opened when they are closed. */
+export const usedSkills = async (page) => {
+  const line = page.getByTestId('folded-calls').last();
+  await line.waitFor({ timeout: 60_000 });
+  if ((await line.getAttribute('aria-expanded')) !== 'true') await line.click();
+  const used = page.getByTestId('used-skills').last();
+  await used.waitFor({ timeout: 60_000 });
+  return used;
+};
 export { check };

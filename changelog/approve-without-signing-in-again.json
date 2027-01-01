@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-28",
+  "title": "Approve without signing in again",
+  "description": "Actions that need two approvers no longer ask each one to sign in again. A tool or a workspace policy can still ask for it.",
+  "tag": "improved"
+}
