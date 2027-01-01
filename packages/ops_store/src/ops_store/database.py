@@ -17,19 +17,23 @@ reply to its first message and failed a test that had nothing to do with the dat
 A second attempt connects at once, so a bounded retry turns the stall into a short delay. The hook is installed on the
 Engine class, so engines made anywhere (services, tests, scripts) get it without passing anything.
 
-The SQL Server driver blocks a thread for as long as a statement waits. A database opened here has threads of its own
-for it, one for each connection its pool may open and one more, so the save that holds a row always has one to go on
-with while others wait for the row. A statement waits at most OPS_DB__LOCK_WAIT_S for a lock; then its save is refused
-and may be tried again (`retry.try_again`). An engine made elsewhere (a migration, a script) waits as long as it must.
+On SQL Server each connection has a thread of its own, and a wait for a lock has a limit: `_ConnectionThread` and
+`_limit_lock_waits` say why.
 """
 
 from __future__ import annotations
 
 import asyncio
+import atexit
+import threading
 import time
 import weakref
 from collections.abc import Callable
-from concurrent.futures import Executor, Future, ThreadPoolExecutor
+from concurrent.futures import Executor, Future
+from contextlib import suppress
+from contextvars import ContextVar
+from functools import cache, partial
+from queue import SimpleQueue
 from typing import Any
 
 import sqlalchemy as sa
@@ -37,8 +41,9 @@ from sqlalchemy import event
 from sqlalchemy.engine import make_url
 from sqlalchemy.engine.interfaces import ExceptionContext, ExecutionContext
 from sqlalchemy.exc import DisconnectionError
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
-from sqlalchemy.pool import AsyncAdaptedQueuePool, ConnectionPoolEntry, NullPool
+from sqlalchemy.pool import AsyncAdaptedQueuePool, ConnectionPoolEntry, NullPool, PoolProxiedConnection
 from sqlalchemy.util import await_
 
 from ops_service_kit import http
@@ -64,10 +69,20 @@ _CHECKED_IN = "ops_checked_in"
 _STARTED = "ops_statement_started"
 # The request a connection's open transaction belongs to and when it began.
 _TX = "ops_transaction"
+# When the running checkout began to wait for the pool, so a wait for a new connection counts from there.
+_ASKED: ContextVar[float | None] = ContextVar("ops_checkout_asked", default=None)
 
 
 class _TimedPool(AsyncAdaptedQueuePool):
     """The queue pool, telling the request how long it waited for each connection and how full the pool was."""
+
+    def connect(self) -> PoolProxiedConnection:
+        # Around the whole checkout: a slot whose connection was closed is connected again after the pool's own wait.
+        asked = _ASKED.set(time.perf_counter())
+        try:
+            return super().connect()
+        finally:
+            _ASKED.reset(asked)
 
     def _do_get(self) -> ConnectionPoolEntry:
         begun = time.perf_counter()
@@ -84,27 +99,207 @@ class _TimedPool(AsyncAdaptedQueuePool):
                 )
 
 
-class _DriverThreads(Executor):
-    """The threads one database's SQL Server driver runs on. A database may be used again after it was closed, and a
-    connection still out when it closed is closed later, so threads come back when work does."""
+# A database opens no further connection while as many statements nobody waits for run as its pool may open
+# connections: a request waits for one of them to end, and fails as it does on a full pool once it has waited
+# OPS_DB__WAIT_S in all, its wait for the pool included.
+class _GivenUp:
+    """How many of one database's SQL Server connections run a call nobody waits for. Each holds a thread here and a
+    session on the server until that call ends, so at `limit` of them no further connection is opened."""
 
-    def __init__(self, limit: int) -> None:
-        self.limit = limit
-        self._running: ThreadPoolExecutor | None = None
+    def __init__(self, limit: int, wait_s: float) -> None:
+        self.limit, self.wait_s = limit, wait_s
+        self._running, self._lock = 0, threading.Lock()
+        # One for each request that waits; they may be on several loops.
+        self._waiting: set[asyncio.Future[None]] = set()
 
-    def submit[**P, T](self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> Future[T]:
-        if self._running is None:
-            self._running = ThreadPoolExecutor(self.limit, thread_name_prefix="sql-server")
-        return self._running.submit(fn, *args, **kwargs)
+    def started(self) -> None:
+        with self._lock:
+            self._running += 1
 
-    def shutdown(self, wait: bool = False, *, cancel_futures: bool = False) -> None:
-        running, self._running = self._running, None
-        if running is not None:
-            running.shutdown(wait, cancel_futures=cancel_futures)
+    def ended(self) -> None:
+        with self._lock:
+            self._running -= 1
+            waiting, self._waiting = self._waiting, set()
+        for end in waiting:
+            # A loop that is closed has no request left to wake.
+            with suppress(RuntimeError):
+                end.get_loop().call_soon_threadsafe(_wake, end)
+
+    def _next_end(self) -> asyncio.Future[None] | None:
+        """What a request waits for, or None when a connection may be opened."""
+        with self._lock:
+            if self._running < self.limit:
+                return None
+            end = asyncio.get_running_loop().create_future()
+            self._waiting.add(end)
+            return end
+
+    async def room(self) -> None:
+        """Waits until a connection may be opened, and fails as a full pool does once the checkout has waited
+        `wait_s` in all."""
+        waited_s = time.perf_counter() - (_ASKED.get() or time.perf_counter())
+        end = None
+        try:
+            async with asyncio.timeout(max(0.0, self.wait_s - waited_s)):
+                while (end := self._next_end()) is not None:
+                    await end
+        except TimeoutError as e:
+            raise PoolTimeout(
+                f"{self.limit} SQL Server statements nobody waits for still run; connection timed out, "
+                f"timeout {self.wait_s:.2f}"
+            ) from e
+        finally:
+            if end is not None:
+                with self._lock:
+                    self._waiting.discard(end)
 
 
-def _own_threads(engine: AsyncEngine, threads: _DriverThreads, lock_wait_s: float) -> None:
-    """SQL Server's driver on `threads` until the database closes, each new connection with its lock limit."""
+def _wake(end: asyncio.Future[None]) -> None:
+    if not end.done():
+        end.set_result(None)
+
+
+# Per database on SQL Server, its given-up connections. An engine made elsewhere has the default pool
+# settings' numbers, whatever its own pool is.
+_GIVEN_UP: weakref.WeakKeyDictionary[sa.Dialect, _GivenUp] = weakref.WeakKeyDictionary()
+
+
+class _Call(Future[Any]):
+    """One call of the driver. Cancelling it while it runs cannot stop it, and gives its connection up."""
+
+    def __init__(self, fn: Callable[[], Any], give_up: Callable[[], None]) -> None:
+        super().__init__()
+        self.fn, self._give_up = fn, give_up
+
+    def cancel(self) -> bool:
+        if super().cancel():
+            return True
+        if self.running():
+            self._give_up()
+        return False
+
+    def run(self) -> Any:
+        try:
+            result = self.fn()
+        except BaseException as e:
+            self.set_exception(e)
+            # The error's traceback holds this frame. Without this the two keep each other, and the cursor, alive until
+            # the garbage collector frees the cursor on some other thread.
+            self = None  # noqa: PLW0642
+            return None
+        self.set_result(result)
+        return result
+
+    def answer_closed(self) -> None:
+        """Ends a call on a connection that is closed or given up: there is nothing left to close or roll back."""
+        name = getattr(getattr(self.fn, "func", self.fn), "__name__", "")
+        if name in ("close", "rollback"):
+            self.set_result(None)
+        else:
+            self.set_exception(RuntimeError(f"{name or 'a call'} on a SQL Server connection that was given up"))
+
+
+# The threads of given-up connections. The process's end waits for them two seconds at most, so that one about to end
+# still closes its connection.
+_ENDING: set[threading.Thread] = set()
+_EXIT_WAIT_S = 2.0
+
+
+@atexit.register
+def _wait_for_given_up() -> None:
+    until = time.monotonic() + _EXIT_WAIT_S
+    for thread in tuple(_ENDING):
+        thread.join(max(0.0, until - time.monotonic()))
+
+
+# The SQL Server driver blocks a thread for as long as a statement waits, and must not be called on a connection while
+# an earlier call on it still runs. So every connection has one thread of its own, and the save that holds a row
+# always has one to go on with while others wait for the row.
+#
+# A caller that stops waiting for a statement on SQL Server (a time limit, a cancelled task, a stop) goes on at once.
+# The statement runs to its end on its thread, which then closes the connection, and its transaction is rolled back,
+# unless what ran was the commit.
+class _ConnectionThread(Executor):
+    """The one thread a SQL Server connection's calls run on, in turn, from its connect to its close, which nothing else
+    makes."""
+
+    def __init__(self, given_up: _GivenUp) -> None:
+        self._database = given_up
+        self._calls: SimpleQueue[_Call | None] = SimpleQueue()
+        self._lock = threading.Lock()
+        # No call is taken any more.
+        self._over = False
+        self._given_up = False
+        self._thread = threading.Thread(target=self._run, name="sql-server", daemon=True)
+        self._thread.start()
+
+    def end(self) -> None:
+        """Closes the connection if it is open, for a caller that did not get it or dropped it. Takes no lock: the
+        garbage collector calls it, on any thread."""
+        self._calls.put(None)
+
+    def submit(self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any) -> Future[Any]:
+        call = _Call(partial(fn, *args, **kwargs) if args or kwargs else fn, self._give_up)
+        with self._lock:
+            if not self._over:
+                self._calls.put(call)
+                return call
+        call.answer_closed()
+        return call
+
+    def _give_up(self) -> None:
+        with self._lock:
+            if self._over:
+                return
+            self._over = self._given_up = True
+            _ENDING.add(self._thread)
+            self._database.started()
+        # Wakes the thread if the call ended meanwhile.
+        self._calls.put(None)
+
+    def _run(self) -> None:
+        opened: Any = None
+        while (call := self._calls.get()) is not None:
+            if call.set_running_or_notify_cancel():
+                made = call.run()
+                opened = made if opened is None else opened
+                del made
+            if self._over or opened is None or opened.closed:
+                # The call keeps its cursor until the connection is closed below: the driver frees a cursor on
+                # whatever thread drops it.
+                break
+            # An idle connection keeps neither its last cursor nor the rows it read.
+            del call
+        with self._lock:
+            self._over = True
+        while not self._calls.empty():
+            late = self._calls.get()
+            if late is not None and late.set_running_or_notify_cancel():
+                late.answer_closed()
+        if opened is not None and not opened.closed:
+            with suppress(Exception):
+                opened.close()
+        if self._given_up:
+            self._database.ended()
+            _ENDING.discard(self._thread)
+
+
+@cache
+def _closed_by_its_thread(connection: Any) -> Any:
+    """aioodbc's connection class, which closes the driver's connection on whatever thread drops it, changed to leave
+    that to the connection's own thread."""
+
+    class Connection(connection):
+        def __del__(self) -> None:
+            self._executor.end()
+
+    return Connection
+
+
+# A statement waits at most OPS_DB__LOCK_WAIT_S for a lock; then its save is refused and may be tried again
+# (`retry.try_again`). An engine made elsewhere (a migration, a script) waits as long as it must.
+def _limit_lock_waits(engine: AsyncEngine, lock_wait_s: float) -> None:
+    """Each new connection to SQL Server with its lock limit."""
 
     def limit_waits(dbapi_connection: Any, _record: Any) -> None:
         cursor = dbapi_connection.cursor()
@@ -117,35 +312,28 @@ def _own_threads(engine: AsyncEngine, threads: _DriverThreads, lock_wait_s: floa
         if try_again(context.sqlalchemy_exception):
             context.is_disconnect = False
 
-    def closed(_engine: sa.Engine) -> None:
-        threads.shutdown()
-
     event.listen(engine.sync_engine, "connect", limit_waits)
     event.listen(engine.sync_engine, "handle_error", keep_connection)
-    event.listen(engine.sync_engine, "engine_disposed", closed)
 
 
 def open_database(url: str, *, pool: PoolSettings | None = None, **options: Any) -> Database:
     """The service's database handle: every checkout of a pooled connection tests it first, and
     connects through the policy below. `pool` is the process's `Settings.db` unless one is passed; an engine option
     given by name (the checkpointer's own pool size) wins over it."""
-    backend, threads = make_url(url).get_backend_name(), None
+    backend = make_url(url).get_backend_name()
     if backend != "sqlite":
         pool = pool or Settings().db
         options.setdefault("poolclass", _TimedPool)
         options.setdefault("pool_size", pool.size)
         options.setdefault("max_overflow", pool.overflow)
         options.setdefault("pool_timeout", pool.wait_s)
-    if backend == "mssql":
-        size, overflow = options["pool_size"], options["max_overflow"]
-        if size < 1 or overflow < 0:
-            raise ValueError("a pool on SQL Server needs a limit: its driver takes a thread per connection")
-        threads = _DriverThreads(size + overflow + 1)
-        options["connect_args"] = {"executor": threads, **options.get("connect_args", {})}
+    if backend == "mssql" and (options["pool_size"] < 1 or options["max_overflow"] < 0):
+        raise ValueError("a pool on SQL Server needs a limit: its driver takes a thread per connection")
     engine = create_async_engine(url, **options)
     dialect = engine.dialect
-    if threads is not None and pool is not None:
-        _own_threads(engine, threads, pool.lock_wait_s)
+    if backend == "mssql" and pool is not None:
+        _GIVEN_UP[dialect] = _GivenUp(options["pool_size"] + options["max_overflow"], options["pool_timeout"])
+        _limit_lock_waits(engine, pool.lock_wait_s)
 
     def checked_in(_dbapi_connection: Any, record: Any) -> None:
         record.info[_CHECKED_IN] = True
@@ -265,14 +453,39 @@ def connect(dialect: sa.Dialect, cargs: Any, cparams: dict[str, Any], *, timeout
 
         # A connection starts with fresh session settings. pyodbc reads this once, at the process's first connect.
         pyodbc.pooling = False
+    opens = dialect.connect
+    if dialect.driver == "aioodbc":
+        given_up = _GIVEN_UP.get(dialect)
+        if given_up is None:
+            usual = PoolSettings()
+            given_up = _GIVEN_UP[dialect] = _GivenUp(usual.size + usual.overflow, usual.wait_s)
+        await_(given_up.room())
+        opens = partial(_connect_on_its_thread, dialect, given_up)
     for attempt in range(1, attempts + 1):
         try:
-            return dialect.connect(*cargs, **cparams)
+            return opens(*cargs, **cparams)
         except RETRIED as e:
             if attempt == attempts:
                 raise
             log.warning("database connect retried", attempt=attempt, attempts=attempts, error=type(e).__name__)
     raise AssertionError("unreachable")
+
+
+def _connect_on_its_thread(dialect: sa.Dialect, given_up: _GivenUp, *cargs: Any, **cparams: Any) -> Any:
+    thread = _ConnectionThread(given_up)
+
+    async def opens(**params: Any) -> Any:
+        # `ansi` as aioodbc.connect passes it.
+        made = _closed_by_its_thread(dialect.loaded_dbapi.aioodbc.Connection)
+        connection = made(**{"ansi": False, **params}, executor=thread)
+        await connection._connect()
+        return connection
+
+    try:
+        return dialect.connect(*cargs, **cparams, async_creator_fn=opens)
+    except BaseException:
+        thread.end()
+        raise
 
 
 @event.listens_for(sa.Engine, "do_connect")

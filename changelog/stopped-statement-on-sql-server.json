@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "A stopped request on SQL Server closes its connection safely",
+  "description": "Its statement runs to its end before the connection closes. Stopping or a time limit still takes effect at once.",
+  "tag": "fix"
+}
