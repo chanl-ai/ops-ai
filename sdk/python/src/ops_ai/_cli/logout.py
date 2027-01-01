@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from ops_ai import OpsAI
-from ops_ai._config import CannotSave, config_path, drop_tokens, profile_name, profile_values
+from ops_ai._config import CannotSave, LoginInAddress, config_path, drop_tokens, profile_name, profile_values
 from ops_ai._saved_file import file_lock
 from ops_ai.errors import Unauthorized
 
@@ -52,7 +52,11 @@ def _logout(ns: argparse.Namespace) -> int:
                 ended = _end(name, saved, str(token), held)
             except Exception as exc:
                 # The kind of failure only: a transport error's text can quote the header that holds the token.
-                why = str(exc) if isinstance(exc, CannotSave) else "The server did not answer as expected. Try again."
+                why = (
+                    str(exc)
+                    if isinstance(exc, (CannotSave, LoginInAddress))
+                    else "The server did not answer as expected. Try again."
+                )
                 sys.stderr.write(f"Could not sign out of profile {name}, so its tokens are kept. {why}\n")
                 return 1
         if not held():

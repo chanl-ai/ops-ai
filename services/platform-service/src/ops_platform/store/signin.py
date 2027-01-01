@@ -45,7 +45,7 @@ from .lookups import (
     Lookup,
     lookup,
 )
-from .members import Actor, accept_invite_on, end_membership, use_link_invite_on
+from .members import Actor, accept_invite_on, domain_allowed, end_membership, use_link_invite_on
 from .roles import holds_admin, mirror_membership
 from .tables import (
     members,
@@ -569,9 +569,10 @@ class SignInStore(TenantDb):
                 c, tenant_id, user_id, "signin.break_glass_used", actor=user_id, request_id=request_id
             )
 
-    async def team_exists(self, tenant_id: str, team_id: str) -> bool:
+    async def team_name(self, tenant_id: str, team_id: str) -> str | None:
+        """The team's name; None when the tenant holds no such team."""
         async with self.tenant_tx(tenant_id) as c:
-            return (await c.execute(sa.select(teams.c.id).where(teams.c.id == team_id))).first() is not None
+            return (await c.execute(sa.select(teams.c.name).where(teams.c.id == team_id))).scalar()
 
     # ── Passwords ──
 
@@ -1280,9 +1281,8 @@ async def _invite(c: AsyncConnection, invite_hash: str, email: str, at: str) -> 
     ).first()
     if found is None or str(found[3]).lower() != email:
         return None
-    domains: list[Any] = list(found[5] or [])
-    allowed = {str(d).lower() for d in domains}
-    if allowed and email.rpartition("@")[2] not in allowed:
+    allowed: list[str] = found[5] or []
+    if not domain_allowed(email, allowed):
         return None
     return PendingInvite(str(found[0]), str(found[1]), str(found[2]), str(found[4]) if found[4] else None, invite_hash)
 

@@ -72,7 +72,8 @@ def test_the_models_a_default_names_are_priced_as_the_catalogue_prices_them() ->
     spec.loader.exec_module(demo)
     defaults = " ".join(line for line in (ROOT / "make/dev.mk").read_text().splitlines() if line.startswith("DEMO_"))
     ids = sorted(set(re.findall(r"gpt-[\w.\-]*\w", defaults)))
-    assert len(ids) >= 3, f"dev.mk names {ids}: the DEMO_ defaults were not found"
+    # DEMO_MODEL itself defaults to the fake model, so the ids left are those of the two named for a paid stack.
+    assert len(ids) >= 2, f"dev.mk names {ids}: the DEMO_ defaults were not found"
     # An id demo_model.py cannot price is refused by models-service (price_required) on the stack's first start.
     for model in ids:
         assert model in demo.PRICES, f"demo_model.py PRICES has no entry for the default {model}"

@@ -869,7 +869,8 @@ async def test_two_documents_of_a_base_rebuilt_at_once_both_finish_with_their_ow
     with acting_as(DEV_TEAM):
         for n, item_id in enumerate(items):
             first = [f"document {n} keeps this", *(f"document {n} drops piece {k}" for k in range(DROPPED))]
-            await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+            pieces, source_id = _split(tenant, item_id, first), sources[n]["id"]
+            await store.reindex(tenant, item_id, {"chunk_count": len(first)}, pieces, source_id=source_id, version=1)
 
     arrived = 0
     both = asyncio.Event()
@@ -891,8 +892,15 @@ async def test_two_documents_of_a_base_rebuilt_at_once_both_finish_with_their_ow
         with acting_as(DEV_TEAM):
             done = await asyncio.gather(
                 *(
-                    store.reindex(tenant, item_id, {"chunk_count": 2}, _split(tenant, item_id, texts_))
-                    for item_id, texts_ in zip(items, wanted, strict=True)
+                    store.reindex(
+                        tenant,
+                        item_id,
+                        {"chunk_count": 2},
+                        _split(tenant, item_id, texts_),
+                        source_id=s["id"],
+                        version=1,
+                    )
+                    for s, item_id, texts_ in zip(sources, items, wanted, strict=True)
                 ),
                 return_exceptions=True,
             )
@@ -914,7 +922,8 @@ async def test_a_document_rebuilt_and_deleted_at_once_ends_deleted(engine: Async
         item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
     with acting_as(DEV_TEAM):
         first = [f"drops piece {k}" for k in range(DROPPED)]
-        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+        pieces = _split(tenant, item_id, first)
+        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, pieces, source_id=src["id"], version=1)
 
     rebuilding, deleting = asyncio.Event(), asyncio.Event()
 
@@ -927,6 +936,8 @@ async def test_a_document_rebuilt_and_deleted_at_once_ends_deleted(engine: Async
             with contextlib.suppress(TimeoutError):
                 await_only(asyncio.wait_for(deleting.wait(), timeout=5))
 
+    gains = _split(tenant, item_id, ["gains this"])
+
     async def delete() -> int:
         await asyncio.wait_for(rebuilding.wait(), timeout=60)
         return await store.remove_items(tenant, [item_id])
@@ -935,7 +946,7 @@ async def test_a_document_rebuilt_and_deleted_at_once_ends_deleted(engine: Async
     try:
         with acting_as(DEV_TEAM):
             done = await asyncio.gather(
-                store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"])),
+                store.reindex(tenant, item_id, {"chunk_count": 1}, gains, source_id=src["id"], version=1),
                 delete(),
                 return_exceptions=True,
             )
@@ -956,7 +967,8 @@ async def test_a_rebuild_sends_its_withdrawals_to_sql_server_together(engine: As
         item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
     with acting_as(DEV_TEAM):
         first = [f"drops piece {k}" for k in range(DROPPED)]
-        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+        pieces = _split(tenant, item_id, first)
+        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, pieces, source_id=src["id"], version=1)
 
     sent: list[tuple[bool, bool]] = []
 
@@ -967,7 +979,8 @@ async def test_a_rebuild_sends_its_withdrawals_to_sql_server_together(engine: As
     event.listen(engine.sync_engine, "after_cursor_execute", seen)
     try:
         with acting_as(DEV_TEAM):
-            await store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"]))
+            pieces = _split(tenant, item_id, ["gains this"])
+            await store.reindex(tenant, item_id, {"chunk_count": 1}, pieces, source_id=src["id"], version=1)
     finally:
         event.remove(engine.sync_engine, "after_cursor_execute", seen)
     assert sent == [(True, engine.dialect.name == "mssql")]
@@ -982,7 +995,8 @@ async def test_withdrawals_and_deletes_take_their_row_locks_in_key_order(engine:
         item_id = data(await client.get(f"/v1/sources/{src['id']}/items"))["data"][0]["id"]
     with acting_as(DEV_TEAM):
         first = [f"drops piece {k}" for k in range(DROPPED)]
-        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, _split(tenant, item_id, first))
+        pieces = _split(tenant, item_id, first)
+        await store.reindex(tenant, item_id, {"chunk_count": len(first)}, pieces, source_id=src["id"], version=1)
 
     ran: dict[str, list[str]] = {}
     together: dict[str, bool] = {}
@@ -999,7 +1013,8 @@ async def test_withdrawals_and_deletes_take_their_row_locks_in_key_order(engine:
     event.listen(engine.sync_engine, "after_cursor_execute", seen)
     try:
         with acting_as(DEV_TEAM):
-            await store.reindex(tenant, item_id, {"chunk_count": 1}, _split(tenant, item_id, ["gains this"]))
+            pieces = _split(tenant, item_id, ["gains this"])
+            await store.reindex(tenant, item_id, {"chunk_count": 1}, pieces, source_id=src["id"], version=1)
             await store.remove_items(tenant, handed)
     finally:
         event.remove(engine.sync_engine, "after_cursor_execute", seen)

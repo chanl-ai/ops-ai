@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-27",
-  "title": "Runs you send through the API carry your name",
-  "description": "Runs you send to an agent through the API now show who sent them, as a chat does.",
-  "tag": "improved"
-}

@@ -136,6 +136,7 @@ shell or secrets manager to `OPS_*`.
 | `OPS_OPA_URL` | `http://127.0.0.1:8181` | settings default; `env.mk` from `OPS_OPA_PORT` | tools |
 | `OPS_CORS_ORIGINS` | console ports 3016, 3017 | settings default; `env.mk` from the console ports | agents |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | unset; in a worktree, `OPENAI_API_KEY` from the main checkout's `.env` | your secrets manager | agents (chat); unset by `verify` and by `experiment`; `make/env.mk` reads only that one key from the main checkout's `.env` |
+| `DEMO_MODEL` | `fake` | you, on the command or in `.env` | `make up`, `sample-team`, through `scripts/demo_model.py`; a model id puts the stack on a paid model (`DEMO_FAST_MODEL`, `DEMO_CHAT_MODEL` choose its other two); `make demo-model` names the model of one alias by hand, and with `OPENAI_API_TYPE` or `OPENAI_API_BASE` set aliases that follow them may be paid with no name. `make up` ends by naming every alias that may be paid |
 | `NEXT_PUBLIC_OPS_CHAT_API_URL` | agents URL | `stack.sh`, console `run` | console |
 | `KEEP_DB`, `RESET`, `ADOPT_DB`, `CONFIRM`, `FOLLOW`, `NAME`, `UC`, `LAYER`, `E`, `ARGS`, `APPROVED_REAL_CALLS`, `BRANCH`, `PKG`, `T` | unset | you | `down`, `up`, `reset-db`, `logs`, `migration`, `usecase-test`, `experiment`, `review`, `test`; `KEEP_DATA` is accepted and changes nothing; `ADOPT_DB=1` lets `make up` with `OPS_INFRA=shared` use an `ops_runtime_<offset>` database another checkout made or last used (each worktree shares the offset's run folder, which records the checkout), which otherwise stops; `RESET=1` with it starts that database empty |
 | `REVIEW_DIR` | `<main checkout>-review` | `git.mk` | `make review` |
@@ -170,7 +171,9 @@ All of these are in the main checkout, whichever worktree runs the stack.
 
 `make up` starts only what is not already listening. A port held by a process it did not start is reported
 (`3016 already served by pid N, skipping console`) and left alone; `make down` stops only processes with a pid file.
-`make health` shows, per row, whether the listener belongs to `make up` or to another process.
+`make health` shows, per row, whether the listener belongs to `make up` or to another process. It and `make up` then warn
+of every model alias and connection that calls somewhere other than this machine (`scripts/model_check.py`). Run by
+itself, that script exits 1 when something does and 2 when it could not read.
 
 ## Ports
 

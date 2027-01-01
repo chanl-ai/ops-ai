@@ -136,7 +136,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | Path | Topic |
 |---|---|
 | `architecture/README.md` | Entry page: the services and their ports, one request end to end, where to read next by topic, and the pages a security review starts from |
-| `architecture/words-and-entities.md` | Glossary (graph, thread, run, interrupt, lease, fence, timer) and the entity relationships |
+| `architecture/words-and-entities.md` | Glossary (graph, thread, run, interrupt, lease, fence, timer), how things are named in each layer, and the entity relationships |
 | `architecture/api.md` | API families and calls, which exist in code, request conventions, the event schema |
 | `architecture/runtime.md` | Inside agents-service: kernel, graphs, compiled definitions, the LangGraph adapter, process types, engine seam, libraries |
 | `architecture/agent-guardrails.md` | Guardrails and skills an agent pins by version: the classification check before and after the answer, fail-closed exits, skill loading and caps, what is enforced and what is not |
@@ -157,8 +157,8 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `architecture/integrations.md` | Integrations in layers: plugins, auth configs, accounts, the gateway, triggers, events and MCP, with what is built per layer |
 | `architecture/console-areas.md` | The console's four areas (Work, Build, Data, Govern), the cells that offer each page, the area switcher and chat's links back (switcher designed, not built) |
 | `architecture/logging-and-data-writes.md` | One JSON log line per event with ids and redaction (built), and the store helper for a person's edit with revision check, audit and outbox (designed) |
-| `architecture/engineering-standards.md` | Index of the engineering standards: how to read a rule, the pages, one owner per job, every rule id with whether a check exists |
-| `architecture/standards/layers.md` | Standards: layers and ownership (`LY1` to `LY9`): the onion, one owner per job, names, ports, each rule with a real example and its check |
+| `architecture/engineering-standards.md` | Index of the engineering standards: what to read by the size of a change, how to read a rule, the pages, one owner per job, every rule id with whether a check exists |
+| `architecture/standards/layers.md` | Standards: layers and ownership (`LY1` to `LY10`): the onion, one owner per job, names, ports, when a new service or package is allowed, each rule with a real example and its check |
 | `architecture/standards/configuration.md` | Standards: configuration (`CF1` to `CF6`): one settings object, no literal hosts or timeouts, fail at start, secrets, safe defaults |
 | `architecture/standards/tenancy-and-access.md` | Standards: tenant isolation and access (`TN1` to `TN5`, `AC1` to `AC5`): row-level security, `isolated_tx`, `can()`, the exceptions register |
 | `architecture/standards/data-access.md` | Standards: data access (`DA1` to `DA13`): one transaction per request, Core statements, paging in SQL, indexes, migrations, retention |
@@ -414,7 +414,7 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/human-tasks-queue.md` | uc-460: Human Tasks as queue and task, grouped by case, a decision panel that keeps Decide in view, All tasks for the table |
 | `usecases/console/every-page-has-the-header.md` | uc-264: every sidebar route and one record of each kind render the shared page header; the runtime half of check-standards rule 12 |
 | `usecases/console/services-unreachable.md` | uc-404: a link to a missing task says so; a session ended elsewhere goes back to sign-in keeping the page; with the run's platform-service stopped, one shell screen says the services are out of reach, with Try again |
-| `usecases/console/case-page-assembled.md` | uc-256: a case opened by a configured workflow shows its header and next action, fields in the case type's order, the task it waits on, the drafted action, linked records and recent activity from one case request; approved, the action reads approved |
+| `usecases/console/case-page-assembled.md` | uc-256: a case opened by a configured workflow shows its header, what is left, fields in the case type's order, the drafted action, linked records and activity from one case request; All runs and All emails open Activity with that case's rows alone; approved, the action reads approved |
 | `usecases/console/pdf-scripts-never-run.md` | uc-398: a crafted PDF carrying open-action, link and form-field scripts is drawn by the file viewer and none of its scripts run; the worker loaded is PDF.js 6.2.108 or later |
 | `usecases/console/table-column-kinds.md` | uc-257: tables size each column by what it holds, with names trimmed to one line, numbers right-aligned, a dash for an empty cell and the name pinned on a phone |
 | `usecases/console/shell-real-data.md` | uc-232: the sidebar's workspace name and Tools › Workflows come from the services, and the header does not repeat it, not the mock |
@@ -440,10 +440,13 @@ Start at `architecture/README.md`; it gives the map, one request end to end and 
 | `usecases/console/sample-data-pages-say-so.md` | uc-125: a page the mock stores shows "Sample data, changes aren't saved" and cannot be saved, while a live setting keeps its value after a reload |
 | `usecases/console/layout-rules-sweep.md` | uc-127: fields lighter than the page, the widget definition splits with a handle, tab labels fit, and record lists start with select-all and an id column |
 | `usecases/console/settings-tree-live.md` | uc-152: settings has its own sidebar with Find, and each moved page answers at its new route while the old route redirects |
-| `usecases/console/policies-page.md` | uc-170: Govern > Policies lists the workspace policies from platform-service; a Security admin saves one, a builder is refused in the server's words |
+| `usecases/console/policies-page.md` | uc-170: Govern > Policies lists the workspace policies from platform-service; a Security admin saves one, a builder may change the ones his role covers |
 | `usecases/console/run-on-the-canvas.md` | uc-115: a run opens on its workflow's canvas with each step marked passed, failed or skipped, and a step's input and output one click away |
 | `usecases/console/workflow-canvas.md` | uc-121: the workflow editor's canvas fills the page with the sidebar collapsed, at a readable zoom, with floating controls, checks and minimap |
 | `usecases/console/workflow-drafts-and-versions.md` | uc-761: the workflow editor saves a working copy with no version, publishes past listed problems, and compares and restores versions |
+| `usecases/console/workflow-editor-saves-only-changes.md` | uc-1404: the workflow editor saves only what a person changed and stores each undo |
+| `usecases/console/paused-agent-stops-a-publish.md` | uc-1405: Publish names a paused agent a workflow runs, and clears once it is resumed |
+| `usecases/console/skill-editor-saves-by-itself.md` | uc-1406: the skill editor saves a field when it is left and a change after 3 seconds |
 | `usecases/console/edit-steps-in-a-sheet.md` | uc-122: a workflow step and the trigger open in a sheet beside the canvas, and steps are added from a panel with a tab per group and a search |
 | `usecases/console/start-run-form.md` | uc-445: Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file |
 | `usecases/console/start-from-the-trigger.md` | uc-466: Start run draws the trigger's start form; a test email runs as a mailbox email does; Files starts a workflow with a file |

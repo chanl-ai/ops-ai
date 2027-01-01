@@ -62,6 +62,7 @@ from ops_service_kit.listing import ListQuery
 from ops_service_kit.logging import get_logger
 from ops_service_kit.narrow import a_list, an_object, json_object, required
 from ops_store import isolation
+from ops_store.retry import try_again
 
 from ...store.actor_names import UNNAMED_WORKFLOW
 from ...store.agent_registry import PublishRequestRow, digest_of, refuse_stale
@@ -697,6 +698,8 @@ async def v2_workflow_rows(rt: Runtime, since: str) -> list[WorkflowListRow]:
     try:
         found = await definitions(rt).summaries(since=since, team=current_team())
     except DatabaseError as e:  # a database not yet migrated to the runner's tables lists v1 workflows alone
+        if try_again(e):
+            raise
         log.warning("engine_definitions_unavailable", error=type(e).__name__)
         return []
     open_requests = await pending_requests(rt)

@@ -11,6 +11,7 @@ import { useSession } from '@/hooks/auth-queries';
 import { buildCommit, buildTag, cacheSetting, queriesNeedTeam, uiFeedback } from '@/lib/api';
 import { isUnreachable, retryRead, retryReadOnMount } from '@/lib/api/unreachable';
 import { teamStore } from '@/lib/api/team-context';
+import { listsExpireAfterWrites } from '@/lib/pick-lists';
 import { cacheBuster, cacheOn, MAX_AGE_MS, openSavedQueries, wipeSavedQueries } from '@/lib/query-cache';
 
 const BUSTER = cacheBuster(buildTag, buildCommit);
@@ -51,6 +52,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
   const [client] = React.useState(
     () =>
       new QueryClient({
+        mutationCache: listsExpireAfterWrites(),
         defaultOptions: {
           queries: {
             // Reads only: mutations keep their default of no retry, so a decision or a save is never sent twice.

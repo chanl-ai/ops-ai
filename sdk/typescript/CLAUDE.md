@@ -11,7 +11,7 @@ every command: [../CLAUDE.md](../CLAUDE.md). User guide: [docs/sdk/typescript.md
 | `src/generated/` | Written by `sdk/generate.py` (types by openapi-typescript); never edited |
 | `src/client.ts` | `OpsAI`, `Raw`, `Resource` and the nouns |
 | `src/agents.ts`, `workflows.ts`, `words.ts` | Agents, workflows (`WorkflowCheck`), apps, credentials, accounts, tools, resources, usage |
-| `src/transport.ts`, `errors.ts` | HTTP, server events, the error classes |
+| `src/transport.ts`, `address.ts`, `errors.ts` | HTTP, server events, what an address may hold, the error classes |
 | `test/` | `node --test` suites; no stack |
 | `examples/run-and-decide.mjs` | Starts a run and decides its task on the local stack; `make sdk-check` runs it |
 

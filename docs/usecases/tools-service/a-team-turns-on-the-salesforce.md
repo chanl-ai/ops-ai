@@ -57,13 +57,13 @@ Service: `tools-service` with platform-service, kb-service and agents-service. L
 | 20 | `opsai plugin validate ../ops-ai-plugins/plugins/salesforce` | OK, with its tools, 1 knowledge source and 1 template |
 | 21 | `opsai plugin validate` on copies with an unknown sign-in kind, a write used as a knowledge tool, and a template that needs a missing tool | Each refused, naming the problem |
 | 22 | `opsai plugin test ../ops-ai-plugins/plugins/salesforce` | Every tool and the knowledge listing pass against the plugin's fake |
-| 23 | tools-service starts with a broken plugin beside Salesforce, and a Python tool calls a host the plugin does not list | `/v1/plugins` lists the broken one as failed and Salesforce as loaded; the call fails `EGRESS_DENIED` |
+| 23 | tools-service starts with a broken plugin beside Salesforce, and a Python tool calls a host the plugin does not list | `GET /v1/apps` lists Salesforce and not the broken one, which the log of tools-service names as failed; the call fails `EGRESS_DENIED` |
 | 24 | The install config holds Ops AI's OAuth app for Salesforce; Sam tries to set its secret through the API | No route sets it (404 or 405); the plugin view shows its client id and that the secret is set, never the secret |
 | 25 | Wanjiru turns Salesforce on for team_platform with no app of its own; a team_platform call runs before it signs in | The call is refused; Salesforce receives nothing, though team_ops is signed in |
 | 26 | Wanjiru signs the team in | The token exchange carries the platform's client id and secret; team_platform's calls run |
 | 27 | Priya signs team_ops in again | The exchange carries team_ops's own app |
 | 28 | Read the plugins and team_platform's connection, as Sam and as Wanjiru | The platform's secret appears in none |
-| 29 | tools-service starts with an empty plugins folder (`OPS_PLUGINS_DIR`) and no plugin paths | `/v1/plugins` and the team switch answer 404; no `salesforce_` or other plugin tool is grantable |
+| 29 | tools-service starts with an empty plugins folder (`OPS_PLUGINS_DIR`) and no plugin paths | `GET /v1/apps` answers 200 and lists no plugin's app; the team switch answers 404; no `salesforce_` or other plugin tool is grantable |
 | 30 | Priya opens the source page while its answer names a source type this console does not know | The page opens with its Sync now button and no page error |
 | 40 | Priya reads the app's page (`GET /v1/apps/plugin:opsai.salesforce`) | Its tools list salesforce_query with its title |
 | 41 | James runs `POST /v1/tool-modules/{module}/operations/salesforce_query/run` with mode `mock` | 200, `mocked` true; Salesforce received no query |
@@ -83,8 +83,8 @@ Service: `tools-service` with platform-service, kb-service and agents-service. L
 | Layer | Script | State |
 |---|---|---|
 | api | `tools-service/scripts/test-uc-564-api.py` | passing, with the Salesforce plugin at ops-ai-plugins main (the instance from UserInfo) |
-| ui | `tools-service/scripts/test-uc-564-ui.mjs` | failing at steps 14-15 (2026-11-03), 9 of 11: the escalate write runs before anyone approves (the fake records the edit early). Chat calls carry no run kind, so tools-service treats them as test runs (`gateway_calls.py:256`); a test run's write on the live account should wait (`gateway_calls.py:355`) and did not |
-| sdk | `tools-service/scripts/test-uc-564-sdk.py` | target: waits on P1 and K1 |
+| ui | `tools-service/scripts/test-uc-564-ui.mjs` | passing (2026-12-29), 10 of 10 checks, with the fake Salesforce and the scripted model |
+| sdk | `tools-service/scripts/test-uc-564-sdk.py` | passing |
 | cli | `tools-service/scripts/test-uc-564-cli.py` | passing to step 29; 44 target: waits on L2 |
 
 ## Non-vacuous check

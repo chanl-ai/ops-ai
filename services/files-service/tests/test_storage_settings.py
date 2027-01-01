@@ -3,7 +3,8 @@
 """Storage settings, one test per failure mode: a credential's value returned or stored in the clear; someone
 other than a Security admin seeing or changing storage; two admins overwriting each other; a target that fails its
 test saved anyway, or the saved version changed by the failed save; uploads ignoring the saved target and limits, or
-files stored earlier becoming unreadable; a target that still holds files dropped."""
+files stored earlier becoming unreadable; a target that still holds files dropped; an S3 upload link that does not
+cover the declared size and type."""
 
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import boto3
 import httpx
@@ -23,7 +25,7 @@ from ops_files.app import create_files_app, storage_admin, who
 from ops_files.models import RetentionClass
 from ops_files.secrets import CredentialCipher
 from ops_files.service import FilesConfig
-from ops_files.settings import StorageSettings, build_store
+from ops_files.settings import StorageSettings, StorageTarget, build_store
 from ops_files.store import AsyncEngine, FilesStore, SettingsStore
 from ops_files.store.settings import storage_credentials, storage_settings_audit
 from ops_files.tenant_files import TenantFiles, Who
@@ -128,16 +130,20 @@ async def test_a_credential_value_is_never_returned(client: Client, engine: Asyn
     for r in (put, listed, view):
         assert r.status_code == 200 and SECRET not in r.text and "AKIAEXAMPLE" not in r.text, r.text
     assert [x["name"] for x in listed.json()["data"]] == ["BANK_S3"]
-    async with engine.connect() as conn:
-        sealed = (
-            await conn.execute(sa.select(storage_credentials.c.sealed).where(storage_credentials.c.tenant_id == tenant))
-        ).scalar_one()
-        audit = [
-            r[0]
-            for r in await conn.execute(
-                sa.select(storage_settings_audit.c.detail).where(storage_settings_audit.c.tenant_id == tenant)
-            )
-        ]
+    # SQL Server's row policy reads the workspace a scoped transaction sends; a plain connection sends none.
+    with isolation.scope(tenant, "team_security"):
+        async with isolation.isolated_tx(engine) as conn:
+            sealed = (
+                await conn.execute(
+                    sa.select(storage_credentials.c.sealed).where(storage_credentials.c.tenant_id == tenant)
+                )
+            ).scalar_one()
+            audit = [
+                r[0]
+                for r in await conn.execute(
+                    sa.select(storage_settings_audit.c.detail).where(storage_settings_audit.c.tenant_id == tenant)
+                )
+            ]
     assert SECRET not in sealed and audit and all(SECRET not in d for d in audit)
     assert CredentialCipher(KEY).open(tenant, "BANK_S3", sealed)["secretAccessKey"] == SECRET
     with pytest.raises(ValueError, match="does not decrypt"):
@@ -270,6 +276,25 @@ async def test_an_s3_target_passes_its_test_and_takes_uploads(client: Client, mo
         stored = _data(await _upload(c))["file"]
     assert tested["ok"] is True and [s["label"] for s in tested["steps"]] == ["Write", "Read", "Delete"]
     assert stored["storage"]["backend"] == "s3" and stored["storage"]["container"] == bucket
+
+
+@pytest.mark.parametrize("region", ["", "us-east-1"])
+def test_an_s3_upload_link_covers_the_declared_size_and_type(tmp_path: Path, region: str) -> None:
+    target = StorageTarget.model_validate(
+        {
+            "purpose": "default",
+            "backend": "s3",
+            "container": "team-files",
+            "region": region,
+            "credential": "FILES_S3",
+            "uploadPath": "direct",
+        }
+    )
+    store = build_store(tmp_path, b"k" * 32)(target, {"accessKeyId": "a", "secretAccessKey": "b"})
+    link = store.presign_put("team-files/one", content_type="application/pdf", max_bytes=len(PDF), expires_in=60)
+    query = parse_qs(urlsplit(link.url).query)
+    signed = set(query.get("X-Amz-SignedHeaders", [""])[0].split(";"))
+    assert {"content-length", "content-type", "if-none-match"} <= signed, sorted(query)
 
 
 async def test_two_first_saves_at_once_are_one_save_and_one_409(engine: AsyncEngine, tenant: str) -> None:

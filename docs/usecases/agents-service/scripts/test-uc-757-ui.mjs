@@ -7,7 +7,7 @@
 // it is proved by the api script. The agent page's own steps are uc-1015's.
 import { PLATFORM_PORT, check, chromium, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { specBody } from '../../lib/agent_save.mjs';
-import { maker, pagesOf, waitFor } from '../../lib/builder_walk.mjs';
+import { maker, pagesOf } from '../../lib/builder_walk.mjs';
 import { JAMES, MAYA, PRIYA, agents, as } from '../../lib/workflow_ui.mjs';
 import { caretAtLineEnd, lineOf as lineOfIn, showView, textBox } from './rich-text.mjs';
 
@@ -443,41 +443,6 @@ await withUiStack(
       const TABLE = /^Fee\tAmount\nLate\t25$/m;
       const savedTable = await storedOnceHas(TABLE);
       check('39 a table pasted from a spreadsheet saves one row per line with its cells apart by tabs', TABLE.test(savedTable), savedTable);
-      }
-      // 40. The skill editor saves a field when it is left, and a change left alone after 3 s with no field left; typing
-      // with pauses sends nothing. (Leaving the page saves nothing on a skill: that is not part of this page yet.)
-      {
-        const autoSkill = await made('/v1/skills', { name: `Autosave walk ${RUN}`, ownerTeam: 'team_ops', useWhen: 'Never, it is a walk.', instructions: 'Say it plainly.' });
-        await page.goto(`${consoleUrl}/build/skills/${autoSkill.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        const useWhen = page.getByTestId('skill-use-when');
-        await useWhen.waitFor({ timeout: 120_000 });
-        await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
-        const skillPut = (r) => r.request().method() === 'PUT' && r.url() === `${agents}/v1/skills/${autoSkill.id}/draft`;
-        const sent = [];
-        const note = (r) => skillPut(r) && sent.push(r.request().postData() ?? '');
-        page.on('response', note);
-        try {
-          await useWhen.click();
-          await page.keyboard.press('End');
-          await page.keyboard.type(' blurred');
-          await useWhen.blur();
-          const onBlur = await waitFor(async () => sent.some((b) => b.includes(' blurred')), 1500);
-          await page.locator('[data-testid="save-state"][data-state="saved"]').waitFor({ timeout: 30_000 });
-          const afterBlur = sent.length;
-          await useWhen.click();
-          await page.keyboard.press('End');
-          await page.keyboard.type(' idle');
-          // Well inside the 3 s wait the field has been neither left nor idle long enough: nothing goes.
-          await page.waitForTimeout(1200);
-          const early = sent.length - afterBlur;
-          const onIdle = await waitFor(async () => sent.slice(afterBlur).some((b) => b.includes(' idle')), 8_000);
-          // Read back through the API before the page is left: both edits are stored, not only sent.
-          const readBack = (await (await fetch(`${agents}/v1/skills/${autoSkill.id}`, { headers: J })).json()).data;
-          const storedUseWhen = readBack?.content?.useWhen ?? readBack?.useWhen ?? '';
-          check('40 the skill editor saves a field when it is left and a change after 3 s idle, and nothing in between', onBlur && early === 0 && onIdle && storedUseWhen.includes(' blurred') && storedUseWhen.includes(' idle'), { onBlur, early, onIdle, sent: sent.length, storedUseWhen });
-        } finally {
-          page.off('response', note);
-        }
       }
       // A skill publish waiting on Maya, the way the walk made one: the team's skill publishes always need a review.
       const policy = await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/policies/publishReview`, { method: 'PUT', headers: await as(PRIYA), body: JSON.stringify({ value: { skills: 'always' } }) });

@@ -285,7 +285,7 @@ async def test_a_session_is_refused_for_another_team_deployment_or_after_expiry(
         assert (res.status_code, error["code"], error["message"]) == (401, "unauthorized", message), res.text
 
 
-HOLD = 'call place_wire_hold {"wireId": "W-1", "hours": 24, "reason": "Unusual payee"}'
+HOLD = 'call place_wire_hold {"wireId": "W-1", "action": "hold", "hours": 24, "reason": "Unusual payee"}'
 
 
 async def test_a_widget_hold_waits_for_human_tasks_and_the_page_has_no_route_to_decide_it(client: AsyncClient) -> None:

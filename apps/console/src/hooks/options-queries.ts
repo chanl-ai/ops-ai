@@ -8,6 +8,7 @@ import { pageOptions } from '@/lib/api/options';
 import { fetchAgents, fetchWorkflows } from './queries';
 import { sdk } from '@/lib/api/ops-sdk';
 import { keyWhere } from '@/lib/model-forms';
+import { PICK_LIST } from '@/lib/pick-lists';
 import type { CatalogModel, ProviderConnection, ProviderTypeInfo } from '@/lib/types/models';
 import type { Team } from '@/lib/types/team';
 import type { AgentFilters, ConnectionOptionsPage, Option, OptionsPage, OptionsParams, ToolOptionsPage, WorkflowFilters } from '@/lib/types/query';
@@ -116,6 +117,8 @@ export const riskOwnerOptions: OptionSource = {
       }),
     ).then((page) => ({ data: page.data, nextCursor: page.nextCursor ?? null })),
 };
+/** Workflows a tool set's approval can name: tools-service refuses one that was never published. */
+export const grantableWorkflowOptions = workflowsWhere('workflow-options:grantable', { status: ['live', 'paused'] });
 /** Workflows a person may start by hand: those only other workflows start are left out. */
 export const startableWorkflowOptions = workflowsWhere('workflow-options:startable', { startable: ['true'] });
 /** Workflows a file can start: an email trigger, or a form with a file field; never one only other workflows start. */
@@ -238,6 +241,7 @@ export function useOptionSearch<P extends OptionsPage>(source: OptionSource<P>, 
   return useTeamInfiniteQuery({
     queryKey: [source.key, 'search', debounced, limit],
     queryFn: ({ pageParam }) => source.fetch({ search: debounced, cursor: pageParam, limit }),
+    meta: PICK_LIST,
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
     placeholderData: keepPreviousData,
@@ -251,6 +255,7 @@ export function useOptionLabels(source: OptionSource, ids: string[]) {
   return useTeamQuery({
     queryKey: [source.key, 'labels', sorted],
     queryFn: () => source.fetch({ ids: sorted, limit: Math.max(sorted.length, 1) }),
+    meta: PICK_LIST,
     enabled: sorted.length > 0,
     staleTime: 60_000,
   });

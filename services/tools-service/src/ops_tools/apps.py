@@ -770,6 +770,9 @@ class Apps:
         page of the grid costs the same at any size. `ensured`: the caller wrote the team's defaults and the plugins'
         modules already. `facts` is filled with each card's team-level state facts, for its card row. `rights`
         `OWN` reads them for the person's own connectors, under the rule their own sign-ins take."""
+        if self.plugins is not None and not ensured:
+            # Before the defaults: it saves in its own transaction and would wait for the rows they write in this one.
+            await self.plugins.ensure(who.tenant_id, self.connections.clock())
         if (builtins or not listed) and not ensured:
             # A team made before team.created reached this service has no defaults row, so the start-up catch-up never
             # finds it: listing its built-in apps provisions them, as a first tool lookup does.
@@ -777,8 +780,6 @@ class Apps:
                 self.modules, TeamDefaults(self.modules.engine), tenant_id=who.tenant_id, team_id=who.team.id,
                 at=datetime.now(UTC),
             )  # fmt: skip
-        if self.plugins is not None and not ensured:
-            await self.plugins.ensure(who.tenant_id, self.connections.clock())
         team = who.team.id
         if only is None:
             conns = await self.connections.team_rows(who, action=rights)
@@ -1015,12 +1016,13 @@ class Apps:
         view = (q.filters.get("view") or ["all"])[-1]
         if view not in VIEWS:
             raise ValidationFailed(f"There is no view {view!r}: ask for one of {', '.join(VIEWS)}.")
+        if self.plugins is not None:
+            # Before the defaults, as in `cards`.
+            await self.plugins.ensure(who.tenant_id, self.connections.clock())
         await ensure_defaults(
             self.modules, TeamDefaults(self.modules.engine), tenant_id=who.tenant_id, team_id=who.team.id,
             at=datetime.now(UTC),
         )  # fmt: skip
-        if self.plugins is not None:
-            await self.plugins.ensure(who.tenant_id, self.connections.clock())
         stamp = self.cards_stamp()
         tenant, team = who.tenant_id, who.team.id
         now = self.connections.clock()
@@ -1918,6 +1920,9 @@ async def replace_credential_secret(apps: Apps, who: Caller, credential_id: str,
     if cred is None or cred.team_id != who.team.id:
         raise NotFound(f"App credential {credential_id}")
     now = apps.connections.clock()
+    if apps.plugins is not None:
+        # Before the secret is written: the answer's card would call it after, and it would wait for this request.
+        await apps.plugins.ensure(who.tenant_id, now)
     name = str(cred.secret_name or credential_secret(credential_id))
     resolver = apps.connections.secrets
     if await resolver.rotate(who.tenant_id, who.team.id, name, secret, actor=who.name, at=now) is None:
@@ -2651,6 +2656,9 @@ def apps_router(apps: Apps, directory: Directory) -> APIRouter:
         turn-on makes the team's default account."""
         if apps.plugin_accounts is None:
             raise NotFound(f"App {app_id}")
+        if apps.plugins is not None:
+            # Before the binding is written: the answer's card would call it after, and it would wait for this request.
+            await apps.plugins.ensure(who.tenant_id, apps.connections.clock())
         await apps.plugin_accounts.switch(who, app_id, body)
         return ok(SystemCard.model_validate(await apps.card(who, app_id)).model_dump(by_alias=True))
 

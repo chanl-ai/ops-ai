@@ -61,12 +61,12 @@ def apply_inputs(option: Json, inputs: Json | None) -> Json:
 
 
 def held_calls(payload: Json) -> list[Json]:
-    """Every write a review holds: the step's own call, else each option's. Rejecting a write decides it as approving
+    """Every write a review holds: the step's own call and each option's. Rejecting a write decides it as approving
     does, so whoever rejects must be someone who may approve each of these."""
-    if isinstance(call := payload.get("call"), dict):
-        return [call]
     options = [o for o in cast(JsonList, payload.get("options") or []) if isinstance(o, dict)]
-    return [c for o in options if isinstance(c := o.get("call"), dict) and c.get("tool")]
+    return [
+        c for c in (payload.get("call"), *(o.get("call") for o in options)) if isinstance(c, dict) and c.get("tool")
+    ]
 
 
 def held_steps(payload: Json) -> list[str]:

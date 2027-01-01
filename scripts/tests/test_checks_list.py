@@ -51,17 +51,21 @@ def plan(tmp_path: Path, *changed: str) -> dict[str, str]:
 # What `make verify`, CI's checks job and pre-commit ran before the list, and the checks the standards added.
 REQUIRED = {
     "access-exceptions", "access-exceptions-commits", "access-exceptions-self-test", "portable-store",
+    "cli-calls", "cli-calls-commits", "test-budget",
     "portable-store-commits", "config-literals", "config-literals-commits", "typed-boundaries", "isolation-markings",
     "isolation-sites", "store-inventory", "roles-matrix", "sbom", "k8s-base", "lint-imports", "sdk-drift",
     "changelog-entries", "console-standards", "known-traps", "downgrades", "token-lifetime", "cross-service",
     "standards", "service-standards", "service-standards-self-test", "typecheck-packages", "typecheck-models-service",
     "typecheck-documents-service", "typecheck-files-service", "typecheck-kb-service", "typecheck-agents-service",
+    "second-copies", "second-copies-commits",
 }  # fmt: skip
 
 
 def test_every_listed_check_runs_when_make_checks_runs() -> None:
     commands = listed()
     assert set(commands) >= REQUIRED, f"missing from the list: {sorted(REQUIRED - set(commands))}"
+    history = {name: command for name, command in commands.items() if name.endswith("-commits")}
+    assert [name for name, command in history.items() if "--commits" not in command] == [], "reads no history"
     dry = make("-n", "checks")
     missing = [name for name, command in commands.items() if command not in dry]
     assert missing == [], f"`make checks` does not run {missing}"

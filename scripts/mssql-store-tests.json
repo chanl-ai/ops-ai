@@ -1,5 +1,5 @@
 {
-  "_note": "The store test files each service runs on PostgreSQL and SQL Server (ci.yml job store-mssql, one matrix entry per service; scripts/ci_local.py). A service with a store folder needs an entry (test_ci_plan.py). `packages` names the shared packages with SQL Server tests, each of which must pass one.",
+  "_note": "The store test files each service runs on PostgreSQL and SQL Server (ci.yml job store-mssql, one matrix entry per service; scripts/ci_local.py). A service with a store folder needs an entry (test_ci_plan.py). platform-service's tests/test_saml_sign_in_migration.py is left out: no SQL Server database is older than 0041. `packages` names the shared packages with SQL Server tests, each of which must pass one.",
   "packages": ["ops_store", "ops_identity"],
   "no_sql_server_tests": { "ops_service_kit": "it holds no store, and none of its tests runs on SQL Server" },
   "services": {
@@ -10,6 +10,7 @@
       "tests/store/test_registry_tenant_keys_migration.py",
       "tests/store/test_skill_list.py",
       "tests/store/test_threads_list.py",
+      "tests/store/test_activity_both_databases.py",
       "tests/store/test_skill_step_tools_migration.py",
       "tests/store/test_stale_saves.py",
       "tests/store/test_publish_at_once.py",
@@ -32,9 +33,14 @@
       "tests/api/test_publish_requests_left_behind.py",
       "tests/api/test_tool_access_revoked.py",
       "tests/api/test_same_call_at_one_moment.py",
+      "tests/api/test_decision_carried_to_the_chat.py",
       "tests/api/test_approving_in_a_thread.py",
       "tests/engine/test_review_rounds.py",
-      "tests/store/test_access_run_starter_migration.py"
+      "tests/store/test_access_run_starter_migration.py",
+      "tests/engine/test_model_replay.py",
+      "tests/store/test_assurance_list.py",
+      "tests/store/test_check_batches.py",
+      "tests/store/test_workflow_runs_page.py"
     ],
     "models-service": [
       "tests/test_call_log_isolation_migration.py",
@@ -54,6 +60,7 @@
     ],
     "files-service": [
       "tests/test_isolation.py",
+      "tests/test_storage_settings.py",
       "tests/test_store.py"
     ],
     "kb-service": [
@@ -66,7 +73,9 @@
       "tests/test_list_routes.py",
       "tests/test_statement_budget.py",
       "tests/test_table_rows_default.py",
-      "tests/test_failed_document_shown_everywhere.py"
+      "tests/test_failed_document_shown_everywhere.py",
+      "tests/test_added_file_names.py",
+      "tests/test_add_existing_files.py"
     ],
     "platform-service": [
       "tests/test_store_both_databases.py",
@@ -87,6 +96,8 @@
       "tests/test_identity_seam.py",
       "tests/test_introspect.py",
       "tests/test_member_options.py",
+      "tests/test_members.py",
+      "tests/test_app_changes_policies.py",
       "tests/test_reply_pins.py",
       "tests/test_saml_security.py",
       "tests/test_seed.py",
@@ -96,6 +107,7 @@
       "tests/test_body_name_pins.py",
       "tests/test_signin_lockout.py",
       "tests/test_signin_password.py",
+      "tests/test_signin_reinvite.py",
       "tests/test_auth.py",
       "tests/test_holders.py",
       "tests/test_signin_secrets.py",
@@ -128,7 +140,9 @@
       "tests/test_seed_agent_approvals.py",
       "tests/test_statement_budget.py",
       "tests/test_access_events.py",
-      "tests/test_account_links_both_databases.py"
+      "tests/test_account_links_both_databases.py",
+      "tests/test_apps_after_sign_in_both_databases.py",
+      "tests/test_default_tools_first_lookup.py"
     ]
   }
 }

@@ -133,6 +133,8 @@ class ApprovalWidget(WidgetBase):
     # The app asks before changes: the person who asked answers it themselves, with Allow, Deny and Allow for this
     # chat, instead of a reviewer approving it.
     ask_first: bool | None = None
+    # What a decision on this card names it by (`approvalId` on the decision routes).
+    approval_id: str | None = None
 
 
 class FormWidgetField(ReplyShape):
@@ -175,13 +177,16 @@ ChatWidget = Annotated[
 class ApproveAction(WireModel):
     type: Literal["approve"]
     step_up_token: str | None = None
-    # "Allow for this chat" on an app that asks before changes: later writes of that app in this chat run unasked.
+    # "Allow for this chat" on an app that asks before changes.
     for_chat: bool | None = None
+    # The step the caller's card stands for; the card's own when left out.
+    approval_id: str | None = None
 
 
 class RejectAction(WireModel):
     type: Literal["reject"]
     reason: str
+    approval_id: str | None = None
 
 
 class SubmitAction(WireModel):

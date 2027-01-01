@@ -1,1 +1,0 @@
-{"date": "2026-12-26", "title": "Stop works on a reply after a reload", "description": "After a reload, a running reply can still be stopped before its next step. Chat says so when a stop is not confirmed.", "tag": "improved"}

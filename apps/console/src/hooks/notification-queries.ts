@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
+import { KEEPS_LISTS } from '@/lib/pick-lists';
 import type { NotificationFeed } from '@/lib/types/notifications';
 import { teamKey, useTeamQuery } from './team-query';
 
@@ -16,6 +17,7 @@ export const useNotifications = () => useTeamQuery({ queryKey: KEY, queryFn: api
 export function useMarkNotificationsRead() {
   const qc = useQueryClient();
   return useMutation({
+    meta: KEEPS_LISTS,
     mutationFn: (ids: string[] | 'all') => (ids === 'all' ? api.notifications.markAllRead() : api.notifications.markRead(ids)),
     onSuccess: (feed: NotificationFeed) => qc.setQueryData(teamKey(KEY), feed),
   });

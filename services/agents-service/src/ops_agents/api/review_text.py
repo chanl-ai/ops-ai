@@ -8,11 +8,15 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from contextvars import ContextVar
+from decimal import Decimal
 from typing import Any, TypedDict, cast
 
+from ops_agents.activities.tools import EMPTY, card_rows, card_words, digits, fill, input_name
 from ops_identity import ServiceCallError, ServiceUnreachable
+from ops_pii import field_kind, names_an_id
 from ops_service_kit.errors import ApiError
 from ops_service_kit.http import Json, JsonValue
+from ops_service_kit.narrow import json_object
 
 from .deps import Runtime
 
@@ -25,15 +29,10 @@ def requester(raw: str) -> str:
     return "Setup" if raw in SEEDED_REQUESTERS else raw
 
 
-_PLACEHOLDER = re.compile(r"\{([A-Za-z0-9_]+)\}")
 _FILE_ID = re.compile(r"^fil_[A-Za-z0-9]+$")
-# A value only a machine reads (mod_core_banking, apr_f150a1a6, wfrun_…): an id, nothing a person decides on.
+# A value that reads as an id (mod_core_banking, apr_f150a1a6, wfrun_…): a row of a card, as a choice can look like one
+# (release_funds), and never part of its sentence.
 _MACHINE_ID = re.compile(r"^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$")
-
-
-def _norm(key: str) -> str:
-    """accountId, account_id and AccountID name one input, as templates and calls spell it differently."""
-    return key.replace("_", "").lower()
 
 
 def humanize(key: str) -> str:
@@ -42,22 +41,45 @@ def humanize(key: str) -> str:
     return " ".join(words).capitalize()
 
 
-def shown(value: Any, *, money: bool, currency: str | None) -> str:
-    """A value as a person reads it: money to two decimals with its currency, other numbers grouped and without a
-    trailing .0, yes or no for booleans, lists joined."""
+# A whole number this long may be an account's under any name; masking finds it only while its digits stand together.
+LONG_NUMBER = 8
+
+
+def currency_of(given: JsonValue) -> str | None:
+    """The currency (an ISO code such as EUR) in what a call is `given`: its input of that name, when it is text."""
+    for key, value in json_object(given).items():
+        if input_name(key).endswith("currency") and isinstance(value, str) and value.strip():
+            return value.strip().upper()
+    return None
+
+
+def shown(value: Any, *, money: bool, currency: str | None, key: str = "", fact: bool = False) -> str:
+    """A value as a person reads it: a number with all its digits, grouped and without a trailing .0, money with its
+    currency and two decimals when that loses nothing, yes or no for booleans, lists joined. The digits of a number
+    whose name (`key`) says it is an id are never grouped: it is read whole, and masking finds it only then. Nor are
+    those of a whole number of `LONG_NUMBER` digits, unless it is a `fact` a workflow's author wrote for the reader."""
     if isinstance(value, bool):
         return "yes" if value else "no"
     if isinstance(value, (int, float)):
+        text = digits(value) if isinstance(value, float) else str(value)
         if money:
-            return f"{value:,.2f}" + (f" {currency}" if currency else "")
-        return f"{value:,.2f}".rstrip("0").rstrip(".") if isinstance(value, float) else f"{value:,}"
+            cents = len(text.partition(".")[2]) <= 2
+            return format(Decimal(text), ",.2f" if cents else ",f") + (f" {currency}" if currency else "")
+        long = not fact and "." not in text and len(text.lstrip("-")) >= LONG_NUMBER
+        return text if long or names_an_id(key) or field_kind(key) else format(Decimal(text), ",f")
     if isinstance(value, list):
-        return ", ".join(shown(v, money=money, currency=currency) for v in cast(list[Any], value))
+        return ", ".join(shown(v, money=money, currency=currency, key=key, fact=fact) for v in cast(list[Any], value))
     if isinstance(value, dict):
         return ", ".join(
-            f"{humanize(str(k)).lower()} {shown(v, money=False, currency=None)}" for k, v in cast(Json, value).items()
+            f"{humanize(str(k)).lower()} {shown(v, money=False, currency=None, key=str(k), fact=fact)}"
+            for k, v in cast(Json, value).items()
         )
     return "" if value is None else str(value)
+
+
+def _said(value: Any, key: str, *, money: bool = False, currency: str | None = None) -> str:
+    """A value as a card's row says it: an empty one is sent too, so it is named."""
+    return text if (text := shown(value, money=money, currency=currency, key=key)).strip() else EMPTY
 
 
 def _object(value: Any) -> bool:
@@ -67,28 +89,26 @@ def _object(value: Any) -> bool:
     )
 
 
-def object_rows(label: str, value: Any) -> list[dict[str, str]]:
+def object_rows(label: str, value: Any, key: str) -> list[dict[str, str]]:
     """An object the call sends as rows a person reads: one row per field, named "Fields · Status", so an
     approver sees each value the call would change rather than a raw object, or nothing at all. A list of objects is
-    one group of rows per item. Nested records recurse the same way, so chat and the run page share this expander."""
-    if isinstance(value, list):
+    one group of rows per item. Nested records recurse the same way, so chat and the run page share this expander. A
+    value sent empty is a row that says so. `key` is the name `value` is sent under."""
+    if isinstance(value, list) and value:
         rows: list[dict[str, str]] = []
         for i, item in enumerate(cast(list[Any], value), start=1):
-            rows += object_rows(f"{label} · {i}", item)
+            rows += object_rows(f"{label} · {i}", item, key)
         return rows
-    if isinstance(value, Mapping):
+    if isinstance(value, Mapping) and value:
         rows = []
         for k, v in cast(Json, value).items():
             name = f"{label} · {humanize(str(k))}"
             if _object(v):
-                rows += object_rows(name, v)
+                rows += object_rows(name, v, str(k))
             else:
-                shown_v = shown(v, money=False, currency=None)
-                if shown_v:
-                    rows.append({"label": name, "value": shown_v})
+                rows.append({"label": name, "value": _said(v, str(k))})
         return rows
-    shown_v = shown(value, money=False, currency=None)
-    return [{"label": label, "value": shown_v}] if shown_v else []
+    return [{"label": label, "value": _said(value, key)}]
 
 
 def input_rows(args: Mapping[str, object]) -> list[dict[str, str]]:
@@ -97,9 +117,9 @@ def input_rows(args: Mapping[str, object]) -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
     for k, v in args.items():
         if _object(v):
-            rows += object_rows(humanize(str(k)), v)
-        elif (value := shown(v, money=False, currency=None)).strip():
-            rows.append({"label": humanize(str(k)), "value": value})
+            rows += object_rows(humanize(str(k)), v, str(k))
+        else:
+            rows.append({"label": humanize(str(k)), "value": _said(v, str(k))})
     return rows
 
 
@@ -145,7 +165,7 @@ class OneDirectoryRead:
 
 async def operations(rt: Runtime) -> Operations | None:
     """The tool directory's operations, read at most once per request (OneDirectoryRead) for every call it words;
-    None when the registry is down."""
+    None when it cannot be read: a call is then worded from the catalog or its own keys."""
     seen = _READ.get()
     if seen is not None and id(rt) in seen:
         return seen[id(rt)]
@@ -155,7 +175,7 @@ async def operations(rt: Runtime) -> Operations | None:
             op.name: (dict(op.input_schema or {}), str(op.description or ""), getattr(op, "title", None))
             for op in await rt.directory().operations()
         }
-    except (ServiceCallError, ServiceUnreachable):
+    except (ServiceCallError, ServiceUnreachable, ApiError):
         found = None
     if seen is not None:
         seen[id(rt)] = found
@@ -174,10 +194,7 @@ def _operation(rt: Runtime, tool: str, ops: Operations | None) -> tuple[Json, st
 async def tool_titles(rt: Runtime) -> dict[str, str]:
     """Each titled operation's title (a plugin tool's) for a chat card's wording; none while the directory
     cannot be read, so a card then reads by the operation's name rather than failing the reply."""
-    try:
-        ops = await operations(rt)
-    except ApiError:
-        return {}
+    ops = await operations(rt)
     return {name: title for name, (_, _, title) in (ops or {}).items() if title}
 
 
@@ -187,12 +204,8 @@ def call_label(catalog: Any, call: Mapping[str, object], titles: Mapping[str, st
     words its call as describe_call's `label` does."""
     tool = str(call.get("tool") or "")
     args = cast(Json, call.get("input") or {})
-    values = {_norm(k): shown(v, money=False, currency=None) for k, v in args.items()}
-    template = (d := catalog.tool(tool)) and d.approval
-    if template:
-        filled = _PLACEHOLDER.sub(lambda m: values.get(_norm(m.group(1)), m.group(0)), template.action)
-        if not _PLACEHOLDER.search(filled):
-            return filled
+    if words := card_words((d := catalog.tool(tool)) and d.approval, args):
+        return fill(words.action, {k: shown(v, money=False, currency=None, key=k) for k, v in args.items()})
     if titles and tool in titles:
         return titles[tool]
     return humanize(tool) if tool else "Run the step"
@@ -215,45 +228,40 @@ async def describe_call(
     ops_now = cast(Operations | None, await operations(rt) if ops is _UNREAD else ops)
     schema, description = _operation(rt, tool, ops_now)
     props = cast(Json, schema.get("properties") or {})
-    titles = {_norm(k): str(p.get("title") or humanize(k)) for k, p in props.items() if isinstance(p, dict)}
-    values = {
-        _norm(k): shown(v, money=money_key is not None and _norm(k) == _norm(money_key), currency=currency)
-        for k, v in args.items()
-    }
+    titles = {input_name(k): str(p.get("title") or humanize(k)) for k, p in props.items() if isinstance(p, dict)}
+    money = {k for k in args if money_key is not None and input_name(k) == input_name(money_key)}
+    values: Json = {k: shown(v, money=k in money, currency=currency, key=k) for k, v in args.items()}
 
-    def fill(template: str) -> str:
-        return _PLACEHOLDER.sub(lambda m: values.get(_norm(m.group(1)), m.group(0)), template)
+    def named_by(key: str) -> str:
+        return titles.get(input_name(key), humanize(key))
 
     # The operation's own description says what running it does; its first sentence is enough.
     said = description.strip().split(". ")[0].rstrip(".")
-    template = (d := rt.catalog.tool(tool)) and d.approval
-    # A call missing a value its template names (a failed call, a list row) reads as the plain wording below rather
-    # than with "{amount}" left in it.
-    if template and not _PLACEHOLDER.search(fill(template.action) + fill(template.title)):
-        fields = [{"label": label, "value": fill(value)} for label, value in template.fields]
+    if words := card_words((d := rt.catalog.tool(tool)) and d.approval, args):
         return {
-            "label": fill(template.action),
-            "sentence": fill(template.title),
+            "label": fill(words.action, values),
+            "sentence": fill(words.title, values),
             # A card without a consequence line says what approving does by its operation's description.
-            "consequence": template.consequence or (f"{said}." if said else None),
-            "fields": fields,
+            "consequence": words.consequence or (f"{said}." if said else None),
+            "fields": [{"label": label, "value": value} for label, value in card_rows(words, values, named_by)],
         }
-    # An object in the input (a webhook's payload) is data the call carries, read in the step's details; flattened into
-    # the sentence it reads as a run of ids and keys.
+    # Every input is a row, as the approver decides on what is sent. The sentence leaves out what no person reads in it:
+    # an empty value, an id, and an object (a webhook's payload, a record's changed fields).
     fields = [
-        {"label": titles.get(_norm(k), humanize(k)), "value": values[_norm(k)]}
+        {
+            "label": named_by(k),
+            "value": _said(v, k, money=k in money, currency=currency),
+        }
         for k, v in args.items()
-        if values.get(_norm(k)) and not _MACHINE_ID.match(values[_norm(k)]) and not _object(v)
+        if not _object(v)
     ]
+    told = [f for f in fields if f["value"] != EMPTY and not _MACHINE_ID.match(f["value"])]
     named = ops_now[tool][2] if ops_now and tool in ops_now else None
     label = named or (humanize(tool) if tool else "Run the step")
-    sentence = f"{label}: " + ", ".join(f"{f['label'].lower()} {f['value']}" for f in fields) if fields else label
-    # An object the call writes (a record's changed fields) is what the approver decides on: its fields are rows of
-    # the card, though never part of the sentence.
+    sentence = f"{label}: " + ", ".join(f"{f['label'].lower()} {f['value']}" for f in told) if told else label
     for k, v in args.items():
         if _object(v):
-            rows = object_rows(titles.get(_norm(k), humanize(k)), v)
-            fields += [r for r in rows if not _MACHINE_ID.match(r["value"])]
+            fields += object_rows(named_by(k), v, k)
     return {
         "label": label,
         "sentence": sentence,

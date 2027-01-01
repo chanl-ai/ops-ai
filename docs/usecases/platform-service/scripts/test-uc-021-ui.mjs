@@ -257,6 +257,9 @@ await withUiStack(
       const reinvited = admin.waitForResponse((r) => r.url().endsWith('/v1/settings/members/reinvite'), { timeout: 30_000 });
       await admin.getByRole('dialog').getByRole('button', { name: 'Send' }).click();
       const reinvite = await (await reinvited).json().catch(() => null);
+      const skippedToast = admin.locator('[data-sonner-toast]').filter({ hasText: / skipped/ });
+      const why = await skippedToast.innerText({ timeout: 30_000 }).then((t) => t.replace(/\s+/g, ' '), (e) => String(e).slice(0, 200));
+      check('Resend invites names the admin it skipped and says why in words', /An admin links their own company sign-in, from their own session: .*boss person/.test(why), why);
       await admin.waitForTimeout(500);
       const mailed = readdirSync(stack.mailDir).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(readFileSync(join(stack.mailDir, f), 'utf8')));
       const toLost = mailed.filter((m) => (m.to ?? []).includes(`lost@${zone}`) && /\/invite\//.test(m.body ?? ''));

@@ -4,9 +4,11 @@ Status: current for the local stack. Every scenario below is a line of `make dem
 
 ## Before the demo
 
-1. `make up DEMO_MODEL=fake` starts everything and makes the first admin (`.run/dev-admin.env`).
-   `DEMO_MODEL=<model id>` puts document reads and guardrail checks on a real OpenAI model; the agents' alias stays on
-   the fake.
+1. `make up` starts everything and makes the first admin (`.run/dev-admin.env`).
+   Every model is the fake one unless `DEMO_MODEL=<model id>` names a real OpenAI model, which the chat, document and
+   guardrail aliases then use. Name it in `.env`, or on `make sample-team` as well: without it that command puts
+   the default, document, guardrail and memory aliases back on the fake. The sample team's agents answer on
+   `bank-assist`, which stays on the fake.
 2. `make sample-team` installs Customer Operations (`scripts/sample-team/sample-team.json`). A second run makes nothing.
 3. `make demo-walk` proves every scenario (about a minute). Every line must be PASS.
 4. For a clean console, start from an empty database: `make reset-db CONFIRM=yes && make up DEMO_MODEL=fake &&

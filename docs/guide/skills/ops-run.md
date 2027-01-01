@@ -21,10 +21,12 @@ fake model and OpenAI.
    container, no mirror and the fake model. `SETUP_FILE=<path>` writes somewhere else; never overwrite a person's own
    `.env` without asking them.
 2. `make install` once per clone (pnpm and uv).
-3. `make up DEMO_MODEL=fake` starts PostgreSQL, OPA, the mail fakes, every service, the worker and the console, makes
-   the first admin (its password in `.run/dev-admin.env`) and prints a health table. `DEMO_MODEL=<model id>` reads
-   documents and checks guardrails on OpenAI with `OPENAI_API_KEY`; real model calls cost money, so keep the fake for
-   tests.
+3. `make up` starts PostgreSQL, OPA, the mail fakes, every service, the worker and the console, makes
+   the first admin (its password in `.run/dev-admin.env`) and prints a health table. Models are the fake one, key or no
+   key; `DEMO_MODEL=<model id>` puts the stack on that OpenAI model with `OPENAI_API_KEY`, and chat and the
+   guardrail checks on two other paid ones (`DEMO_CHAT_MODEL`, `DEMO_FAST_MODEL`). Real model calls cost money,
+   so name one only when asked to. With `OPENAI_API_BASE`
+   or `OPENAI_API_TYPE` set, aliases can call that endpoint with no name, and `make up` says which may be paid.
 4. `make health` shows each service, its port and who started it; the console is at <http://localhost:3016>.
 5. `make down` stops it (`KEEP_DB=1` keeps the database).
 6. `make review BRANCH=<name>` runs another branch on the same ports from the review worktree beside the clone;

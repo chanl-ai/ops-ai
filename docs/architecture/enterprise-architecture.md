@@ -246,7 +246,7 @@ One repository holds the console, every service and every shared library, with o
 |---|---|---|
 | `apps/console` | The operations console. Reads every screen through one API contract | Next.js, TypeScript, shadcn/ui |
 | `services/<x>-service` | One deployable per console section, each with its own `Makefile`, migrations, OpenAPI file and tests | Python 3.12, FastAPI, Alembic |
-| `packages/ops_*` | Libraries used by two or more services, including the workflow engine and the agent kernel | Python 3.12, SQLAlchemy |
+| `packages/ops_*` | Libraries the services are built from, including the workflow engine and the agent kernel | Python 3.12, SQLAlchemy |
 | `packages/usecase-runner` | Runs the end-to-end use cases and reports a verdict per check | Node, Playwright |
 | `deploy/` | Deployment targets: Compose and Kubernetes built; one VM with systemd designed | Compose, Kustomize, systemd |
 | `docs/` | Architecture, decision records, one spec per topic, use cases, service docs | Markdown, checked on commit |

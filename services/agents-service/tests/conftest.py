@@ -210,7 +210,12 @@ def scripted(messages: list[Json], tools: list[Json]) -> Answer:
     if "<knowledge>" in text and "limit" in text.lower():
         return "The daily wire limit for a personal account is $25,000 online [1]."
     if (wire := _WIRE.search(text)) and "place_wire_hold" in offered:
-        args = {"wireId": wire.group(0), "hours": 24, "reason": "First wire to a payee added this morning."}
+        args = {
+            "wireId": wire.group(0),
+            "action": "hold",
+            "hours": 24,
+            "reason": "First wire to a payee added this morning.",
+        }
         return Reply(tool_calls=[ToolCall("place_wire_hold", args)])
     if (start := _START_WORKFLOW.search(text)) and f"workflow__{start.group(1)}" in offered:
         args = {"sender": "maria.lopez@example.com", "subject": "Disputed charge", "body": start.group(2).strip()}

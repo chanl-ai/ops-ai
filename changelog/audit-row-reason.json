@@ -1,1 +1,0 @@
-{"date":"2026-12-27","title":"The audit log shows the reason on its own","description":"Open a rejected or sent back publish to read its reason, which the API returns too. An entry without one shows no Reason block.","tag":"improved"}

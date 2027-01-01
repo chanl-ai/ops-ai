@@ -1,6 +1,6 @@
 # Standards: layers and ownership
 
-Status: target state. Part of the [engineering standards](../engineering-standards.md); ids `LY1` to `LY9` are frozen.
+Status: target state. Part of the [engineering standards](../engineering-standards.md); ids `LY1` to `LY10` are frozen.
 
 The order inside a service is `api` (routes) → `app` (use cases) → `store` (repositories) → `ops_store` (the database
 door), with `domain` below `app` holding rules that touch no input or output. Across the product the order is
@@ -154,9 +154,32 @@ Today (`services/agents-service/src/ops_agents/store/agent_registry.py:191`, `gu
 Pattern (`packages/ops_store/src/ops_store/outbox.py:115`): one `Relay` delivers every service's outbox; each service
 passes its table and its send function.
 
-Check: review, with `scripts/agents/review_context.py` listing the new public surface of a change. The console has
-`check-standards.mjs` rule 16 (one component per job). Needed: a duplicate-code ratchet over `services/*/src` with
-today's count as the ceiling.
+Check: `scripts/check_second_copies.py` (`second-copies` in `make checks`), a ratchet over
+`scripts/second-copies-baseline.txt`. It reads every named function, method and component in Python, TypeScript and
+JavaScript under `services/`, `packages/`, `apps/`, `sdk/`, `builtin-plugins/`, `scripts/` and `deploy/`, and compares
+them across all of these. The same code under another name fails with both places, also when its arguments, locals, state
+setters, callback props, types, comments, literals or ALL-CAPS constants differ. Three kinds of literal make it other
+code: an address that begins with `/` or `http`, SQL written in capitals, and `None`, `True`, `False`, `null`, `true` and
+`false`. A listed copy that is gone, a file that moved, and a listed function with a new name or a class around it in the
+same file, its old name gone from there, print a note to run `--update` and fail nothing; a new name in a new file fails.
+An added row, a new name too, fails without its reason in a `#` line of its block, and with it waits for a maintainer's
+review. A row that an earlier list had without a reason, its file not moved since, needs the review alone, so a
+removal can be reverted. The check runs in `make verify`, on a pull request and in the merge queue; the push hook does not run it. It does not cover:
+
+- a copy that was edited, or that calls something of another name: a copied helper is found, a function that calls the
+  helper by its new name is not;
+- a function written another way: a loop and a comprehension, or the sync and the async form of one job;
+- functions of a line or two (under 28 syntax nodes), such as the `owner_team` lookups above, and a callback written in
+  place under 60, which is read as part of the function it stands in;
+- code outside a function: a type, a class's fields, a table of values, a block of SQL;
+- a copy between Python and TypeScript, and two different ways to do one job;
+- a new copy under the path and name of a row that is out of date, under its name in a new file once the old file is
+  gone, or in its file under a new name once the listed function is gone: a row holds no code, so run `--update` when a note asks for it;
+- tests, fixtures, migrations, experiments, generated code, and copies between the console's component library files;
+- the folders beside those seven, such as `plugins/` and `docs/usecases/`.
+
+Review covers those, with `scripts/agents/review_context.py` listing the new public surface of a change. The console also
+has `check-standards.mjs` rule 16 (one component per job).
 
 ## LY8 Names say what the module does
 
@@ -182,3 +205,42 @@ Pattern (`packages/ops_policy/src/ops_policy/credentials.py:27`, `packages/ops_e
 `CredentialStore` and `ToolPort` are protocols; the services supply the implementation.
 
 Check: review against [ADR-0015](../decisions/) (the engine stays open) and the service map.
+
+## LY10 A new service or package has one of the known reasons
+
+Rule: code goes into the service or package that already has the job (`LY7`); a new one is made only for a reason in
+this table.
+
+| New | Allowed when |
+|---|---|
+| Package | Its logic makes sense without our routes, tenants and tables. One service as its user is enough when someone outside could use it. It installs and is tested alone, gets its settings and database handed in, and imports no service |
+| Service | It holds secrets no other service may hold, runs untrusted code, has to scale apart, or has to be released apart. Otherwise a service that exists hosts the package |
+
+Why: logic inside a service can't be used by anyone else, while a service adds a process and a port to every install
+and, when it has a database, a login and a migration chain.
+
+Today: four packages have one service as their only user: `ops_engine` (agents-service), `ops_extract`
+(documents-service), `ops_signin` (platform-service) and `ops_storage` (files-service). `ops_checkpointer` is used by
+agents-service and `ops_engine`. `services/mono` owns nothing: it starts the services except runner-service, and the
+workflow worker, in one process.
+
+Pattern:
+
+| Kept or made | Reason |
+|---|---|
+| `packages/ops_sources` | kb-service and files-service read a source through one loop |
+| `services/runner-service` | Runs Python a team wrote, with no network, no secrets and no database |
+| Reviews, cases and triggers | No service of their own: agents-service has them ([service map](../service-map.md#services)) |
+
+Where a new one is named first. Then search the repository for the name of an existing one, such as `ops_sources` or
+`documents-service`, for the places this table leaves out.
+
+| New | Named in |
+|---|---|
+| Both | Members, sources and dependencies in the root `pyproject.toml`; `root_packages` and the contracts in `.importlinter`, which list modules by name; the [service map](../service-map.md); its own `CLAUDE.md` and the table in `packages/CLAUDE.md` or `services/CLAUDE.md` |
+| Package | The pool in `make/python.mk`. `ops_documents_client`, `ops_extract`, `ops_files_client` and `ops_plugin_sdk` have tests and are in none |
+| Service | `make/services.mk`, `make/env.mk` (port), `scripts/stack.sh`, a pool in `make/python.mk`, `TYPED_SERVICES` in `make/checks.mk`; `SERVICES` in `sdk/generate.py` for a public API; `scripts/mssql-store-tests.json` for a store; and the files the [deploy guide](../../../deploy/CLAUDE.md) names |
+
+Check: review, for the reason. `scripts/tests/test_ci_plan.py` fails a service with no pool or no typecheck entry, and
+one with a store and no store test list. Needed: a check that every package and service is in `root_packages`; `ops_mono`, `ops_pii`,
+`ops_plugin_sdk` and `ops_runner` are not in it.

@@ -81,7 +81,7 @@ async def client(app: FastAPI) -> AsyncIterator[httpx.AsyncClient]:
 @pytest.fixture
 def seed_team(database_url: str, client: httpx.AsyncClient) -> SeedTeam:
     """A new tenant whose team_ops admin has the plugin on with `n` accounts, and `n` secrets, links, listed hosts,
-    custom apps each with the team's own OAuth client, and calls of the first seeded module's first operation; an
+    custom apps each with the team's own OAuth client, and calls of the plugin module's first operation; an
     agents-service token of the tenant calls the service-token routes."""
 
     async def make(n: int) -> Seeded:
@@ -101,6 +101,10 @@ def seed_team(database_url: str, client: httpx.AsyncClient) -> SeedTeam:
             f"/v1/apps/{APP}/team", json={"enabled": True, "credentials": {"token": "t-1"}}, headers=admin
         )
         assert on.status_code == 200, on.text
+        # A team's first lookup saves its default tools once, apart (test_request_transactions.py holds its cost).
+        service = service_headers(tenant)
+        first = await client.get("/v1/grantable-operations", headers=service)
+        assert first.status_code == 200, first.text
         for i in range(1, n):
             made = await client.post(
                 f"/v1/apps/{APP}/accounts",
@@ -110,7 +114,9 @@ def seed_team(database_url: str, client: httpx.AsyncClient) -> SeedTeam:
             assert made.status_code in (200, 201), made.text
         accounts = (await client.get(f"/v1/apps/{APP}/accounts", headers=admin)).json()["data"]
         links = (await client.get("/v1/mcp-links", headers=admin)).json()["data"]["data"]
-        module = (await client.get("/v1/tool-modules", headers=admin)).json()["data"]["data"][0]
+        modules = (await client.get("/v1/tool-modules", headers=admin)).json()["data"]["data"]
+        # The plugin's, which no team owns: the service token names no team, so a team's module answers it 404.
+        module = next(m for m in modules if str(m["id"]).startswith("mod_plugin_"))
         detail = (await client.get(f"/v1/tool-modules/{module['id']}", headers=admin)).json()["data"]
         op = detail["operations"][0]
         engine = open_database(database_url)
@@ -146,7 +152,7 @@ def seed_team(database_url: str, client: httpx.AsyncClient) -> SeedTeam:
             "credential_id": made_credentials[0],
             "discovery_id": f"disc_{n}",
         }
-        return Seeded(headers=admin, ids=ids, service_headers=service_headers(tenant))
+        return Seeded(headers=admin, ids=ids, service_headers=service)
 
     return make
 

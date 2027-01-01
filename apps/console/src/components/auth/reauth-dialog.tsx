@@ -63,7 +63,7 @@ export function ReauthDialog({ open, onOpenChange, action, reason, onVerified }:
       onOpenChange={onOpenChange}
       size="md"
       title="Confirm it is you"
-      description={`${reason ?? `${action} needs two reviewers.`} Confirm your identity to continue; you will not be asked again for 5 minutes.`}
+      description={`${reason ?? `${action} needs a recent sign-in.`} Confirm your identity to continue; you will not be asked again for 5 minutes.`}
       footer={
         <div className="flex w-full justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={reauth.isPending || startSso.isPending}>

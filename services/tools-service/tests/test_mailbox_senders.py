@@ -1,6 +1,7 @@
 """Replies from a mailbox's own sender, by failure mode: a reply uses another team's mailbox; a mailbox with
 no sender reports sent; an SMTP host off the egress allow-list is dialled; the sender's secret is read for the wrong
-team; a Resend reply goes out under someone else's key; a mailbox on port 465 is spoken to in the clear.
+team; a Resend reply goes out under someone else's key; a mailbox on port 465 is spoken to in the clear; a host name
+that does not resolve reads as a reply that may have been sent.
 agents-service's mailbox read is faked at its documented API (`GET /v1/channels/mailboxes?address=`); SMTP replies go to
 Mailpit (compose) as to any outside host."""
 
@@ -19,7 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from ops_agents.activities.catalog import load_catalog
 from ops_email import MemorySender, OutboundMessage, SmtpSender
+from ops_engine.journal import error_of, never_sent
 from ops_policy import context_of
+from ops_service_kit.public_address import Resolver
 from ops_service_kit.settings import Settings
 from ops_tools.egress import EgressPolicy, OverrideResolver
 from ops_tools.mailboxes import MailboxSenders, MailboxSendRefused
@@ -72,16 +75,20 @@ class Env:
         self.senders, self.agents, self.tenant, self.engine = senders, agents, tenant, engine
 
 
-def build(engine: AsyncEngine, agents: Agents, resend: httpx.MockTransport | None = None) -> MailboxSenders:
+def build(
+    engine: AsyncEngine, agents: Agents, resend: httpx.MockTransport | None = None, dns: Resolver | None = None
+) -> MailboxSenders:
     settings = Settings()
     resolver = SecretResolver(SecretStore(engine), credentials())
-    policy = EgressPolicy(EgressStore(engine), OverrideResolver({HOST: f"{private_address()}:{MAILPIT_SMTP}"}))
+    names = dns or OverrideResolver({HOST: f"{private_address()}:{MAILPIT_SMTP}"})
+    policy = EgressPolicy(EgressStore(engine), names)
     return MailboxSenders(
         settings,
         fake_service(agents, "agents", ["deployments:view"]),
         resolver=resolver,
         egress=policy,
         resend_http=httpx.AsyncClient(base_url="https://resend.test", transport=resend),
+        graph=lambda tenant: httpx.AsyncClient(transport=resend),
     )
 
 
@@ -172,6 +179,32 @@ async def test_port_465_means_tls_from_the_first_byte_whatever_port_is_dialled(
         assert isinstance(sender, SmtpSender) and sender.starttls
         how[named] = (sender.port, sender.implicit_tls)
     assert how == {465: (MAILPIT_SMTP, True), 587: (MAILPIT_SMTP, False)}
+
+
+class NoNames:
+    """A name server that is down."""
+
+    async def resolve(self, host: str, port: int) -> list[str]:
+        raise socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+
+
+@pytest.mark.parametrize("kind", ["smtp", "graph"])
+async def test_a_host_name_that_does_not_resolve_is_a_reply_that_never_left(
+    kind: str, engine: AsyncEngine, tenant: str
+) -> None:
+    now, vault = datetime.now(UTC), credentials()
+    for host in (HOST, "login.microsoftonline.com", "graph.microsoft.com"):
+        await EgressStore(engine).add(tenant, "host", host, actor="test", note="", at=now)
+    blob = await vault.put("pw", context=context_of(tenant, SECRET))
+    await SecretStore(engine).create(tenant, TEAM, SECRET, blob, actor="t", at=now)
+    mailbox = {"address": "desk@bank.example", "teamId": TEAM, "sender": kind, "fromAddress": "desk@bank.example"}
+    mailbox |= {"smtpHost": HOST, "senderSecret": SECRET, "passwordSecret": SECRET}
+    mailbox |= {"graphTenantId": "t", "graphClientId": "c"}
+    senders = build(engine, Agents(mailbox), dns=NoNames())
+    runner = LocalToolRunner(load_catalog(AGENTS_FIXTURES), mailbox_sender=senders.sender)
+    reply = {"to": "ana@example.com", "subject": "Your claim", "body": "Held.", "mailbox": "desk@bank.example"}
+    out = await runner.run("send_reply", reply, key="run1:reply:dns", caller=caller(tenant, TEAM))
+    assert not out.ok and never_sent(error_of(out.output)), out.output
 
 
 async def test_resend_sends_with_the_mailboxs_own_key(env: Env) -> None:

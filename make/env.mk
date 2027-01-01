@@ -50,8 +50,9 @@ endif
 STACK_HOME := $(or $(shell cd '$(ROOT)' && git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p'),$(ROOT))
 # A worktree has no .env of its own, so its stack's models-service would hold no key (provider_key_missing on every real
 # model turn). The key is read from the main checkout's .env, where the default stack reads it; only the key, as the
-# rest of that file names the default stack's ports and services. A key the caller or this checkout's .env gives wins.
-ifeq ($(strip $(OPENAI_API_KEY)),)
+# rest of that file names the default stack's ports and services. A key the caller or this checkout's .env gives wins, and
+# with a server of its own (OPENAI_API_BASE, OPENAI_BASE_URL or OPENAI_API_TYPE) it needs a key of its own.
+ifeq ($(strip $(OPENAI_API_KEY)$(OPENAI_API_BASE)$(OPENAI_BASE_URL)$(OPENAI_API_TYPE)),)
   ifneq ($(abspath $(STACK_HOME)),$(ROOT))
     OPENAI_API_KEY := $(shell sed -n 's/^OPENAI_API_KEY=//p' '$(STACK_HOME)/.env' 2>/dev/null | tail -1 | sed 's/^["'\'']//;s/["'\'']$$//')
     ifneq ($(strip $(OPENAI_API_KEY)),)

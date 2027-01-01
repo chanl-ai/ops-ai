@@ -97,7 +97,7 @@ one app and neither is set as the default, the assistant asks you which one to u
   person is allowed to reach.
 - **Sandbox and live.** Test runs use an account marked Sandbox. Test runs include an agent's Test panel, a draft, and
   **Real** on a tool's page. Live runs never use a sandbox account. If an app has no sandbox account, a test run that
-  writes asks the person before it goes ahead.
+  writes asks the person before it goes ahead. A helper agent or a workflow that a test chat starts is a test too.
 - **Reads and writes.** Every tool is marked read or write. Writes run straight away until a team turns approvals on.
   After that, each write waits as a Human Task ([Human tasks and approvals](human-tasks.md)).
 - **Secrets.** Keys and passwords that a tool sends are stored encrypted and never shown again, and they are removed

@@ -34,21 +34,21 @@ Ops AI's own app for the person desk, its secret sealed by the account admin) an
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Priya turns the person desk (`test.person`) on for the team account and reads its connection (`GET /v1/connections/{id}`) | Its production environment signs in with Ops AI's app (`platformApp` names the plugin) |
-| 2 | She puts the team's own client on the environment (`PUT /v1/connections/{id}/environments/production`, client id `multi-app` and its secret) and reads it again | 200; Ops AI's app no longer used; client id `multi-app`; the secret in no answer |
-| 3 | She presses Test with my account: `POST /v1/connections/{id}/test-credential` gives a sign-in address, she allows as harbor.ops, and posts the answer back to the same route | The address names client `multi-app`, not Ops AI's `multi-zoom`; the second call answers `ok` as harbor.ops |
-| 4 | James sets the credential | 403 |
+| 1 | Priya turns the person desk (`test.person`) on for the team account and reads its account (`GET /v1/apps/{app_id}/accounts/{id}`) | It signs in with Ops AI's app (`platformApp` names the plugin) |
+| 2 | She makes the team's own app credential (`POST /v1/app-credentials`, client id `multi-app` and its secret), picks it on the account (`PATCH /v1/apps/{app_id}/accounts/{id}` with its `credentialId`) and reads the account again | 200; Ops AI's app no longer used; client id `multi-app`; the secret in no answer |
+| 3 | She presses Test with my account: `POST /v1/apps/{app_id}/accounts/{id}/test-credential` gives a sign-in address, she allows as harbor.ops, and the state and code that come back go to `POST /v1/sign-ins/complete` | The address names client `multi-app`, not Ops AI's `multi-zoom`; the second call answers `ok` as harbor.ops |
+| 4 | James makes an app credential (`POST /v1/app-credentials`) and picks the team's one on the account (`PATCH /v1/apps/{app_id}/accounts/{id}`) | 403 `role_required` each; the list of app credentials is as before |
 | 5 | Priya saves a secret `DESK_WEBHOOK` in Secrets and lists Secrets | The secret listed with no value; nothing named for the app's client or a person's sign-in |
-| 6 | Through the SDK, Priya calls `ops.credentials.set(app, client_id=…, client_secret=…)` | The environment holds client `multi-app`, Ops AI's app no longer used; no secret in the answer |
-| 7 | Priya runs `opsai apps credential set plugin:test.person --client-id multi-app --client-secret -` with the secret on standard input | Exit 0; the environment holds client `multi-app`; the secret in no output |
+| 6 | Through the SDK, Priya calls `ops.credentials.create(app, client_id=…, client_secret=…)`, then `ops.credentials.set(app, id)` with its id | The team account holds client `multi-app`, Ops AI's app no longer used; no secret in the answer |
+| 7 | Priya runs `opsai apps credential set plugin:test.person --client-id multi-app --client-secret -` with the secret on standard input | Exit 0; the team account holds client `multi-app`; the secret in no output |
 | 8 | The console steps (Connected apps › Credentials: App credentials, Test with my account, Secrets) | Written by the console builder with task U4 |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| api | `tools-service/scripts/test-uc-615-api.py` | target: step 3 waits on P1 (test-credential) |
-| sdk | `tools-service/scripts/test-uc-615-sdk.py` | target: waits on K1 |
+| api | `tools-service/scripts/test-uc-615-api.py` | passing |
+| sdk | `tools-service/scripts/test-uc-615-sdk.py` | passing |
 | cli | `tools-service/scripts/test-uc-615-cli.py` | target: waits on L1 |
 | ui | not written | console builder, U4 |
 

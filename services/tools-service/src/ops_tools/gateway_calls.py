@@ -17,7 +17,7 @@ from ops_access import Access
 from ops_agent_kernel.ports import ToolOutcome
 from ops_identity import ActingForPerson, Principal
 from ops_policy import input_hash
-from ops_service_kit.errors import ApiError, Forbidden
+from ops_service_kit.errors import ApiError, Forbidden, ServiceUnavailable
 from ops_service_kit.http import Json, JsonValue
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.logging import get_logger
@@ -47,6 +47,8 @@ API, MCP = "api", "mcp"
 CONSOLE = "console"
 # A write refused because the team's approval rules (appChanges, appChangesByApp) could not be read.
 RULES_UNAVAILABLE = "approval_rules_unavailable"
+# A call refused because the policy engine could not be asked: nothing was decided against it, so it may be sent again.
+ENGINE_UNAVAILABLE = "policy_engine_unavailable"
 
 # Turns a call's input into what is sent, and names the values to scrub from its answer (code runs).
 Prepare = Callable[[Resolved | None, Json], Awaitable[tuple[Json, list[str]]]]
@@ -236,14 +238,15 @@ def _not_added(module: Module, op: Operation, *, loads_knowledge: bool) -> Refus
     return 403, "TOOL_NOT_ADDED", said, {"app": app, "appId": app_id, "tool": op["name"], "toolTitle": title}
 
 
-def _app_off(module: Module) -> Refusal | None:
+def _app_off(module: Module, *, account_known: bool) -> Refusal | None:
     """The app is off for the caller's team, or the install does not load it: refused before approval, so no write waits
     for a person. Off for the team names the app and team as CONNECTION_NOT_LINKED names its account, so the caller can
-    show who turns it on."""
+    show who turns it on. `account_known`: the call's account is settled, so a setting of its own that no header can
+    carry refuses the call too; another account may be fine."""
     if off := module.get("app_off"):
         return 403, "APP_OFF_FOR_TEAM", str(module.get("plugin_off")), dict(off)
-    if module.get("plugin_off"):
-        return 403, "PLUGIN_DISABLED", str(module.get("plugin_off")), {}
+    if why := module.get("plugin_off") or (module.get("header_unsendable") if account_known else None):
+        return 403, "PLUGIN_DISABLED", str(why), {}
     return None
 
 
@@ -262,11 +265,16 @@ def _hidden(module: Module, op: Operation) -> Refusal | None:
 
 def team_refusal(resolved: Resolved | None, *, loads_knowledge: bool) -> Refusal | None:
     """Why every call of the tool is refused as the team set its app up, or None: what `GET /v1/tools/{name}` says
-    before a call is made. A sign-in that is missing is not one: it is asked for when the call is made."""
+    before a call is made. What only the account decides (a sign-in that is missing, a setting of its own) is not one: a
+    call may name another account."""
     if resolved is None or resolved.module is None or resolved.operation is None:
         return None
     module, op = resolved.module, resolved.operation
-    return _not_added(module, op, loads_knowledge=loads_knowledge) or _app_off(module) or _hidden(module, op)
+    return (
+        _not_added(module, op, loads_knowledge=loads_knowledge)
+        or _app_off(module, account_known=False)
+        or _hidden(module, op)
+    )
 
 
 def _before_policy(
@@ -290,7 +298,7 @@ def _before_policy(
     if module.get("instance_missing"):
         # The team account has not signed in yet. The plugin is on.
         return 403, "NOT_SIGNED_IN", str(module.get("instance_missing")), dict(module.get("team_sign_in") or {})
-    if refusal := _app_off(module):
+    if refusal := _app_off(module, account_known=True):
         return refusal
     if choice := module.get("account_choice"):
         # The person holds two accounts of the app and chose no default: refused before any sign-in is used, naming the
@@ -731,21 +739,29 @@ class GatewayCalls:
                     **row, outcome="refused", latency_ms=elapsed(), error={"code": NEEDS_REVIEW, "message": why}
                 )
                 return Refused(call_id, 409, NEEDS_REVIEW, [why])
-        decision = await self.opa.decide(
-            {
-                "tool": req.tool,
-                "access": access,
-                "approval_required": approval_required,
-                # From the registry, never the caller: how many distinct people the token must name.
-                "approvers_required": policy["approvers"] if policy else None,
-                "input_hash": digest,
-                "run_context": {**ctx, "sub": caller.sub},
-                "token": req.approval_token,
-                "now_ns": int(self.clock() * 1_000_000_000),
-                # Set from the route that took the call, never by the caller: the registered rule reads it.
-                "channel": channel,
-            }
-        )
+        try:
+            decision = await self.opa.decide(
+                {
+                    "tool": req.tool,
+                    "access": access,
+                    "approval_required": approval_required,
+                    # From the registry, never the caller: how many distinct people the token must name.
+                    "approvers_required": policy["approvers"] if policy else None,
+                    "input_hash": digest,
+                    "run_context": {**ctx, "sub": caller.sub},
+                    "token": req.approval_token,
+                    "now_ns": int(self.clock() * 1_000_000_000),
+                    # Set from the route that took the call, never by the caller: the registered rule reads it.
+                    "channel": channel,
+                }
+            )
+        except ServiceUnavailable as e:
+            if decide_only:
+                raise  # asked before the call is made: no answer is neither a refusal nor a line in the log
+            row.update(decision="deny", reasons=[e.message])
+            error = {"code": ENGINE_UNAVAILABLE, "message": e.message}
+            await record(**row, outcome="refused", latency_ms=elapsed(), error=error)
+            return Refused(call_id, e.status, ENGINE_UNAVAILABLE, [e.message])
         row.update(decision="allow" if decision.allow else "deny", reasons=decision.reasons)
         if decide_only and not decision.allow and req.approval_token is None and set(decision.reasons) <= TOKEN_ASKED:
             # The one refusal an approval answers: the write waits for a person rather than being refused.

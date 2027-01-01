@@ -3,6 +3,7 @@ import type { Review } from '@/lib/types/domain';
 import type { DefinitionView, EngineRunDetail } from '@/lib/types/engine';
 import type { CardFact, CardStatus, CardStep, OpsCardRef, OpsCardSpec } from '@/lib/types/ops-card';
 
+import { callRows, type CallRow, named, sends, shownChoices } from './call-rows.ts';
 import { dateTime, money } from './format.ts';
 
 /**
@@ -45,12 +46,15 @@ export function caseCard(c: CaseRecordDetail): OpsCardSpec {
 /** Whether a Human Task card offers its decision: open, the reader may decide it, and it is a plain approve or reject. */
 export type TaskDecision = 'buttons' | 'open-only' | 'decided';
 
+/** A chat card holds a call's rows when they are few, flat and short; otherwise the task is decided on its page. */
+const fits = (rows: CallRow[]) => rows.length <= 12 && rows.every((f) => !f.label.includes(' · ') && f.value.length <= 300);
+
 export function taskDecision(r: Review): TaskDecision {
   if (!['pending', 'in_review'].includes(r.status)) return 'decided';
   if (!r.canDecide) return 'open-only';
   // Options, a read to correct or conditions to attach need the task's own page.
   if ((r.options && r.options.length > 0) || r.read?.editable || r.kind === 'model_validation') return 'open-only';
-  return 'buttons';
+  return fits(callRows(r)) ? 'buttons' : 'open-only';
 }
 
 const DECIDED: Record<string, { word: string; tone: CardStatus['tone'] }> = {
@@ -67,6 +71,14 @@ export function taskCard(r: Review): OpsCardSpec {
     : decision === 'buttons'
       ? { text: 'Waiting for you', tone: 'warning' }
       : { text: `Waiting for ${r.policy?.reviewers ?? 'a reviewer'}`, tone: 'neutral' };
+  // Choices that send calls of their own are named, since the values of one are not what another sends; once one is
+  // taken, the values are its own and its name stands with them.
+  const taken = named(r) ? shownChoices(r).find((o) => sends(o) && o.name === r.option) : undefined;
+  const several = named(r) && !taken && shownChoices(r).some(sends);
+  const all = several ? [] : callRows(r);
+  const rows = fits(all) ? all : [];
+  // The call's own amount stands in for the review's, so one amount is read: the one that is sent.
+  const isAmount = (f: CallRow) => f.label.toLowerCase() === 'amount';
   return {
     id: `task-${r.id}`,
     record: { type: 'task', label: r.workflowName ? `Human Task · ${r.workflowName}` : 'Human Task', href: `/work/tasks?review=${encodeURIComponent(r.id)}`, open: 'Open in Human Tasks' },
@@ -75,13 +87,16 @@ export function taskCard(r: Review): OpsCardSpec {
     status,
     body: {
       kind: 'facts',
-      facts: facts([
-        r.amount != null && { label: 'Amount', value: money(r.amount, r.currency), warn: !!r.stepUp },
-        // A workflow step's proposal is the data it carries, not words; only a sentence is shown.
-        r.proposal && !/^\s*[[{]/.test(r.proposal) && { label: 'Proposed', value: r.proposal },
+      facts: [...rows.map((f) => ({ ...f, warn: isAmount(f) && !!r.stepUp })), ...facts([
+        taken && { label: 'Chosen', value: taken.label ?? taken.name },
+        several && { label: 'Choices', value: (r.options ?? []).map((o) => o.label ?? o.name).join(', ') },
+        r.amount != null && !several && !rows.some(isAmount) && { label: 'Amount', value: money(r.amount, r.currency), warn: !!r.stepUp },
+        // A workflow step's proposal is the data it carries, not words; only a sentence is shown, and not beside
+        // the rows of the call it words. A read's says how many fields are left to check, which no row does.
+        ((!rows.length && !several) || r.read) && r.proposal && !/^\s*[[{]/.test(r.proposal) && { label: 'Proposed', value: r.proposal },
         r.decidedAt && { label: 'Decided', value: dateTime(r.decidedAt) },
         !r.decidedAt && r.createdAt && { label: 'Asked', value: dateTime(r.createdAt) },
-      ]),
+      ])],
     },
   };
 }

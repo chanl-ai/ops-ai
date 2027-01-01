@@ -4,11 +4,11 @@
 // bank. Step c is one chat turn on the team's live model; UC450_ONLY=a,b leaves it out.
 import { mkdirSync } from 'node:fs';
 
-import { check, chromium, evidenceDir, finish, requireStagingOrigin } from '@ops-ai/usecase-runner/harness';
+import { check, chromium, evidenceDir, finish, requireStagingOrigin, stepFilter } from '@ops-ai/usecase-runner/harness';
 
 const ORIGIN = requireStagingOrigin(process.env.STG_ORIGIN);
 const TEAM = process.env.STG_TEAM;
-const ONLY = process.env.UC450_ONLY?.split(',');
+const STEPS = stepFilter('UC450_ONLY');
 const SHOTS = evidenceDir('450', 'screens');
 mkdirSync(SHOTS, { recursive: true });
 // A turn on a real model makes several model calls of a few seconds each.
@@ -21,7 +21,7 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)));
 
 async function step(name, body) {
-  if (ONLY && !ONLY.includes(name[0])) return;
+  if (!STEPS.runs(name)) return;
   try {
     await body();
   } catch (e) {
@@ -92,7 +92,7 @@ try {
     check('c Dispute Desk finds the Coastal Air charge on Marcus Bell\'s credit card', found && !denied, { tail: reply.slice(-700) });
   });
 
-  check('no page errors', errors.length === 0, errors.slice(0, 3));
+  STEPS.noPageErrors(errors);
 } finally {
   await browser.close().catch(() => undefined);
 }

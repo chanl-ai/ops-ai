@@ -44,6 +44,18 @@ class PolicyView(TypedDict):
     onNote: NotRequired[str]
 
 
+def _reviewers(key: str, part: Any) -> dict[str, str | None]:
+    """The role each "reviewer" answer in a team's part of a policy names, or None: by app or `tool:<name>` in
+    `appChangesByApp`, under "" for the team's own answer in `appChanges`."""
+    held = narrow.json_object(part)
+    if key == "appChanges":
+        held = {"": held} if held.get("ask") else {}
+    elif key != "appChangesByApp":
+        return {}
+    entries = {name: narrow.json_object(e) for name, e in held.items()}
+    return {n: str(e.get("reviewerRole") or "") or None for n, e in entries.items() if e.get("answer") == "reviewer"}
+
+
 @dataclass
 class Policies:
     store: PolicyStore
@@ -65,7 +77,7 @@ class Policies:
 
     async def set(self, actor: Actor, key: str, value: Any) -> PolicyView:
         # The cell the policy names: settings.manage in the security team for most, approvals.manage in the acting team
-        # for a team's approval rule (`held_in`), chat.manage for memory retention.
+        # for a team's approval rule (`held_in`).
         # An old key lands in appChanges / appChangesByApp (the store moves it), so the cell checked is that key's:
         # otherwise a holder of the old key's cell could change what its cell never covered.
         landing = {"toolWritesNeedApproval": "appChanges"}.get(key, "appChangesByApp") if key in OLD_KEYS else key
@@ -73,7 +85,9 @@ class Policies:
         if policy and policy.shown_on == "risk" and not self.risk_area():
             raise ValidationFailed(f"{key} is not a policy", code="policy_value")
         area, action = policy.changed_by if policy else ("settings", "manage")
-        await self.members.require_admin(actor, area, action, in_team=bool(policy and policy.held_in == "team"))
+        await self.members.require_admin(
+            actor, area, action, in_team=bool(policy and policy.held_in == "team"), doing="change this setting"
+        )
         if key == "requesterMayDecide":
             # Checked after the cell, so only someone who may change approval rules learns where it went.
             # Approve own requests is the Approvals · decide cell from 1.2.0; the stored value stays, false, for a
@@ -101,24 +115,21 @@ class Policies:
 
     async def _check_reviewer_roles(self, actor: Actor, key: str, value: Any) -> None:
         """A "reviewer" answer names a role, and the role must be able to decide reviews: otherwise nobody could ever
-        answer and every change would wait for good. A role that does not exist is refused for the same reason."""
-        # Read only when it is an object, as the isinstance checks say; `json_object` is the same object then.
-        given = narrow.json_object(value)
-        entries: list[Json] = []
-        if key == "appChanges" and isinstance(value, dict) and given.get("ask"):
-            entries = [given]
-        elif key == "appChangesByApp" and isinstance(value, dict):
-            entries = [narrow.json_object(e) for e in given.values() if isinstance(e, dict)]
-        else:
+        answer and every change would wait for good. A role that does not exist is refused for the same reason. An
+        answer this save leaves as it is stored passes: a save carries the whole team's answers, and an old one whose
+        role was never named or is deleted must not refuse a change to another app."""
+        given = _reviewers(key, value)
+        if not given:
             return
+        stored = narrow.json_object((await self.store.values(actor.tenant_id))[key])
+        kept = _reviewers(key, stored.get(str(actor.team_id)))
         roles = self.members.roles or RoleStore(self.members.store)
-        for entry in entries:
-            if entry.get("answer") != "reviewer":
+        for name, role_id in given.items():
+            if name in kept and kept[name] == role_id:
                 continue
-            role_id = entry.get("reviewerRole")
             if not role_id:
                 raise ValidationFailed("Choose the role that reviews.", code="reviewer_role_required")
-            role = await roles.role_by_id(actor.tenant_id, str(role_id))
+            role = await roles.role_by_id(actor.tenant_id, role_id)
             if role is None:
                 raise ValidationFailed(
                     f"There is no role {role_id}. Choose a role that can approve.", code="reviewer_role_unknown"

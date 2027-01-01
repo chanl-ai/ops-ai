@@ -27,10 +27,10 @@ team, and Replace changes the team's key on the same account.
 
 | # | Step | Expected |
 |---|---|---|
-| 1 | Priya turns the header-key desk on; James makes an agent "Records helper" holding its read tool; Priya reads who uses the desk (`GET /v1/plugins/test.header-key/team/users`) | 200, naming Records helper and the tool it holds |
-| 2 | She turns it off (`PUT /v1/plugins/test.header-key/team` with enabled false) | 200; the app reads off |
+| 1 | Priya turns the header-key desk on; James makes an agent "Records helper" holding its read tool; Priya reads who uses the desk (`GET /v1/apps/plugin:test.header-key/used-by`) | 200, naming Records helper and the tool it holds |
+| 2 | She turns it off (`PUT /v1/apps/plugin:test.header-key/team` with enabled false) | 200; the app reads off |
 | 3 | Priya turns the person-key desk on for person sign-in; James saves his key; Priya removes James from team_ops | Within seconds (platform-service's `member.removed`, relayed to tools-service) his account on the desk is gone: the app page counts no people |
-| 4 | Priya turns the header-key desk on with a wrong key; a run's call fails; she replaces the key (`PUT /v1/plugins/test.header-key/team` with the right key) | The account id is unchanged and the next call reads the record |
+| 4 | Priya turns the header-key desk on with a wrong key; a run's call fails; she replaces the key (`PUT /v1/apps/plugin:test.header-key/team` with the right key) | The account id is unchanged and the next call reads the record |
 | 5 | The console steps (the turn-off dialog naming the agents, Replace on the app's Secrets) | Written by the console builder |
 
 ## Acceptance layers

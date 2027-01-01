@@ -3,7 +3,8 @@ address, count five and lock once (F3). The address count runs in install scope 
 insert of the row at zero then one counting UPDATE, which each database must keep exact under concurrency. And
 `/v1/me`'s reads (outer joins, an embedded owner read, a null-ordered team list) answering the same on each. And an
 invite renewed, or its role changed, while its link is opened, which each database must settle one way: the member
-row's lock and what the accept names decide it."""
+row's lock and what the accept names decide it. And several members changed at once, whose rows every change must lock
+in one order."""
 
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ import sqlalchemy as sa
 from ops_access import ANY_TEAM
 from ops_platform.store.identity import Client, IdentityStore
 from ops_platform.store.me import MeStore, MyTeam
-from ops_platform.store.members import TeamStore
+from ops_platform.store.members import Actor, TeamStore
 from ops_platform.store.roles import RoleStore, ensure_builtin_roles, mirror_membership
 from ops_platform.store.signin import SignInStore
 from ops_platform.store.signin_secrets import SignInSecretStore
@@ -37,6 +38,7 @@ from ops_platform.store.tenancy import SIGNIN_LOCKOUT, TenantDb
 from ops_service_kit.credentials import credential_store
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
+from ops_store.dialect import claim, locked
 from ops_store.testing import lock_awaited
 
 from .conftest import Person, Platform, seed_tx
@@ -388,3 +390,46 @@ async def test_a_role_change_or_removal_while_the_person_accepts_applies_to_the_
     changed = await changing
     assert changed.json()["data"]["updated"] == body["ids"], changed.text
     assert await rights_of(platform, admin, email) == left
+
+
+async def add_invited(platform: Platform, admin: Person, emails: list[str]) -> list[str]:
+    """People invited to the admin's team as viewers, one per email: their member ids, which sort as `emails` do not."""
+    ids, now = sorted(new_id("mem") for _ in emails), now_iso()
+    async with seed_tx(platform.engine, admin.tenant_id) as c:
+        for member_id, email in zip(ids, emails, strict=True):
+            await c.execute(
+                members.insert().values(
+                    id=member_id, tenant_id=admin.tenant_id, team_id=team_of(admin), email=email, role="viewer",
+                    status="invited", invite_expires_at=UNTIL, created_at=now, updated_at=now,
+                )
+            )  # fmt: skip
+    return ids
+
+
+@pytest.mark.parametrize("change", ["invite", "reinvite", "role", "remove"])
+async def test_every_change_of_several_members_locks_them_in_one_order(
+    platform: Platform, store_url: str, change: str
+) -> None:
+    admin, _h = await as_admin(platform)
+    emails = ["c@bank.test", "b@bank.test", "a@bank.test"]
+    low, middle, high = ids = await add_invited(platform, admin, emails)
+    db, at = TeamStore(TenantDb.open(store_url)), now_iso()
+    actor, sent = Actor(admin.tenant_id, team_of(admin), admin.user_id, new_id("req")), [high, middle, low]
+    made = {
+        "invite": lambda: db.invite(
+            actor, invites={e: new_id("h") for e in emails}, role="viewer", expires_at=UNTIL, at=at, renew=True
+        ),
+        "reinvite": lambda: db.reinvite(actor, sent, tokens={}, expires_at=UNTIL, at=at),
+        "role": lambda: db.set_role(actor, sent, "builder", at=at),
+        "remove": lambda: db.remove(actor, sent, at=at),
+    }[change]
+    async with seed_tx(platform.engine, admin.tenant_id) as holding:
+        await holding.execute(locked(sa.select(members.c.id).where(members.c.id == middle), members))
+        changing = asyncio.create_task(made())
+        await lock_awaited(platform.engine, "members", by=changing)
+        async with seed_tx(platform.engine, admin.tenant_id) as looking:
+            q = sa.select(members.c.id).where(members.c.id.in_(ids)).order_by(members.c.id)
+            free = [str(i) for i in (await looking.execute(claim(q, members))).scalars()]
+    await changing
+    await db.engine.dispose()
+    assert free == [high], "the change holds the first by id, waits for the middle one and has not touched the last"

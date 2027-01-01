@@ -35,7 +35,7 @@ from ops_agent_kernel.types import Resume, TurnRequest
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.gateway import step_grant
 from ops_agents.activities.tool_directory import CatalogTools
-from ops_agents.activities.tools import fill
+from ops_agents.activities.tools import card_action
 from ops_engine.journal import error_of
 from ops_service_kit.http import Json, JsonList, JsonValue
 from ops_service_kit.ids import canonical_json, new_id
@@ -773,14 +773,13 @@ def compile_definition(
             p = cast(PendingApproval, state.get("pending") or {})
             definition = deps.catalog.tool(p["tool"])
             tpl = definition.approval if definition else None
-            values = {k: str(v) for k, v in p["input"].items()}
             decision = interrupt(
                 {
                     "kind": "approval",
                     "node": nid,
                     "review_id": f"REV-{p['action_id'][:6].upper()}",
                     "tool": p["tool"],
-                    "action": fill(tpl.action, values) if tpl else p["needed"],
+                    "action": card_action(tpl, p["input"]) or p["needed"],
                     "input": p["input"],
                     "input_hash": p["input_hash"],
                     "step_up": await needs_step_up(deps, p["tool"]),

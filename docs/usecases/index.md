@@ -95,7 +95,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-125 | console | A page on sample data says so and cannot be saved, while a live setting persists | none | `console/sample-data-pages-say-so.md` |
 | uc-127 | console | The live console's fields are lighter than the page, widget columns resize, tab labels fit, record lists select and show ids | none | `console/layout-rules-sweep.md` |
 | uc-152 | console | The live settings follow the approved tree: a settings sidebar with Find, and moved pages that old routes redirect to | ui | `console/settings-tree-live.md` |
-| uc-170 | console | Govern > Policies lists the workspace's policies from platform-service, a Security admin saves one, a builder is told he cannot see them | ui | `console/policies-page.md` |
+| uc-170 | console | Govern > Policies lists the workspace's policies from platform-service, a Security admin saves one, a builder may change the ones his role covers | ui | `console/policies-page.md` |
 | uc-124 | agents-service | A workflow turns an uploaded invoice into fields a person can check | api, ui | `agents-service/extract-from-file.md` |
 | uc-128 | agents-service | Chat starts on the team's default agent, which asks specialists; @ hands the chat over and back | api, ui | `agents-service/team-default-agent.md` |
 | uc-130 | console | An agent's Channels tab shows its chat default, embeds with sites, keys and usage, and calling workflows; an embed retires for good | api, ui | `console/agent-channels.md` |
@@ -193,7 +193,7 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-445 | console | Start a run opens the chosen workflow's form at once, names fields by their titles, offers choices as selects, and uploads or picks a file | ui | `console/start-run-form.md` |
 | uc-466 | console | Start run draws the trigger's start form: a test email runs as a mailbox email does and reaches a Human Task; Files starts a workflow with a file; sub-workflows are not offered; a re-upload under another purpose reuses the file | ui | `console/start-from-the-trigger.md` |
 | uc-469 | console | A person lands on Chat's home, asks what needs them, approves a Human Task from its card and sees the run move on | ui | `console/chat-home.md` |
-| uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, reassigns, and every old task link opens there; each task says its step in words, the approvals it needs and what the reader may do, and search runs on the server | api, ui | `console/human-tasks-queue.md` |
+| uc-460 | console | A reviewer works Human Tasks grouped by case, decides beside a fixed decision panel with step-up and options, moves to the case's next task, is offered no Reassign, and every old task link opens there; each task says its step in words, the approvals it needs and what the reader may do, and search runs on the server | api, ui | `console/human-tasks-queue.md` |
 | uc-477 | console | An email-started run's page tells the email, the read beside the document and a row per run it started, named, with its case and Human Task; an unmatched debtor gets a No customer matched case and task | ui | `console/follow-an-email-run.md` |
 | uc-500 | console | A case says what is left, on whom and by when, how its work began (form, email or by hand), one timer, and one feed of what happened in the run page's sentences | ui | `console/case-story.md` |
 | uc-508 | console | Activity, a Human Task's write preview, the case list's first response and the run page read a step in the API's words: no tool, node or workflow id, the outcome in words | ui | `console/steps-in-sentences.md` |
@@ -307,6 +307,9 @@ ones with a script. `make usecase-list` adds each layer's last recorded run.
 | uc-948 | agents-service | A builder edits an agent's brief and what it uses on one page | api, sdk, cli, ui | `agents-service/agent-page-in-one-editor.md` |
 | uc-949 | platform-service | A new workspace chats and writes with no extra setup; the first admin connects a model key | api, sdk, ui | `platform-service/a-new-workspace-chats-and-writes.md` |
 | uc-761 | console | A builder edits a workflow that saves itself, publishes it past its problems and compares its versions | sdk, cli, ui | `console/workflow-drafts-and-versions.md` |
+| uc-1404 | console | The workflow editor saves only what a person changed and undoes it step by step | ui | `console/workflow-editor-saves-only-changes.md` |
+| uc-1405 | console | A paused agent stops the publish of a workflow that runs it | ui | `console/paused-agent-stops-a-publish.md` |
+| uc-1406 | console | The skill editor saves a field when it is left and a change after an idle moment | ui | `console/skill-editor-saves-by-itself.md` |
 | uc-762 | agents-service | A builder tries one path of a skill: reads run, a write is planned and sent once only when confirmed, and nothing is stored | api, ui | `agents-service/a-builder-tries-one-skill-path.md` |
 | uc-763 | agents-service | A run outlives a killed worker and redrives from its failed step | api | `agents-service/a-run-outlives-a-killed-worker.md` |
 | uc-764 | console | An agent page shows its save state, its model, knowledge, tools and skills on the main page, and a channels tab | ui | `console/agent-page-settings-and-channels.md` |

@@ -241,6 +241,8 @@ async def test_the_case_page_holds_no_connection_while_tools_service_answers(
     waiting: dict[str, Any] = {"node": "review", "iteration": 1, "interruptId": "i", "payload": payload}
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
+    # A team's first read of its task types saves the built-in ones in a transaction of its own, once per process.
+    data(await c.get("/v1/task-types", headers=BUILDER))
     held: list[int] = []
     begun: list[int] = []
     ended: list[int] = []
@@ -347,12 +349,30 @@ async def test_an_approved_hold_reads_the_amount_the_approver_placed(stack: Stac
                  "step": f"{run}:hold:1:1"},
         "inputs": [{"name": "amount", "type": "number", "minimum": 0.01}],
     }  # fmt: skip
+    # What each other choice sends, and how its amount reads: in the currency the call names, else in the one of the
+    # account it names, and in none when that is not known.
+    choices: list[tuple[dict[str, Any], str]] = [
+        ({"account_id": "SAV-4410", "amount": 90}, "90.00 USD"),
+        ({"account_id": "BUS-7003", "amount": 40}, "40.00"),
+        ({"account_id": "CHQ-2219", "amount": 100, "currency": "usd"}, "100.00 USD"),
+        ({"from_account_id": "SAV-4410", "amount": 60}, "60.00 USD"),
+        ({"account_number": "4410-77", "amount": 70}, "70.00 USD"),
+        ({"from_account_id": "BUS-7003", "to_account_id": "SAV-4410", "amount": 50}, "50.00"),
+        ({"customer_id": "CUS-1001", "amount": 30}, "30.00"),
+    ]
+    others = [
+        {"name": f"other{n}", "label": f"Other {n}",
+         "call": {"tool": "place_hold", "input": sent, "step": f"{run}:other{n}:1:1"}}
+        for n, (sent, _) in enumerate(choices)
+    ]  # fmt: skip
+    accounts = [{"id": "CHQ-2219", "currency": "CAD"}, {"id": "SAV-4410", "number": "4410-77", "currency": "USD"}]
     waiting = {
         "node": "review",
         "iteration": 1,
         "interruptId": "i1",
-        "payload": {"kind": "review", "node": "review", "iteration": 1, "title": "Hold or flag", "options": [hold]},
-    }
+        "payload": {"kind": "review", "node": "review", "iteration": 1, "title": "Hold or flag",
+                    "options": [hold, *others], "draft": {"accounts": accounts}},
+    }  # fmt: skip
     with tenant_scope(TENANT):
         await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
     # place_hold asks each approver for a step-up.
@@ -366,7 +386,8 @@ async def test_an_approved_hold_reads_the_amount_the_approver_placed(stack: Stac
     review = data(await c.get(f"/reviews/{quote(data(decided)['id'], safe='')}", headers=BUILDER))
     assert review["status"] == "approved" and review["amount"] == 2140.55, review["amount"]
     assert "2,140.55" in review["proposal"], review["proposal"]
-    assert any(f["value"].startswith("2,140.55") for f in review["options"][0]["fields"]), review["options"]
+    money = [[f["value"] for f in o["fields"] if "." in f["value"]] for o in review["options"]]
+    assert money == [["2,140.55 CAD"], *([reads] for _, reads in choices)], money
     # The task offers the amount as a field; without `inputs` on the option the console draws none.
     assert review["options"][0]["inputs"] == hold["inputs"], review["options"][0]
     page = data(await c.get(f"/v1/cases/{case_id}", headers=BUILDER))

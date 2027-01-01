@@ -77,7 +77,7 @@ its paused run's writes are refused. Every write a stale owner can make is check
 | Thread | `externalKey` | A repeated key returns the existing thread |
 | Tool write | `(thread, step, tool, inputHash)`, unique partial index on effecting rows | A retry returns the first result and logs a `replayed` row |
 | Timer | `timer_id` (interrupt id and round) | A duplicate or early fire does nothing |
-| Kernel tool call | `run_id:turn_id:step:ordinal` | Passed to the tool as its idempotency key |
+| Kernel tool call | `run_id:turn_id:step:ordinal`, and `:<agent id>` after it for an agent the chat was handed to | Passed to the tool as its idempotency key |
 
 A gateway that dies after claiming a write and before the tool returns leaves a `running` row. A workflow run on the
 engine reconciles it by its key: it asks tools-service for the call (`GET /v1/executions?key=`) and abandons the key

@@ -429,3 +429,79 @@ def test_the_registry_is_read_from_the_scripts_checkout_wherever_it_is_started(
     """Read from the caller's folder it came back empty without a word, so a replay counted too few cases."""
     monkeypatch.chdir(tmp_path)
     assert ci_usecases.affected_usecases.registry_text("HEAD")
+
+
+def test_a_red_says_which_check_failed_first_and_nothing_else_of_the_log(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The night's issue is public: a check's detail can hold a reply, an address or a token, so only its name shows."""
+    header = "\n== {} api: Who may see it (docs/usecases/x/scripts/test.py)\n"
+    logs = {
+        "uc-1": header.format("uc-1")
+        + "PASS 1 signs in\nFAIL 2 the page opens: {'seen': 'Marcus Bell owes 40'}\nFAIL 3 later: x\n",
+        "uc-2": header.format("uc-2") + "Traceback (most recent call last):\nhttpx.ConnectError: to db.internal\n"
+        "\nuc-2 api, step by step\n  FAILED  script exited 1\n",
+        "uc-3": header.format("uc-3")
+        + "FAIL  mail to a.person@example.com with made-up-token-0123456789 at http://10.0.0.7/x  [Marcus Bell]\n",
+        "uc-4": header.format("uc-4") + f"FAIL 1 {'long `name` @someone ' * 30}\n",
+        "uc-5": "killed before its first line\n",
+    }
+
+    def fake(item: str, timeout: int) -> tuple[str, int, float, float, Path]:
+        log = tmp_path / f"{item}.log"
+        log.write_text(logs[item])
+        return item, 1, 0.0, 0.0, log
+
+    monkeypatch.setattr(ci_usecases.usecase_batch, "run", fake)
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path)
+    results = ci_usecases.run_ids(list(logs), 1, 60, held=set())
+    for text in (capsys.readouterr().out, ci_usecases.report_md(results, 1, 1)):
+        assert "`api, line 4: 2 the page opens`" in text
+        assert "`api, line 7: script exited 1`" in text
+        for private in ("Marcus", "a.person", "made-up-token", "10.0.0.7", "db.internal", "3 later"):
+            assert private not in text
+        assert "`no failed check in its log`" in text
+        said = [line for line in text.splitlines() if line.startswith("  `")]
+        assert len(said) == 5 and max(map(len, said)) < 160
+        assert all(line.count("`") == 2 for line in said), said  # a code span mentions nobody
+
+
+def _why(tmp_path: Path, name: str) -> str:
+    log = tmp_path / "case.log"
+    log.write_text(f"== uc-1 api: A (x.py)\nFAIL {name}: detail\n")
+    return ci_usecases.why(log, 1)
+
+
+def test_a_check_name_hides_codes_without_a_digit_paths_and_bare_addresses(tmp_path: Path) -> None:
+    letters = "madeup" * 4
+    for private in (
+        "-".join(["sk", letters]),
+        "_".join(["ghp", letters.title()]),
+        "AKIA" + letters.upper()[:16],
+        "/".join(["", "Users", "somebody", "Projects", "app", "roles.json"]),
+        ".".join(["10", "0", "0", "7"]),
+    ):
+        assert _why(tmp_path, f"2 the call with {private} was refused") == (
+            "api, line 2: 2 the call with [hidden] was refused"
+        )
+    plain = "3 a conversation keeps its configuration, notifications and read-only page"
+    assert _why(tmp_path, plain) == f"api, line 2: {plain}"
+
+
+def test_a_very_long_check_name_is_read_at_once(tmp_path: Path) -> None:
+    started = time.monotonic()
+    said = _why(tmp_path, "x" * 40_000)
+    assert time.monotonic() - started < 1 and len(said) < 160
+
+
+def test_a_log_that_cannot_be_read_says_so_and_the_other_cases_still_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "uc-1.log").mkdir()
+    (tmp_path / "uc-2.log").write_text("FAIL 1 the page opens: x\n")
+    monkeypatch.setattr(
+        ci_usecases.usecase_batch, "run", lambda item, timeout: (item, 1, 0.0, 0.0, tmp_path / f"{item}.log")
+    )
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path)
+    results = ci_usecases.run_ids(["uc-1", "uc-2"], 1, 60, held=set())
+    assert {r["id"]: r["why"] for r in results} == {"uc-1": "log could not be read", "uc-2": "line 1: 1 the page opens"}

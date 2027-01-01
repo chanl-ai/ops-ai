@@ -26,7 +26,7 @@ from ops_agent_kernel.ask import NAME as ASK_TOOL
 from ops_agent_kernel.plan import NAME as PLAN_TOOL
 from ops_agent_kernel.search import NAME as SEARCH_TOOL
 from ops_agents.activities.catalog import Catalog
-from ops_agents.activities.tools import fill
+from ops_agents.activities.tools import card_rows, card_words, fill
 from ops_contracts.chat import (
     AgentAskedEvent,
     ApprovalState,
@@ -92,7 +92,7 @@ from .chat_history import PLAN_PART
 from .deps import Runtime
 from .event_log import designed_type
 from .memory import fill_remembered
-from .review_text import call_label, input_rows, tool_titles
+from .review_text import call_label, humanize, input_rows, tool_titles
 from .run_person import person_of_thread
 from .runs import graph_store
 from .tool_access import ToolsUnavailable, policy_of
@@ -212,6 +212,8 @@ class AssistantBuilder:
     opens: Callable[[str | None], bool] | None = None
     # Whether the reader may open a cited knowledge document (may_open_document); None with no reader.
     reads_knowledge: bool | None = None
+    # By paused step, the pause brought up to the helper's step the card names (hitl_facade.drawn_step).
+    drawn: dict[str, Json] = field(default_factory=dict[str, Json])
 
     def _turn(self) -> TurnBlocks:
         return self.message.turn or TurnBlocks()
@@ -284,11 +286,12 @@ class AssistantBuilder:
         return text.replace(tool, title) if title and tool else text
 
     def _approval(self, interrupt: Json) -> ApprovalWidget:
-        p = json_object(interrupt.get("payload"))
+        p = json_object((self.drawn.get(str(interrupt.get("id"))) or interrupt).get("payload"))
         definition = self.catalog.tool(str(p.get("tool")))
         tpl = definition.approval if definition else None
         args = json_object(p.get("input"))
-        values = {k: str(v) for k, v in args.items()}
+        label = call_label(self.catalog, {"tool": p.get("tool"), "input": args}, self.titles)
+        words = card_words(tpl, args)
         decision = self.decisions.get(str(interrupt.get("id")))
         step = str(json_object(p.get("call")).get("step"))
         # The recorded decision is checked against the card's states, as the card's own validation did.
@@ -299,26 +302,40 @@ class AssistantBuilder:
             if self.approvals.get(step)
             else "pending"
         )
+        step_id = str(interrupt.get("id"))
+        nested = json_object(p.get("nested"))
+        name = (
+            str(decision.review.get("helperApprovalId") or step_id)
+            if decision
+            else str(nested.get("interruptId") or step_id)
+        )
         return ApprovalWidget(
             id=approval_widget_id(str(interrupt.get("id"))),
-            title=fill(tpl.title, values) if tpl else self.titles.get(str(p.get("tool"))) or str(p.get("tool")),
+            approval_id=name,
+            title=fill(words.title, args)
+            if words
+            else label
+            if tpl
+            else self.titles.get(str(p.get("tool"))) or str(p.get("tool")),
             app=str(p.get("server") or ""),
             tool=str(p.get("tool")),
-            tool_label=call_label(self.catalog, {"tool": p.get("tool"), "input": p.get("input")}, self.titles),
+            tool_label=label,
             as_of=now_iso(),
             review_id=str(p.get("review_id")),
-            action=self._worded(str(p.get("action") or ""), str(p.get("tool"))),
+            # From the same words as the rest of the card, not as stored when the call paused: they may have changed.
+            action=fill(words.action, args)
+            if words
+            else self._worded(str(p.get("needed") or p.get("action") or ""), str(p.get("tool"))),
             # The kernel words the wait with the operation's name; a titled tool reads by its title there too.
-            summary=fill(tpl.summary, values) if tpl else self._worded(str(p.get("needed") or ""), str(p.get("tool"))),
+            summary=fill(words.summary, args)
+            if words
+            else self._worded(str(p.get("needed") or ""), str(p.get("tool"))),
             # Without a template the reviewer sees every input the call will send, exactly as the model wrote it.
-            # A row whose inputs the model left out says nothing, so it is left off rather than shown empty.
-            fields=[
-                LabelValue(label=label, value=value) for label, v in tpl.fields if (value := fill(v, values)).strip()
-            ]
-            if tpl
+            fields=[LabelValue(label=name, value=value) for name, value in card_rows(words, args, humanize)]
+            if words
             else [LabelValue(**row) for row in input_rows(args)],
             risk=tpl.risk if tpl else "high",
-            consequence=tpl.consequence if tpl else None,
+            consequence=words.consequence if words else None,
             step_up=bool(p.get("step_up")) or None,
             ask_first=bool(p.get("ask_first")),
             state=state,
@@ -593,7 +610,10 @@ class AssistantBuilder:
                 self.ended = True
                 return []
             case "failed":
-                m.error = m.error or str(json_object(data).get("message") or "The reply failed.")
+                d = json_object(data)
+                if not m.error:
+                    m.error_code = cast(str | None, d.get("errorCode"))
+                m.error = m.error or str(d.get("message") or "The reply failed.")
                 self.ended = True
                 return []
             case _:
@@ -695,6 +715,28 @@ async def left_running(rt: Runtime, thread_id: str, run_id: str) -> bool:
     return now is not None and now.status == "running"
 
 
+async def _helper_steps(rt: Runtime, events: list[EventOut], decisions: dict[str, DecisionOut]) -> dict[str, Json]:
+    """Each card that waits, or waited, on a helper agent which stopped more than once, brought up to the step it names:
+    the one the helper waits on now, or the one decided last."""
+    from .hitl_facade import decided_step, drawn_step  # noqa: PLC0415 - hitl_facade draws replies through this module
+
+    drawn: dict[str, Json] = {}
+    for e in events:
+        if e.type != "waiting_review":
+            continue
+        interrupt = json_object(e.data)
+        step = str(interrupt.get("id"))
+        nested = json_object(json_object(interrupt.get("payload")).get("nested"))
+        if not nested:
+            continue
+        decision = decisions.get(step)
+        if decision is None:
+            drawn[step] = await drawn_step(rt, interrupt)
+        elif named := decision.review.get("helperApprovalId"):
+            drawn[step] = await decided_step(rt, interrupt, str(named))
+    return drawn
+
+
 async def _thread_messages(
     rt: Runtime,
     thread_id: str,
@@ -708,6 +750,7 @@ async def _thread_messages(
     approvals = await approvals_of(rt, thread_id) if runs else {}
     enough = await _approved_by_enough(rt, approvals, decisions, events) if approvals else frozenset[str]()
     titles = await tool_titles(rt) if runs else {}
+    drawn = await _helper_steps(rt, events, decisions)
     per_run: dict[str, list[Any]] = {}
     superseded: set[str] = set()
     feedback: dict[str, JsonValue] = {}
@@ -756,6 +799,7 @@ async def _thread_messages(
             enough=enough,
             audit=audit,
             titles=titles,
+            drawn=drawn,
             think_alias=rt.settings.think_harder_alias,
             opens=(lambda team, me=me: may_open_helper(me, team)) if me is not None else None,
             reads_knowledge=may_open_document(me) if me is not None else None,
@@ -1080,7 +1124,8 @@ async def chat_row(rt: Runtime, thread_id: str, me: Principal | None) -> StoredT
 
 
 async def update_meta(rt: Runtime, thread_id: str, **patch: Any) -> None:
-    await graph_store(rt).merge_meta(thread_id, patch, updated_at=now_iso())
+    # Locked: the whole meta is written back, so a key another request saves meanwhile would be lost.
+    await graph_store(rt).merge_meta(thread_id, patch, updated_at=now_iso(), lock=True)
 
 
 def summary(messages: Sequence[ChatMessage]) -> Json:

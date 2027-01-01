@@ -360,13 +360,35 @@ async def test_inputs_are_validated_against_the_options_declaration(stack: Stack
     assert (await stack.state(case))["interrupt"] is not None, "still waiting"
 
 
-async def test_the_review_row_carries_the_subject_amount_options_and_an_honest_sla(stack: Stack) -> None:
+@pytest.mark.parametrize(("hold", "flag"), [("EUR", None), (None, "USD")], ids=["the first", "the second"])
+async def test_the_review_row_carries_the_subject_amount_options_and_an_honest_sla(
+    stack: Stack, monkeypatch: pytest.MonkeyPatch, hold: str | None, flag: str | None
+) -> None:
+    declared = graphs_definition.option_declarations
+
+    async def with_money(deps: Any, options: list[Any], calls: Any) -> list[Any]:
+        found = await declared(deps, options, calls)
+        for option, currency in zip(found, (hold, flag), strict=True):
+            call = cast(dict[str, Any], option["call"])
+            sent: dict[str, Any] = {"amount": 100, **call["input"], **({"currency": currency} if currency else {})}
+            option["call"] = {**call, "input": sent}
+        return found
+
+    monkeypatch.setattr(graphs_definition, "option_declarations", with_money)
     parent, _ = await stack.notice()
     case = next(c for c in await stack.children(parent) if c["meta"]["customerId"] == "CUS-1001")["id"]
     row = await stack.review(case)
     assert row["title"].startswith("Levy NS-2026-GN-01187: Marcus Bell")
     assert row["amount"] == 3250.0 and row["customer"] == "Marcus Bell"
     assert [o["name"] for o in row["options"]] == ["hold", "flag"] and row["calls"]["hold"]["tool"] == "place_hold"
+    for option in row["options"]:
+        read = " | ".join(f["value"] for f in option["fields"])
+        sent = [v for v in option["call"]["input"].values() if isinstance(v, str) and v]
+        assert sent and option["consequence"] and all(v in read for v in sent), option
+    money = [[f["value"] for f in o["fields"] if ".00" in f["value"]] for o in row["options"]]
+    named = [f" {c}" if c else "" for c in (hold, flag)]
+    assert money == [[f"3,250.00{named[0]}"], [f"100.00{named[1]}"]], money
+    assert row["currency"] == hold, "the currency of the call the amount is read from"
     assert row["slaMinutes"] is None, "the levy review sets no SLA, so no time is claimed"
 
 

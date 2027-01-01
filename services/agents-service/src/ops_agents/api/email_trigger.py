@@ -42,6 +42,7 @@ from ops_service_kit.errors import Conflict, NotFound, Unprocessable
 from ops_service_kit.http import Json
 from ops_service_kit.logging import get_logger
 from ops_store import background, isolation
+from ops_store.retry import try_again
 
 from ..store.background import BackgroundJobs
 from ..store.engine import AsyncEngine, DatabaseUnreachable, EngineTransactions
@@ -165,11 +166,12 @@ def event_key(msg: InboundMessage) -> str:
 
 
 def outage(e: Exception) -> bool:
-    """An error no one message causes: files-service or the database out of reach or refusing this service's own token.
+    """An error no one message causes: files-service or the database out of reach, a database that let another save go
+    first, or files-service refusing this service's own token.
     It holds every message alike, so it is retried for as long as it lasts and never sets a message aside."""
     if isinstance(e, FilesRefused):
         return e.status >= 500 or e.status in (401, 403, 408, 429)
-    return isinstance(e, (httpx.TransportError, OSError, *DatabaseUnreachable))
+    return isinstance(e, (httpx.TransportError, OSError, *DatabaseUnreachable)) or try_again(e)
 
 
 def kept(msg: InboundMessage) -> str:
@@ -417,14 +419,17 @@ class EmailTriggers:
         leases: Leases,
         *,
         idle_seconds: float = 25.0,
+        refused_seconds: float = 900.0,
     ) -> None:
         """`sources` gives the reader for one folder of one mailbox record: the dev folder, or the gateway source
-        (`mailbox_gateway.py`) for a mailbox tools-service reads. `idle_seconds` is one IDLE's longest wait."""
+        (`mailbox_gateway.py`) for a mailbox tools-service reads. `idle_seconds` is one IDLE's longest wait,
+        `refused_seconds` how long a mailbox whose setup was refused is left alone."""
         self.db = db
         self.sources = sources
         self.files = files
         self.leases = leases
         self.idle_seconds = idle_seconds
+        self.refused_seconds = refused_seconds
         self.cursors = PollCursors(db)
         # When each binding last dropped its set-aside messages past KEEP_SET_ASIDE_DAYS; once an hour is enough.
         self._forgot: dict[str, float] = {}
@@ -434,12 +439,19 @@ class EmailTriggers:
         self.beat: background.Beat | None = None
         self.starts = EmailStarts(db, files)
         # Mailboxes whose own setup tools-service refused (MailboxRefusedError), by (tenant, mailbox id), with the
-        # record's updated_at then: nothing reads one again until a person changes it on Channels > Email.
-        self._refused: dict[tuple[str, str], str] = {}
+        # record's updated_at and the time then. One is read again when a person changes it on Channels > Email, or
+        # after `refused_seconds`: a replaced secret or an allowed host does not change the record. The wait is long
+        # because a mail server may lock an account that keeps sending a wrong password.
+        self._refused: dict[tuple[str, str], tuple[str, float]] = {}
 
     def _refuse(self, b: Bound, e: MailboxRefusedError) -> None:
-        self._refused[(b.tenant, b.mailbox.id)] = b.mailbox.updated_at
+        self._refused[(b.tenant, b.mailbox.id)] = (b.mailbox.updated_at, time.monotonic())
         log.warning("mailbox_refused", workflow=b.workflow, mailbox=b.mailbox.address, reason=str(e))
+
+    def _left_alone(self, b: Bound) -> bool:
+        """Whether the mailbox was refused as it is now, too short a time ago to ask again."""
+        changed, at = self._refused.get((b.tenant, b.mailbox.id), (None, 0.0))
+        return changed == b.mailbox.updated_at and time.monotonic() - at < self.refused_seconds
 
     async def bindings(self) -> list[Bound]:
         """Every live version's email trigger whose mailbox it may read, in every tenant. A paused mailbox is left
@@ -454,7 +466,7 @@ class EmailTriggers:
                 log.warning("email_binding_refused", workflow=row.workflow_id, mailbox=binding.mailbox, reason=why)
                 continue
             bound = Bound(row, binding, mailbox)
-            if mailbox.paused or self._refused.get((bound.tenant, mailbox.id)) == mailbox.updated_at:
+            if mailbox.paused or self._left_alone(bound):
                 continue
             out.append(bound)
         return out
@@ -465,6 +477,8 @@ class EmailTriggers:
     async def poll_all(self) -> list[PollResult]:
         out: list[PollResult] = []
         for b in await self.bindings():
+            if self._left_alone(b):  # Refused in this pass, through another workflow on the same mailbox.
+                continue
             with isolation.tenant_wide(MAIL_LISTENER, tenant_id=b.tenant):
                 # One failing mailbox must not stop the others; its cursor stayed, so its next pass retries.
                 try:
@@ -531,7 +545,7 @@ class EmailTriggers:
                 except asyncio.CancelledError:
                     raise
                 except MailboxRefusedError as e:
-                    # The poll stops reading it too; the next binding pass leaves it out until the mailbox changes.
+                    # The poll stops reading it too; the next binding passes leave it out for a while.
                     self._refuse(b, e)
                     return
                 except Exception as e:

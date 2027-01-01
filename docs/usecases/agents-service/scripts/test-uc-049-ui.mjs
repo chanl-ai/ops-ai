@@ -100,13 +100,14 @@ await withUiStack(
       }, 60);
       check('5 Priya approves as the second person, and the write runs once', second.status === 200 && rows?.length === 1, { status: second.status, runs: rows?.length });
 
-      // Both approvals saved and nothing sent on: the state a decision leaves when its next call fails. Priya's row is
-      // Maya's under her name, since the stack cannot fail between the two.
+      // Both approvals saved and nothing sent on: the state a decision leaves when its next call fails. Priya's two rows
+      // (the call and the answer) are Maya's under her name, and the third says enough people agreed, as the second
+      // approval writes it (store/reviews.py `approve`), since the stack cannot fail between the two.
       const held = await draft('CHQ-3380');
       await maya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(held.thread ?? '')}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       const one = await approve(maya);
-      const saved = execFileSync('psql', [pgUrl(), '-v', 'ON_ERROR_STOP=1', '-c',
-        `INSERT INTO review_approvals (thread_id, step, approver, input_hash, approved_at, tenant_id, team_id) SELECT thread_id, step, '${PRIYA}', input_hash, approved_at, tenant_id, team_id FROM review_approvals WHERE thread_id = '${held.thread}' AND approver = '${MAYA}'`], { encoding: 'utf8' });
+      const copied = (step, from) => `INSERT INTO review_approvals (thread_id, step, approver, input_hash, approved_at, tenant_id, team_id) SELECT thread_id, ${step}, '${PRIYA}', input_hash, approved_at, tenant_id, team_id FROM review_approvals WHERE thread_id = '${held.thread}' AND approver = '${from}'`;
+      const saved = execFileSync('psql', [pgUrl(), '-v', 'ON_ERROR_STOP=1', '-c', copied('step', MAYA), '-c', `${copied("step || ':agreed'", PRIYA)} AND step LIKE 'review:%'`], { encoding: 'utf8' });
       await priya.goto(`${consoleUrl}/reviews?review=${encodeURIComponent(held.thread ?? '')}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
       await priya.getByTestId('review-decision-form').waitFor({ timeout: 60_000 }).catch(() => undefined);
       const label = (await priya.getByTestId('review-approve').innerText().catch(() => '')).trim();
@@ -115,7 +116,7 @@ await withUiStack(
         const r = await ran();
         return r.length > 1 ? r : undefined;
       }, 60);
-      check('7 with both approvals saved and nothing sent on, Priya approves again and the write runs once', held.waiting && one.status === 200 && /INSERT 0 1/.test(saved) && label === 'Approve' && resent.status === 200 && after?.length === 2, { waiting: held.waiting, first: one.status, saved: saved.trim(), label, status: resent.status, runs: after?.length, said: resent.said.slice(0, 300) });
+      check('7 with both approvals saved and nothing sent on, Priya approves again and the write runs once', held.waiting && one.status === 200 && /^INSERT 0 2\s+INSERT 0 1$/.test(saved.trim()) && label === 'Approve' && resent.status === 200 && after?.length === 2, { waiting: held.waiting, first: one.status, saved: saved.trim(), label, status: resent.status, runs: after?.length, said: resent.said.slice(0, 300) });
       check('no page errors', errors.length === 0, errors);
     } finally {
       await browser.close();

@@ -1,6 +1,0 @@
-{
-  "date": "2026-12-25",
-  "title": "Chat shows a long workflow's real state",
-  "description": "A long workflow in chat no longer reads as failed. Its card follows the run with the agent's masking; asking meanwhile starts no second one.",
-  "tag": "fix"
-}

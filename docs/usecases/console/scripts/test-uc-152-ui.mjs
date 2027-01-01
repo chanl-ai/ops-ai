@@ -1,11 +1,11 @@
 // uc-152 the live settings follow the approved tree, ui layer: docs/usecases/console/settings-tree-live.md.
 // Signed in through platform-service as Sam (Security admin). Settings has its own sidebar; a moved page answers at its
 // new route and its old route redirects to it.
-import { PLATFORM_PORT, TOOLS_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, PLATFORM_PORT, TOOLS_PORT, check, chromium, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
 
-// The settings pages still on sample data are off on an install without the sample_settings flag, which this stack is:
+// The pages still on sample data are off on an install without the sample_settings flag, which this stack is:
 // their routes answer not found and no link offers them (step 5). uc-125 turns the flag on to check their notice.
-const HIDDEN = ['/settings/workspace/usage', '/settings/team/notifications', '/settings/team/webhooks', '/settings/policies/gates', '/settings/account/security'];
+const HIDDEN = ['/settings/workspace/usage', '/settings/team/notifications', '/settings/team/webhooks', '/settings/policies/gates', '/settings/account/security', '/data/wiki', '/data/wiki/collections'];
 
 // Old route -> new route, one entry per page moved so far.
 const MOVED = [
@@ -46,7 +46,7 @@ await withUiStack(
         appNav: await sam.getByRole('link', { name: 'Human Tasks', exact: true }).count(),
         groups: await sam.locator('[data-sidebar="group-label"]').allInnerTexts(),
         mine: await sam.getByRole('link', { name: 'My account', exact: true }).count(),
-        roleSwitch: await sam.getByTestId('viewer-role').count(),
+        roleSwitch: await sam.locator('[data-sidebar="sidebar"]').getByRole('combobox').or(sam.getByLabel(/drawn for the role/i)).count(),
       };
       check('settings has its own sidebar: back arrow, Find, Workspace, Team and Govern, My account, and no role switch', shell.back === 1 && shell.find === 1 && shell.appNav === 0 && ['Workspace', 'Team', 'Govern'].every((g) => shell.groups.includes(g)) && shell.mine === 1 && shell.roleSwitch === 0, shell);
 
@@ -105,19 +105,26 @@ await withUiStack(
       const adminAdd = await priya.getByRole('option', { name: 'Add a secret' }).count();
       check('the team admin is offered Add a secret in the same picker', adminAdd === 1, { adminAdd });
 
-      // Workspace General and Team General are sample data and say so; Team General also holds the live default agent.
+      // Workspace General holds the workspace's name and Team General the default agent: no sample card on either.
       const general = {};
-      for (const path of ['/settings/workspace', '/settings/team']) {
+      for (const [path, held] of [['/settings/workspace', 'workspace-name'], ['/settings/team', 'default-agent-select']]) {
         await sam.goto(`${consoleUrl}${path}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await sam.getByTestId('page-header').waitFor({ timeout: 120_000 });
-        await sam.getByTestId('sample-data-notice').first().waitFor({ timeout: 60_000 }).catch(() => undefined);
-        general[path] = {
-          notice: await sam.getByTestId('sample-data-notice').count(),
-          saveEnabled: await sam.locator('[data-testid="sample-data-gate"] button[type="submit"]:enabled').count(),
-          defaultAgent: await sam.getByText('Default agent', { exact: true }).count(),
-        };
+        const holds = await sam.getByTestId(held).waitFor({ timeout: 120_000 }).then(() => true, () => false);
+        await sam.waitForLoadState('networkidle', { timeout: 30_000 }).catch(() => undefined);
+        general[path] = { holds, notices: await sam.getByTestId('sample-data-notice').count(), cards: await sam.getByTestId('sample-data-gate').count() };
       }
-      check('Workspace General and Team General say they are sample data with Save off; Team General also holds the default agent', general['/settings/workspace'].notice === 1 && general['/settings/team'].notice === 1 && general['/settings/workspace'].saveEnabled === 0 && general['/settings/team'].saveEnabled === 0 && general['/settings/team'].defaultAgent === 1, general);
+      check('Workspace General holds the workspace name and Team General the default agent, with no sample card', Object.values(general).every((g) => g.holds && g.notices === 0 && g.cards === 0), general);
+
+      // An agent's menu: what it offers acts on the agent, with no Save as template.
+      const agents = `http://127.0.0.1:${AGENTS_PORT}`;
+      const agent = (await (await fetch(`${agents}/v1/agents`, { method: 'POST', headers: J, body: JSON.stringify({ name: `Menu ${tag}`, role: 'Answers questions' }) })).json()).data;
+      await james.goto(`${consoleUrl}/build/agents/${agent.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+      await james.getByRole('button', { name: 'More actions' }).click({ timeout: 120_000 });
+      await james.getByRole('menuitem', { name: /^Delete agent/ }).waitFor({ timeout: 30_000 });
+      const menu = (await james.getByRole('menuitem').allInnerTexts()).map((t) => t.trim());
+      const first = await james.getByRole('menu').first().locator('> *').first().getAttribute('role');
+      check('an agent’s menu has no Save as template, and starts with something to press', !menu.some((t) => /template/i.test(t)) && first === 'menuitem', { menu, first });
+      await james.keyboard.press('Escape');
 
       // One sidebar row is current: Storage under /settings/workspace/storage, not General.
       await sam.goto(`${consoleUrl}/settings/workspace/storage`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -216,6 +223,63 @@ await withUiStack(
       const sectionsChat = await look(LENA, '/settings/agent-instructions');
       check('8 Team settings: a viewer reads why agent instructions are locked, and a chat user is told they are not theirs without a refused request', sectionsViewer === true && shutOut(sectionsChat), { viewer: sectionsViewer, chatUser: sectionsChat });
 
+      // 10 to 13 A policy card opens for exactly the people whose change the service takes: a permission held in every
+      // team counts, one of the Security team counts for a workspace policy whatever team the console acts in, and a
+      // team's own rule asks for the permission in that team. A locked card says why.
+      const WANJIRU = 'w.kamau@harborpine.example';
+      const PRIYA = 'p.shah@harborpine.example';
+      const SAM = 's.adeyemi@harborpine.example';
+      const asked = async (email, method, path, body) => {
+        const r = await fetch(`${platform}${path}`, { method, headers: { Authorization: `Bearer ${await signInApi(email)}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+        return { status: r.status, data: (await r.json().catch(() => ({}))).data };
+      };
+      // Sam joins Operations as a viewer, with the rights of the Security team only.
+      const joined = await asked(WANJIRU, 'POST', '/v1/settings/members/invite', { emails: [SAM], role: 'viewer' });
+      const token = joined.data?.invites?.[0]?.token;
+      const accepted = await fetch(`${platform}/v1/invites/${token}/accept`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await signInApi(SAM)}` }, body: JSON.stringify({ name: 'Sam Adeyemi' }) });
+      const served = (await asked(WANJIRU, 'GET', '/v1/policies')).data ?? [];
+      const inOperations = async (email) => {
+        people[email] ??= await signIn(browser, consoleUrl, email);
+        await people[email].evaluate(() => sessionStorage.setItem('ops-team', 'team_ops'));
+      };
+      const cards = async (email) => {
+        await inOperations(email);
+        const seen = await look(email, '/govern/policies');
+        const page = people[email];
+        await page.getByTestId('policy-cards').waitFor({ timeout: 60_000 });
+        const drawn = await page.locator('[data-testid^="setting-policy-"]').evaluateAll((els) => els.map((e) => ({ key: e.getAttribute('data-testid').slice('setting-policy-'.length), off: e.querySelector('fieldset')?.disabled, text: e.textContent })));
+        const keys = (off) => drawn.filter((c) => c.off === off).map((c) => c.key);
+        return { page, seen, drawn, open: keys(false), locked: keys(true) };
+      };
+      // Sets memory retention on the page and answers what the service said, or 'off' for a control that is off.
+      const setRetention = async (page, days) => {
+        const card = page.getByTestId('setting-policy-memoryRetentionDays');
+        if (await card.getByRole('spinbutton').isDisabled()) return 'off';
+        await card.getByRole('spinbutton').fill(String(days));
+        const put = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/v1/policies/memoryRetentionDays'), { timeout: 30_000 }).catch(() => null);
+        await card.getByRole('button', { name: 'Save' }).click();
+        return (await put)?.status();
+      };
+
+      const admin = await cards(WANJIRU);
+      const retention = admin.drawn.find((c) => c.key === 'memoryRetentionDays');
+      const adminSaved = await setRetention(admin.page, 90);
+      check('10 Policies: a workspace admin may change every policy, memory retention and Re-sign-in included, and saves one', admin.locked.length === 0 && admin.open.includes('stepUp') && adminSaved === 200, { locked: admin.locked, saved: adminSaved });
+      check('11 Policies: the card names the workspace role that gives the right', /Changed by .*Security admin/.test(retention?.text ?? ''), retention?.text);
+
+      const teamAdmin = await cards(PRIYA);
+      const teamWhy = await locksSayWhy(PRIYA, teamAdmin.seen);
+      check('12 Policies: a team admin reads why memory retention and Re-sign-in are locked', ['memoryRetentionDays', 'stepUp'].every((k) => teamAdmin.locked.includes(k)) && teamWhy === true, { locked: teamAdmin.locked, why: teamWhy });
+
+      const security = await cards(SAM);
+      const securitySaved = await setRetention(security.page, 60);
+      const workspaceWide = served.filter((p) => p.changedBy === 'settings.manage').map((p) => p.key);
+      const wrong = security.drawn.filter((c) => workspaceWide.includes(c.key) === c.off).map((c) => c.key);
+      const securityWhy = await locksSayWhy(SAM, security.seen);
+      const approvals = await look(SAM, '/settings/approvals');
+      const ruleLocked = await security.page.getByTestId('setting-approvals-team').getByTestId('setting-lock').count();
+      check('13 Policies: a Security admin acting in another team changes the policies of the workspace, and never that team’s own rules', accepted.status === 200 && securitySaved === 200 && wrong.length === 0 && security.locked.length > 0 && securityWhy === true && ruleLocked === 1 && (await locksSayWhy(SAM, approvals)) === true, { joined: accepted.status, saved: securitySaved, wrong, locked: security.locked, why: securityWhy, ruleLocked });
+
       // 9 With the sample_settings flag off, the pages still on sample data are gone: not in the sidebar, Find or the
       // account menu, and their routes answer not found.
       await sam.goto(`${consoleUrl}/settings/workspace/storage`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
@@ -224,7 +288,7 @@ await withUiStack(
       const links = await sam.locator('a[href]').evaluateAll((as) => as.map((a) => new URL(a.href).pathname));
       const offered = HIDDEN.filter((h) => links.includes(h));
       const findHits = [];
-      for (const q of ['usage', 'notifications', 'webhooks', 'gate', 'security']) {
+      for (const q of ['usage', 'notifications', 'webhooks', 'gate', 'security', 'wiki']) {
         await sam.getByTestId('settings-find').fill(q);
         await sam.waitForTimeout(300);
         const hrefs = await sam.getByTestId('settings-find-results').locator('a[href]').evaluateAll((as) => as.map((a) => new URL(a.href).pathname)).catch(() => []);
@@ -236,7 +300,7 @@ await withUiStack(
         await sam.goto(`${consoleUrl}${h}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
         notFound[h] = await sam.getByText(/could not be found/i).first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
       }
-      check('9 the settings pages still on sample data are not offered and answer not found', offered.length === 0 && findHits.length === 0 && Object.values(notFound).every(Boolean), { offered, findHits, notFound });
+      check('9 the pages still on sample data are not offered and answer not found', offered.length === 0 && findHits.length === 0 && Object.values(notFound).every(Boolean), { offered, findHits, notFound });
 
       check('no page errors', (sam.errors ?? []).length === 0, sam.errors);
     } finally {

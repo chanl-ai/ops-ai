@@ -197,7 +197,7 @@ class WorkspaceLifecycle:
         """What the Delete card shows: whether the team may be deleted now and, if not, each reason. The reads run in
         one transaction that ends before agents-service is asked, so none is open across the call."""
         async with isolation.request_transaction():
-            await self.members.require_admin(workspace(actor), "access", "manage")
+            await self.members.require_admin(workspace(actor), "access", "manage", doing="delete a team")
             state = await self.store.team_state(actor.tenant_id, team_id)
             security = team_id == await self.teams.security_team_of(actor.tenant_id)
         if state is None:
@@ -227,7 +227,7 @@ class WorkspaceLifecycle:
         }
 
     async def delete_team(self, actor: Actor, team_id: str, usage: UsageReader) -> None:
-        await self.members.require_admin(workspace(actor), "access", "manage")
+        await self.members.require_admin(workspace(actor), "access", "manage", doing="delete a team")
         if team_id == await self.teams.security_team_of(actor.tenant_id):
             raise Conflict("The Security team decides workspace settings and cannot be deleted.", code="security_team")
         state = await self.store.team_state(actor.tenant_id, team_id)

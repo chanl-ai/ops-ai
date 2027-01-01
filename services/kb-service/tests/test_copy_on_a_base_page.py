@@ -1,5 +1,6 @@
 """A base's page says what that base's search does: a document one base answers from can be left out of another, a
-copy outside a base's scope takes no part, and one search over two bases gives a text once."""
+copy outside a base's scope takes no part, one search over two bases gives a text once, and a copy whose newer file
+cannot be read never leaves the text with no answer."""
 
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from ops_kb.store import KnowledgeStore
 from ops_kb.store.knowledge import kb_base_sources, kb_bases, kb_chunks, kb_items, kb_sources
 from ops_store import isolation
 
+from .pdfs import DAMAGED_PDF
 from .test_bases_and_sources import data
 from .test_cleaning import (
     PAGE,
@@ -28,6 +30,7 @@ from .test_cleaning import (
     two_copies,
 )
 from .test_list_routes import base_row, insert_rows, item_row, source_row
+from .test_sync import upload
 
 
 async def test_a_base_page_judges_a_copy_by_that_base(client: httpx.AsyncClient) -> None:
@@ -78,6 +81,20 @@ async def test_one_search_over_two_bases_gives_a_text_once(client: httpx.AsyncCl
 
     assert len(await passages(client, *kbs)) == 1
     assert [len(await passages(client, kb)) for kb in kbs] == [1, 1]
+
+
+async def test_a_text_answers_once_while_one_copy_has_a_newer_file_that_cannot_be_read(
+    client: httpx.AsyncClient,
+) -> None:
+    kb = await base_of(client)
+    old, new = await two_copies(client, kb)
+    await upload(client, old, "late.html", DAMAGED_PDF)
+    data(await client.post(f"/v1/sources/{old}/sync"))
+
+    [broken], [whole] = await items_of(client, old), await items_of(client, new)
+    assert (broken["status"], broken["version"], whole["status"]) == ("failed", "v1", "indexed"), (broken, whole)
+    answering = await passages(client, kb)
+    assert len(answering) == 1 and answering[0] in (broken["id"], whole["id"]), answering
 
 
 DOCUMENTS, OTHER_ACCOUNTS = 400, 200

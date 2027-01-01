@@ -288,8 +288,8 @@ export default function KnowledgeBasesPage() {
         onOpenChange={setCreateOpen}
         isPending={create.isPending}
         defaultOwner={session?.user.email ?? ''}
-        onSubmit={async (input, fileIds) => {
-          const { kb, added } = await create.mutateAsync({ input, fileIds });
+        onSubmit={async (input, fileIds, names) => {
+          const { kb, added } = await create.mutateAsync({ input, fileIds, names });
           const failed = added?.run.counts.failed ?? 0;
           toast.success(`Created ${kb.name}`, {
             description: added ? `${plural(added.files.length, 'file')} added${failed ? `; ${plural(failed, 'file')} could not be read` : ''}.` : 'Add documents or a source on its Sources tab; the first index build starts then.',

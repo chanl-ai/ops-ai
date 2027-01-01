@@ -1,5 +1,6 @@
 """Approval policies for an agent's changes to an app, through the policy routes, by failure mode: a new team asking
-before anyone switched it on, or a switch saved without who answers; a reviewer answer nobody can give; the old keys
+before anyone switched it on, or a switch saved without who answers; a reviewer answer nobody can give, or one saved
+earlier that stops every other app's answer from being saved; the old keys
 (toolWritesNeedApproval, appWritesNeedApproval, appsChangeWithoutAsking) drifting from the new ones during the release
 they stay readable; a builder loosening an app below the team; and a team moved to the new default keeping an old
 policy it never chose, or losing one a person saved."""
@@ -10,18 +11,20 @@ import asyncio
 import json
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 from alembic import command
 
 from ops_platform.store.tables import platform_outbox
 from ops_service_kit.ids import new_id, now_iso
 
-from .conftest import SignInRig, alembic_config
+from .conftest import SignInRig, alembic_config, seed_tx
 from .test_policies import _team_admin, audit  # pyright: ignore[reportPrivateUsage]
 from .test_role_migration import _rows, _run  # pyright: ignore[reportPrivateUsage]
 
 SALESFORCE = "plugin:opsai.salesforce"
 ZENDESK = "plugin:opsai.zendesk"
+GITHUB = "plugin:opsai.github"
 
 
 async def put(signin: SignInRig, key: str, value: Any, who: dict[str, str]) -> Any:
@@ -50,7 +53,7 @@ async def test_saving_an_approval_answer_reports_it_to_agents_in_the_same_transa
     team, admin = signin.admin["X-Team-Id"], signin.admin
     assert (await put(signin, "appChanges", {"ask": True, "answer": "person"}, admin)).status_code == 200
     assert (await put(signin, "stepUp", True, admin)).status_code == 200
-    async with signin.engine.connect() as c:
+    async with seed_tx(signin.engine, signin.tenant) as c:
         rows = (await c.execute(sa.select(platform_outbox).where(platform_outbox.c.tenant_id == signin.tenant))).all()
     assert [(r.name, r.team_id, r.payload) for r in rows] == [("policy.changed", team, {"key": "appChanges"})], rows
 
@@ -65,6 +68,25 @@ async def test_a_reviewer_answer_needs_a_role_that_can_approve(signin: SignInRig
         (400, "role_cannot_approve"),
         (400, "reviewer_role_unknown"),
     ], (none.text, cannot.text, nobody.text)
+
+
+async def test_an_apps_answer_is_saved_while_another_apps_reviewer_role_is_missing(signin: SignInRig) -> None:
+    team, admin = signin.admin["X-Team-Id"], signin.admin
+    # An entry saved under the old key names no role, and a role can be deleted after an entry names it.
+    assert (await put(signin, "appWritesNeedApproval", [ZENDESK], admin)).status_code == 200
+    cells = [{"area": "reviews", "action": "decide", "scope": "all"}]
+    made = await signin.public.post("/v1/roles", json={"name": "Desk", "permissions": cells}, headers=admin)
+    role = made.json()["data"]["id"]
+    held = (await get(signin, "appChangesByApp", admin))[team]
+    held |= {GITHUB: {"answer": "reviewer", "reviewerRole": role}}
+    named = await put(signin, "appChangesByApp", held, admin)
+    gone = await signin.public.delete(f"/v1/roles/{role}", headers=admin)
+    assert (named.status_code, gone.status_code) == (200, 204), (named.text, gone.text)
+    other = await put(signin, "appChangesByApp", held | {SALESFORCE: {"answer": "person"}}, admin)
+    assert other.status_code == 200, other.text
+    bare = await put(signin, "appChangesByApp", held | {SALESFORCE: {"answer": "reviewer"}}, admin)
+    moved = await put(signin, "appChangesByApp", held | {SALESFORCE: held[GITHUB]}, admin)
+    assert [r.json()["error"]["code"] for r in (bare, moved)] == ["reviewer_role_required", "reviewer_role_unknown"]
 
 
 async def test_the_old_keys_read_what_the_new_ones_say_and_their_writes_land_in_the_new_ones(signin: SignInRig) -> None:
@@ -93,6 +115,7 @@ async def test_a_builder_cannot_loosen_an_app_below_the_team(signin: SignInRig) 
     assert (await get(signin, "appChangesByApp", admin))[team] == {SALESFORCE: {"answer": "none"}}
 
 
+@pytest.mark.postgresql_only("revisions before the SQL Server baseline are PostgreSQL history")
 def test_a_team_moves_to_the_new_default_and_keeps_only_a_policy_a_person_saved(database_url: str) -> None:
     saved, untouched = new_id("ten"), new_id("ten")
     ops, desk = new_id("team"), new_id("team")

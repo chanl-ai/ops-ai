@@ -35,7 +35,7 @@ from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.gateway import LIVE, TEST, acting_as, current_run_context
 from ops_agents.activities.overrides import limits_for
 from ops_agents.activities.tool_directory import CatalogTools, OperationRef
-from ops_agents.activities.tools import fill
+from ops_agents.activities.tools import card_action
 from ops_agents.domain.accounts import chosen_accounts
 from ops_contracts.chat import EffectiveSettings
 from ops_contracts.skill_run import SkillProgram, SkillRunState
@@ -130,8 +130,8 @@ def _with_turn_skills(settings: AgentSettings, turn: Json | None) -> AgentSettin
 
 
 def turn_environment(state: Mapping[str, Any]) -> str:
-    """The kind of run a turn's tool calls are made in: a test chat's test, a live chat's live,
-    unless the run it serves is a test run."""
+    """The kind of run a turn's tool calls are made in: its thread's (api/run_kind.py), else live. An agent tried
+    without a thread is a test."""
     if state.get("test_agent") is not None:
         return TEST
     return current_run_context().environment or LIVE
@@ -169,8 +169,10 @@ class AgentState(TypedDict):
     time_zone: NotRequired[str | None]
     sent_at: NotRequired[str]
     # The apps the person answered "Allow for this chat" for (module id, else server name): kept by the thread's
-    # checkpoint, so later turns of this chat only stop asking before their changes.
+    # checkpoint. A turn's own tool list does not pause for them; the tools service still decides each call.
     writes_allowed: NotRequired[list[str]]
+    # Writes "Allow for this chat" was answered for on a repeated approval; the gateway still judges each call.
+    tools_allowed: NotRequired[list[str]]
     # Set by a chat run: the settings the override resolver allowed for this turn, and the raw overrides it
     # resolved them from, kept on the run as they were sent.
     settings: NotRequired[Json | None]
@@ -409,12 +411,15 @@ def build(
 
     async def asked(state: AgentState, grants: list[ToolGrant], allowed: list[str] | None = None) -> list[ToolGrant]:
         """The grants with each write its app asks the person about made to pause (ask_first)."""
+        catalog = await operations()
+        kept = state.get("tools_allowed") or []
+        apps = [app_of(o) for o in catalog if o.name in kept]
         return ask_first(
             grants,
-            await operations(),
+            catalog,
             person=state.get("requested_by"),
             live=turn_environment(state) == LIVE,
-            allowed=[*(state.get("writes_allowed") or []), *(allowed or [])],
+            allowed=[*(state.get("writes_allowed") or []), *apps, *(allowed or [])],
         )
 
     async def approval(state: AgentState) -> Json:
@@ -426,13 +431,12 @@ def build(
         asks = bool(state.get("requested_by")) and asks_person(op, live=turn_environment(state) == LIVE)
         definition = deps.catalog.tool(p["tool"])
         tpl = definition.approval if definition else None
-        values = {k: str(v) for k, v in p["input"].items()}
         decision = interrupt(
             {
                 "kind": "approval",
                 "review_id": f"REV-{p['action_id'][:6].upper()}",
                 "tool": p["tool"],
-                "action": fill(tpl.action, values) if tpl else p["needed"],
+                "action": card_action(tpl, p["input"]) or p["needed"],
                 "input": p["input"],
                 "input_hash": p["input_hash"],
                 "step_up": await needs_step_up(deps, p["tool"]),

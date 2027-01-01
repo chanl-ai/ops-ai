@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePagedQuery } from '@/hooks/paged-query';
 import { api, filesOnService } from '@/lib/api';
 import { sdk } from '@/lib/api/ops-sdk';
+import { expirePickLists } from '@/lib/pick-lists';
 import type { OpsAI } from '@chanl-ai/ops-ai';
 import type { EvidenceExportInput, FileFilters, FilePurpose, FileScan, FileView, StorageCredentialInput, StorageSettingsInput, StorageTarget } from '@/lib/types/files';
 import type { ListParams } from '@/lib/types/query';
@@ -70,6 +71,8 @@ export type UploadPhase = 'hashing' | 'uploading' | 'scanning' | 'ready' | 'bloc
 export interface UploadItem {
   key: string;
   name: string;
+  /** The path inside the folder it came with, for a file added with its folder. */
+  path?: string;
   size: number;
   phase: UploadPhase;
   /** 0..1 while uploading. */
@@ -145,6 +148,8 @@ export function useFileUpload({ purpose, team, retentionClass, multiple, upload 
         const ok = f.scan.status === 'clean';
         patch(key, { phase: ok ? 'ready' : 'blocked', scan: f.scan, error: ok ? undefined : f.scan.status === 'infected' ? `Quarantined: ${f.scan.detail ?? 'malware found'}` : (f.scan.detail ?? 'The scan could not read the file') });
         qc.invalidateQueries({ queryKey: ['files'] });
+        // An upload is no mutation, so the client's mutation cache does not expire the pickers for it.
+        void expirePickLists(qc);
       } catch (e) {
         const status = (e as { status?: number }).status ?? 0;
         patch(key, { phase: 'error', error: (e as Error).message, retryable: ![400, 413, 415].includes(status) });
@@ -162,7 +167,8 @@ export function useFileUpload({ purpose, team, retentionClass, multiple, upload 
         const sizeOk = !limit || file.size <= limit.maxSizeMb * 1024 * 1024;
         const accepted = limit?.allowedTypes.map((t) => t.toUpperCase()).join(', ');
         const error = !typeOk ? `${ext(file.name).toUpperCase() || 'This type'} is not accepted here. Accepted: ${accepted}.` : !sizeOk ? `Over the ${limit!.maxSizeMb} MB limit` : file.size === 0 ? 'The file is empty' : undefined;
-        next.push({ key, name: file.name, size: file.size, phase: error ? 'error' : 'hashing', progress: 0, error, retryable: !error });
+        const path = file.webkitRelativePath?.includes('/') ? file.webkitRelativePath : undefined;
+        next.push({ key, name: file.name, path, size: file.size, phase: error ? 'error' : 'hashing', progress: 0, error, retryable: !error });
         if (!error) sources.current.set(key, file);
       }
       setItems((xs) => (multiple ? [...xs, ...next] : next));

@@ -2,18 +2,18 @@
 // layer: docs/usecases/console/console-areas.md. Headless Chromium on the demo stack, signed in through platform-service as
 // the seeded people (services/platform-service/seed/people.json) and the fixtures added for this card: Lena (chat only)
 // and Tomas (a builder in Operations, a chat user in Platform). Nothing names a role: what a person is offered is what
-// their cells open. Steps 1 to 15 and 17 run on an install with no flags; step 16 runs a second stack with OPS_FLAGS=area_tabs.
+// their cells open. Steps 1 to 15 and 17 run on an install with sample_settings on, for the wiki's address in step 8; step 16 runs a second stack with OPS_FLAGS=area_tabs.
 // Screenshots go to evidenceDir('723', 'uc').
 //
 // UC723_STEPS=1,4 runs only those steps.
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { check, chromium, consoleSignIn, evidenceDir, expectSampleDataOn, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { check, chromium, consoleSignIn, evidenceDir, expectSampleData, finish, stepFilter, withUiStack } from '@ops-ai/usecase-runner/harness';
 
-// No service answers the header search's recent and query reads or the wiki's pages yet (api/index.ts serves neither), so the
-// console's mock answers them on these two pages only; this use case walks the sidebar and search's page list, not that data.
-expectSampleDataOn('/chat', '/data/wiki');
+// The wiki's pages are sample data and open only with the sample_settings flag, which this declaration turns on; this use
+// case walks the sidebar, not that data.
+expectSampleData('/data/wiki');
 const PASSWORD = 'northfield-demo';
 const PRIYA = 'p.shah@harborpine.example';
 const JAMES = 'j.richardson@harborpine.example';
@@ -28,10 +28,10 @@ const sectionsRight = (labels) => JSON.stringify(labels) === JSON.stringify(SECT
 // The areas the search groups name; the area tabs (flag area_tabs) use the section names above.
 const AREAS = ['Work', 'Build', 'Data', 'Govern'];
 const SHOTS = evidenceDir('723', 'uc');
-const ONLY = process.env.UC723_STEPS?.split(',').map((x) => x.trim());
+const STEPS = stepFilter('UC723_STEPS');
 
 async function step(name, body) {
-  if (ONLY && !ONLY.includes(name.split(' ')[0])) return;
+  if (!STEPS.runs(name)) return;
   try {
     await body();
   } catch (e) {
@@ -269,7 +269,12 @@ async function walk(consoleUrl, browser, errors, mode) {
       await settle(priya);
       const crumbs = await priya.locator('header nav[aria-label=Breadcrumb] > span').count();
       seen[route] = { lit: await litRow(priya), crumbs };
+      if (route !== '/wiki') continue;
+      // The row and the trail are drawn around a page that is not found too, so the wiki's own title and rows are read.
+      const shown = (what) => what.first().waitFor({ timeout: 30_000 }).then(() => true, () => false);
+      seen.wiki = { title: await shown(priya.getByTestId('page-title').filter({ hasText: /^Wiki$/ })), row: await shown(priya.locator('[data-testid^=wiki-row-]')), at: new URL(priya.url()).pathname, titles: await priya.getByTestId('page-title').allInnerTexts() };
     }
+    check('8 the wiki opens under its title and lists its pages', seen.wiki.title && seen.wiki.row, seen.wiki);
     check('8 a page reached by an old link lights its row in the right section, and the trail draws', routes.every(([r, row, section]) => row.test(seen[r].lit?.row ?? '') && section.test(seen[r].lit?.section ?? '') && seen[r].crumbs > 0), seen);
   });
 
@@ -441,12 +446,12 @@ const errors = [];
 const browser = await chromium.launch();
 try {
   await withUiStack((consoleUrl) => walk(consoleUrl, browser, errors, 'default'), { platform: true, demo: true });
-  check('no page errors', errors.length === 0, errors.slice(0, 3));
+  STEPS.noPageErrors(errors);
   // The area tabs are off until the install names the flag; a second stack turns them on.
   process.env.OPS_FLAGS = 'area_tabs';
   const tabErrors = [];
   await withUiStack((consoleUrl) => walk(consoleUrl, browser, tabErrors, 'tabs'), { platform: true, demo: true });
-  check('no page errors with area_tabs on', tabErrors.length === 0, tabErrors.slice(0, 3));
+  STEPS.noPageErrors(tabErrors, 'no page errors with area_tabs on');
 } finally {
   await browser.close();
 }

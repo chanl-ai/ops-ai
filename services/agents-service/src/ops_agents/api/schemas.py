@@ -1454,7 +1454,7 @@ class ReplyCase(Out):
 
 class ReplyPreview(Out):
     """The reply a review approves, as it will leave: to the sender, from the team's mailbox, with the cases the
-    document opened."""
+    document opened. Where choices send replies of their own (the review's options), only the cases are filled."""
 
     to: str
     mailbox: str | None
@@ -1524,6 +1524,8 @@ class ThreadReview(Out):
     """A paused workflow or agent step as a console `Review`, pending or decided."""
 
     id: str
+    # What a decision on a chat's approval names it by; absent for a workflow run's step.
+    approval_id: str | None = None
     # Whether the caller may decide it now, by the same checks the decision route runs; absent outside Reviews.
     can_decide: bool | None = None
     # What the caller may do with it now, each by the check its own route runs (hitl_facade.with_rights): assign an

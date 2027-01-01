@@ -15,7 +15,7 @@ from typing import Any, cast
 from urllib.parse import urlparse
 
 from ops_ai import OpsAI
-from ops_ai._config import Session, profile_values
+from ops_ai._config import Session, profile_values, refuse_login_in
 from ops_ai._io import load_data
 from ops_ai._tools import ToolRefused
 from ops_ai.errors import EXIT_CODES, NotFound, OpsError, PublishBlocked, RunFailed
@@ -143,6 +143,7 @@ def dev_sign_in(
     """The address, per-service addresses, session and team of a `--as` sign-in; `fresh` signs in again rather than
     use a kept session, which may hold no refresh token (`make api` keeps none)."""
     given = ns.base_url or os.environ.get("OPS_BASE_URL")
+    refuse_login_in(given)  # before it is read for its host
     services = local_services(given)
     base = given or services["platform"]
     # Both addresses: under `make` the stack's ports are exported, so the platform address is local even when the

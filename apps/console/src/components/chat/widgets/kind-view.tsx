@@ -728,7 +728,7 @@ function ConfirmKind({ node, actions }: { node: Extract<KindNode, { type: 'confi
             {node.details.map((d, i) => (
               <React.Fragment key={i}>
                 <dt className="text-muted-foreground">{d.label}</dt>
-                <dd className="font-medium break-words tabular-nums">{cellText(d.value)}</dd>
+                <dd className="font-medium break-words whitespace-pre-line tabular-nums">{cellText(d.value)}</dd>
               </React.Fragment>
             ))}
           </dl>

@@ -17,8 +17,7 @@ James builds in Operations, Omar approves for Fraud Operations, Maya approves in
 
 ## Steps and expected results
 
-The scenarios of `docs/console/demo-script.md`, in its order. `UC140_FROM=c` resumes a walk cut short and
-`UC140_ONLY=e,f` runs some, so a rerun does not repeat real model calls.
+The scenarios of `docs/console/demo-script.md`, in its order.
 
 | # | Step | Expected |
 |---|---|---|

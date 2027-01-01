@@ -73,6 +73,8 @@ SERVICE = {"Authorization": f"Bearer {SERVICE_TOKEN}"}
 
 
 # The test files that run on SQL Server too; the store-mssql job in .github/workflows/ci.yml runs the same list.
+# test_saml_sign_in_migration.py is not here: no SQL Server database is older than 0041, so none runs 0034 (BASELINE in
+# deploy/database/mssql.py, which pins an earlier step, says why).
 BOTH_DATABASES = frozenset(
     {
         "test_store_both_databases.py",
@@ -97,6 +99,8 @@ BOTH_DATABASES = frozenset(
         "test_identity_seam.py",
         "test_introspect.py",
         "test_member_options.py",
+        "test_members.py",
+        "test_app_changes_policies.py",
         "test_reply_pins.py",
         "test_saml_security.py",
         "test_seed.py",
@@ -106,6 +110,7 @@ BOTH_DATABASES = frozenset(
         "test_body_name_pins.py",
         "test_signin_lockout.py",
         "test_signin_password.py",
+        "test_signin_reinvite.py",
         "test_auth.py",
         "test_holders.py",
         "test_signin_secrets.py",

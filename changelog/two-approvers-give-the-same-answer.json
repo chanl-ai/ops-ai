@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Two approvers give the same answer",
+  "description": "Where two people approve, both give the same choice and values, and each person's newest answer counts. The task shows what was answered so far.",
+  "tag": "fix"
+}

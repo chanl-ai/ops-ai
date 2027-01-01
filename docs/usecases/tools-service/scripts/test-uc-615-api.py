@@ -1,13 +1,14 @@
 """uc-615, api layer: docs/usecases/tools-service/a-team-admin-sets-its-own.md, stories S1-S4 (steps 1-5).
 The Apps stack (docs/usecases/lib/apps_walk.py); the fake's sign-in server knows the client `multi-app`.
-A check whose behaviour is not built names the task it waits on. No model call."""
+No model call."""
 
 from __future__ import annotations
 
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-from apps_walk import account_path, apps_stack, target
+from apps_walk import account_path, apps_stack
+from several_accounts import code_of
 from usecase_harness import check, data, finish
 
 APP = "plugin:test.person"
@@ -18,7 +19,8 @@ def team_account(w: Any, account: str) -> dict[str, Any]:
     return dict(data(w.kept(w.gw.get(account_path(APP, account), headers=w.who["admin"]))) or {})
 
 
-with apps_stack(ops_ai_apps={"test.person": "multi-zoom"}) as w:
+# A sign-in returns to the console, so its address is set (step 3).
+with apps_stack({"OPS_CONSOLE_URL": "https://console.acme.test"}, ops_ai_apps={"test.person": "multi-zoom"}) as w:
     secret = w.m["clients"]["multi-app"]
     admin, builder = w.who["admin"], w.who["builder"]
 
@@ -45,7 +47,7 @@ with apps_stack(ops_ai_apps={"test.person": "multi-zoom"}) as w:
         and not read.get("platformApp")
         and (read.get("settings") or {}).get("clientId") == "multi-app"
         and not any(secret in t for t in w.seen),
-        (target("P1: the account route takes the team's own client"), saved.status_code, saved.text[:200], read),
+        (saved.status_code, saved.text[:200], read),
     )
 
     # 3. Test with my account: a sign-in through the team's app, finished as every sign-in is.
@@ -53,21 +55,35 @@ with apps_stack(ops_ai_apps={"test.person": "multi-zoom"}) as w:
     started = w.kept(w.gw.post(test, json={}, headers=admin))
     url = str((data(started) or {}).get("authorizeUrl") or "") if started.status_code == 200 else ""
     client = parse_qs(urlsplit(url).query).get("client_id", [""])[0]
-    back = w.m["sign_in"](url, "harbor.ops") if url else {}
-    finish = {"state": back.get("state"), "code": back.get("code")}
-    done = w.kept(w.gw.post("/v1/sign-ins/complete", json=finish, headers=admin))
+    done = w.finish_sign_in("admin", started, "harbor.ops")
     health = (data(done) or {}).get("health") or {}
     check(
         "3 Test with my account signs in through client multi-app and answers ok as harbor.ops",
         client == "multi-app" and health.get("status") == "ok" and health.get("account") == "harbor.ops",
-        (target("P1"), {"start": started.text[:200], "done": done.text[:200]}),
+        {"start": started.text[:200], "done": done.text[:200]},
     )
 
-    # 4. Only an admin sets an app credential.
-    refused = w.kept(
-        w.gw.patch(path, json={"revision": team_account(w, account).get("revision"), **own}, headers=builder)
+    # 4. Only an admin makes an app credential or picks one for the account; a refused one is not made.
+    before = w.kept(w.gw.get("/v1/app-credentials", headers=admin))
+    body = {"app": APP, "clientId": "multi-app", "clientSecret": secret}
+    not_made = w.kept(w.gw.post("/v1/app-credentials", json=body, headers=builder))
+    after = w.kept(w.gw.get("/v1/app-credentials", headers=admin))
+    not_picked = w.kept(
+        w.gw.patch(
+            path,
+            json={"revision": team_account(w, account).get("revision"), "credentialId": own},
+            headers=builder,
+        )
     )
-    check("4 the builder is refused setting the app credential (403)", refused.status_code == 403, refused.text[:200])
+    check(
+        "4 the builder is refused making an app credential and picking one for the account (403 role_required each); none "
+        "is made",
+        [(r.status_code, code_of(r)) for r in (not_made, not_picked)] == [(403, "role_required")] * 2
+        and before.status_code == 200
+        and own in before.text
+        and data(after) == data(before),
+        {"make": not_made.text[:200], "pick": not_picked.text[:200], "before": data(before), "after": data(after)},
+    )
 
     # 5. Secrets holds values tools reference; no sign-in shows there.
     made = w.kept(w.gw.post("/v1/secrets", json={"name": "DESK_WEBHOOK", "value": "whk-7d1e40c2"}, headers=admin))

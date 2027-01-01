@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import type { NavGate } from '@/lib/nav';
 import type { ListParams } from '@/lib/types/query';
-import type { MemberRole, RoleCell, RoleInput } from '@/lib/types/settings';
+import type { EffectivePermission, MemberRole, RoleCell, RoleInput } from '@/lib/types/settings';
 
 import { type OptionSource } from './options-queries';
 import { usePagedQuery } from './paged-query';
@@ -41,6 +41,16 @@ export const useMyPermissions = () =>
   });
 
 /**
+ * Whether a cell counts for the caller. One scoped `shared` reaches only the records that name the person, so it counts
+ * only for a caller that asks (`shared`); `all` and `own` always count, the service deciding whose row an `own` one is.
+ */
+export const cellCounts = (cell: { scope: string }, shared = false) => shared || cell.scope !== 'shared';
+
+/** Whether the cells hold `area.action`. */
+const holds = (cells: { area: string; action: string; scope: string }[] | undefined, area: string, action: string, shared = false) =>
+  (cells ?? []).some((p) => p.area === area && p.action === action && cellCounts(p, shared));
+
+/**
  * Whether the person may take `area.action` in the team the console acts in, as the service will decide it: the
  * team's own answer or one held in every team (a workspace admin). Off platform sign-in, where no grid is served, a
  * signed-in person may take every action. Undefined while loading, so nothing flashes on and off.
@@ -50,7 +60,7 @@ export function useCanInWorkspace(area: string, action: string): boolean | undef
   const perms = useMyPermissions();
   if (!api.teams.me) return false;
   if (!perms.data) return undefined;
-  return (perms.data.workspace ?? []).some((p) => p.area === area && p.action === action);
+  return holds(perms.data.workspace, area, action);
 }
 
 /** One page of the workspace's roles, one role with its grid, and a person's grants; disabled off platform sign-in. */
@@ -142,8 +152,8 @@ export function useRenameWorkspace() {
   return useMutation({ mutationFn: (name: string) => api.teams.renameWorkspace!(name), onSuccess: () => qc.invalidateQueries({ queryKey: ['me'] }) });
 }
 
-export function useCan(area: string, action: string, everyTeam = false): boolean | undefined {
-  return useCanCheck()(area, action, everyTeam);
+export function useCan(area: string, action: string, everyTeam = false, shared = false): boolean | undefined {
+  return useCanCheck()(area, action, everyTeam, shared);
 }
 
 /**
@@ -158,8 +168,7 @@ export function useCanInTeam(area: string, action: string): boolean | undefined 
   const { session } = useSession();
   if (!api.teams.me) return session ? true : undefined;
   if (!perms.data) return undefined;
-  const held = (list: { area: string; action: string }[] | undefined) => (list ?? []).some((p) => p.area === area && p.action === action);
-  return held(perms.data.workspace) || held(perms.data.teams.find((t) => t.teamId === current)?.heldInTeam);
+  return holds(perms.data.workspace, area, action) || holds(perms.data.teams.find((t) => t.teamId === current)?.heldInTeam, area, action);
 }
 
 /**
@@ -180,27 +189,32 @@ export function useNavAllows(): (needs?: NavGate) => boolean | undefined {
 }
 
 /**
- * useCan as a function, for a list whose checks are known only as data (the sidebar's rows). `everyTeam` asks for the
- * cell held in every team at once (a `*` role), the account admin's check.
+ * Every permission that counts where the console acts, as the services' `can()` decides: those held in every team, those
+ * held in the acting team, and the Security team's own, which are held there whatever team the console acts in. The one
+ * list `useCanCheck` and the policies' "Changed by" read; each leaves out the `shared` ones. Undefined while
+ * permissions load.
  */
-export function useCanCheck(): (area: string, action: string, everyTeam?: boolean) => boolean | undefined {
+export function useGrants(): EffectivePermission[] | undefined {
   // The team the console acts in: the stored id when it is one of the person's teams, else their first, as useTeam does.
   const { teamId, team } = useTeam();
   const current = team?.id ?? teamId;
+  const { data } = useMyPermissions();
+  return data && [...(data.workspace ?? []), ...data.teams.flatMap((t) => (t.teamId === current ? t.permissions : t.permissions.filter((p) => p.securityTeamOnly)))];
+}
+
+/**
+ * useCan as a function, for a list whose checks are known only as data (the sidebar's rows). `everyTeam` asks for the
+ * cell held in every team at once (a `*` role), the account admin's check.
+ */
+export function useCanCheck(): (area: string, action: string, everyTeam?: boolean, shared?: boolean) => boolean | undefined {
+  const grants = useGrants();
   const perms = useMyPermissions();
   const { session } = useSession();
-  return (area, action, everyTeam = false) => {
+  return (area, action, everyTeam = false, shared = false) => {
     // Off platform sign-in no grid is served: a signed-in person may take every action (the mock has no roles to tell them apart).
     if (!api.teams.me) return session ? true : undefined;
-    if (!perms.data) return undefined;
-    const held = (list: { area: string; action: string }[]) => list.some((p) => p.area === area && p.action === action);
-    if (everyTeam) return held(perms.data.workspace ?? []);
-    const mine = perms.data.teams.find((t) => t.teamId === current);
-    // The Security team's actions are held in that team whatever team the console acts in.
-    const security = perms.data.teams.some((t) =>
-      t.permissions.some((p) => p.area === area && p.action === action && p.securityTeamOnly),
-    );
-    return held(perms.data.workspace ?? []) || (mine ? held(mine.permissions) : false) || security;
+    if (!perms.data || !grants) return undefined;
+    return holds(everyTeam ? perms.data.workspace : grants, area, action, shared);
   };
 }
 
@@ -215,9 +229,8 @@ export function useTeamsAllowing(area: string, action: string): string[] | 'all'
   // Without per-team permissions only the current team's answer is known.
   if (!api.teams.me) return here === undefined ? undefined : here ? [team?.id ?? teamId] : [];
   if (!perms.data) return undefined;
-  const held = (list: { area: string; action: string }[]) => list.some((p) => p.area === area && p.action === action);
-  if (held(perms.data.workspace ?? [])) return 'all';
-  return perms.data.teams.filter((t) => held(t.permissions)).map((t) => t.teamId);
+  if (holds(perms.data.workspace, area, action)) return 'all';
+  return perms.data.teams.filter((t) => holds(t.permissions, area, action)).map((t) => t.teamId);
 }
 
 /** Who may take `area.action` in the current team, asked only while `enabled` (a "View only" notice is showing). */

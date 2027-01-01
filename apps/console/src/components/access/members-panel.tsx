@@ -170,7 +170,8 @@ export function MembersPanel({ inviteOpen, onInviteOpenChange }: { inviteOpen: b
   );
   const cols = React.useMemo(() => columns(canManage, showTeam, (m) => setAction({ kind: 'role', rows: [m] }), (m) => setAction({ kind: 'remove', rows: [m] })), [canManage, showTeam]);
   const withCounts = (column: string, opts: { label: string; value: string }[]) => opts.map((o) => ({ ...o, count: facets[column]?.[o.value] ?? 0 }));
-  const nameOf = (id: string) => shown?.rows.find((m) => m.id === id)?.name ?? id;
+  // Resend invites picks its people itself, so a skipped one is looked up in the list, not only in the selection.
+  const nameOf = (id: string) => [...(shown?.rows ?? []), ...rows].find((m) => m.id === id)?.name ?? id;
 
   return (
     <>
@@ -226,7 +227,8 @@ export function MembersPanel({ inviteOpen, onInviteOpenChange }: { inviteOpen: b
         onSubmit={async (input) => {
           // Someone who has not joined yet gets a fresh link, and the one they had stops working.
           const res = await invite.mutateAsync({ ...input, renew: true });
-          toastBulk(res, 'Invited', 'person');
+          // Named by address: somebody who was never a member has no id.
+          toastBulk({ updated: res.updated, skipped: res.skipped.map((s) => ({ id: s.email, reason: s.reason })) }, 'Invited', 'person');
           setLinks((res.invites ?? []).map((i) => ({ email: i.email, url: `${window.location.origin}/invite/${i.token}` })));
         }}
       />

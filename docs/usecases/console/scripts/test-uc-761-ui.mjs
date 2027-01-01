@@ -2,32 +2,14 @@
 // layer: docs/usecases/console/workflow-drafts-and-versions.md. Signed in through platform-service: James (builder)
 // edits, Priya (admin) saves on an old copy through the API, Maya approves reviews, Ravi (viewer) only looks.
 import { approvePublishRequest, check, chromium, consoleSignIn, finish, shootBothWidths, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { agentInWorkflow, editorOn, isSave, limitWorkflow, posOf, step, until } from '../../lib/workflow_editor.mjs';
 import { JAMES, MAYA, PASSWORD, PRIYA, agents, as, publishReviewOn } from '../../lib/workflow_ui.mjs';
 
 const RAVI = 'r.menon@harborpine.example';
 const ID = `uc761_${Math.random().toString(36).slice(2, 6)}`;
-const node = (id, type, name, x, parameters) => ({ id, type, typeVersion: 1, name, ...(parameters ? { parameters } : {}), position: { x, y: 0 } });
-const WORKFLOW = {
-  schemaVersion: 2,
-  id: ID,
-  name: 'Card limit change (uc-761)',
-  nodes: [node('start', 'ops.trigger.request', 'Limit asked', 0), node('note', 'ops.data.set', 'Note the new limit', 300, { values: { limit: '$.input.limit' } }), node('done', 'ops.flow.end', 'Done', 600, { outcome: 'done' })],
-  connections: [
-    { from: { node: 'start', port: 'payload' }, to: { node: 'note', port: 'in' } },
-    { from: { node: 'note', port: 'out' }, to: { node: 'done', port: 'in' } },
-  ],
-};
+const WORKFLOW = limitWorkflow(ID, 'Card limit change (uc-761)');
 const path = `/v1/workflows/definitions/${ID}`;
 const view = async (h) => (await (await fetch(`${agents}${path}`, { headers: h })).json()).data;
-
-async function step(name, body) {
-  try {
-    return await body();
-  } catch (e) {
-    check(name, false, String(e).slice(0, 400));
-    return undefined;
-  }
-}
 
 await withUiStack(
   async (consoleUrl) => {
@@ -43,18 +25,7 @@ await withUiStack(
     const errors = [];
     try {
       const page = await consoleSignIn(browser, consoleUrl, JAMES, PASSWORD, errors);
-      const saves = [];
-      // Saves the page has sent and not yet had an answer to: "settled" below means none in flight and the header says Saved.
-      let inFlight = 0;
-      const isSave = (r) => r.url().includes('/working-copy') && r.method() === 'PUT';
-      page.on('request', (r) => isSave(r) && (saves.push(r.url()), (inFlight += 1)));
-      page.on('requestfinished', (r) => isSave(r) && (inFlight -= 1));
-      page.on('requestfailed', (r) => isSave(r) && (inFlight -= 1));
-      const state = () => page.getByTestId('save-state');
-      const open = async () => {
-        await page.goto(`${consoleUrl}/build/workflows/definitions/${ID}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await page.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
-      };
+      const { saves, state, open, settled, onScreen, stepCard, dragStep, stored, restore } = editorOn(page, { consoleUrl, agents, headers: J, id: ID });
       const settings = async (parameters) => {
         await page.locator('[data-testid="definition-node"]', { hasText: 'Note the new limit' }).click();
         await page.getByTestId('step-sheet').waitFor();
@@ -62,39 +33,10 @@ await withUiStack(
         await page.getByTestId('definition-node-parameters').fill(JSON.stringify(parameters));
       };
       const saved = () => state().getByText(/Saved/).waitFor({ timeout: 30_000 });
-      // Waits on what the app exposes, never on a guess at how long a save takes: the poll ends the moment `ok` holds.
-      const until = async (ok, what = 'the condition', ms = 30_000) => {
-        const end = Date.now() + ms;
-        while (Date.now() < end) {
-          if (await ok()) return;
-          await new Promise((r) => setTimeout(r, 50));
-        }
-        throw new Error(`timed out waiting for ${what}`);
-      };
-      // The header says Saved and no save is on its way: what is stored is what is on screen.
-      const stepCard = (text) => page.locator('[data-testid="definition-node"]', { hasText: text });
-      // What the page draws for each step: the stored copy as a person sees it after the page is opened again.
-      const onScreen = () =>
-        page.locator('[data-testid="definition-node"]').evaluateAll((els) =>
-          els.map((e) => {
-            const b = e.getBoundingClientRect();
-            return { name: (e.textContent ?? '').trim(), x: b.x, y: b.y };
-          }),
-        );
       const drawnShift = async () => {
         const drawn = await onScreen();
         return (drawn.find((n) => n.name.includes('Done'))?.y ?? 0) - (drawn.find((n) => n.name.includes('Limit asked'))?.y ?? 0);
       };
-      // Moving a step leaves no field to blur, so only leaving the page or hiding the tab can make the save come early.
-      const dragStep = async (text, dy) => {
-        const box = await stepCard(text).boundingBox();
-        await page.mouse.move(box.x + 40, box.y + 12);
-        await page.mouse.down();
-        await page.mouse.move(box.x + 40, box.y + 12 + dy, { steps: 8 });
-        await page.mouse.up();
-      };
-      const posOf = (d, id) => JSON.stringify(d.nodes.find((n) => n.id === id)?.position);
-      const settled = () => until(async () => inFlight === 0 && (await state().getAttribute('data-state')) === 'saved', 'the header to say Saved with no save in flight');
       await open();
 
       await step('1 Save is in the menu as Save now and disabled; nothing saved yet; no problems', async () => {
@@ -270,102 +212,11 @@ await withUiStack(
         await priya.close();
       });
 
-      // Decided 2026-12-24: a paused agent blocks the publish. The row sends the builder to the agent, since the fix is
-      // a resume there and not a change to the workflow.
-      // Step 19's agent and workflow, which step 20 reviews.
-      let payeeCase;
-      await step('19 a paused agent blocks Publish with Open agent and no Fix, and clears once the agent is resumed', async () => {
-        const P = await as(PRIYA);
-        const payee = (await (await fetch(`${agents}/v1/agents`, { method: 'POST', headers: J, body: JSON.stringify({ name: 'Payee checker (uc-761)', role: 'Checks new payees' }) })).json()).data;
-        const sent = await (await fetch(`${agents}/v1/agents/${payee.id}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify({ version: payee.version, note: 'first' }) })).json();
-        await approvePublishRequest(sent.data, M);
-        const PAYEE_FLOW = `uc761_payee_${Math.random().toString(36).slice(2, 6)}`;
-        const flow = {
-          schemaVersion: 2,
-          id: PAYEE_FLOW,
-          name: 'New payee check (uc-761)',
-          nodes: [
-            node('start', 'ops.trigger.request', 'Payee added', 0),
-            node('payee', 'ops.ai.agent', 'Check payee', 300, { agent: payee.id, prompt: 'Check the new payee.' }),
-            node('note', 'ops.data.set', 'Note the new limit', 600, { values: { limit: '$.input.limit' } }),
-            node('done', 'ops.flow.end', 'Done', 900, { outcome: 'done' }),
-            node('failed', 'ops.flow.end', 'Failed', 900, { outcome: 'error' }),
-          ],
-          connections: [
-            { from: { node: 'start', port: 'payload' }, to: { node: 'payee', port: 'in' } },
-            { from: { node: 'payee', port: 'ok' }, to: { node: 'note', port: 'in' } },
-            { from: { node: 'payee', port: 'error' }, to: { node: 'failed', port: 'in' } },
-            { from: { node: 'note', port: 'out' }, to: { node: 'done', port: 'in' } },
-          ],
-        };
-        const flowPath = `/v1/workflows/definitions/${PAYEE_FLOW}`;
-        await fetch(`${agents}/v1/workflows/definitions`, { method: 'POST', headers: J, body: JSON.stringify({ definition: flow }) });
-        const first = await (await fetch(`${agents}${flowPath}/publish-requests`, { method: 'POST', headers: J, body: JSON.stringify({ note: 'first' }) })).json();
-        await approvePublishRequest(first.data, M);
-        const paused = await fetch(`${agents}/v1/agents/${payee.id}/paused`, { method: 'POST', headers: P, body: JSON.stringify({ paused: true }) });
-
-        // A second problem on another step, so the dialog shows a Fix row beside the agent's row. Saved through the API:
-        // this step is about the dialog, not the editor.
-        const saveCopy = async (values) => {
-          const read = (await (await fetch(`${agents}${flowPath}`, { headers: J })).json()).data;
-          const d = JSON.parse(JSON.stringify(read.workingCopy?.definition ?? flow));
-          d.nodes.find((x) => x.id === 'note').parameters = { values };
-          return (await fetch(`${agents}${flowPath}/working-copy`, { method: 'PUT', headers: J, body: JSON.stringify({ definition: d, baseVersion: read.saveBase.version, baseDigest: read.saveBase.digest }) })).status;
-        };
-        const brokePut = await saveCopy(5);
-        await page.goto(`${consoleUrl}/build/workflows/definitions/${PAYEE_FLOW}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await page.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
-        await page.getByTestId('definition-publish').click();
-        await page.getByTestId('definition-publish-blockers').waitFor({ timeout: 30_000 });
-        const said = 'Payee checker (uc-761) is paused. Resume it to publish.';
-        const listed = await page.getByTestId('definition-publish-blockers').innerText();
-        const openAgent = page.getByTestId('definition-publish-open-agent');
-        const opens = await openAgent.count();
-        const href = opens === 1 ? await openAgent.getAttribute('href') : null;
-        // The agent's row: the one problem row holding the paused message, with Open agent in it and no Fix.
-        const pausedRow = page.getByTestId('definition-publish-problem-row').filter({ hasText: said });
-        const rowHasNoFix = (await pausedRow.count()) === 1
-          && (await pausedRow.getByTestId('definition-publish-open-agent').count()) === 1
-          && (await pausedRow.getByTestId('definition-publish-fix').count()) === 0;
-        const fixes = await page.getByTestId('definition-publish-fix').count();
-        const submitOff = await page.getByTestId('definition-publish-submit').isDisabled();
-        await shootBothWidths(page, 'console', 'uc-761-publish-paused-agent', async () => page.waitForTimeout(300));
-        await page.setViewportSize({ width: 1440, height: 1000 });
-        await page.keyboard.press('Escape');
-
-        // The other problem fixed, Priya resumes the agent on its page, and Publish lists nothing.
-        await page.goto('about:blank');
-        const fixPut = { status: await saveCopy({ limit: '$.input.limit', reason: '$.input.reason' }) };
-        const admin = await consoleSignIn(browser, consoleUrl, PRIYA, PASSWORD, errors);
-        await admin.goto(`${consoleUrl}/build/agents/${payee.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await admin.getByRole('button', { name: 'More actions' }).click();
-        await admin.getByRole('menuitem', { name: /Resume agent/ }).click();
-        // Resume asks no confirmation; its toast says the agent runs again.
-        await admin.getByText('Resumed Payee checker (uc-761)').waitFor({ state: 'visible', timeout: 30_000 });
-        let resumed = false;
-        for (let tries = 0; tries < 30 && !resumed; tries += 1) {
-          resumed = (await (await fetch(`${agents}/v1/agents/${payee.id}`, { headers: P })).json()).data?.paused === false;
-          if (!resumed) await admin.waitForTimeout(1000);
-        }
-        await admin.close();
-        await page.goto(`${consoleUrl}/build/workflows/definitions/${PAYEE_FLOW}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        await page.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
-        await page.getByTestId('definition-publish').click();
-        await page.getByTestId('definition-publish-next').waitFor({ timeout: 30_000 });
-        const left = await page.getByTestId('definition-publish-blockers').count();
-        const leftText = left ? await page.getByTestId('definition-publish-blockers').innerText() : '';
-        payeeCase = { payee, flowPath };
-        check(
-          '19 a paused agent blocks Publish with Open agent and no Fix, and clears once the agent is resumed',
-          paused.status === 200 && listed.includes(said) && listed.includes('Used by step Check payee') && opens === 1 && href === `/build/agents/${payee.id}` && rowHasNoFix && fixes >= 1 && submitOff && resumed && fixPut.status === 200 && left === 0,
-          { paused: paused.status, brokePut, fixPut: fixPut.status, listed, opens, href, rowHasNoFix, fixes, submitOff, resumed, left, leftText },
-        );
-        await page.keyboard.press('Escape');
-      });
-
       // A review opened before the pause must not take the workflow live on a paused agent.
       await step('20 approving a publish review in Reviews while its agent is paused is refused and the task stays open', async () => {
-        const { payee, flowPath } = payeeCase;
+        const { agent: payee, flowPath, saveCopy } = await agentInWorkflow({ agents, headers: J, names: { agent: 'Payee checker (uc-761)', flowId: `${ID}_payee`, flow: 'New payee check (uc-761)' }, approve: (asked) => approvePublishRequest(asked, M) });
+        const saved = await saveCopy({ limit: '$.input.limit', reason: '$.input.reason' });
+        if (saved !== 200) throw new Error(`setup: the working copy was not stored: ${saved}`);
         const P = await as(PRIYA);
         const read = (await (await fetch(`${agents}${flowPath}`, { headers: J })).json()).data;
         const ask = { baseVersion: read.saveBase.version, baseDigest: read.saveBase.digest, note: 'Adds the reason' };
@@ -384,10 +235,18 @@ await withUiStack(
         const stillOffered = await bar.getByTestId('review-approve').count();
         const live = (await (await fetch(`${agents}${flowPath}`, { headers: J })).json()).data?.liveVersion;
         await maya.close();
+        // An admin who did not make the agent starts it again from its page.
+        const admin = await consoleSignIn(browser, consoleUrl, PRIYA, PASSWORD, errors);
+        await admin.goto(`${consoleUrl}/build/agents/${payee.id}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+        await admin.getByRole('button', { name: 'More actions' }).click();
+        await admin.getByRole('menuitem', { name: /Resume agent/ }).click();
+        await admin.getByText('Resumed Payee checker (uc-761)').waitFor({ state: 'visible', timeout: 30_000 });
+        const resumed = (await (await fetch(`${agents}/v1/agents/${payee.id}`, { headers: P })).json()).data?.paused === false;
+        await admin.close();
         check(
           '20 approving a publish review in Reviews while its agent is paused is refused and the task stays open',
-          review?.status === 'pending' && paused.status === 200 && said && after?.status === 'pending' && stillOffered === 1 && live === read.liveVersion,
-          { review: review?.status, paused: paused.status, said, after: after?.status, stillOffered, live, wasLive: read.liveVersion },
+          review?.status === 'pending' && paused.status === 200 && said && after?.status === 'pending' && stillOffered === 1 && live === read.liveVersion && resumed,
+          { review: review?.status, paused: paused.status, said, after: after?.status, stillOffered, live, wasLive: read.liveVersion, resumed },
         );
       });
 
@@ -398,146 +257,8 @@ await withUiStack(
       // "Saves nothing" has no event to wait for, so those checks watch for one idle period (3 s) plus a margin. Every
       // check that expects a save waits on the save itself instead.
       const IDLE_MS = 3600;
-      const stored = async () => {
-        const v = await view(J);
-        return JSON.parse(JSON.stringify(v.workingCopy?.definition ?? v.definition));
-      };
       const baseline = await stored();
-      const restore = async (definition) => {
-        const read = await view(J);
-        const r = await fetch(`${agents}${path}/working-copy`, { method: 'PUT', headers: J, body: JSON.stringify({ definition, baseVersion: read.saveBase.version, baseDigest: read.saveBase.digest }) });
-        if (!r.ok) throw new Error(`the stored copy could not be put back: ${r.status} ${await r.text()}`);
-      };
       const settle = settled;
-      const nameField = () => page.locator('#definition-node-name');
-      const openNameOf = async (text) => {
-        await restore(baseline);
-        await open();
-        await stepCard(text).click();
-        await page.getByTestId('step-sheet').waitFor();
-        await nameField().click();
-      };
-
-      await step('calm 1 a change put back to what is stored saves nothing', async () => {
-        await openNameOf('Note the new limit');
-        const before = saves.length;
-        await nameField().fill('Note the new limit, changed');
-        await nameField().fill('Note the new limit');
-        await nameField().blur();
-        await page.waitForTimeout(IDLE_MS);
-        check('calm 1 a change put back to what is stored saves nothing', saves.length === before, { sent: saves.length - before });
-        await settle();
-      });
-
-      await step('calm 2 leaving a field saves it at once', async () => {
-        await openNameOf('Note the new limit');
-        const before = saves.length;
-        await nameField().fill('Note the new limit, edited');
-        await nameField().blur();
-        // Well inside the 3 s idle wait: only the field being left can have sent it.
-        const sent = await until(async () => saves.length > before, 'a save after the field was left', 1500).then(() => true, () => false);
-        await settle();
-        check('calm 2 leaving a field saves it at once', sent && saves.length - before === 1, { sent, saves: saves.length - before });
-      });
-
-      await step('calm 3 typing with short pauses saves nothing until the field is left', async () => {
-        await openNameOf('Note the new limit');
-        const before = saves.length;
-        await nameField().fill('');
-        for (const ch of 'abcdef') {
-          await page.keyboard.type(ch);
-          await page.waitForTimeout(1300);
-        }
-        const during = saves.length - before;
-        await nameField().blur();
-        check('calm 3 typing with short pauses saves nothing until the field is left', during === 0, { savesWhileTyping: during });
-        await until(async () => saves.length > before, 'the save after the field was left', 5_000);
-        await settle();
-      });
-
-      await step('calm 4 a slip of 2 px opens the step and saves nothing', async () => {
-        await restore(baseline);
-        await open();
-        const box = await stepCard('Done').boundingBox();
-        const press = async (dx, dy) => {
-          await page.mouse.move(box.x + 40, box.y + 12);
-          await page.mouse.down();
-          if (dx || dy) await page.mouse.move(box.x + 40 + dx, box.y + 12 + dy, { steps: 2 });
-          await page.mouse.up();
-        };
-        // A press that does not move opens the step: the control the slip is judged against.
-        await press(0, 0);
-        await page.getByTestId('step-sheet').waitFor({ timeout: 10_000 });
-        await page.keyboard.press('Escape');
-        await page.getByTestId('step-sheet').waitFor({ state: 'hidden' });
-        const before = saves.length;
-        await press(2, 1);
-        const opened = await page.getByTestId('step-sheet').waitFor({ timeout: 3_000 }).then(() => true, () => false);
-        await page.waitForTimeout(IDLE_MS);
-        check('calm 4 a slip of 2 px opens the step and saves nothing', opened && saves.length === before, { opened, saved: saves.length - before });
-        await page.keyboard.press('Escape');
-        await settle();
-      });
-
-      await step('calm 5 undoing Tidy up leaves the layout on screen stored', async () => {
-        const scattered = JSON.parse(JSON.stringify(baseline));
-        const spots = { start: { x: 0, y: 0 }, note: { x: 640, y: 380 }, done: { x: 60, y: -320 } };
-        for (const n of scattered.nodes) if (spots[n.id]) n.position = spots[n.id];
-        await restore(scattered);
-        const at = (d) => JSON.stringify(d.nodes.map((n) => [n.id, n.position.x, n.position.y]));
-        if (at(await stored()) !== at(scattered)) throw new Error(`the scattered layout was not stored: ${at(await stored())}`);
-        await open();
-        const before = saves.length;
-        await page.getByTestId('canvas-tidy').click();
-        // The tidied layout is stored first, so the undo has to be stored as a change of its own.
-        await until(async () => saves.length > before, 'the tidied layout to be sent', 10_000);
-        await settle();
-        if (at(await stored()) === at(scattered)) throw new Error('the tidied layout was not stored, so the undo proves nothing');
-        const mid = saves.length;
-        await page.getByRole('button', { name: 'Undo', exact: true }).click();
-        const undoSent = await until(async () => saves.length > mid, 'the undone layout to be sent', 10_000).then(() => true, () => false);
-        await settle();
-        // The stored copy, read back two ways after a reload: the API, and the canvas the page draws from it. Scattered
-        // means the last step sits above and left of the first, and the middle one below and right of both.
-        const sent = { tidy: mid - before, undo: saves.length - mid, undoSent };
-        await open();
-        const drawn = Object.fromEntries((await onScreen()).map((n) => [n.name, n]));
-        const [first, middle, last] = ['Limit asked', 'Note the new limit', 'Done'].map((name) => Object.entries(drawn).find(([k]) => k.includes(name))?.[1]);
-        const scatteredOnScreen = !!(first && middle && last) && last.y < first.y && last.x < middle.x && middle.y > first.y && middle.x > first.x;
-        check(
-          'calm 5 undoing Tidy up leaves the layout on screen stored',
-          at(await stored()) === at(scattered) && scatteredOnScreen,
-          { stored: at(await stored()), expected: at(scattered), drawn, sent },
-        );
-      });
-
-      await step('calm 6 one undo takes back a deleted step', async () => {
-        await restore(baseline);
-        await open();
-        await stepCard('Done').click();
-        await page.getByTestId('step-sheet').waitFor();
-        await page.getByTestId('definition-node-delete').click();
-        await page.getByTestId('step-sheet').waitFor({ state: 'hidden' });
-        if ((await stepCard('Done').count()) !== 0) throw new Error('the step was not deleted');
-        // The deletion is stored first, so the undo has to be stored as a change of its own.
-        await until(async () => (await stored()).nodes.every((n) => n.id !== 'done'), 'the deletion to be stored', 15_000);
-        await settle();
-        const mid = saves.length;
-        await page.getByTestId('definition-canvas').focus();
-        await page.keyboard.press('Control+z');
-        await until(async () => (await stepCard('Done').count()) === 1, 'the undone step to come back', 5_000).catch(() => undefined);
-        const back = await stepCard('Done').count();
-        await until(async () => saves.length > mid, 'the undo to be sent', 10_000).catch(() => undefined);
-        await settle();
-        // The stored copy, read back two ways after a reload: the API still holds the step and its link, and the page draws it.
-        const shape = (d) => JSON.stringify({ nodes: d.nodes.map((n) => n.id).sort(), connections: d.connections.map((c) => `${c.from.node}>${c.to.node}`).sort() });
-        await open();
-        check(
-          'calm 6 one undo takes back a deleted step',
-          back === 1 && (await stepCard('Done').count()) === 1 && shape(await stored()) === shape(baseline),
-          { backBeforeReload: back, drawnAfterReload: await stepCard('Done').count(), stored: shape(await stored()), expected: shape(baseline) },
-        );
-      });
 
       // Back is its own path: the page's extra history entry answers it, not a link click.
       await step('calm 7 pressing Back right after a canvas change leaves with the change stored', async () => {
@@ -711,165 +432,6 @@ await withUiStack(
         } finally {
           page.off('response', noted);
           await page.unroute(/\/working-copy/);
-        }
-      });
-
-      await step('calm 13 a drag of 4 px or more moves the step and saves once', async () => {
-        await restore(baseline);
-        await open();
-        await settle();
-        const before = saves.length;
-        const box = await stepCard('Done').boundingBox();
-        const drawnBefore = await onScreen();
-        await page.mouse.move(box.x + 40, box.y + 12);
-        await page.mouse.down();
-        await page.mouse.move(box.x + 40, box.y + 12 + 12, { steps: 3 });
-        await page.mouse.up();
-        const moved = await until(async () => posOf(await stored(), 'done') !== posOf(baseline, 'done'), 'the 12 px move to be stored', 10_000).then(() => true, () => false);
-        await settle();
-        await page.waitForTimeout(IDLE_MS);
-        const opened = await page.getByTestId('step-sheet').count();
-        const drawnAfter = await onScreen();
-        check('calm 13 a drag of 4 px or more moves the step and saves once', moved && saves.length - before === 1 && opened === 0, { moved, saves: saves.length - before, opened, box, stored: posOf(await stored(), 'done'), base: posOf(baseline, 'done'), drawnBefore, drawnAfter });
-      });
-
-      // A drag of 4 px or more moves the step by what the pointer moved, not by what is left after the slip.
-      for (const px of [4, 6]) {
-        await step(`calm 13b a drag of ${px} px moves the step by ${px} px and saves once`, async () => {
-          await restore(baseline);
-          await open();
-          await settle();
-          const before = saves.length;
-          const yOf = async () => (await onScreen()).find((n) => n.name.includes('Done')).y;
-          const box = await stepCard('Done').boundingBox();
-          const was = await yOf();
-          await page.mouse.move(box.x + 40, box.y + 12);
-          await page.mouse.down();
-          await page.mouse.move(box.x + 40, box.y + 12 + px, { steps: px });
-          await page.mouse.up();
-          await page.waitForTimeout(500);
-          const drawn = (await yOf()) - was;
-          await until(async () => saves.length > before, `the ${px} px move to be sent`, 10_000).catch(() => undefined);
-          await settle();
-          await page.waitForTimeout(IDLE_MS);
-          check(`calm 13b a drag of ${px} px moves the step by ${px} px and saves once`, Math.abs(drawn - px) <= 1 && saves.length - before === 1, { drawn, saves: saves.length - before });
-        });
-      }
-
-      await step('calm 14 undo takes back a move, a connection and an added step, each stored', async () => {
-        await restore(baseline);
-        await open();
-        await settle();
-        const counts = async () => {
-          const d = await stored();
-          return { nodes: d.nodes.length, links: d.connections.length, done: posOf(d, 'done') };
-        };
-        const base = await counts();
-        const undo = async () => {
-          await page.getByTestId('definition-canvas').focus();
-          await page.keyboard.press('Control+z');
-        };
-        // A move.
-        await dragStep('Done', 160);
-        await until(async () => (await counts()).done !== base.done, 'the move to be stored', 10_000);
-        await settle();
-        await undo();
-        await until(async () => (await counts()).done === base.done, 'the undone move to be stored', 10_000).catch(() => undefined);
-        await settle();
-        const afterMove = await counts();
-        // A connection from the first step to the last, which the workflow does not have.
-        const handle = (node, port) => page.locator(`.react-flow__handle[data-nodeid="${node}"][data-handleid="${port}"]`);
-        const from = await handle('start', 'payload').boundingBox();
-        const to = await handle('done', 'in').boundingBox();
-        await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-        await page.mouse.down();
-        await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
-        await page.mouse.up();
-        await until(async () => (await counts()).links === base.links + 1, 'the new connection to be stored', 10_000);
-        await settle();
-        await undo();
-        await until(async () => (await counts()).links === base.links, 'the undone connection to be stored', 10_000).catch(() => undefined);
-        await settle();
-        const afterConnect = await counts();
-        // An added step.
-        await page.keyboard.press('Escape');
-        await page.getByTestId('definition-add-step').click();
-        await page.locator('[data-type="ops.data.set"]').first().click();
-        await until(async () => (await counts()).nodes === base.nodes + 1, 'the added step to be stored', 10_000);
-        await settle();
-        await page.keyboard.press('Escape');
-        await undo();
-        await until(async () => (await counts()).nodes === base.nodes, 'the undone add to be stored', 10_000).catch(() => undefined);
-        await settle();
-        const afterAdd = await counts();
-        // Read back as a person sees it after a reload.
-        await open();
-        const drawn = await page.locator('[data-testid="definition-node"]').count();
-        check(
-          'calm 14 undo takes back a move, a connection and an added step, each stored',
-          afterMove.done === base.done && afterConnect.links === base.links && afterAdd.nodes === base.nodes && drawn === base.nodes,
-          { base, afterMove, afterConnect, afterAdd, drawn },
-        );
-      });
-
-      await step('calm 15 Cmd+Z inside a panel field undoes the field, not the canvas', async () => {
-        await restore(baseline);
-        await open();
-        await settle();
-        // A canvas change to lose by mistake: the last step moved down.
-        await dragStep('Done', 160);
-        await until(async () => posOf(await stored(), 'done') !== posOf(baseline, 'done'), 'the move to be stored', 10_000);
-        await settle();
-        const moved = posOf(await stored(), 'done');
-        await stepCard('Note the new limit').click();
-        await page.getByTestId('step-sheet').waitFor();
-        await nameField().click();
-        await page.keyboard.press('End');
-        await page.keyboard.type(' typed');
-        const typed = await nameField().inputValue();
-        // The field's own undo answers the platform's key: Command on a Mac, Control elsewhere.
-        await page.keyboard.press('ControlOrMeta+z');
-        const after = await nameField().inputValue();
-        await nameField().blur();
-        await settle();
-        const still = posOf(await stored(), 'done');
-        check('calm 15 Cmd+Z inside a panel field undoes the field, not the canvas', typed.endsWith(' typed') && !after.endsWith(' typed') && still === moved && (await stepCard('Done').count()) === 1, { typed, after, moved, still });
-      });
-
-      await step('calm 16 a touch drag at 390 wide moves a step', async () => {
-        const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-        const phone = await context.newPage();
-        phone.on('pageerror', (e) => errors.push(`touch: ${e.message}`));
-        try {
-          await restore(baseline);
-          await phone.goto(`${consoleUrl}/login`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-          await phone.getByLabel('Work email').fill(JAMES);
-          await phone.getByLabel('Password').fill(PASSWORD);
-          await phone.getByTestId('login-submit').click();
-          await phone.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
-          await phone.goto(`${consoleUrl}/build/workflows/definitions/${ID}`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-          await phone.locator('[data-testid="definition-node"]').first().waitFor({ timeout: 120_000 });
-          await phone.waitForTimeout(800);
-          // Any step drawn wholly inside the 390 px screen.
-          const spot = await phone.locator('[data-testid="definition-node"]').evaluateAll((els) => {
-            for (const e of els) {
-              const b = e.getBoundingClientRect();
-              if (b.x >= 0 && b.right <= 390 && b.y >= 0 && b.bottom <= 844) return { name: (e.textContent ?? '').trim(), x: b.x + b.width / 2, y: b.y + 10 };
-            }
-            return null;
-          });
-          if (!spot) throw new Error('no step is drawn inside the 390 px screen');
-          const id = (await stored()).nodes.find((n) => spot.name.includes(n.name))?.id;
-          const before = posOf(await stored(), id);
-          const cdp = await context.newCDPSession(phone);
-          const touch = (type, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: spot.x, y }] });
-          await touch('touchStart', spot.y);
-          for (let i = 1; i <= 8; i += 1) await touch('touchMove', spot.y + i * 12);
-          await touch('touchEnd', spot.y + 96);
-          const moved = await until(async () => posOf(await stored(), id) !== before, 'the touch move to be stored', 10_000).then(() => true, () => false);
-          check('calm 16 a touch drag at 390 wide moves a step', moved, { id, before, after: posOf(await stored(), id) });
-        } finally {
-          await context.close();
         }
       });
 

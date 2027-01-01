@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
+import { taskCard } from '../../lib/ops-card-mappers.ts';
 import { requiredFieldsBlock } from '../../lib/read-state.ts';
 import type { DocumentRead, Review } from '../../lib/types/domain.ts';
+import type { KindNode } from '../../lib/types/widgets.ts';
 import { proposalNodes, taskView } from './task-regions.ts';
 
 const conflicts = JSON.stringify({
@@ -81,4 +84,114 @@ test('a field a person corrected is no longer marked to check on the page, and d
   const viewer = view.evidence.find((n) => n.type === 'viewer');
   assert.deepEqual(viewer?.type === 'viewer' && viewer.boxes?.map((b) => [b.key, b.check]), [['debtor', false], ['court', true]]);
   assert.equal(view.question, 'Check 1 field read from notice.pdf');
+});
+
+test('a waiting call shows every value it sends, whatever the facts and the question already say', () => {
+  const task = {
+    type: { id: 'generic_decision', version: 1, name: 'Decision' },
+    regions: [
+      { region: 'header', data: { title: 'Hold 500 on account ACC-1?' } },
+      { region: 'facts', data: { facts: [{ label: 'Amount', value: '2,000' }, { label: 'Reason', value: 'hold' }] } },
+    ],
+    actions: [],
+    warnings: [],
+  };
+  const actionFields = [{ label: 'Amount', value: '20,000' }, { label: 'Account', value: 'ACC-1' }];
+  const text = JSON.stringify(taskView({ id: 'r7', title: 'Hold', task, actionFields } as unknown as Review).decide);
+  for (const value of ['"2,000"', '"20,000"', '"hold"', '"ACC-1"']) assert.ok(text.includes(value), `${value} is not on the task: ${text}`);
+});
+
+const lines = (rows: { label: string; value: unknown }[]) => rows.map((f) => `${f.label}: ${f.value}`);
+const mailRows = (n: Extract<KindNode, { type: 'email' }>) => [{ label: 'Mailbox', value: n.from }, { label: 'To', value: n.to }, { label: 'Subject', value: n.subject }, { label: 'Body', value: n.body }];
+
+/** Every row a person reads before deciding, the reply's email line by line, on the task's page and on its card in chat. */
+const rowsOf = (r: Review) => {
+  const { body } = taskCard(r);
+  const view = taskView(r);
+  const reply = [...view.evidence, ...view.decide].flatMap((n) => (n.type === 'email' && n.label === 'The reply' ? mailRows(n) : []));
+  const page = [...reply, ...view.decide.flatMap((n) => (n.type === 'entity' ? n.fields.filter((f) => !f.href) : n.type === 'confirm' ? (n.details ?? []) : []))];
+  return [page, body.kind === 'facts' ? body.facts.filter((f) => !['Asked', 'Proposed'].includes(f.label)) : []].map(lines);
+};
+
+/** The block that lists the cases a reply is for: the step's own, whichever choice is taken. */
+const CASES = 'Cases this covers';
+
+/** What a task's page shows under each choice, and under '' what stands without a choice's name. */
+const byChoice = (r: Review) => {
+  const view = taskView(r);
+  const labels = (r.options ?? []).map((o) => o.label ?? o.name);
+  const boxes = view.decide.flatMap((n) => (n.type === 'confirm' ? [n] : []));
+  const nameOf = (title: string) => labels.find((l) => title === l || title === `What it changes · ${l}`) ?? '';
+  const under: Record<string, string[]> = {};
+  const add = (name: string, rows: { label: string; value: unknown }[]) => rows.length && (under[name] = [...(under[name] ?? []), ...lines(rows)]);
+  for (const b of boxes) add(nameOf(b.title), b.details ?? []);
+  for (const n of [...view.evidence, ...view.decide]) {
+    if (n.type === 'email' && n.label === 'The reply') add('', mailRows(n));
+    if (n.type === 'entity' && n.title !== CASES) add('', n.fields.filter((f) => !f.href));
+  }
+  const rest = { ...view, actions: undefined, decide: view.decide.filter((n) => n.type !== 'confirm' || !nameOf(n.title)) };
+  return { under, titles: boxes.map((b) => nameOf(b.title)), question: view.question, rest: JSON.stringify({ ...rest, technical: undefined }), log: JSON.stringify(rest.technical) };
+};
+
+type Cell = { sends: Record<string, { label: string; value: string }[]>; shows: string[]; review: Review };
+
+for (const kind of ['action', 'reply', 'read'])
+  test(`under each choice stands what that choice sends, on the page and on the chat card: ${kind}`, () => {
+    const cells = JSON.parse(readFileSync(new URL(`../../../../../services/agents-service/tests/fixtures/choice-table-${kind}.json`, import.meta.url), 'utf8')) as Record<string, Cell>;
+    const wrong: string[] = [];
+    for (const [cell, { sends, shows, review }] of Object.entries(cells)) {
+      const check = (what: string, seen: unknown, due: unknown) => {
+        if (JSON.stringify(seen) !== JSON.stringify(due)) wrong.push(`${cell}: ${what} ${JSON.stringify(seen)}, not ${JSON.stringify(due)}`);
+      };
+      const { under, titles, question, rest, log } = byChoice(review);
+      const ownCall = Object.keys(sends).every((name) => name === '' || name === 'Approve');
+      const due = Object.fromEntries(shows.map((name) => [name, lines(sends[name]).sort()]));
+      const sorted = Object.fromEntries(shows.concat(Object.keys(under)).map((name) => [name, [...(under[name] ?? [])].sort()]));
+      // Approve's call, when it is the only one, needs no name; any other stands under its choice and nowhere else.
+      if (ownCall) check('the page shows', Object.values(under).flat().sort(), Object.values(due).flat());
+      else check('the page shows', sorted, due);
+      const taken = !ownCall && shows.length === 1 && shows[0].toLowerCase() === review.option;
+      if (taken) check('the choice taken is named', titles, shows);
+      const extra = taskView(review).decide.flatMap((n) => (n.type === 'confirm' && n.title.startsWith('What it changes') ? [n.title] : []));
+      if (ownCall && shows[0] === 'Approve') check('the rows added are named', extra.filter((title) => title !== 'What it changes · Approve'), []);
+      const quiet = Object.entries(sends).filter(([name]) => !ownCall || !shows.includes(name)).flatMap(([, rows]) => rows.map((f) => JSON.stringify(f.value).slice(1, -1)));
+      check('without a name stand', quiet.filter((value) => rest.includes(value)), []);
+      // The run's own log, folded away, holds the call that went out and no other.
+      check('the log holds', quiet.filter((value) => log?.includes(value) && !(taken && due[shows[0]].some((x) => JSON.stringify(x).slice(1, -1).endsWith(`: ${value}`)))), []);
+      const covered = taskView(review).decide.flatMap((n) => (n.type === 'entity' && n.title === CASES ? n.fields : []));
+      if (review.reply?.cases?.length) check('the cases listed are', covered.length, 1);
+      if (!ownCall) check('the question names', quiet.filter((value) => question.includes(value)), []);
+      const { body } = taskCard(review);
+      const facts = body.kind === 'facts' ? lines(body.facts.filter((f) => !['Asked', 'Decided'].includes(f.label) && !(f.label === 'Proposed' && review.read))) : [];
+      const named = taken ? [`Chosen: ${shows[0]}`] : [`Choices: ${(review.options ?? []).map((o) => o.label).join(', ')}`];
+      check('the card shows', facts.sort(), (ownCall ? Object.values(due).flat() : taken ? [...due[shows[0]], ...named] : shows.length ? named : []).sort());
+    }
+    assert.deepEqual(wrong, [], `${wrong.length} of ${Object.keys(cells).length} cells\n${wrong.join('\n')}`);
+  });
+
+test('a value that is not sent is on neither screen, and a reply whose body has markup keeps its row', () => {
+  const region = { region: 'write_preview', data: { fields: [{ label: 'Amount', value: '9,999.00 CAD' }] } };
+  const task = { type: { id: 'write_approval', version: 1, name: 'Write approval' }, regions: [region], actions: [], warnings: [] };
+  const held = { id: 'r9', title: 'Hold', task, actionFields: [{ label: 'Amount', value: '3,250.00 CAD' }] } as unknown as Review;
+  for (const rows of rowsOf(held)) assert.deepEqual(rows, ['Amount: 3,250.00 CAD']);
+  const options = [{ name: 'approve', fields: held.actionFields }, { name: 'keep', fields: [] }];
+  const kept = { ...held, status: 'approved', option: 'keep', options, actionFields: undefined, task: { ...task, regions: [] } } as unknown as Review;
+  for (const rows of rowsOf(kept)) assert.ok(!rows.some((x) => x.startsWith('Amount')), rows.join());
+  const body = '<p>Paid</p><p hidden>twice</p>';
+  const reply = { to: 'a@x.example', mailbox: null, subject: 'Paid', body, cases: [] };
+  const view = taskView({ id: 'r10', title: 'Send', task: { ...task, regions: [] }, reply, actionFields: [{ label: 'Body', value: body }] } as unknown as Review);
+  assert.ok(view.decide.some((n) => n.type === 'confirm' && n.details?.some((f) => f.value === body)), JSON.stringify(view.decide));
+});
+
+test('a row is left out only for the very same text, and two inputs of one call are never one row', () => {
+  const task = {
+    type: { id: 'generic_decision', version: 1, name: 'Decision' },
+    regions: [{ region: 'facts', data: { facts: [{ label: 'Version', value: '1.1' }, { label: 'Account', value: 'CHQ-2219' }] } }],
+    actions: [],
+    warnings: [],
+  };
+  const actionFields = [{ label: 'Version', value: '1.10' }, { label: 'Account', value: 'CHQ-2219' }, { label: 'Account', value: 'CHQ-2219' }];
+  const [page, card] = rowsOf({ id: 'r8', title: 'Release', task, actionFields } as unknown as Review);
+  assert.deepEqual(page, ['Version: 1.1', 'Account: CHQ-2219', 'Version: 1.10', 'Account: CHQ-2219']);
+  assert.deepEqual(card, ['Version: 1.10', 'Account: CHQ-2219', 'Account: CHQ-2219']);
 });

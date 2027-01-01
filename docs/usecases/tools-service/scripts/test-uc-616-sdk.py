@@ -1,11 +1,11 @@
 """uc-616, sdk layer: docs/usecases/tools-service/usage-shows-only-this-team-s.md, story S4 (step 5).
-The api layer's stack; a run in team_ops reads a record, and the team admin reads Usage through the Python SDK
-layer in the screen's words (K1) over `GET /v1/executions`. No model call."""
+The api layer's stack; a run in team_ops reads a record, and the team admin reads Usage through the Python SDK's
+`ops.usage` over `GET /v1/executions`. No model call."""
 
 from __future__ import annotations
 
 from apps_layer import attempt
-from apps_walk import apps_stack, signed_sdk, target
+from apps_walk import apps_stack, signed_sdk
 from usecase_harness import check, data, finish
 
 with apps_stack() as w:
@@ -22,7 +22,7 @@ with apps_stack() as w:
         through_sdk is not None
         and through_sdk == through_api
         and str((data(ran) or {}).get("callId")) in str(through_sdk),
-        (target("K1"), {"sdk": through_sdk, "api": through_api}),
+        {"sdk": through_sdk, "api": through_api},
     )
 
 finish()

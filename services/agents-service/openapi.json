@@ -2759,6 +2759,17 @@
       "ApprovalInput": {
         "additionalProperties": false,
         "properties": {
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalid"
+          },
           "stepUpToken": {
             "anyOf": [
               {
@@ -2784,6 +2795,18 @@
           "app": {
             "title": "App",
             "type": "string"
+          },
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Approvalid"
           },
           "asOf": {
             "title": "Asof",
@@ -2952,7 +2975,8 @@
           "reason",
           "waitingOn",
           "canDecide",
-          "askFirst"
+          "askFirst",
+          "approvalId"
         ],
         "title": "ApprovalWidget",
         "type": "object"
@@ -4538,6 +4562,20 @@
       "BulkDecisionInput": {
         "additionalProperties": false,
         "properties": {
+          "approvalIds": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalids"
+          },
           "decision": {
             "title": "Decision",
             "type": "string"
@@ -24579,7 +24617,7 @@
       },
       "ReplyPreview": {
         "additionalProperties": false,
-        "description": "The reply a review approves, as it will leave: to the sender, from the team's mailbox, with the cases the\ndocument opened.",
+        "description": "The reply a review approves, as it will leave: to the sender, from the team's mailbox, with the cases the\ndocument opened. Where choices send replies of their own (the review's options), only the cases are filled.",
         "properties": {
           "body": {
             "title": "Body",
@@ -24880,6 +24918,17 @@
               }
             ],
             "title": "Amount"
+          },
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalid"
           },
           "conditions": {
             "anyOf": [
@@ -34491,6 +34540,17 @@
               }
             ],
             "title": "Amount"
+          },
+          "approvalId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approvalid"
           },
           "approvals": {
             "items": {
@@ -48179,7 +48239,7 @@
     },
     "/v1/agents/{agent_id}/runs": {
       "get": {
-        "description": "The agent's newest threads in the selected team: chats with it and runs of its own `agent:<id>` graph.",
+        "description": "The agent's newest threads in the selected team: chats with it and runs of its own `agent:<id>` graph. The\n`title` is empty for a chat the caller may not open.",
         "operationId": "agents_recent_runs",
         "parameters": [
           {
@@ -52107,6 +52167,7 @@
     },
     "/v1/auth/step-up": {
       "post": {
+        "description": "A step-up for the caller's password, development sign-in only.",
         "operationId": "auth_step_up",
         "parameters": [
           {
@@ -52295,7 +52356,7 @@
     },
     "/v1/auth/step-up/sso": {
       "post": {
-        "description": "The identity provider's step-up callback code. The dev mock IdP's code is the base64 of the account it\nconfirmed, so this checks that account is the caller; a real IdP adapter verifies its signed assertion instead.",
+        "description": "A step-up for the identity provider's callback code, development sign-in only. The mock provider's code is the\nbase64 of the account it confirmed, so this checks that account is the caller.",
         "operationId": "auth_sso_step_up",
         "parameters": [
           {

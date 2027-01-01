@@ -62,6 +62,8 @@ from .platform_policies import PolicySource
 from .task_assist import TaskAssist, kernel_assist
 
 log = get_logger("ops_agents.api.engine_host")
+# The gateway's codes for a refusal that decided nothing: what it asks was away, so the call never ran.
+UNDECIDED = frozenset({"policy_engine_unavailable", "approval_rules_unavailable"})
 
 
 class NoGatewayError(RuntimeError):
@@ -103,6 +105,7 @@ class ApprovalMinter:
             run=True,
             workflow=workflow,
             system=system,
+            environment=current_run_context().environment,
         )
         return await self.gateway.approval(ask)
 
@@ -224,9 +227,9 @@ class GatewayTools:
             reason = "the gateway lost the call; it may have run" if outcome == "lost" else "the call failed"
             output = {"callId": call["id"], "error": call.get("error")}
             return ToolResult(False, output, reason=reason, lost=outcome == "lost")
-        if outcome == "refused":
+        if outcome == "refused" and cast(Json, call.get("error") or {}).get("code") not in UNDECIDED:
             return ToolResult(False, refused=True, reason="the gateway refused the call")
-        return None  # no claim: the write never ran
+        return None  # no claim, or a refusal that decided nothing: the write never ran
 
 
 def said(output: object) -> str:
@@ -348,6 +351,8 @@ def rounds(db: AsyncEngine) -> Callable[[RunRow, Json, str | None], Awaitable[No
 
     async def opened(run: RunRow, payload: Json, asked_at: str | None) -> None:
         if steps := held_steps(payload):
-            await ReviewStore(db).start_over(run.id, steps, asked_at=asked_at)
+            # The review's id as engine_reviews.step_id reads it.
+            review = str(payload.get("step_id") or run.id)
+            await ReviewStore(db).start_over(run.id, review, steps, asked_at=asked_at)
 
     return opened

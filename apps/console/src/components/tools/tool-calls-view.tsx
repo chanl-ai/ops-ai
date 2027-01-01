@@ -23,6 +23,7 @@ import { useToolCall, useToolCalls } from '@/hooks/governance-queries';
 import { useNavAllows } from '@/hooks/me-queries';
 import { facetFilterFn, useListParams } from '@/hooks/use-list-params';
 import { count, dateTime, ms, pct, relativeTime } from '@/lib/format';
+import { runHref } from '@/lib/run-href';
 import { TOOL_CALL_LOG } from '@/lib/nav';
 import type { ToolCallFilters, ToolCallRow } from '@/lib/types/governance';
 
@@ -101,7 +102,7 @@ const columns: ColumnDef<Row>[] = [
     cell: ({ row }) => (
       <StopRowClick align="start">
         <div className="flex flex-col font-mono text-xs whitespace-nowrap">
-          <Link href={`/build/workflows/${row.original.workflowId}?tab=runs`} className={link}>
+          <Link href={runHref(row.original) ?? '/build/runs'} className={link}>
             {row.original.runId}
           </Link>
           {row.original.caseId && (

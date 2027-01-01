@@ -1507,6 +1507,13 @@
       "inputSchema": {
        "additionalProperties": false,
        "properties": {
+        "action": {
+         "enum": [
+          "hold",
+          "release"
+         ],
+         "type": "string"
+        },
         "hours": {
          "type": "integer"
         },
@@ -1520,6 +1527,7 @@
        },
        "required": [
         "wireId",
+        "action",
         "hours",
         "reason"
        ],

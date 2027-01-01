@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "sdk" / "python" / "src"))
-from apps_walk import sdk_op, signed_sdk, target
+from apps_walk import sdk_op, signed_sdk
 from ops_ai import OpsAI
 from resources_desk import AGENT, DOCUMENT_TYPE, KNOWLEDGE, SKILL, WORKFLOW, write_desk
 from resources_desk import SOURCE as DESK
@@ -85,7 +85,7 @@ def main() -> None:
         check(
             "22 the SDK's resources_copy adds the skill to the team as its own copy",
             copied is not None and bool((copied.get("copy") or {}).get("recordId")),
-            (target("S8 and K1"), copied),
+            copied,
         )
 
         desk_steps(gw, api, priya)

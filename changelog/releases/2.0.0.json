@@ -1,7 +1,102 @@
 {
   "version": "2.0.0",
-  "date": "2026-12-21",
+  "date": "2026-12-29",
   "entries": [
+    {
+      "title": "Make a fresh invite link",
+      "description": "Invite again someone who has not joined: they get a fresh link with the role you choose, and the old link stops working.",
+      "tag": "new"
+    },
+    {
+      "title": "The court order demo sets itself up and checks itself",
+      "description": "One command repairs what the demo needs, sends a court notice and says for each step whether it worked.",
+      "tag": "new"
+    },
+    {
+      "title": "A workflow's question is its own task in Human Tasks",
+      "description": "A run waiting at an Ask step shows as a Question with its prompt and the step's time limit. Older SDKs return the kind unchanged.",
+      "tag": "new"
+    },
+    {
+      "title": "Agents know today's date",
+      "description": "Ask who is due a review this month and the agent works from today's date in your time zone.",
+      "tag": "new"
+    },
+    {
+      "title": "Run the Python services and the worker as one process",
+      "description": "A development stack can run its Python services and the workflow worker as one process, using much less memory. The code-tools runner stays apart.",
+      "tag": "new"
+    },
+    {
+      "title": "Tool steps list what the action needs",
+      "description": "Pick an action in a workflow step and fill each input by name, with optional ones marked.",
+      "tag": "new"
+    },
+    {
+      "title": "Agents name an owner, a sponsor and a data class",
+      "description": "An agent can name its owner, a sponsor and the class of data it works with. Each change is kept in the audit log.",
+      "tag": "new"
+    },
+    {
+      "title": "Owner and data class on the agent page",
+      "description": "The header shows an agent's owner and a data class you can clear. Teams can require an owner, set from the publish dialog.",
+      "tag": "new"
+    },
+    {
+      "title": "Require an owner to publish an agent",
+      "description": "A team can require every agent to have an owner before it publishes. An agent without one is refused, with what to do next.",
+      "tag": "new"
+    },
+    {
+      "title": "Delete a model connection",
+      "description": "Admins can delete a model connection no alias uses. Its saved key goes with it, unless another connection signs in with that key.",
+      "tag": "new"
+    },
+    {
+      "title": "Edit a risk project after it is created",
+      "description": "Change a saved project's name, kind, owner, business line or AI use, and send it for sign-off, from its page or the CLI.",
+      "tag": "new"
+    },
+    {
+      "title": "Download a risk project's evidence",
+      "description": "One JSON file per project: the project, its documents, its latest assessment and its audit entries. Each download is recorded.",
+      "tag": "new"
+    },
+    {
+      "title": "Assess a risk project with five questions",
+      "description": "Answer five questions to set a project's risk level, up to Critical. An admin can set it by hand with a reason.",
+      "tag": "new"
+    },
+    {
+      "title": "Export the audit log",
+      "description": "Download the audit log as CSV or JSON lines with the Audit page's filters, up to 50,000 entries; each export is itself recorded.",
+      "tag": "new"
+    },
+    {
+      "title": "An AI inventory of the team's systems",
+      "description": "Each risk project lists in the AI inventory with its provider, model, version, owner and risk level, filterable by provider or Not assessed.",
+      "tag": "new"
+    },
+    {
+      "title": "Video walkthroughs in the docs",
+      "description": "Docs pages can show short console recordings with a caption, starting with a guide that builds a wealth advisor agent step by step.",
+      "tag": "new"
+    },
+    {
+      "title": "Document types read rates",
+      "description": "A field can be a rate: a printed 21.4% APR or 2.0% per month is read and scored as 21.4 or 2.0.",
+      "tag": "new"
+    },
+    {
+      "title": "A watched folder's batches by subfolder, date or client",
+      "description": "A batch made from a group of files names its group in the list, its page and its CSV.",
+      "tag": "new"
+    },
+    {
+      "title": "Read files from Amazon S3 buckets",
+      "description": "Connect Amazon S3, or any store that speaks its API, with an access key and pick buckets or folders as a file source.",
+      "tag": "new"
+    },
     {
       "title": "Call the API as any test person",
       "description": "make api takes AS=<organisation>/<role> or a sample person's name, locally and on staging.",
@@ -106,6 +201,221 @@
       "title": "Model calls retried when the provider is briefly busy",
       "description": "Model calls are retried when a provider is briefly busy, and listed once; streamed replies use LiteLLM's chunk shape, which OpenAI clients read unchanged.",
       "tag": "new"
+    },
+    {
+      "title": "A chat asks with Allow and Deny",
+      "description": "When an app asks before a change, the card in the chat offers Allow and Deny. Allow runs that one change.",
+      "tag": "improved"
+    },
+    {
+      "title": "A sync stopped by taking out its tool runs again",
+      "description": "A sync that was stopped by taking its loading tool out runs again. To stop it, turn the app off or pause the source.",
+      "tag": "improved"
+    },
+    {
+      "title": "An invite says when an email domain is not accepted",
+      "description": "Inviting an address outside your allowed domains is skipped at once, and each skipped person is named with the reason.",
+      "tag": "improved"
+    },
+    {
+      "title": "Invite people from chat",
+      "description": "An admin can ask the assistant to invite people. The card names who was invited, and who was not and why.",
+      "tag": "improved"
+    },
+    {
+      "title": "Search, tasks and settings show only what is yours",
+      "description": "Search finds pages and actions, a task is taken with Assign to me, and General and Sign-in show only the settings that are saved.",
+      "tag": "improved"
+    },
+    {
+      "title": "See who answers before an app changes",
+      "description": "The Ask before changes switch says who is asked and whether the app or the team decides. Added apps start at the team's answer.",
+      "tag": "improved"
+    },
+    {
+      "title": "See why a person was skipped",
+      "description": "When a change to several members leaves some out, the message names each person and says why in words.",
+      "tag": "improved"
+    },
+    {
+      "title": "Set who answers for one tool",
+      "description": "People who manage approvals can set a tool's answer. Choosing a reviewer asks for the role, and a held test run says who answers.",
+      "tag": "improved"
+    },
+    {
+      "title": "Stop a reply and keep typing",
+      "description": "After you stop a reply with the keyboard or mouse, the focus is in the message box, so you can type your next message.",
+      "tag": "improved"
+    },
+    {
+      "title": "Human Tasks says who finishes a waiting step",
+      "description": "A step waiting for another system or a set time says who finishes it. Answers sent twice count once.",
+      "tag": "improved"
+    },
+    {
+      "title": "Memory retention is a workspace setting",
+      "description": "A Security admin now sets how long agents remember people, since it holds for every team; people who can open Policies still see it there.",
+      "tag": "improved"
+    },
+    {
+      "title": "Runs you send through the API carry your name",
+      "description": "Runs you send to an agent through the API now show who sent them, as a chat does.",
+      "tag": "improved"
+    },
+    {
+      "title": "The audit log shows the reason on its own",
+      "description": "Open a rejected or sent back publish to read its reason, which the API returns too. An entry without one shows no Reason block.",
+      "tag": "improved"
+    },
+    {
+      "title": "The command line reads YAML after one install",
+      "description": "Installing the command line now brings what it needs to read YAML files. Publishing a workflow says when it is live.",
+      "tag": "improved"
+    },
+    {
+      "title": "A chat reply outlasts a reload or a lost connection",
+      "description": "Chat replies go on after a reload or lost connection, and Retry never sends twice. Website and agent test chats do not rejoin after reloads.",
+      "tag": "improved"
+    },
+    {
+      "title": "Quotes are hidden beside account and tax numbers",
+      "description": "Teams that hide personal data see no quotes from documents with an account, card, tax or social security number. Numbers in text are hidden too.",
+      "tag": "improved"
+    },
+    {
+      "title": "Stop works on a reply after a reload",
+      "description": "After a reload, a running reply can still be stopped before its next step. Chat says so when a stop is not confirmed.",
+      "tag": "improved"
+    },
+    {
+      "title": "The API says which chat reply is running",
+      "description": "A conversation read through the API marks the reply still being written as running, and as stopping after a stop.",
+      "tag": "improved"
+    },
+    {
+      "title": "Chat shows more of the conversation",
+      "description": "A chat has one header row with search and notifications in it. On a phone, chat controls are in its menu.",
+      "tag": "improved"
+    },
+    {
+      "title": "Who reads a waiting run's answer link",
+      "description": "The run's details give the link of a Wait for or Ask step to its starter, or to editors when no person started it.",
+      "tag": "improved"
+    },
+    {
+      "title": "A paused agent blocks publishing its workflow",
+      "description": "The publish dialog names the paused agent and opens it so you can resume it. Approving a waiting publish is refused too.",
+      "tag": "improved"
+    },
+    {
+      "title": "A file with no pages is cited without one",
+      "description": "Answers no longer point to a page number in a file that has no pages.",
+      "tag": "improved"
+    },
+    {
+      "title": "A large batch no longer holds up other runs",
+      "description": "One team's large batch no longer makes another team's run wait minutes, and your team's run limit no longer blocks chat replies.",
+      "tag": "improved"
+    },
+    {
+      "title": "Add source says who can read it",
+      "description": "The last step of Add source shows who can read the source's documents: everyone on the team that uses the base.",
+      "tag": "improved"
+    },
+    {
+      "title": "Agent searches are reranked too",
+      "description": "Agents now get reranked results from a knowledge base with rerank on. If reranking runs out of time, the search says it was skipped.",
+      "tag": "improved"
+    },
+    {
+      "title": "Marking a document verified promises no review date",
+      "description": "The verify message and the owner dialog now say only what happens.",
+      "tag": "improved"
+    },
+    {
+      "title": "Searches can be narrowed, and unused fields are refused",
+      "description": "A search can filter by metadata and raise its score floor. A field it cannot act on is now refused.",
+      "tag": "improved"
+    },
+    {
+      "title": "Searches stay inside the knowledge given",
+      "description": "Agents and workflow steps search only given knowledge bases. Older MCP links search nothing until they are made again with their knowledge bases named.",
+      "tag": "improved"
+    },
+    {
+      "title": "The sample agents can use their tools again",
+      "description": "The Operations team is approved for every tool the sample agents name.",
+      "tag": "improved"
+    },
+    {
+      "title": "The workflow canvas gets more room",
+      "description": "The canvas fills the page under a one-row header, with Save now, Pause and About under More actions. Command-click or Shift-drag selects several steps.",
+      "tag": "improved"
+    },
+    {
+      "title": "The workflow editor saves calmly and undoes step changes",
+      "description": "Saves wait until you leave a field or pause for 3 seconds. Undo covers moving, deleting, connecting, adding and tidying steps.",
+      "tag": "improved"
+    },
+    {
+      "title": "Thumbs down works in the embedded chat",
+      "description": "A rating and its reason given in the embedded chat are now saved.",
+      "tag": "improved"
+    },
+    {
+      "title": "AI Risk projects are saved for your whole team",
+      "description": "AI Risk now saves projects by default instead of showing sample data, and a new permission controls who manages AI Risk.",
+      "tag": "improved"
+    },
+    {
+      "title": "Model calls by step on the run sheet",
+      "description": "A sync's run sheet lists the model calls for cards and for likely questions under its total model use.",
+      "tag": "improved"
+    },
+    {
+      "title": "Extraction reuses what a knowledge base already read",
+      "description": "Extracting from a file that a knowledge base already read, picture pages included, uses that reading instead of reading the file again.",
+      "tag": "improved"
+    },
+    {
+      "title": "AI Risk questions are audited and limited",
+      "description": "Each AI Risk question is in the audit log, naming what was asked but not the question; one person may ask 60 an hour.",
+      "tag": "improved"
+    },
+    {
+      "title": "Delete a risk project",
+      "description": "A team admin can delete a risk project; its documents in Knowledge go with it and the delete is in the audit log.",
+      "tag": "improved"
+    },
+    {
+      "title": "Pick a risk project’s owner, and delete a project",
+      "description": "Pick a project’s owner from your team, and a team admin can delete a project with its documents.",
+      "tag": "improved"
+    },
+    {
+      "title": "Every document is read as pages",
+      "description": "With the document converter on, Word, OpenDocument, RTF, HTML, Excel and PowerPoint files are read as page images, so deck charts are read too.",
+      "tag": "improved"
+    },
+    {
+      "title": "A moved or renamed file says where it was",
+      "description": "When a watched folder finds one removed and one new file with the same bytes, the new file shows its old path.",
+      "tag": "improved"
+    },
+    {
+      "title": "A watched folder a workflow uses is not stopped",
+      "description": "Stop watching is refused while a workflow's Files changed trigger reads the folder, and the message names the workflow.",
+      "tag": "improved"
+    },
+    {
+      "title": "Only an Admin approves their own request",
+      "description": "The two-person switch is gone. The Approve own requests row on the Roles page decides, Admin only by default.",
+      "tag": "improved"
+    },
+    {
+      "title": "Only Admin holds the approve own requests cell",
+      "description": "Every role but Admin lost the Approvals decide cell, each with an audit entry. A copied role leaves it out.",
+      "tag": "improved"
     },
     {
       "title": "Document reads show why a field needs a check",
@@ -321,6 +631,641 @@
       "title": "Run a failed item again on the fixed workflow",
       "description": "A failed run can now run again on the workflow's live version, from the step that failed, without repeating the steps before it.",
       "tag": "improved"
+    },
+    {
+      "title": "A customer's link opens that customer's cases",
+      "description": "On a case, the customer's name and All cases for this customer now open Cases with that customer's cases alone, closed ones included.",
+      "tag": "fix"
+    },
+    {
+      "title": "A decision on a helper's change shows everywhere",
+      "description": "Reviews, Overview, Activity and the chat show who decided a helper agent's change, how and why. After a restart the chat goes on.",
+      "tag": "fix"
+    },
+    {
+      "title": "A new team's built-in tools are ready from the start",
+      "description": "A team's built-in tools and the tools of its installed apps are ready for everyone from the first time the team uses them.",
+      "tag": "fix"
+    },
+    {
+      "title": "A new team's first tasks show their full form",
+      "description": "A team's built-in task types and case types are ready for everyone from the first time the team opens a page.",
+      "tag": "fix"
+    },
+    {
+      "title": "A publish request you may not open is not found",
+      "description": "Deciding a publish request that you may not open answers that it was not found, as opening it does.",
+      "tag": "fix"
+    },
+    {
+      "title": "A refusal names what you asked for",
+      "description": "When your role does not allow something in a team, the message says what it was, such as inviting people, and who can do it.",
+      "tag": "fix"
+    },
+    {
+      "title": "A refused loading tool says how to add it back",
+      "description": "A workflow whose loading tool was taken out now names, when it is published or runs, the command that adds the tool back.",
+      "tag": "fix"
+    },
+    {
+      "title": "A step can use an app's second account",
+      "description": "A workflow step that loads knowledge through another account now publishes and runs, even when a setting on the default account is broken.",
+      "tag": "fix"
+    },
+    {
+      "title": "A test chat stays a test in everything it starts",
+      "description": "What a test chat starts, a helper agent or a workflow, uses the app's test account if it has one, also after an approval.",
+      "tag": "fix"
+    },
+    {
+      "title": "A tool call links to its run",
+      "description": "In the tool call log, a call from a workflow or a chat now links to the run or chat that made it.",
+      "tag": "fix"
+    },
+    {
+      "title": "A tool call says when its rules can't be checked",
+      "description": "When a tool call's rules or its approval rules can't be checked, the call says so and can be tried again. No call runs unchecked.",
+      "tag": "fix"
+    },
+    {
+      "title": "Activity on SQL Server",
+      "description": "The Activity list opens on SQL Server too.",
+      "tag": "fix"
+    },
+    {
+      "title": "Agents are offered only tools they can use",
+      "description": "Tools that only load knowledge, such as Website's, are no longer offered to agents. A template that needs one still installs.",
+      "tag": "fix"
+    },
+    {
+      "title": "All runs and All emails show one case",
+      "description": "On a case, All runs and All emails now open Activity with that case alone. Show all goes back to everything your team did.",
+      "tag": "fix"
+    },
+    {
+      "title": "An address with a password is refused",
+      "description": "Both SDKs and the command line refuse an address that cannot be read or holds a login, and say where the key goes.",
+      "tag": "fix"
+    },
+    {
+      "title": "An agent's plan can be approved in Reviews",
+      "description": "Approving a plan starts it. Its steps still ask for their own approvals.",
+      "tag": "fix"
+    },
+    {
+      "title": "App pages follow Turn on and Turn off",
+      "description": "Turning an app on or off now updates tools, templates and knowledge sources without a reload.",
+      "tag": "fix"
+    },
+    {
+      "title": "Apps opens right after you sign in to an app",
+      "description": "The Apps list opens for a person who has just signed in to an app, on SQL Server too.",
+      "tag": "fix"
+    },
+    {
+      "title": "Changing many members at once",
+      "description": "When two admins change several of the same members at one moment, both changes go through, one after the other.",
+      "tag": "fix"
+    },
+    {
+      "title": "Each agent of a handed-over chat gets its own results",
+      "description": "After a hand-over in one reply, the second agent gets the result of the workflow it asked for, with its own inputs.",
+      "tag": "fix"
+    },
+    {
+      "title": "Enter no longer stops a reply",
+      "description": "Pressing Enter while an agent replies leaves the reply running and keeps your text to send afterwards. Only the Stop button stops it.",
+      "tag": "fix"
+    },
+    {
+      "title": "Install from your own build",
+      "description": "The installer's build option now builds every part and finishes. An upgrade to a version that cannot be downloaded changes nothing.",
+      "tag": "fix"
+    },
+    {
+      "title": "Lists show a change made while they load",
+      "description": "A list that was still loading when you saved something no longer keeps its old rows. Reading a notification no longer reloads every list.",
+      "tag": "fix"
+    },
+    {
+      "title": "Long texts are saved on SQL Server",
+      "description": "On SQL Server, saving a long text, such as a long plugin setting, now works instead of failing.",
+      "tag": "fix"
+    },
+    {
+      "title": "Mailboxes keep reading after a lost connection",
+      "description": "A dropped connection or a busy mail server no longer stops a mailbox. After a refused sign-in, a new secret takes up to 15 minutes.",
+      "tag": "fix"
+    },
+    {
+      "title": "Model connections use their own key",
+      "description": "A model connection uses its own key on every route.",
+      "tag": "fix"
+    },
+    {
+      "title": "Old approval cards say when the other answer was given",
+      "description": "Choosing the other answer on a decided approval, or answering a finished run, now says so.",
+      "tag": "fix"
+    },
+    {
+      "title": "Permissions pages work during updates",
+      "description": "Permissions pages keep working while services are being updated.",
+      "tag": "fix"
+    },
+    {
+      "title": "Publish and save stop waiting after five seconds",
+      "description": "If checking whether tools load knowledge takes over five seconds, publishing a workflow or saving an agent now asks you to try again.",
+      "tag": "fix"
+    },
+    {
+      "title": "Saves finish while others wait",
+      "description": "On SQL Server a save finishes while others wait for the same record, and one that waits too long can be tried again.",
+      "tag": "fix"
+    },
+    {
+      "title": "See which addresses an email missed",
+      "description": "When a mail server refuses some recipients, the step names them. A mail server that cannot be found counts as not sent.",
+      "tag": "fix"
+    },
+    {
+      "title": "The call log says why a call was refused",
+      "description": "A refused call shows its reason under its name and in its details, such as how to add a tool your team has taken out.",
+      "tag": "fix"
+    },
+    {
+      "title": "Turning off Website names the workflows that stop",
+      "description": "For an app that only loads knowledge, Turn off names the workflows that use it, not agents. Delete warns their steps stop.",
+      "tag": "fix"
+    },
+    {
+      "title": "Workflow runs finish on SQL Server",
+      "description": "On an install that runs on SQL Server, a workflow run could show as failed after its last step passed. It now ends as succeeded.",
+      "tag": "fix"
+    },
+    {
+      "title": "Workspace admins can change the workspace’s policies",
+      "description": "On the Policies page, people whose role holds in every team can now change the cards. A locked card says why.",
+      "tag": "fix"
+    },
+    {
+      "title": "A clear answer to an incomplete invitation link",
+      "description": "An invitation link that was cut short says it is not valid and what to do next.",
+      "tag": "fix"
+    },
+    {
+      "title": "A deleted app account can be replaced",
+      "description": "Delete an app account and the tools list drops it; connect a new one. A tool on another team's account says so when called.",
+      "tag": "fix"
+    },
+    {
+      "title": "A failed email now says what happened",
+      "description": "It says whether the email was not sent, refused with a reason, or maybe sent. A final refusal or maybe-sent email is not resent.",
+      "tag": "fix"
+    },
+    {
+      "title": "A file whose scan failed says so",
+      "description": "A file the scanner could not read now says its scan failed. A shared form promises a scan only when files are scanned.",
+      "tag": "fix"
+    },
+    {
+      "title": "A plan step that waits no longer looks failed",
+      "description": "A plan step in chat that needs an approval or your answer now shows as waiting and says who it waits for.",
+      "tag": "fix"
+    },
+    {
+      "title": "A sign-in outage keeps your sign-in",
+      "description": "An outage or error page keeps your sign-in. A wrong app secret keeps yours too, but a call with it ends the team's.",
+      "tag": "fix"
+    },
+    {
+      "title": "A step that timed out says so",
+      "description": "Answering a step that already timed out says the run is not waiting.",
+      "tag": "fix"
+    },
+    {
+      "title": "A team switch shows only the new team",
+      "description": "After a team switch, a list or picker shows only that team’s rows. When they cannot load, it says so and offers to try again.",
+      "tag": "fix"
+    },
+    {
+      "title": "Answers and tries need a signed-in person",
+      "description": "Answers and tries come from a signed-in person.",
+      "tag": "fix"
+    },
+    {
+      "title": "Approvals given at the same moment both count",
+      "description": "When two people approve the same step at the same moment, both approvals count and the step goes on.",
+      "tag": "fix"
+    },
+    {
+      "title": "Changing how an agent works keeps its settings",
+      "description": "On the Loop tab, another way of working keeps every setting it also has, and a line names those it does not before you save.",
+      "tag": "fix"
+    },
+    {
+      "title": "Confirming it is you uses your own sign-in",
+      "description": "An approval that asks you to confirm it is you accepts only a confirmation from the sign-in your install uses.",
+      "tag": "fix"
+    },
+    {
+      "title": "Lists show what you made",
+      "description": "A new team, agent, workflow or knowledge base shows at once in its list and wherever you pick one, without a reload.",
+      "tag": "fix"
+    },
+    {
+      "title": "Mail servers that only offer port 465 can send replies",
+      "description": "A mailbox whose SMTP port is 465 now sends its replies over TLS from the start. Before, the send hung or failed.",
+      "tag": "fix"
+    },
+    {
+      "title": "More publishes are in the audit log",
+      "description": "Publishing skills, guardrails, widgets and case and task types, or changing a web chat's version or websites, shows who did it, even without an email.",
+      "tag": "fix"
+    },
+    {
+      "title": "New chats open while your chat list loads",
+      "description": "Starting a chat now works while your chat list is loading, for example in a second tab.",
+      "tag": "fix"
+    },
+    {
+      "title": "Send an approval again when it did not go through",
+      "description": "When the last approval is saved but the step does not start, an approver can approve again and the step goes on.",
+      "tag": "fix"
+    },
+    {
+      "title": "The audit log lists publishes and their approvals",
+      "description": "Publishes and approvals now shows who asked to publish an agent or workflow, who approved or rejected it, and why.",
+      "tag": "fix"
+    },
+    {
+      "title": "Two approvers means two people",
+      "description": "A change that needs two approvers waits for both. An assistant can start workflows and make drafts; its other changes are refused.",
+      "tag": "fix"
+    },
+    {
+      "title": "Website chat shows replies as they are written",
+      "description": "A reply in the website chat now appears word by word. Before, nothing of it showed until all of it was written.",
+      "tag": "fix"
+    },
+    {
+      "title": "A chat's plan follows its workflow run",
+      "description": "A plan step that started a long workflow now ends when the workflow does, also after a reload. A reply shows its plan once.",
+      "tag": "fix"
+    },
+    {
+      "title": "A cut-off chat reply no longer reads as running",
+      "description": "When a service stops mid-reply, the chat shows that reply as ended and takes your next message. A brief database fault strands no reply.",
+      "tag": "fix"
+    },
+    {
+      "title": "A failed workflow run fails the command",
+      "description": "Waiting for a workflow run from the command line now exits with an error and says why when the run failed.",
+      "tag": "fix"
+    },
+    {
+      "title": "A hidden value is confirmed by someone who sees it",
+      "description": "In a team that hides personal data, a person confirms only values they can see. They can type a new value over a hidden one.",
+      "tag": "fix"
+    },
+    {
+      "title": "A hidden-value marker is never saved as a value",
+      "description": "A correction or a sample value that is only the marker shown for hidden personal data is refused, so it cannot replace a real value.",
+      "tag": "fix"
+    },
+    {
+      "title": "A setting you reset stays reset after Reload",
+      "description": "A setting you reset no longer comes back after Reload when someone else saved first, and changing one app's account keeps the other apps' accounts.",
+      "tag": "fix"
+    },
+    {
+      "title": "An empty caller limit number is asked for before saving",
+      "description": "On an agent's caller limits, an emptied Lowest, Highest or budget number now shows Enter a number, and nothing saves until it is filled.",
+      "tag": "fix"
+    },
+    {
+      "title": "Applying a workflow keeps a newer draft",
+      "description": "An exported workflow file no longer replaces a newer draft someone else saved. You can edit the same file and apply it again.",
+      "tag": "fix"
+    },
+    {
+      "title": "Chat no longer gives up on a quiet reply",
+      "description": "Chat and website chat keep waiting for a quiet reply. Website chat can refuse a new message for up to two minutes after Stop.",
+      "tag": "fix"
+    },
+    {
+      "title": "Other tools keep their own failure sentence",
+      "description": "A workflow step that fails on a tool other than the file tools now shows that tool's own sentence, even when its answer lists files.",
+      "tag": "fix"
+    },
+    {
+      "title": "Services read examples and save text as sent",
+      "description": "A service, an API key and a team that does not mask read a type's examples as stored and save the text they send.",
+      "tag": "fix"
+    },
+    {
+      "title": "Very long review limits read in digits",
+      "description": "A time limit just under a million hours now shows as 999999h instead of a number written with an exponent.",
+      "tag": "fix"
+    },
+    {
+      "title": "A caller temperature limit saves once and stays saved",
+      "description": "With Callers may set temperature on and Default empty, the agent page kept saving and Publish stayed off. It now saves once.",
+      "tag": "fix"
+    },
+    {
+      "title": "A failed document read gives a fixed reason",
+      "description": "A failed document read gives a fixed reason and a code. The model's reply is not kept.",
+      "tag": "fix"
+    },
+    {
+      "title": "A failed tool seed no longer holds database connections",
+      "description": "When seeding tools fails at start, the service now closes the database connections it opened before it stops.",
+      "tag": "fix"
+    },
+    {
+      "title": "A file an agent cannot fetch is explained plainly",
+      "description": "When the team's files cannot be reached or searched, an agent is told so in one plain sentence and asked to try again.",
+      "tag": "fix"
+    },
+    {
+      "title": "A file asked for by name says why",
+      "description": "When an agent cannot open a file asked for by name, the reply now gives the possible reasons and asks for the file's id.",
+      "tag": "fix"
+    },
+    {
+      "title": "A name matching several files asks for the file's id",
+      "description": "When several files match the name a workflow step asks for, the message says so and asks for the file's id.",
+      "tag": "fix"
+    },
+    {
+      "title": "A new workflow's first version is stored once",
+      "description": "If the same new workflow is saved twice at once, its history now shows one version instead of two identical ones.",
+      "tag": "fix"
+    },
+    {
+      "title": "A read says when its values are hidden",
+      "description": "When values are hidden for you, a read made without a document type says so and offers to extract again with one.",
+      "tag": "fix"
+    },
+    {
+      "title": "A refused model address is never printed",
+      "description": "When the model address setting is refused at start, the message names the setting and never shows a key or password written in it.",
+      "tag": "fix"
+    },
+    {
+      "title": "A workflow test run names the step that failed",
+      "description": "A workflow test run started through the API or an SDK now names the tool step that failed, also when a later step worked.",
+      "tag": "fix"
+    },
+    {
+      "title": "Access requests from other teams take effect",
+      "description": "Tool access decisions now apply for askers outside the deciding team. Revoking an open request or removing its module removes its task.",
+      "tag": "fix"
+    },
+    {
+      "title": "Agents open knowledge files with your access",
+      "description": "When you ask an agent to read a knowledge file, it opens only if you may view knowledge.",
+      "tag": "fix"
+    },
+    {
+      "title": "Chat shows a long workflow's real state",
+      "description": "A long workflow in chat no longer reads as failed. Its card follows the run with the agent's masking; asking meanwhile starts no second one.",
+      "tag": "fix"
+    },
+    {
+      "title": "Correcting one field works when other values are masked",
+      "description": "In a team that masks personal data, a record now saves with one value changed. Masked values left untouched keep what was read.",
+      "tag": "fix"
+    },
+    {
+      "title": "Documents can be rebuilt and deleted at once",
+      "description": "Rebuilding documents at the same time, or deleting one during its rebuild, no longer fails with a database deadlock.",
+      "tag": "fix"
+    },
+    {
+      "title": "Faster document pages, matching filters",
+      "description": "Document pages of large sources open faster. In search filters, one-of with no values finds nothing, and before/after sorts capitals first.",
+      "tag": "fix"
+    },
+    {
+      "title": "Masked document answers follow one rule",
+      "description": "A team that masks personal data reads quotes, samples, examples and template words masked. A read made without a document type gives them no fields.",
+      "tag": "fix"
+    },
+    {
+      "title": "Publish dialog says when a request will wait",
+      "description": "When a publish setting cannot be read, the publish dialog now says the request will wait for a reviewer instead of saying it publishes immediately.",
+      "tag": "fix"
+    },
+    {
+      "title": "Search keeps the copy that stays",
+      "description": "Deleting, replacing or detaching one copy of a page no longer hides the other from search.",
+      "tag": "fix"
+    },
+    {
+      "title": "Temperature limit on and off again is no change",
+      "description": "Callers may set temperature now starts with an empty Default, so switching it on and off again leaves an agent's model settings as they were.",
+      "tag": "fix"
+    },
+    {
+      "title": "Tests and reviewed steps use your own app login",
+      "description": "In a test, or after a review, an app each person signs in to uses that person's own login.",
+      "tag": "fix"
+    },
+    {
+      "title": "The assistant can draft an agent again",
+      "description": "Asking the assistant to draft an agent was refused before the draft was made. The draft is now made, with you as its owner.",
+      "tag": "fix"
+    },
+    {
+      "title": "The Text tab masks personal data for teams that mask",
+      "description": "A team that masks personal data sees account, card, phone and tax numbers hidden on a file's Text tab, captions included. Stored files are unchanged.",
+      "tag": "fix"
+    },
+    {
+      "title": "You confirm what a helper agent changes after a review",
+      "description": "Where an app asks the person who is chatting, that person also confirms a helper agent's changes after a review.",
+      "tag": "fix"
+    },
+    {
+      "title": "A changed document keeps answering",
+      "description": "While a new version is being read, or cannot be read, agents keep answering from the last indexed version.",
+      "tag": "fix"
+    },
+    {
+      "title": "A failed publish leaves its request open",
+      "description": "You can approve or reject it again. Deleting a workflow, skill or guardrail now withdraws its waiting publish request.",
+      "tag": "fix"
+    },
+    {
+      "title": "A sync no longer overwrites your decision",
+      "description": "A change approved or rejected while a sync runs keeps that decision.",
+      "tag": "fix"
+    },
+    {
+      "title": "Adding a file says when it replaces one",
+      "description": "The answer marks each added file that replaced a document of the same name.",
+      "tag": "fix"
+    },
+    {
+      "title": "Bad file names are refused with a reason",
+      "description": "A name with a NUL character, or for a file not being added, is refused, and neither a file nor an empty source is added.",
+      "tag": "fix"
+    },
+    {
+      "title": "Discarding an agent's draft works again",
+      "description": "Discard draft on an agent's Versions tab failed. It now removes the draft and its eval runs; the live version and its runs stay.",
+      "tag": "fix"
+    },
+    {
+      "title": "Folders keep same-name files apart",
+      "description": "Same-name files in different folders stay separate, and replacements are named. A copy added earlier without its folder stays.",
+      "tag": "fix"
+    },
+    {
+      "title": "Macro-enabled Office files are read",
+      "description": ".docm, .xlsm and .pptm files are now read into your knowledge base. Their macros are never run.",
+      "tag": "fix"
+    },
+    {
+      "title": "Refusing a request with a reason works",
+      "description": "Refusing a tool access request or an AI Risk review in the console now records the reason you typed. It failed before.",
+      "tag": "fix"
+    },
+    {
+      "title": "Your sections listed once",
+      "description": "The Add section menu on an agent listed Your sections twice after an admin added a section. It now lists it once, last.",
+      "tag": "fix"
+    },
+    {
+      "title": "Publishing a workflow checks its agents",
+      "description": "A workflow no longer goes live with an agent its team cannot run. Publishing names the step, so you can fix it first.",
+      "tag": "fix"
+    },
+    {
+      "title": "Sync runs list files that failed after reading",
+      "description": "A run now lists a file whose reading failed after the sync finished, with the reason.",
+      "tag": "fix"
+    },
+    {
+      "title": "Versions list what really changed",
+      "description": "Agent, skill and widget versions list every change since the one before. Changes to an agent's loop, its kind and settings, now wait for approval.",
+      "tag": "fix"
+    },
+    {
+      "title": "Workflow menu works better by keyboard",
+      "description": "Closing About, Pause or Resume returns you to the More actions button. A screen reader can now read why Publish is unavailable.",
+      "tag": "fix"
+    },
+    {
+      "title": "A rebuild that stops on an error shows as failed",
+      "description": "A source rebuild that stops on an unexpected error is now listed as failed in the source's runs, not as successful.",
+      "tag": "fix"
+    },
+    {
+      "title": "A stopped rebuild says what stopped it",
+      "description": "A rebuild that stops unexpectedly now names the document and kind of error.",
+      "tag": "fix"
+    },
+    {
+      "title": "Citation badges show in replies again",
+      "description": "An agent's reply draws its numbered source badges again instead of plain links.",
+      "tag": "fix"
+    },
+    {
+      "title": "Looking at a document reads nothing",
+      "description": "Opening a document no longer reads it again or calls a model; only Retry and a sync do.",
+      "tag": "fix"
+    },
+    {
+      "title": "The database rollback to 1.3.0 runs to the end",
+      "description": "The rollback script now runs every step back to 1.3.0. Each team gets its Approve own requests setting back, or off if it had none.",
+      "tag": "fix"
+    },
+    {
+      "title": "A paragraph over a page break reads as one",
+      "description": "In the document view, a paragraph running on to the next page is one paragraph on both pages; a page-final phone number stays separate.",
+      "tag": "fix"
+    },
+    {
+      "title": "A sync shows each AI step's calls",
+      "description": "A sync's counts show the document card's model calls apart from likely questions, including cards written when a slow reading ends, even mid-sync.",
+      "tag": "fix"
+    },
+    {
+      "title": "Knowledge proof stays within its call limit",
+      "description": "Every proof run, the full one included, now stops before an answer call would pass the call limit, retries counted.",
+      "tag": "fix"
+    },
+    {
+      "title": "Late reading spend reaches the right run",
+      "description": "Model spend from a document read after its sync is added to the run that started the reading.",
+      "tag": "fix"
+    },
+    {
+      "title": "Late readings count their spend and footers stay apart",
+      "description": "A document read after its sync shows its model calls on the source's runs, and a kept footer no longer takes the next page's words.",
+      "tag": "fix"
+    },
+    {
+      "title": "Old Word files are read where the document converter runs",
+      "description": "Where your install runs the document converter, old .doc Word files are now read into your knowledge base; without it they are still refused.",
+      "tag": "fix"
+    },
+    {
+      "title": "Scanned pages read on a fresh install",
+      "description": "A new install now sets up the model that reads page pictures and forms, so scanned documents read without extra setup.",
+      "tag": "fix"
+    },
+    {
+      "title": "Tools with the same name in two apps both show",
+      "description": "The Tools list keeps a separate row for each app's tool when two apps name a tool the same way.",
+      "tag": "fix"
+    },
+    {
+      "title": "Sources say when documents failed to index",
+      "description": "A source whose documents failed to read now shows Degraded with the count, and its sync run counts those failures.",
+      "tag": "fix"
+    },
+    {
+      "title": "Teams that mask personal data see documents masked",
+      "description": "People in a team that masks personal data see masked values in extractions and no page Markdown. Page text and layout are not covered.",
+      "tag": "fix"
+    },
+    {
+      "title": "A hand-set risk level stands",
+      "description": "A risk level an admin set by hand, with its reason, now stays in place when the project is assessed again.",
+      "tag": "fix"
+    },
+    {
+      "title": "Risk changes read clearly in the audit log",
+      "description": "Risk project changes, hand-set levels with their reason, and AI Risk questions now read as plain lines in the audit log and its export.",
+      "tag": "fix"
+    },
+    {
+      "title": "A file with no readable text now says so",
+      "description": "A document that could not be read because no text was found is labelled No readable text instead of Parse error.",
+      "tag": "fix"
+    },
+    {
+      "title": "Drawings in a knowledge base no longer show as failed",
+      "description": "A picture-only PDF, such as a floor plan, is now added with a note instead of failing. Retry failed adds earlier ones.",
+      "tag": "fix"
+    },
+    {
+      "title": "Someone else's wrong sign-in token no longer signs you out",
+      "description": "A wrong token sent under your session is now refused and logged, and your session stays. The audit page hides session ids.",
+      "tag": "fix"
+    },
+    {
+      "title": "Open a tool's app from the row menu",
+      "description": "On the Tools list, open an app's page from Open app in the row menu. The app name in the row is now plain text.",
+      "tag": "fix"
+    },
+    {
+      "title": "Read tables and fields more reliably",
+      "description": "A table whose rows the model wraps oddly is still read, and field values no longer carry their printed label.",
+      "tag": "fix"
     },
     {
       "title": "An answer from the knowledge base survives a failed search",
@@ -850,6 +1795,16 @@
     {
       "title": "Skill text keeps its indents and spacing",
       "description": "Indented if and otherwise lines stay as written when you edit or paste a skill, and pasting a table keeps its columns apart.",
+      "tag": "fix"
+    },
+    {
+      "title": "Only the owning team decides a publish",
+      "description": "A reviewer in another team can no longer approve, reject or return a workflow's first publish, or a change to a chat channel's websites.",
+      "tag": "fix"
+    },
+    {
+      "title": "Agent pages open on SQL Server",
+      "description": "On an install that runs on SQL Server, opening an agent could fail with a server error. It opens again.",
       "tag": "fix"
     }
   ]

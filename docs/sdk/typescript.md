@@ -57,9 +57,10 @@ on `wait`, a failed run comes back as an ordinary object, and code that only che
 
 `new OpsAI({ apiKey, baseUrl, team })` uses only the options you pass. It reads no `OPS_*` variables, and with no
 credential it throws `MissingCredential`. Code that keeps its key in the environment reads it itself:
-`new OpsAI({ apiKey: process.env.OPS_API_KEY, baseUrl: process.env.OPS_BASE_URL })`. On an install with no proxy in
-front, pass `services: { agents: '<address>', ... }` with each area's own address. Calls time out after 30 seconds, and
-`timeoutMs` and `maxRetries` change that.
+`new OpsAI({ apiKey: process.env.OPS_API_KEY, baseUrl: process.env.OPS_BASE_URL })`. An address that holds a user name
+or a password, as in `https://name:password@...`, or that cannot be read is refused with an error: the key goes in
+`apiKey`. On an install with no proxy in front, pass `services: { agents: '<address>', ... }` with each area's own
+address. Calls time out after 30 seconds, and `timeoutMs` and `maxRetries` change that.
 
 `OpsAI.fromLogin('builder')` reads the sign-in `opsai login` saved under that name, and `OpsAI.fromLogin()` reads the
 current one (Node only). A `baseUrl` or `team` passed as its second argument wins over the saved one. When a saved
@@ -97,7 +98,7 @@ that Python takes as keywords go in an object.
 | Workflow drafts | `workflows.apply(definition, base)`, where `base` is the `version` and `digest` of the workflow as you last read it. It throws `StaleBase` when someone saved a newer version since. Left out, nothing is compared. A file written by `opsai workflows export` holds `base` beside the definition: take it out of the object and pass it as the argument |
 | Workflow batches | `workflows.batches(workflowId, { sortOrder })`, `workflows.getBatch(batchId)`, `workflows.retryBatch(batchId)`, `workflows.batchCsv(batchId)` |
 | Agents | `agents.grantTools(id, toolIds)`, `agents.references(search, forAgent)`, `agents.addReference(id, kind, refId)`, `agents.publishCheck(id)`, `agents.spec(id)`, `agents.validateSpec(spec)`, `agents.diff(id, spec, against)`, `agents.saveSpec(id, spec, base)` (throws `StaleBase`), `agents.applySpec(spec)`, `agents.export(id)`, `agents.setGovernance(id, { owner, sponsor, dataClass })` (a field left out stays, `null` clears it), `agents.draft(description)`, `agents.trySpec(spec, say)`, `agents.loops()`, `agents.eval(id, cases)` |
-| Tasks and runs | `tasks.approve(task, { password })`, `runs.redrive(runId)` (on the version the run started on), `runs.bulk(action, filter)` |
+| Tasks and runs | `tasks.approve(task, { password, approvalId })` (`approvalId`, from the task, names the approval: 409 `approval_changed` when it is no longer the latest, 409 `already_decided` when the latest was decided otherwise; the same decision again answers 200), `runs.redrive(runId)` (on the version the run started on), `runs.bulk(action, filter)` |
 | Files | `files.upload(name, content, { mime, purpose })` |
 
 The TypeScript client has a few gaps compared with the Python one. It has no `models` attribute, no `apps.giveAssistant`

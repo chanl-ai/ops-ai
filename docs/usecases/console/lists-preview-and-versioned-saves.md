@@ -28,7 +28,7 @@ on Enter.
 | 4 | He clicks the Save button | "Saved as version" |
 | 5 | Sam opens Settings (Members), where nothing is served by a service | a Preview badge in the header, and on the Settings row of the app sidebar when read from a page outside Settings (Settings has its own sidebar); Files and Access carry none, since files-service and platform-service serve them |
 | 6 | He opens Egress, which tools-service serves | no badge in the header |
-| 7 | He opens Wiki, then Guardrails | Wiki carries the badge (no service URL serves it); Guardrails does not (agents-service). Model inventory, also unserved, exists only while `sample_settings` is on |
+| 7 | He opens Wiki, then Guardrails, with `sample_settings` on | Wiki carries the badge (no service URL serves it); Guardrails does not (agents-service). With the flag off, Wiki and Model inventory answer not found |
 
 ## Acceptance layers
 

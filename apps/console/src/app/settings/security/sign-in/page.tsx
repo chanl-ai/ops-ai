@@ -16,15 +16,28 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useSignInPolicySettings } from '@/hooks/account-queries';
 import { useRemoveSignInProvider, useSamlMetadataUrl, useSaveSignInProvider, useSignInProviders, useSignInSecretNames, useVerifySignInDomain } from '@/hooks/sign-in-provider-queries';
 import { useCan } from '@/hooks/me-queries';
+import { useOnlyRealRecords } from '@/hooks/settings-queries';
 import { useTeamsNamed } from '@/hooks/use-team';
 import { ApiError } from '@/lib/api/contract';
 import type { SignInProvider } from '@/lib/types/sign-in';
 
 const newId = () => `sip_${Math.random().toString(36).slice(2, 12)}`;
 
+/** MFA, session length and sign-up: no service stores them yet, so they are sample sections. Drawing them asks for the policy. */
+function SampleSignInSections() {
+  const policy = useSignInPolicySettings();
+  if (!policy.data) return null;
+  return (
+    <SampleData>
+      <SignInSecuritySection policy={policy.data} saving={false} onSave={async () => undefined} />
+      <SignInSignupSection policy={policy.data} saving={false} onSave={async () => undefined} />
+    </SampleData>
+  );
+}
+
 /**
- * Settings → Sign-in: the workspace's providers and the DNS proof of each domain, on platform-service. MFA,
- * session length and sign-up have no service yet, so they show as sample sections below.
+ * Settings → Sign-in: the workspace's providers and the DNS proof of each domain, on platform-service. The sample
+ * sections below them are drawn only on a console without real people.
  */
 export default function SignInSettingsPage() {
   // Providers are read under settings.view in the Security team; anyone else is told so without a refused request.
@@ -33,7 +46,7 @@ export default function SignInSettingsPage() {
   const forbidden = may === false || (providers.error instanceof ApiError && providers.error.status === 403);
   const secretNames = useSignInSecretNames(providers.isSuccess);
   const metadataUrl = useSamlMetadataUrl();
-  const policy = useSignInPolicySettings();
+  const realOnly = useOnlyRealRecords();
   const save = useSaveSignInProvider();
   const remove = useRemoveSignInProvider();
   const verify = useVerifySignInDomain();
@@ -69,12 +82,7 @@ export default function SignInSettingsPage() {
       <div className="flex flex-col gap-4" data-testid="sign-in-settings">
         <SignInProvidersSection providers={rows} teamName={teamName} onAdd={() => setDialog({ open: true, provider: null })} onEdit={(p) => setDialog({ open: true, provider: p })} onRemove={setRemoving} />
         <SignInDomainsSection providers={rows} verifying={verifying} onVerify={onVerify} />
-        {policy.data && (
-          <SampleData>
-            <SignInSecuritySection policy={policy.data} saving={false} onSave={async () => undefined} />
-            <SignInSignupSection policy={policy.data} saving={false} onSave={async () => undefined} />
-          </SampleData>
-        )}
+        {!realOnly && <SampleSignInSections />}
       </div>
     );
   })();

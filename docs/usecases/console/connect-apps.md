@@ -37,10 +37,10 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 | S11 | A certificate app connects in the window, its account reads working, and its page never shows the key (from uc-580) | ui | 17 | 17 |
 | S12 | Salesforce's own app on each account: the live account in the Connect window, a test account from the same Connect with Test account ticked, each on its own instance (from uc-580) | ui | 19 | 19 |
 | S13 | When the app refuses the team account's refresh, the account's row reads Expired with Reconnect, and signing in again makes it work (from uc-580) | ui | 21 | 21 |
-| S9 | Anyone in the team lists the apps in one call: the plugins and the apps a person added, no built-in app and no connection made for a tool; an app turned on with a key reads Connected only once a test has passed | api | 20-21, 28 | 21 |
+| S9 | Anyone in the team lists the apps in one call: the plugins and the apps a person added, no built-in app and no connection made for a tool; an app turned on with a key reads Connected only once a test has passed | api | 20, 28, 36 | 36 |
 | S10 | A viewer sees the apps but may not turn one on, while the admin may; the app's page reads Connected · team account | api | 22-23 | 23 |
 | S14 | On an app where each person signs in with their own account, a person's own sign-in runs a tool before any team account exists | api | 29 | 29 |
-| S16 | An app's account shows its saved settings per environment, the secret ones only as set or not | api | 32 | 32 |
+| S16 | An app's account shows its saved settings, the secret ones only as set or not | api | 32 | 32 |
 | S15 | Signing in connects an account at once; its test runs right after, as that person, and a failed test warns on the row without disconnecting it | api | 30-31 | 31 |
 | S22 | A new client id on an app credential marks every account signing in with it to sign in again and says how many | api | 33 | 33 |
 | S23 | A refused sign-in answers one plain sentence naming who acts, and the account reads refused with it | api | 34 | 34 |
@@ -71,9 +71,9 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 | 17 | On a stack with the certificate test app and the fake token endpoint, she connects it in the window with its certificate pasted and its key from a file, tests and saves, then opens its Accounts tab | The test works; the account reads working; no private key in the page |
 | 19 | On a stack with the fake Salesforce, she connects Salesforce with her own app and signs in, then presses Connect again with Test account ticked, gives the sandbox app and its sign-in address, and signs in | The window suggests "Salesforce test account"; both accounts work, each on its own instance |
 | 21 | The fake refuses the next call and the refresh; she presses Test now on the account, reloads, presses Reconnect on the expired account and signs in again | The account reads Expired with Reconnect; after signing in, the account is healthy and Working |
-| 20 | Priya lists `GET /v1/systems` | 200; the test plugins, and no built-in app (each has its own menu) |
-| 21 | Priya turns the header-key desk on with its key (`PUT /v1/plugins/test.header-key/team`), reads its card, tests the team account, reads it again | Not connected before the test; status connected after it |
-| 22 | Ravi (viewer) lists `GET /v1/apps` and turns the query-key desk on | The list 200; the turn-on 403 |
+| 20 | Priya lists `GET /v1/apps` | 200; the test plugins, and no built-in app (each has its own menu) |
+| 36 | Priya turns the header-key desk on with its key (`PUT /v1/apps/plugin:test.header-key/team`), reads its card, tests the team account, reads it again | Not connected before the test; state connected after it |
+| 22 | Ravi (viewer) reads `GET /v1/apps/plugin:test.header-key` and turns the query-key desk on | The app 200; the turn-on 403 |
 | 23 | Priya reads `GET /v1/apps/plugin:test.header-key` | Its accounts list the team account first, default, state connected |
 | 24 | Priya, through the SDK, calls `ops.apps.list(connected=True)` and `ops.apps.get` | The app among only connected cards; its name |
 | 25 | Priya runs `opsai apps list --connected` and `opsai apps show plugin:test.header-key` | Exit 0; the list holds the app; show names it |
@@ -81,8 +81,8 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 | 27 | The console steps for group A (Apps grid, Connected only and Available only, the small Connect window) | Written by the console builder with tasks U1-U3; steps 1-13 stay until then |
 | 29 | Priya turns the person desk on with `signIn: person`; James signs in with his own account; a call acting for James reads a record | 200; the record is read as James's own account, with no team account |
 | 30 | James reads the person desk's page after his sign-in in step 29, without pressing Test | His row's `test` reads ok with when it ran |
-| 31 | Security removes the desk's API host; Maya signs in with her own account | The sign-in answers 200; her row's `test` reads failed with the reason |
-| 32 | Priya reads the person desk's account (`GET /v1/connections/{id}`) | Production's `pluginSettings` hold the saved address; `pluginSecrets` names none |
+| 31 | The desk's API is down (it answers 503) while its sign-in still works; Maya signs in with her own account | The sign-in answers 200; her row's `test` reads failed with the reason |
+| 32 | Priya reads the person desk's account (`GET /v1/apps/{app_id}/accounts/{id}`) | Its `pluginSettings` hold the saved address; `pluginSecrets` names none |
 | 33 | Priya changes the client id of the person desk's app credential (`PATCH /v1/app-credentials/{id}`) | `signInAgain` 1; James's own sign-in reads refused |
 | 34 | Priya starts the team's sign-in and hands back the system's refusal (`error=access_denied`) | 422 `sign_in_refused`, "Person desk access was not given. Connect again to retry.", who person; the account reads refused with that sentence |
 | 35 | Priya turns the person desk on with a sign-in place outside its choices | 400 `setting_not_offered` naming login.multi.test |
@@ -93,26 +93,25 @@ system of `docs/usecases/lib/fake_multi_auth.py`, which signs in any account nam
 | 45 | Priya's run waits for her own Person desk account, which each person signs in to with no team account behind it; she opens the run's page, then the task, and presses Sign in to the app | the page shows the Human Task with Sign in to the app and no team option; after she connects, the run goes on and reads as priya.person |
 | 44 | James opens Read a record's page and its Logs tab | tabs General and Logs; the log lists Read a record, as j.richardson@harborpine.example, Succeeded |
 | 46 | James opens Tools, then Read a record's row | tabs All tools, Custom tools and Logs; the row reads Read a record, Person desk, App tool, Ready, Ticket desk; the tool's page names Ticket desk under Used by |
-| 28 | Priya makes a tool from a full URL (`POST /v1/tool-modules`), lists `GET /v1/systems`, and reads the tool's connection page and `builtin:files` | The tool's own connection, the built-in apps and module cards are not listed; both pages answer 200 |
+| 28 | Priya makes a tool from a full URL (`POST /v1/tool-modules`), lists `GET /v1/apps`, and reads the tool's connection page and `builtin:files` | The tool's own connection, the built-in apps and module cards are not listed; both pages answer 200 |
 
 ## Acceptance layers
 
 | Layer | Script | State |
 |---|---|---|
-| api | `console/scripts/test-uc-607-api.py` | target: 21 and 23 wait on S1 and D2 |
-| sdk | `console/scripts/test-uc-607-sdk.py` | target: waits on K1 |
-| cli | `console/scripts/test-uc-607-cli.py` | target: waits on L1 |
-| ui | `console/scripts/test-uc-607-ui.mjs` | passing (2026-11-25): 42 of 42 checks. Step 19 follows the console's Add account and its required account name |
+| api | `console/scripts/test-uc-607-api.py` | passing |
+| sdk | `console/scripts/test-uc-607-sdk.py` | passing |
+| cli | `console/scripts/test-uc-607-cli.py` | step 25 passes; step 26 does not pass yet: the script never turns the app on first |
+| ui | `console/scripts/test-uc-607-ui.mjs` | passing (2026-12-29): 38 of 38 checks. Step 19 follows the console's Add account and its required account name |
 
 ## Non-vacuous check
 
-Step 21: the app is not in `?only=connected` before its test passes. Today a saved key alone reads as connected, so the
-check fails until S1 lands. Step 22 pairs the viewer's 403 with the admin's turn-on in step 21.
+Step 36: the script reads the card's `state` from `GET /v1/apps?ids=plugin:test.header-key` before and after the test, so
+an app that reads as connected on a saved key alone fails the check. Step 22 pairs the viewer's 403 with the admin's turn-on in step 36.
 
 Screenshots of each screen at 1280 in light and dark go to `evidenceDir('607', 'uc')`, beside the mock's frames.
 
 ## Setup state
 
-On 2026-11-12 the walk reads the moved pages (`/data/connectors`, `/settings/account/connectors`). Steps 0, 2, 3, 4 and 40 pass;
-steps 11 onward still read old element ids or the old tabs. Connectors is the page's title;
-on an app where each person signs in, the header and catalog card show the viewer's state and the team row shows the team's.
+The walk reads the pages where they are now (`/data/connectors`, `/work/connections`) and passes to its last step. On an
+app where each person signs in, the header and catalog card show the viewer's state and the team row shows the team's.

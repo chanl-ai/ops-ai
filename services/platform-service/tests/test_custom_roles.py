@@ -1,22 +1,32 @@
 """Custom roles, by failure mode: someone other than a workspace admin makes or changes one; a copy carries secrets,
 egress or Security-team cells, which only built-in roles give (D40); two roles share a name; a built-in role is renamed
 or deleted; a role is deleted from under the people who hold it, or their move to another role is lost; a custom
-role's cells never reach a service's decision; a change goes unaudited."""
+role's cells never reach a service's decision; a change goes unaudited; a role written by a
+newer build is read, given or saved otherwise than the rest. Runs on both databases (BOTH_DATABASES)."""
 
 from __future__ import annotations
 
 from typing import Any
 
 import pytest
+import sqlalchemy as sa
 
 from ops_access import BUILTIN_ROLES, can
 from ops_platform.store.groups import GroupStore
 from ops_platform.store.roles import RoleStore
+from ops_platform.store.tables import audit_entries, role_permissions
 from ops_service_kit.errors import Forbidden
 
-from .conftest import Platform
+from .conftest import Platform, seed_tx
 from .test_holders import ask
-from .test_permissions import _principal, bearer, claims, grant  # pyright: ignore[reportPrivateUsage]
+from .test_permissions import (
+    _principal,  # pyright: ignore[reportPrivateUsage]
+    bearer,
+    claims,
+    grant,
+    held,
+    permissions,
+)
 
 # Cells a viewer does not hold, so a test sees what the custom role adds.
 CASE_DESK = [
@@ -370,3 +380,132 @@ async def test_a_role_created_holding_approve_own_requests_writes_its_own_audit_
     mine_rows = [e for e in audit if e.get("targetId") == rid]
     actions = [e.get("platformAction") or e.get("action") for e in mine_rows]
     assert "role.create" in actions and "role.self_approval" in actions, mine_rows
+
+
+# Stored cells this build does not know: an area, an action, an action of an area that has one other, and a reach.
+UNKNOWN = [
+    ("holograms", "view", "all"),
+    ("knowledge", "teleport", "all"),
+    ("risk", "view", "all"),
+    ("knowledge", "create", "galaxy"),
+]
+
+
+async def _store_cells(platform: Platform, tenant: str, role_id: str, cells: list[tuple[str, str, str]]) -> None:
+    """Writes the rows as they are, past the checks a role is saved through."""
+    t = role_permissions
+    async with seed_tx(platform.engine, tenant) as c:
+        await c.execute(t.delete().where(t.c.tenant_id == tenant, t.c.role_id == role_id))
+        await c.execute(
+            t.insert(),
+            [{"tenant_id": tenant, "role_id": role_id, "area": a, "action": x, "scope": s} for a, x, s in cells],
+        )
+
+
+async def test_a_role_grants_its_known_cells_only_and_every_page_answers(platform: Platform) -> None:
+    owner, ah = await _admin(platform)
+    made = await platform.public.post("/v1/roles", headers=ah, json={"name": "Case desk", "permissions": CASE_DESK})
+    assert made.status_code == 201, made.text
+    role_id = made.json()["data"]["id"]
+    await _store_cells(platform, owner.tenant_id, role_id, [("knowledge", "edit", "own"), *UNKNOWN])
+    viewer = await platform.person(roles=("viewer",), tenant_id=owner.tenant_id)
+    team = next(iter(viewer.teams))
+    seen = set(held(await permissions(platform, await bearer(platform, viewer)), team))
+    await grant(platform, viewer, team, role_id)
+
+    listed = await platform.public.get("/v1/roles", headers=ah, params={"pageSize": 100})
+    assert listed.status_code == 200, listed.text
+    assert {r["id"]: r["permissionCount"] for r in listed.json()["data"]["data"]}[role_id] == 1
+    page = await platform.public.get(f"/v1/roles/{role_id}", headers=ah)
+    assert page.status_code == 200, page.text
+    assert page.json()["data"]["permissions"] == [{"area": "knowledge", "action": "edit", "scope": "own"}]
+    # The person signs in, reads their own rights, and a service decides from their token.
+    vh = await bearer(platform, viewer)
+    mine = held(await permissions(platform, vh), team)
+    assert set(mine) - seen == {"knowledge.edit"} and mine["knowledge.edit"]["scope"] == "own", mine
+    who = await _principal(platform, vh, team)
+    assert can(who, "knowledge", "edit", team=team) == "own"
+    with pytest.raises(Forbidden):
+        can(who, "knowledge", "create", team=team)
+
+
+async def test_a_built_in_role_with_only_unknown_cells_grants_nothing(platform: Platform) -> None:
+    """A role with no stored cell reads as its seed; one whose stored cells are all unknown holds none."""
+    owner, ah = await _admin(platform)
+    ben = await platform.person(roles=("builder",), tenant_id=owner.tenant_id)
+    team = next(iter(ben.teams))
+    await _store_cells(platform, owner.tenant_id, "builder", UNKNOWN)
+
+    page = await platform.public.get("/v1/roles/builder", headers=ah)
+    assert page.status_code == 200, page.text
+    assert page.json()["data"]["permissions"] == []
+    bh = await bearer(platform, ben)
+    assert held(await permissions(platform, bh), team) == {}
+    with pytest.raises(Forbidden):
+        can(await _principal(platform, bh, team), "agents", "edit", team=team)
+    # A person without the role carries its cells too, to name who holds one: none here, never its seed.
+    assert claims(await bearer(platform, owner))["grids"]["builder"] == {}
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [("access", "manage", "galaxy"), ("access", "teleport", "all")],
+    ids=["a reach of a newer build", "an action of a newer build"],
+)
+async def test_a_role_written_by_a_newer_build_and_a_group(platform: Platform, cell: tuple[str, str, str]) -> None:
+    owner, ah = await _admin(platform)
+    made = await platform.public.post("/v1/roles", headers=ah, json={"name": "Case desk", "permissions": CASE_DESK})
+    role_id = made.json()["data"]["id"]
+    ana = await platform.person(roles=("chat_user",), tenant_id=owner.tenant_id)
+    team = next(iter(owner.teams))
+    groups = GroupStore(platform.store)
+    desk, leads = [
+        await groups.create(owner.tenant_id, name=name, by=owner.user_id, request_id="r") for name in ("Desk", "Leads")
+    ]
+    await groups.add_member(owner.tenant_id, desk, ana.user_id, by=owner.user_id, request_id="r")
+    th = {**ah, "X-Team-Id": team}
+    given = await platform.public.post(f"/v1/roles/{role_id}/holders", headers=th, json={"kind": "group", "id": desk})
+    assert given.status_code == 201, given.text
+    assert "knowledge.edit" in held(await permissions(platform, await bearer(platform, ana)), team)
+
+    # An action of a newer build in an area with no privileged cell changes nothing for the group.
+    await _store_cells(
+        platform, owner.tenant_id, role_id, [("knowledge", "edit", "all"), ("knowledge", "teleport", "all")]
+    )
+    assert "knowledge.edit" in held(await permissions(platform, await bearer(platform, ana)), team)
+    await _store_cells(platform, owner.tenant_id, role_id, [("knowledge", "edit", "all"), cell])
+    assert "knowledge.edit" not in held(await permissions(platform, await bearer(platform, ana)), team)
+    refused = await platform.public.post(
+        f"/v1/roles/{role_id}/holders", headers=th, json={"kind": "group", "id": leads}
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "privileged_for_group", refused.text
+    assert refused.json()["error"]["details"]["cells"] == [f"{cell[0]}.{cell[1]}"], refused.text
+
+
+@pytest.mark.parametrize("how", ["save", "reset"])
+async def test_saving_a_role_written_by_a_newer_build_records_every_cell(platform: Platform, how: str) -> None:
+    owner, ah = await _admin(platform)
+    stored = [("knowledge", "edit", "all"), ("approvals", "decide", "galaxy"), *UNKNOWN]
+    await _store_cells(platform, owner.tenant_id, "viewer", stored)
+    if how == "save":
+        cells = [{"area": "knowledge", "action": action, "scope": "all"} for action in ("edit", "create")]
+        done = await platform.public.put("/v1/roles/viewer/permissions", headers=ah, json={"permissions": cells})
+    else:
+        done = await platform.public.post("/v1/roles/viewer/reset", headers=ah)
+    assert done.status_code == 200, done.text
+
+    q = sa.select(audit_entries.c.action, audit_entries.c.detail).where(
+        audit_entries.c.tenant_id == owner.tenant_id, audit_entries.c.target_id == "viewer"
+    )
+    async with seed_tx(platform.engine, owner.tenant_id) as c:
+        entries = {str(r.action): r.detail for r in (await c.execute(q)).all()}
+    # A reach this build does not know holds nothing, so no approval of one's own requests ended here.
+    assert set(entries) == {"role.edit" if how == "save" else "role.reset"}, entries
+    detail = next(iter(entries.values()))
+    was = {f"{a}.{x}": s for a, x, s in stored}
+    if how == "save":
+        del was["knowledge.edit"]
+        assert detail["changed"] == sorted(was)
+        assert detail["after"] == {**dict.fromkeys(was), "knowledge.create": "all"}
+    assert set(was) <= set(detail["changed"]) and {k: detail["before"][k] for k in was} == was, detail
