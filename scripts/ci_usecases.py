@@ -454,21 +454,29 @@ RUN_HEADER = re.compile(r"^== \S+ (\w+): ")
 RED_LINE = re.compile(r"^(?:FAIL|  FAILED) +(.+)")
 # What follows a check's name: `: <detail>`, or `  [<detail>]` from the scripts that print it in brackets.
 DETAIL = re.compile(r": |  \[")
-# An address, a mail address, or a run of 12 and more characters that holds a digit (a token, a key, an id).
-PRIVATE = re.compile(r"\S*(?:@|://)\S*|(?=[\w./+=-]*\d)[\w./+=-]{12,}")
+# An address, a mail address, or a run of 12 and more characters that is no plain lowercase word (a token, a key, an id,
+# a path). A name such as agents-service is hidden too: a token can be made of letters and hyphens alone.
+PRIVATE = re.compile(r"\S*(?:@|://)\S*|\d{1,3}(?:\.\d{1,3}){3}|(?![a-z]+(?![\w./+=-]))[\w./+=-]{12,}")
+# The mask's time grows with the square of an unbroken run, so a name is cut before it is masked and again after.
+NAME_LENGTH = 1_000
 WHY_LENGTH = 120
 
 
 def why(log: Path, code: int) -> str:
     """The first check that failed in a use case's log, with its layer and line. The night's issue is public and a
     check's detail can hold a reply, a person's data or a token, so the check's name is all that is taken, with
-    addresses and long codes masked and cut to WHY_LENGTH."""
+    addresses and long codes masked and cut to WHY_LENGTH. A log that cannot be read is said to be so: the shard's
+    other cases still run."""
     layer = ""
-    for number, line in enumerate(log.read_text(errors="replace").splitlines() if log.exists() else [], 1):
+    try:
+        lines = log.read_text(errors="replace").splitlines() if log.exists() else []
+    except OSError:
+        return "log could not be read"
+    for number, line in enumerate(lines, 1):
         if header := RUN_HEADER.match(line):
             layer = f"{header[1]}, "
         elif red := RED_LINE.match(line):
-            name = PRIVATE.sub("[hidden]", DETAIL.split(red[1])[0]).replace("`", "'")
+            name = PRIVATE.sub("[hidden]", DETAIL.split(red[1])[0][:NAME_LENGTH]).replace("`", "'")
             return f"{layer}line {number}: {name[:WHY_LENGTH].rstrip()}"
     return "cut off at its time limit" if code == 124 else "no failed check in its log"
 

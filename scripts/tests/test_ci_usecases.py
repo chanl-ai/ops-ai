@@ -464,3 +464,44 @@ def test_a_red_says_which_check_failed_first_and_nothing_else_of_the_log(
         said = [line for line in text.splitlines() if line.startswith("  `")]
         assert len(said) == 5 and max(map(len, said)) < 160
         assert all(line.count("`") == 2 for line in said), said  # a code span mentions nobody
+
+
+def _why(tmp_path: Path, name: str) -> str:
+    log = tmp_path / "case.log"
+    log.write_text(f"== uc-1 api: A (x.py)\nFAIL {name}: detail\n")
+    return ci_usecases.why(log, 1)
+
+
+def test_a_check_name_hides_codes_without_a_digit_paths_and_bare_addresses(tmp_path: Path) -> None:
+    letters = "madeup" * 4
+    for private in (
+        "-".join(["sk", letters]),
+        "_".join(["ghp", letters.title()]),
+        "AKIA" + letters.upper()[:16],
+        "/".join(["", "Users", "somebody", "Projects", "app", "roles.json"]),
+        ".".join(["10", "0", "0", "7"]),
+    ):
+        assert _why(tmp_path, f"2 the call with {private} was refused") == (
+            "api, line 2: 2 the call with [hidden] was refused"
+        )
+    plain = "3 a conversation keeps its configuration, notifications and read-only page"
+    assert _why(tmp_path, plain) == f"api, line 2: {plain}"
+
+
+def test_a_very_long_check_name_is_read_at_once(tmp_path: Path) -> None:
+    started = time.monotonic()
+    said = _why(tmp_path, "x" * 40_000)
+    assert time.monotonic() - started < 1 and len(said) < 160
+
+
+def test_a_log_that_cannot_be_read_says_so_and_the_other_cases_still_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "uc-1.log").mkdir()
+    (tmp_path / "uc-2.log").write_text("FAIL 1 the page opens: x\n")
+    monkeypatch.setattr(
+        ci_usecases.usecase_batch, "run", lambda item, timeout: (item, 1, 0.0, 0.0, tmp_path / f"{item}.log")
+    )
+    monkeypatch.setattr(ci_usecases.usecase_batch, "LOGS", tmp_path)
+    results = ci_usecases.run_ids(["uc-1", "uc-2"], 1, 60, held=set())
+    assert {r["id"]: r["why"] for r in results} == {"uc-1": "log could not be read", "uc-2": "line 1: 1 the page opens"}
