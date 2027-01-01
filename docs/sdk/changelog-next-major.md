@@ -145,6 +145,8 @@ follow each route.
 - `POST /v1/auth/step-up`, `POST /v1/auth/step-up/sso`: where a step-up comes from. With platform sign-in, ask platform-service for the step-up, as the console, the SDKs and the CLI do. Old form works: no, with platform sign-in.
 - `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: a workflow step nobody decides (Wait for, Wait, a step waiting for work or for runs it started). Answer a Wait for step through its link. Old form works: no.
 - `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: a step that has timed out, decided by the step's id. Read the run for the step it waits at. Old form works: no.
+- `POST /reviews/{thread_id}/decision`, `POST /reviews/bulk-decision`: behaviour: a workflow step whose time limit has passed while the run still shows it waiting. Read the run again: it goes on by the step's time limit. Old form works: no.
+- `POST /v1/runs/{run_id}/steps/{step}/resume`: behaviour: a step whose time limit has passed while the run still shows it waiting. Treat it as `already_resumed`: the answer is not used. Old form works: no.
 - `GET /v1/runs/{run_id}`, `POST /v1/runs/{run_id}/steps/{step}/resume`: behaviour: the link of a waiting step. Read the link as the run's starter. Old form works: no.
 - `POST /v1/agents/{agent_id}/eval-runs`: body. Send only `cases`; another field answers 400 `validation_failed`. Old form works: no.
 - `POST /v1/workflows/definitions/validate`: body `definition`. Send the fields the definition declares. Old form works: partly.
