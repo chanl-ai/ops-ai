@@ -41,9 +41,11 @@ async def test_can_decide_matches_the_decision_route(stack: tuple[AsyncClient, A
         name: await flag(c, url, "canDecide", who)
         for name, who in (("viewer", VIEWER), ("asker", BUILDER), ("reviewer", REVIEWER))
     }
-    # D59 gave builders decide.
-    assert flags == {"viewer": False, "asker": True, "reviewer": True}, flags
+    # A builder decides reviews, and their own request only with Approvals · decide, which admins hold.
+    assert flags == {"viewer": False, "asker": False, "reviewer": True}, flags
     body = {"decision": "rejected", "reason": "not this one"}
+    own = await c.post(f"{url}/decision", json=body, headers=BUILDER)
+    assert own.status_code == 403 and "own_request" in own.text, own.text
     refused = await c.post(f"{url}/decision", json=body, headers=VIEWER)
     decided = await c.post(f"{url}/decision", json=body, headers=REVIEWER)
     assert refused.status_code == 403 and decided.status_code == 200, (refused.text, decided.text)
