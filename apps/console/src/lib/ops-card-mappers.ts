@@ -3,7 +3,7 @@ import type { Review } from '@/lib/types/domain';
 import type { DefinitionView, EngineRunDetail } from '@/lib/types/engine';
 import type { CardFact, CardStatus, CardStep, OpsCardRef, OpsCardSpec } from '@/lib/types/ops-card';
 
-import { callRows, type CallRow, sends, shownChoices } from './call-rows.ts';
+import { callRows, type CallRow, named, sends, shownChoices } from './call-rows.ts';
 import { dateTime, money } from './format.ts';
 
 /**
@@ -71,8 +71,10 @@ export function taskCard(r: Review): OpsCardSpec {
     : decision === 'buttons'
       ? { text: 'Waiting for you', tone: 'warning' }
       : { text: `Waiting for ${r.policy?.reviewers ?? 'a reviewer'}`, tone: 'neutral' };
-  // Choices that send different calls are named, since the values of one are not what another sends.
-  const several = !!r.actionFields && shownChoices(r).filter(sends).length > 1;
+  // Choices that send calls of their own are named, since the values of one are not what another sends; once one is
+  // taken, the values are its own and its name stands with them.
+  const taken = named(r) ? shownChoices(r).find((o) => sends(o) && o.name === r.option) : undefined;
+  const several = named(r) && !taken && shownChoices(r).some(sends);
   const all = several ? [] : callRows(r);
   const rows = fits(all) ? all : [];
   // The call's own amount stands in for the review's, so one amount is read: the one that is sent.
@@ -86,6 +88,7 @@ export function taskCard(r: Review): OpsCardSpec {
     body: {
       kind: 'facts',
       facts: [...rows.map((f) => ({ ...f, warn: isAmount(f) && !!r.stepUp })), ...facts([
+        taken && { label: 'Chosen', value: taken.label ?? taken.name },
         several && { label: 'Choices', value: (r.options ?? []).map((o) => o.label ?? o.name).join(', ') },
         r.amount != null && !several && !rows.some(isAmount) && { label: 'Amount', value: money(r.amount, r.currency), warn: !!r.stepUp },
         // A workflow step's proposal is the data it carries, not words; only a sentence is shown, and not beside

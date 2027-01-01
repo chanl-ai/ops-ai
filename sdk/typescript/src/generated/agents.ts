@@ -13265,7 +13265,7 @@ export interface components {
         /**
          * ReplyPreview
          * @description The reply a review approves, as it will leave: to the sender, from the team's mailbox, with the cases the
-         *     document opened.
+         *     document opened. Where choices send replies of their own (the review's options), only the cases are filled.
          */
         ReplyPreview: {
             /** Body */

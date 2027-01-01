@@ -97,12 +97,14 @@ async def typed_task(
     reads: TaskReads | None = None,
     *,
     holds: list[Json] | None = None,
+    words: dict[str, str] | None = None,
     say: tt.Say = worded,
 ) -> Json | None:
     """The task screen of a payload that names a task type. `describe` words its write preview, `say` the values
-    in its params. `holds` is every call the decision may send: the preview is of that one call, whatever call
-    the params name, and there is none when it sends none or one of several, which its choices show. Without
-    `holds` the preview is of the call the params name, as for a task another program posted."""
+    in its params. `holds` is the call the task itself says: the preview is of that one, whatever call the params
+    name, and there is none when it says none, as when each choice shows its own. Without `holds` the preview is of
+    the call the params name, as for a task another program posted. `words` is what each choice does, by its port,
+    for an action the step left unworded."""
     given = payload.get("taskType")
     if not given:
         return None
@@ -127,7 +129,7 @@ async def typed_task(
         # A type that shows cases gets the ones its run and child runs opened, not a value the step had to pass.
         params = {**params, "cases": cast(JsonList, await reads.cases(run))}
     drawn = params if holds is None else tt.with_call(record, params, holds[0] if len(holds) == 1 else None)
-    bound = tt.bind(record, drawn, say)
+    bound = tt.bind(record, tt.with_words(record, drawn, words or {}), say)
     # A write's preview in the words its review has for the call.
     regions: list[Json] = bound["regions"]
     for region in regions:

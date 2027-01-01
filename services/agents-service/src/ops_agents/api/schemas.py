@@ -1454,7 +1454,7 @@ class ReplyCase(Out):
 
 class ReplyPreview(Out):
     """The reply a review approves, as it will leave: to the sender, from the team's mailbox, with the cases the
-    document opened."""
+    document opened. Where choices send replies of their own (the review's options), only the cases are filled."""
 
     to: str
     mailbox: str | None

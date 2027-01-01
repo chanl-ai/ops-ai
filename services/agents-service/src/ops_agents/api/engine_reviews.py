@@ -570,6 +570,18 @@ def _own_calls(payload: ReviewPayload, decided: Json | None) -> list[Json]:
     return [] if _decided_status(decided) == "approved" else may
 
 
+def _named_choices(payload: ReviewPayload) -> bool:
+    """Whether a choice other than Approve sends a call. What each choice sends then stands under its name, and the
+    review itself says none of it until a choice is taken."""
+    return any(isinstance(c, dict) for name, c in _choice_calls(payload).items() if name != "approve")
+
+
+def _sent(payload: ReviewPayload, decided: Json | None) -> bool:
+    """Whether the decision taken is a choice that sends a call."""
+    option = DECISION((decided or {}).get("resume") or {}).get("option")
+    return isinstance(_choice_calls(payload).get(str(option)), dict)
+
+
 def _calls(payload: ReviewPayload) -> list[ProposedCall]:
     return [CALL(c) for c in _stored_calls(payload)]
 
@@ -798,6 +810,23 @@ def _task_words(task: Json, payload: ReviewPayload) -> TaskWords:
     if asked := [str(x) for x in entries(payload.get("requestedBy")) if x]:
         words["customer"] = f"Requested by {', '.join(requester(a) for a in asked)}"
     return words
+
+
+def _own_message(task: Json, held: list[Json], by_task: list[Json]) -> Json:
+    """`task` without a message that is a value of a call the task itself does not say: a reply's text stands with the
+    choice that sends it."""
+
+    def says(calls: list[Json], text: object) -> bool:
+        return any(text in json_object(c.get("input")).values() for c in calls)
+
+    regions = [
+        r
+        for r in cast(list[Json], task["regions"])
+        if r["region"] != "message"
+        or not says(held, text := json_object(r.get("data")).get("text"))
+        or says(by_task, text)
+    ]
+    return {**task, "regions": cast(JsonList, regions)}
 
 
 def _is_box(b: Json) -> bool:
@@ -1092,6 +1121,9 @@ async def view(
     policies = [await policy_of(rt, str(c.get("tool"))) for c in held if c.get("tool")]
     own = _own_calls(payload, decided)
     calls = [CALL(c) for c in own]
+    # The calls the review's own lines may say: none while each choice has its own to show.
+    apart = _named_choices(payload) and not _sent(payload, decided)
+    plain = [] if apart else own
     two = any(p.approvers > 1 for p in policies)
     step_up = any(p.step_up for p in policies)
     draft = payload.get("draft")
@@ -1114,9 +1146,11 @@ async def view(
         deadline["dueAt"] = None
     typed = typed_fields(draft, calls)
     moves = [(m["amount"], m["currency"]) for m in (typed_fields(draft, [c]) for c in calls)]
-    if len({m for m in moves if m[0] is not None}) > 1:
-        # Choices that move different amounts each show their own; the review names no single one.
-        typed["amount"] = typed["currency"] = None
+    if apart and calls:
+        # Each choice says what it does; an amount stands for the review only when every one of several moves it.
+        typed["proposal"] = ""
+        if len(moves) == 1 or len(set(moves)) > 1:
+            typed["amount"] = typed["currency"] = None
 
     async def describe(c: Json) -> CallWords:
         """A call in words: its input named amount is money, in its own currency or its account's."""
@@ -1129,7 +1163,7 @@ async def view(
     labels = {str(o.get("name")): str(o.get("label") or str(o.get("name")).capitalize()) for o in declared}
     # By the stored call object: an option's call is the one of `held` it is.
     said = {id(c): d for c, d in zip(held, described, strict=True)}
-    told = [said[id(c)] for c in own]
+    told = [said[id(c)] for c in plain]
     inputs_of = {str(o.get("name")): list(entries(o.get("inputs"))) for o in declared}
     sends = _choice_calls(payload)
 
@@ -1144,6 +1178,12 @@ async def view(
             "inputs": inputs_of.get(name, []),
         }
 
+    choices = [option_view(o) for o in options]
+    # What a typed task's buttons say when the step does not word them: each choice's own call.
+    does = {o["name"]: o["consequence"] for o in choices if o["consequence"]}
+    says = {"approve": "The workflow continues.", **does} if _named_choices(payload) else {}
+    # The call the task itself says: none when choices have names to say theirs under, taken or not.
+    by_task = [] if says else plain
     if approvals is None:
         approvals = await approvals_of(rt, [str(run["id"])])
     out: EngineReview = {
@@ -1192,7 +1232,7 @@ async def view(
             for d in told
         ],
         "stepUp": step_up,
-        "options": [option_view(o) for o in options] or None,
+        "options": choices or None,
         "optionsError": None,
         "calls": None,
         "error": None,
@@ -1203,8 +1243,9 @@ async def view(
         "currency": typed["currency"],
         "proposal": typed["proposal"],
     }
-    if task := await typed_task(rt, json_object(payload), describe, run, reads, holds=own if held else None):
-        out["task"] = task
+    holds = by_task if held else None
+    if task := await typed_task(rt, json_object(payload), describe, run, reads, holds=holds, words=says):
+        out["task"] = task = _own_message(task, held, by_task)
         # Each of these keys is already in `out`, so setting them one by one keeps the reply's key order.
         words = _task_words(task, payload)
         if "title" in words:
@@ -1239,7 +1280,11 @@ async def view(
         if read["reason"] is not None:
             out["reason"] = read["reason"]
     if calls and (reply := await reply_preview(rt, str(run["team_id"]), draft, calls[0])) is not None:
-        out["reply"] = reply
+        if not apart:
+            out["reply"] = reply
+        elif reply["cases"]:
+            # Each choice shows its own reply; the cases are the step's, whichever is sent.
+            out["reply"] = {"to": "", "mailbox": None, "subject": "", "body": "", "cases": reply["cases"]}
     if decided is not None:
         resume = decision
         out["status"] = _decided_status(decided)
@@ -1252,7 +1297,15 @@ async def view(
     # A review older than typed steps draws through a task type too, from the words built above.
     if "task" not in out and (
         legacy := await legacy_task(
-            rt, run, json_object(payload), out, describe, holds=own, live=titles.get("live", NOT_READ), reads=reads
+            rt,
+            run,
+            json_object(payload),
+            out,
+            describe,
+            holds=by_task,
+            words=says,
+            live=titles.get("live", NOT_READ),
+            reads=reads,
         )
     ):
         out["task"] = legacy
@@ -1695,9 +1748,10 @@ async def decide(
     edited, inputs = correction(paused, inputs)
     options = _options(paused)
     call: Json | None = None
-    # What is typed in beside a step's own call: a typed action's inputs are checked against the action below, and the
-    # key fields a person confirmed are about the read.
-    typed_in = {} if paused.get("taskType") else {k: v for k, v in (inputs or {}).items() if k != "confirmed"}
+    # The key fields a person confirmed are about the read, never a value for the call.
+    given = {k: v for k, v in (inputs or {}).items() if k != "confirmed"}
+    # Beside a step's own call, a typed action's inputs are checked against the action below.
+    typed_in = {} if paused.get("taskType") else given
     as_proposed = False
     if options:
         if decision not in options:
@@ -1708,7 +1762,8 @@ async def decide(
         if chosen is not None and chosen.get("call"):
             from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
 
-            call = option_call(json_object(chosen), inputs, amount, reason)
+            asks = {str(i.get("name")) for i in entries(chosen.get("inputs")) if isinstance(i, dict)}
+            call = option_call(json_object(chosen), inputs if "confirmed" in asks else given, amount, reason)
         elif proposed := _choice_calls(paused).get(decision):
             call, as_proposed = _as_proposed(proposed, typed_in, amount), True
     else:

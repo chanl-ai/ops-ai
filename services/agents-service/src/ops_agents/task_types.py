@@ -224,6 +224,17 @@ def with_call(record: Json, params: Json, call: Json | None) -> Json:
     return params
 
 
+def with_words(record: Json, params: Json, words: dict[str, str]) -> Json:
+    """`params` with what each action does, by its port, where the type words the action by a param the step left out.
+    The type's fallback line speaks of its usual call, which a choice of this step may not be the one to send."""
+    for action in cast(TaskTypeRecord, record).get("actions") or []:
+        whole = _PLACE.fullmatch(str(action.get("consequence") or ""))
+        said = words.get(str(action["port"]))
+        if whole and said and _at(params, whole.group(1)) in (None, ""):
+            params = _put(params, whole.group(1), said)
+    return params
+
+
 def _fallbacks(record: TaskTypeRecord, params: Json) -> Json:
     """Params with each missing one replaced by its `fallback` line, itself a template over the others and the type's
     name (`{typeName}`)."""

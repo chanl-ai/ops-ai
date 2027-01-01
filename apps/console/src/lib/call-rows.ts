@@ -29,6 +29,12 @@ export const rowsOf = (fields: unknown): CallRow[] =>
 export const sends = (o: ReviewOption) => !!(o.fields?.length || o.consequence);
 
 /**
+ * Whether a choice other than Approve sends a call. What each choice sends then stands under its name, waiting and
+ * decided, and no line of the task itself says one of them.
+ */
+export const named = (r: Review) => (r.options ?? []).some((o) => o.name !== 'approve' && sends(o));
+
+/**
  * The choices a screen shows with what they send: each one while the task waits, and once one is taken that one
  * alone. A declining choice that sent nothing leaves what was proposed.
  */

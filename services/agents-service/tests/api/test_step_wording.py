@@ -5,7 +5,9 @@ catalogue does not know shown by its name."""
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, cast
+from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -130,66 +132,17 @@ async def test_an_unknown_tool_reads_as_words_everywhere(stack: Stack) -> None: 
     assert row["title"] == "Frobnicate widget", row
 
 
-async def test_a_held_call_is_worded_once_on_its_review(stack: Stack) -> None:  # noqa: F811
-    """The review's rows, its write preview and an untyped review's facts all say the one held call, in the operation's
-    own labels: they read alike, so a screen that joins them shows each input once. The console's tests read these
-    replies (task-regions.test.ts)."""
-    c, _ = stack
-    given: Json = {"accountId": "CHQ-2219", "amount": 3250, "currency": "CAD", "until": "2027-01-17"}
-    call: Json = {"tool": "place_hold", "input": given}
-    typed: Json = {"taskType": {"id": "write_approval"}, "params": {"title": "Hold the funds", "call": call}}
-    other: Json = {"tool": "place_hold", "input": {"accountId": "CHQ-2219", "amount": 500, "currency": "EUR"}}
-    mail: Json = {
-        "to": "marcus@x.example",
-        "subject": "Your hold",
-        "body": "We held the funds.",
-        "mailbox": "ops@x.example",
-    }
-    received: Json = {"from": "marcus@x.example", "subject": "Your hold", "body": "Why?"}
-    release: Json = {"wireId": "W-1", "action": "release", "hours": 0, "reason": "Checked"}
-    wire: Json = {"tool": "place_wire_hold", "input": release}
-    reply: Json = {"call": {"tool": "send_reply", "input": mail}}
-    checked: Json = {"title": "Send it?", "received": received, "reply": "We held the funds."}
-    steps: dict[str, Json] = {
-        "untyped": {"call": call},
-        "write_approval": {"call": call, **typed},
-        "untyped_reply": reply,
-        "reply_check": {**reply, "taskType": {"id": "acknowledgement"}, "params": checked},
-        "one_choice": {"options": [{"name": "approve", "call": call}, {"name": "reject"}]},
-        "two_choices": {"options": [{"name": "approve", "call": call}, {"name": "reject", "call": other}]},
-        "approve_second": {"call": call, "options": [{"name": "hold_less", "call": other}, {"name": "approve"}]},
-        "reject_first": {"call": call, "options": [{"name": "reject", "call": wire}, {"name": "approve"}]},
-        "no_approve": {"call": wire, "options": [{"name": "hold_less", "call": other}, {"name": "keep"}]},
-        "posted": typed,
-    }
-    replies: dict[str, Any] = {}
-    for name, step in steps.items():
-        payload: Json = {"title": "Hold the funds", **step}
-        run = await _waiting_with(stack, await typed_case(stack), f"held_call_{name}", payload)
-        replies[name] = scrubbed(data(await c.get(f"/reviews/{run}", headers=BUILDER)))
-    compare(replies, FIXTURES / "reply-pins-held-call.json")
-    for name in ("untyped", "write_approval"):
-        review = replies[name]
-        regions = {r["region"]: r["data"] for r in review["task"]["regions"]}
-        rows = review["actionFields"]
-        assert len(rows) == len(given) and {"label": "Amount", "value": "3,250.00 CAD"} in rows, rows
-        assert regions["write_preview"]["fields"] == regions.get("facts", {"facts": rows})["facts"] == rows, regions
-        assert not any("_" in f["label"] or f["label"] in given for f in rows), rows
-    # Each choice says what it sends, wherever Approve stands; no one amount stands for two that differ.
-    for name, less in (("two_choices", "reject"), ("approve_second", "hold_less")):
-        sends = {o["name"]: [f["value"] for f in o["fields"]] for o in replies[name]["options"]}
-        assert "3,250.00 CAD" in sends["approve"] and "500.00 EUR" in sends[less], (name, sends)
-        assert replies[name]["amount"] is None, (name, replies[name]["amount"])
-    # Approve says what it does itself, not what the choice listed before it does.
-    says = {o["name"]: o["consequence"] for o in replies["reject_first"]["options"]}
-    approve = next(a for a in replies["reject_first"]["task"]["actions"] if a["port"] == "approve")
-    assert approve["consequence"] == says["approve"] != says["reject"], (approve, says)
-    # Who must approve is read from every call the step holds, one that no choice sends too.
-    strict = replies["no_approve"]
+async def test_every_held_call_decides_who_must_approve(stack: Stack) -> None:  # noqa: F811
+    """Who must approve is read from every call the step holds, one that no choice sends too. A task another program
+    posted holds no call, and previews the one its values name."""
+    strict = await _review(stack, {"call": WIRE, "options": [{"name": "less", "call": LESS}, {"name": "keep"}]})
     assert (strict["approvalsNeeded"], strict["policy"]["fourEyes"], strict["risk"]) == (2, True, "high"), strict
     assert strict["stepUp"] is True, strict
-    previews = [r["data"] for r in replies["posted"]["task"]["regions"] if r["region"] == "write_preview"]
-    assert [p["fields"] for p in previews] == [replies["untyped"]["actionFields"]], previews
+    values: Json = {"title": "Decide it", "call": HOLD}
+    posted = await _review(stack, {"taskType": {"id": "write_approval"}, "params": values})
+    held = await _review(stack, {"call": HOLD})
+    previews = [r["data"]["fields"] for r in posted["task"]["regions"] if r["region"] == "write_preview"]
+    assert previews == [held["actionFields"]], previews
 
 
 async def test_a_review_shows_only_the_call_it_sends(stack: Stack) -> None:  # noqa: F811
@@ -224,79 +177,205 @@ async def test_a_review_shows_only_the_call_it_sends(stack: Stack) -> None:  # n
         assert regions.get("write_preview", {}).get("fields") == review.get("actionFields"), (name, regions)
 
 
-HOLD: Json = {"tool": "place_hold", "input": {"accountId": "CHQ-2219", "amount": 3250, "currency": "CAD"}}
-LESS: Json = {"tool": "place_hold", "input": {"accountId": "CHQ-2219", "amount": 500, "currency": "EUR"}}
-HOLD_LESS: Json = {"name": "hold_less", "call": LESS, "inputs": [{"name": "amount", "type": "number"}]}
-# A step's own call, its choices' calls, or both: what a decision sends is the choice's, else the step's on Approve.
-HELD: dict[str, Json] = {
-    "step": {"call": HOLD},
-    "choices": {"options": [{"name": "approve", "call": HOLD}, HOLD_LESS, {"name": "keep"}, {"name": "reject"}]},
-    "both": {"call": HOLD, "options": [{"name": "approve"}, HOLD_LESS, {"name": "reject"}]},
-    "names": {"call": HOLD, "options": ["approve", "reject"]},
-    "pair": {"options": [{"name": "approve", "call": HOLD}, {"name": "reject", "call": LESS}]},
+HOLD: Json = {
+    "tool": "place_hold",
+    "input": {"accountId": "Alder account", "amount": 3250, "currency": "CAD", "until": "2027-01-17"},
 }
-
-
-@pytest.mark.parametrize(
-    ("held", "decision", "rows"),
-    [
-        ("step", "approved", ["3,250.00 CAD"]),
-        ("step", "rejected", ["3,250.00 CAD"]),
-        ("choices", "approve", ["3,250.00 CAD"]),
-        ("choices", "hold_less", ["450.00 EUR"]),
-        ("choices", "keep", []),
-        ("choices", "reject", ["3,250.00 CAD"]),
-        ("both", "approve", ["3,250.00 CAD"]),
-        ("both", "hold_less", ["450.00 EUR"]),
-        ("names", "approve", ["3,250.00 CAD"]),
-        ("names", "reject", ["3,250.00 CAD"]),
-        ("pair", "approve", ["3,250.00 CAD"]),
-        ("pair", "reject", ["500.00 EUR"]),
-    ],
+LESS: Json = {"tool": "place_hold", "input": {"accountId": "Birch account", "amount": 500, "currency": "EUR"}}
+NOTE: Json = {
+    "tool": "add_customer_note",
+    "input": {"customerId": "Birch customer", "text": "Birch note\nIn two lines"},
+}
+WIRE: Json = {
+    "tool": "place_wire_hold",
+    "input": {"wireId": "W-1", "action": "release", "hours": 1, "reason": "Checked"},
+}
+FIRST: Json = {
+    "tool": "send_reply",
+    "input": {
+        "to": "alder@x.example",
+        "subject": "Alder subject",
+        "body": "Alder body\n\nIn two parts",
+        "mailbox": "alder-desk@x.example",
+    },
+}
+SECOND: Json = {
+    "tool": "send_reply",
+    "input": {
+        "to": "birch@x.example",
+        "subject": "Birch subject",
+        "body": "Birch body\n\nIn two parts",
+        "mailbox": "birch-desk@x.example",
+    },
+}
+READ: Json = {
+    "document": "letter.pdf",
+    "read": {
+        "fileId": "fil_letter",
+        "schema": [{"key": "name", "label": "Debtor", "keyField": True}],
+        "records": [{"values": {"name": "Marcus Bell"}}],
+    },
+}
+# What a step asks about: its calls by the letter the table names them with, the rows a person reads for each, its
+# summary, and the task type and values it has when it names one.
+HOLD_ROWS = [["Account id", "Alder account"], ["Amount", "3,250.00 CAD"], ["Currency", "CAD"], ["Until", "2027-01-17"]]
+LESS_ROWS = [["Account id", "Birch account"], ["Amount", "500.00 EUR"], ["Currency", "EUR"]]
+NOTE_ROWS = [["Customer", "Birch customer"], ["Note", "Birch note\nIn two lines"]]
+KINDS: dict[str, dict[str, Any]] = {
+    "action": {
+        "calls": {"a": HOLD, "b": LESS, "c": NOTE},
+        "rows": {"a": HOLD_ROWS, "b": LESS_ROWS, "c": NOTE_ROWS},
+        "typed": ("write_approval", {"title": "Decide it", "call": HOLD}),
+    },
+    "reply": {
+        "calls": {"a": FIRST, "b": SECOND, "c": SECOND},
+        "rows": {
+            k: [
+                ["To", f"{n.lower()}@x.example"],
+                ["Subject", f"{n} subject"],
+                ["Body", f"{n} body\n\nIn two parts"],
+                ["Mailbox", f"{n.lower()}-desk@x.example"],
+            ]
+            for k, n in (("a", "Alder"), ("b", "Birch"), ("c", "Birch"))
+        },
+        "typed": (
+            "acknowledgement",
+            {
+                "title": "Decide it",
+                "received": {"from": "marcus@x.example", "subject": "A question", "body": "Why?"},
+                "reply": "Alder body\n\nIn two parts",
+            },
+        ),
+    },
+    "read": {
+        "calls": {"a": HOLD, "b": LESS, "c": NOTE},
+        "rows": {"a": HOLD_ROWS, "b": LESS_ROWS, "c": NOTE_ROWS},
+        "typed": (
+            "document_check",
+            {"title": "Decide it", "document": "fil_letter", "fields": cast(Json, READ["read"])["schema"]},
+        ),
+        "draft": READ,
+    },
+}
+# Who sends: the step's own call, and each choice with the call it names. The third part is what each choice sends.
+SENDERS: dict[str, tuple[str | None, list[tuple[str, str | None]], dict[str, str]]] = {
+    "step": ("a", [], {"": "a"}),
+    "step, choices listed": ("a", [("approve", None), ("reject", None)], {"approve": "a"}),
+    "approve": (None, [("approve", "a"), ("keep", None), ("reject", None)], {"approve": "a"}),
+    "one other choice": (None, [("approve", None), ("less", "b"), ("reject", None)], {"less": "b"}),
+    "approve and reject": (None, [("approve", "a"), ("reject", "c")], {"approve": "a", "reject": "c"}),
+    "two named choices": (None, [("short", "a"), ("long", "b")], {"short": "a", "long": "b"}),
+    "step and a choice": ("a", [("less", "b"), ("approve", None), ("reject", None)], {"less": "b", "approve": "a"}),
+    "reject only": (None, [("approve", None), ("reject", "c")], {"reject": "c"}),
+    "step without reject": ("a", [("reject", "c"), ("approve", None)], {"reject": "c", "approve": "a"}),
+    "none": (None, [("approve", None), ("reject", None)], {}),
+}
+# Words and figures only one call has, so a line that holds them says that call.
+SAYS = {"a": r"[Aa]lder|3,?250|CAD", "b": r"[Bb]irch|\b[45][05]0\b|EUR", "c": r"[Bb]irch|note on"}
+# What the console's tests read of a review (task-regions.test.ts).
+SCREEN = (
+    *("title", "status", "option", "options", "task", "read", "reply", "proposal", "consequence", "question"),
+    *("actionFields", "actionLabel", "amount", "currency", "evidence", "reasoning"),
 )
-async def test_a_decided_review_shows_what_its_choice_sent(
-    stack: Stack,  # noqa: F811
-    held: str,
-    decision: str,
-    rows: list[str],
-) -> None:
-    """Decided through its route, a review shows the call that decision sent, with the amount the approver changed it
-    to; nothing when it sent none; and when declined, what was proposed."""
-    c, rt = stack
-    typed: Json = {"taskType": {"id": "write_approval"}, "params": {"title": "Hold the funds", "call": HOLD}}
-    for name, more in (("untyped", {}), ("typed", typed)):
-        workflow = f"decided_{held}_{decision}_{name}"
-        run = await _waiting_with(stack, await typed_case(stack), workflow, {"title": "Hold the funds"})
-        step = f"{run}:hold:1:1"
-        given: Json = {"kind": "review", "node": "review", "iteration": 1, **HELD[held], **more}
-        payload: Any = json.loads(json.dumps(given))
-        holders: list[Any] = [payload, *(o for o in payload.get("options", []) if isinstance(o, dict))]
-        for holder in holders:
-            if holder.get("call"):
-                holder["call"]["step"] = step
-        waiting: Json = {"node": "review", "iteration": 1, "interruptId": "i1", "payload": payload}
-        with tenant_scope(TENANT):
-            await RunStore(EngineTransactions(rt.db)).update(run, status="waiting", waiting=waiting)
+
+
+async def _review(s: Stack, step: Json, decision: Json | None = None) -> dict[str, Any]:
+    """The review of a run that waits on `step`, decided through its route when `decision` is given."""
+    c, rt = s
+    run = await _waiting_with(s, await typed_case(s), f"choice_{uuid4().hex[:8]}", {"title": "Decide it", **step})
+    if decision is not None:
         token = mint_step_up("maya@harborpine.example", step_up_signer(rt))
-        body: Json = {"decision": decision, "reason": "Checked with the customer", "stepUpToken": token}
-        if decision == "hold_less":
-            body["inputs"] = {"amount": 450}
+        body: Json = {"reason": "Checked with the customer", "stepUpToken": token, **decision}
         decided = await c.post(f"/reviews/{run}/decision", json=body, headers=REVIEWER)
-        assert decided.status_code == 200, (name, decided.text)
-        review = data(await c.get(f"/reviews/{run}", headers=BUILDER))
-        declined = decision in ("reject", "rejected")
-        assert review["status"] == ("rejected" if declined else "approved"), (name, review["status"])
-        shown: list[Any] = review.get("actionFields") or []
-        assert [f["value"] for f in shown if f["label"] == "Amount"] == rows, (name, shown)
-        if held == "pair" and not more:
-            # Its own rows stand under the choice's name, so the facts do not say them without one.
-            facts = [r["data"] for r in review["task"]["regions"] if r["region"] == "facts"]
-            assert not any("Amount" in json.dumps(f) for f in facts), facts
-        previews = [r["data"] for r in review["task"]["regions"] if r["region"] == "write_preview"] if more else []
-        # Declined with two calls proposed, each choice shows its own; else the preview is of the one call sent.
-        one = [] if held == "choices" and declined else rows
-        assert (review["amount"] is None) == (not one), (name, review["amount"])
-        assert [f["value"] for p in previews for f in p["fields"] if f["label"] == "Amount"] == (one if more else [])
+        assert decided.status_code == 200, (step, decision, decided.text)
+    return data(await c.get(f"/reviews/{run}", headers=BUILDER))
+
+
+@pytest.mark.parametrize("kind", KINDS)
+async def test_what_stands_under_a_choice_is_what_that_choice_sends(stack: Stack, kind: str) -> None:  # noqa: F811
+    """For each kind of step, each way its choices send and each decision: a choice shows its own call whole, and a
+    call stands without a choice's name only when it is the one Approve sends or the one that was sent. The
+    console's tests read the same table with these answers (task-regions.test.ts)."""
+    of = KINDS[kind]
+    type_id, params = of["typed"]
+    seen: dict[str, Any] = {}
+    wrong: dict[str, list[str]] = {}
+    for sender, (own, listed, sends) in SENDERS.items():
+        calls: dict[str, Json] = {k: {**v, "step": f"{kind}_{k}"} for k, v in of["calls"].items()}
+        step: Json = {"call": calls[own]} if own else {}
+        if listed:
+            amount: Json = {"inputs": [{"name": "amount", "type": "number"}]} if kind == "action" else {}
+            step["options"] = [
+                {"name": n, **({"call": calls[k], **(amount if k == "b" else {})} if k else {})} for n, k in listed
+            ]
+        if "draft" in of:
+            step["draft"] = of["draft"]
+        # A task type's values name a call or a reply only where the step has one.
+        values = params if sends else {k: v for k, v in params.items() if k not in ("call", "reply")}
+        for typed in (False, True):
+            more: Json = {"taskType": {"id": type_id}, "params": values} if typed else {}
+            for state in ["waiting", *([n for n, _ in listed] or ["approved", "rejected"])]:
+                cell = f"{kind} | {'typed' if typed else 'untyped'} | {sender} | {state}"
+                changed = state == "less" and kind == "action"
+                decision: Json = {"decision": state, **({"inputs": {"amount": 450}} if changed else {})}
+                if kind == "read" and state.startswith("approve"):
+                    decision["inputs"] = {"confirmed": {"0": ["name"]}}
+                given = json.loads(json.dumps({**step, **more}))
+                review = scrubbed(await _review(stack, given, None if state == "waiting" else decision))
+                rows = {k: [{"label": x, "value": v} for x, v in rs] for k, rs in of["rows"].items()}
+                if changed:
+                    rows["b"][1]["value"] = "450.00 EUR"
+                # Taken, a choice shows what it sent; one that declines and sends nothing leaves what was proposed.
+                shows = sends
+                if state in sends:
+                    shows = {state: sends[state]}
+                elif state in ("keep", "approve", "approved") and listed:
+                    shows = {}
+                alone = (set(shows) | set(sends)) <= {"", "approve"} or state in sends
+                plain = next(iter(shows.values()), None) if alone else None
+                wrong[cell] = _faults(review, sends, rows, plain)
+                screen = {k: review[k] for k in SCREEN if k in review}
+                if "task" in screen:
+                    screen["task"] = {k: v for k, v in screen["task"].items() if k in ("type", "regions")}
+                seen[cell] = {
+                    "sends": {n.capitalize(): rows[k] for n, k in sends.items()},
+                    "shows": [n.capitalize() for n in shows],
+                    "review": screen,
+                }
+    compare(seen, FIXTURES / f"choice-table-{kind}.json", line_per_key=True)
+    assert not any(wrong.values()), {cell: w for cell, w in wrong.items() if w}
+
+
+def _faults(review: dict[str, Any], sends: dict[str, str], rows: dict[str, Any], plain: str | None) -> list[str]:
+    """Where the review says something else than its table cell: each choice's `rows`, and `plain`, the one call the
+    review may say without a choice's name."""
+    out: list[str] = []
+    options: dict[str, Any] = {o["name"]: o for o in cast(list[Any], review["options"] or [])}
+    for name, option in options.items():
+        if option["fields"] != (rows[sends[name]] if name in sends else []):
+            out.append(f"{name} shows {option['fields']}")
+    if (review.get("actionFields") or []) != (rows[plain] if plain else []):
+        out.append(f"the review shows {review.get('actionFields')}")
+    task = cast(dict[str, list[Any]], review.get("task") or {"regions": [], "actions": []})
+    skip = ("options", "resume", "task", "actionTool")
+    told = json.dumps([{k: v for k, v in review.items() if k not in skip}, task["regions"]], ensure_ascii=False)
+    for key in set(sends.values()) - {plain}:
+        if found := re.findall(SAYS[key], told):
+            out.append(f"{found} stands without a name")
+    if len(sends) > 1 and any(re.search(SAYS[k], review["question"]) for k in sends.values()):
+        out.append(f"the question names one call: {review['question']}")
+    for action in task["actions"]:
+        port, says = action["port"], action["consequence"]
+        if port in sends and set(sends) - {"approve"} and says != options[port]["consequence"]:
+            out.append(f"{port} says {says}")
+        if (
+            port not in sends
+            and sends
+            and "" not in sends
+            and re.search("hold|note|reply is sent|change is made", says)
+        ):
+            out.append(f"{port} sends nothing and says {says}")
+    return out
 
 
 @pytest.mark.parametrize("listed", ["names", "records"])
