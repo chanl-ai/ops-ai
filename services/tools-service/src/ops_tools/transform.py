@@ -198,9 +198,14 @@ def watch(target: Callable[..., None], args: tuple[Any, ...], what: str) -> tupl
     deadline = time.monotonic() + DEADLINE_S
     try:
         while True:
+            # Read before the look at the pipe: what a child sends right before it ends is then always found.
+            ended = not child.is_alive()
             if receive.poll(0.02):
-                return cast(tuple[str, Any], receive.recv())
-            if not child.is_alive():
+                try:
+                    return cast(tuple[str, Any], receive.recv())
+                except (EOFError, OSError):  # The pipe closed with no answer in it, or with half of one.
+                    ended = True
+            if ended:
                 return "error", f"{what} stopped without an answer (out of memory)."
             if time.monotonic() > deadline:
                 return "error", f"{what} ran past {DEADLINE_S:g} s and was stopped."
