@@ -333,9 +333,11 @@ async def test_an_approval_queued_as_the_time_limit_falls_due_is_taken_back(
     with tenant_scope(case.tenant):
         one = await engine_reviews.decide(case.rt, person(ANA), case.id, decision="write", reason=None)
         assert one["status"] == "in_review", one
-        monkeypatch.setattr(WorkQueue, "enqueue", enqueue_late)
-        with pytest.raises(Conflict) as refused:
-            await engine_reviews.decide(case.rt, person(BEN), case.id, decision="write", reason=None)
-        assert refused.value.code == "run_not_waiting"
+        # The same decision sent again finds the row the first one left taken back.
+        for writes in (enqueue_late, enqueue):
+            monkeypatch.setattr(WorkQueue, "enqueue", writes)
+            with pytest.raises(Conflict) as refused:
+                await engine_reviews.decide(case.rt, person(BEN), case.id, decision="write", reason=None)
+            assert refused.value.code == "run_not_waiting"
         assert not [w for w in await case.runs.work(case.id) if w["kind"] == "resume"]
     assert await case.answered(waiting) == [ANA]

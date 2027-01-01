@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
 from typing import Any, cast
 from uuid import uuid4
 
@@ -18,7 +19,7 @@ from httpx import ASGITransport, AsyncClient, Response
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
-from ops_agents.api import ops_tools
+from ops_agents.api import engine_reviews, ops_tools
 from ops_agents.api.app import create_app
 from ops_agents.api.auth import Principal
 from ops_agents.api.chat_threads import MessageDraft
@@ -33,12 +34,13 @@ from ops_engine.ports import ToolResult
 from ops_engine.store import DefinitionStore, RunStore
 from ops_engine.worker import Worker
 from ops_identity import Auth, Identity, ServiceAuth, service_verifiers
+from ops_service_kit.errors import Conflict
 from ops_service_kit.ids import new_id, now_iso
 from ops_service_kit.settings import Settings
 from ops_store import isolation
 from tests.conftest import SEED, FakeGraphModels, fixture_knowledge, scripted_model
 from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, TENANT, VIEWER, jwks, person
-from tests.engine.test_worker import CountingTools, drain, worker
+from tests.engine.test_worker import CountingTools, M, drain, worker
 from tests.engine.test_worker import start as start_basic
 from tests.run_rows import write_run
 
@@ -288,7 +290,8 @@ class SignInFirst(CountingTools):
             return ToolResult(True, {"id": input.get("customer_id")})
         event = {"name": "app_account.connected", "key": "con_sf:usr_priya", "after": now_iso()}
         details = {"connectionId": "con_sf", "connection": "Salesforce", "reason": "insufficient_scope"}
-        error = {"code": "CONNECTION_NOT_LINKED", "details": details | {"connectedEvent": event}}
+        more = {"connectedEvent": event, "teamAccount": True}
+        error = {"code": "CONNECTION_NOT_LINKED", "details": details | more}
         return ToolResult(False, {"error": error}, reason="Salesforce needs Priya to connect again, allowing more.")
 
 
@@ -319,6 +322,24 @@ async def test_a_sign_in_from_before_the_refusal_delivered_late_leaves_the_run_w
     paused: dict[str, Any] = still["waiting"] or {}
     assert (stale, still["status"], paused.get("node")) == ([], "waiting", "lookup"), still
     assert fresh == [run_id] and after["waiting"]["node"] == "review", after
+
+
+async def test_the_team_account_is_refused_once_the_steps_time_limit_has_passed(engine: AsyncEngine) -> None:
+    tenant = f"t-{uuid4().hex[:8]}"
+    run_id = await start_basic(engine, tenant, {"customerId": "C-1", "amount": 250})
+    w = worker(engine, SignInFirst(), InMemorySaver())
+    await drain(w)
+    waiting = (await _run(engine, tenant, run_id))["waiting"]
+    rt: Any = SimpleNamespace(db=engine, settings=SimpleNamespace(lease_ttl_seconds=6.0))
+    with tenant_scope(tenant):
+        # A wait for a person's sign-in sets no time limit of its own.
+        limit = {"resume": {"timeout": True}, "node": waiting["node"], "iteration": waiting["iteration"]}
+        await w.queue.enqueue(run_id, "timeout", f"timeout:{run_id}:lookup:1", limit)
+        with pytest.raises(Conflict) as refused:
+            await engine_reviews.run_as_team_account(rt, M, run_id)
+        events = [e.data for e in await EventLog(engine).run_events(run_id, run_id, 0) if e.type == "resume_ignored"]
+    assert refused.value.code == "run_not_waiting"
+    assert events == [{"source": "team_account", "reason": "time_limit"}], events
 
 
 class SignedInBetween(SignInFirst):
