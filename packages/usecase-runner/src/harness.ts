@@ -133,6 +133,43 @@ export function houseCheck(name: string, ok: boolean, detail: unknown = ''): boo
   return ok;
 }
 
+/** What stepFilter() gives a script. */
+export interface StepFilter {
+  /** True when the run names steps, so it is a run of part of the script. */
+  given: boolean;
+  /** Whether this step runs: every one does unless the run names steps. Ask once for each step, by its whole title. */
+  runs(title: string): boolean;
+  /** The check that the page threw nothing. It counts only when a step ran: a page nobody used threw nothing either. */
+  noPageErrors(errors: readonly unknown[], name?: string): boolean;
+}
+
+const filters: (() => void)[] = [];
+
+/**
+ * A run of some of a script's steps: `UC552_STEPS=1,3b` in `variable` names them by the first word of their titles. An
+ * empty value is an unset one. finish() fails a name that no step had, since such a run skips what it was asked to check.
+ */
+export function stepFilter(variable: string): StepFilter {
+  const asked = (process.env[variable] ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+  const steps = new Set<string>();
+  let ran = 0;
+  filters.push(() => {
+    const unknown = asked.filter((name) => !steps.has(name));
+    if (unknown.length) houseCheck(`${variable} names no step of this script`, false, `${unknown.join(', ')} (steps: ${[...steps].join(', ')})`);
+  });
+  return {
+    given: asked.length > 0,
+    runs(title) {
+      const name = title.split(' ')[0] ?? title;
+      steps.add(name);
+      const runs = !asked.length || asked.includes(name);
+      if (runs) ran++;
+      return runs;
+    },
+    noPageErrors: (errors, name = 'no page errors') => (ran ? check : houseCheck)(name, errors.length === 0, errors.slice(0, 3)),
+  };
+}
+
 /** What a page element offers for the two helpers below; a Playwright Locator satisfies both. */
 interface Drawn {
   waitFor(options?: { state?: 'visible' | 'attached'; timeout?: number }): Promise<unknown>;
@@ -573,6 +610,7 @@ export const chromium: typeof playwrightChromium = new Proxy(playwrightChromium,
 });
 
 export function finish(): never {
+  for (const settle of filters) settle();
   if (!checked) console.log('FAIL no checks ran');
   process.exit(!checked || failed ? 1 : 0);
 }

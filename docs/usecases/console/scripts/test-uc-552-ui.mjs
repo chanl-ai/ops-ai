@@ -8,7 +8,7 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AGENTS_PORT, FILES_PORT, PLATFORM_PORT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, FILES_PORT, PLATFORM_PORT, check, chromium, consoleSignIn, evidenceDir, finish, stepFilter, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const files = `http://127.0.0.1:${FILES_PORT}`;
@@ -30,10 +30,10 @@ const until = async (probe, ms = 180_000) => {
 };
 
 // UC552_STEPS=1,3,3b runs only those steps (setup always runs), to prove one acceptance line at a time.
-const ONLY = process.env.UC552_STEPS?.split(',').map((x) => x.trim());
+const STEPS = stepFilter('UC552_STEPS');
 
 async function step(name, body) {
-  if (ONLY && !ONLY.includes(name.split(' ')[0])) return;
+  if (!STEPS.runs(name)) return;
   try {
     await body();
   } catch (e) {
@@ -352,7 +352,7 @@ await withUiStack(
         check('8b Agents has no Templates tab, and members are called reviewers', agentsPage.templatesTab === 0 && agentsPage.startFromTemplate === 0 && names.reviewer > 0 && names.approver === 0, { agentsPage, names });
       });
 
-      check('9 no page errors', errors.length === 0, errors.slice(0, 3));
+      STEPS.noPageErrors(errors, '9 no page errors');
     } finally {
       await browser.close();
     }

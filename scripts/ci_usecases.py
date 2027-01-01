@@ -449,8 +449,41 @@ def classify(results: list[dict[str, Any]], held: set[str]) -> list[dict[str, An
     return results
 
 
+RUN_HEADER = re.compile(r"^== \S+ (\w+): ")
+# `FAIL <check>: <detail>` from a script, or the runner's `  FAILED  <reason>` for a script that died without one.
+RED_LINE = re.compile(r"^(?:FAIL|  FAILED) +(.+)")
+# What follows a check's name: `: <detail>`, or `  [<detail>]` from the scripts that print it in brackets.
+DETAIL = re.compile(r": |  \[")
+# An address, a mail address, or a run of 12 and more characters that is no plain lowercase word (a token, a key, an id,
+# a path). A name such as agents-service is hidden too: a token can be made of letters and hyphens alone.
+PRIVATE = re.compile(r"\S*(?:@|://)\S*|\d{1,3}(?:\.\d{1,3}){3}|(?![a-z]+(?![\w./+=-]))[\w./+=-]{12,}")
+# The mask's time grows with the square of an unbroken run, so a name is cut before it is masked and again after.
+NAME_LENGTH = 1_000
+WHY_LENGTH = 120
+
+
+def why(log: Path, code: int) -> str:
+    """The first check that failed in a use case's log, with its layer and line. The night's issue is public and a
+    check's detail can hold a reply, a person's data or a token, so the check's name is all that is taken, with
+    addresses and long codes masked and cut to WHY_LENGTH. A log that cannot be read is said to be so: the shard's
+    other cases still run."""
+    layer = ""
+    try:
+        lines = log.read_text(errors="replace").splitlines() if log.exists() else []
+    except OSError:
+        return "log could not be read"
+    for number, line in enumerate(lines, 1):
+        if header := RUN_HEADER.match(line):
+            layer = f"{header[1]}, "
+        elif red := RED_LINE.match(line):
+            name = PRIVATE.sub("[hidden]", DETAIL.split(red[1])[0][:NAME_LENGTH]).replace("`", "'")
+            return f"{layer}line {number}: {name[:WHY_LENGTH].rstrip()}"
+    return "cut off at its time limit" if code == 124 else "no failed check in its log"
+
+
 def report_md(results: list[dict[str, Any]], shards_seen: int, shards_expected: int, run_url: str = "") -> str:
-    """The night's record: failures first, one `FAILED` line each, then the quarantined ones and the counts."""
+    """The night's record: failures first, one `FAILED` line each and under it the check that failed first, then the
+    quarantined ones and the counts."""
     failed = [r for r in results if r["status"] == "failed"]
     held = [r for r in results if r["status"] == "quarantined"]
     lines = [f"Nightly use cases on develop: {len(results)} ran, {len(failed)} failed, {len(held)} quarantined."]
@@ -458,7 +491,11 @@ def report_md(results: list[dict[str, Any]], shards_seen: int, shards_expected: 
         lines.append(f"Run: {run_url}")
     if shards_seen < shards_expected:
         lines.append(f"FAILED shards: only {shards_seen} of {shards_expected} wrote a result file.")
-    lines += [f"FAILED {r['id']}  log {r.get('log', '')}" for r in failed]
+    for r in failed:
+        lines.append(f"FAILED {r['id']}  log {r.get('log', '')}")
+        if r.get("why"):
+            # A code span, so a name in it mentions nobody and links no issue.
+            lines.append(f"  `{r['why']}`")
     lines += [f"quarantined {r['id']}" for r in held]
     return "\n".join(lines)
 
@@ -488,7 +525,8 @@ def run_ids(
     def one(item: str) -> dict[str, Any]:
         with turn if item.startswith("story-") else contextlib.nullcontext():
             _, code, waited, ran, log = usecase_batch.run(item, timeout)
-        return {"id": item, "code": code, "seconds": round(waited + ran), "log": usecase_batch.shown(log)}
+        done = {"id": item, "code": code, "seconds": round(waited + ran), "log": usecase_batch.shown(log)}
+        return done if code == 0 else {**done, "why": why(log, code)}
 
     # What ci_clock.py reads as picked, by layer: the line stops a case whose layers all passed from being owed again,
     # since the shard's own pick names the case alone and no result line does.
@@ -502,6 +540,8 @@ def run_ids(
                 f"{done[-1]['status'].upper():13} {done[-1]['id']:12} {done[-1]['seconds']:5}s  {done[-1]['log']}",
                 flush=True,
             )
+            if "why" in done[-1]:
+                print(f"  `{done[-1]['why']}`", flush=True)
             write_results(out, done)
     return done
 
