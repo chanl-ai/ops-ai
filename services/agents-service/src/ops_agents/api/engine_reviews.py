@@ -386,7 +386,7 @@ class EngineReview(TypedDict):
     slaMinutes: int | None
     dueAt: str | None
     approvals: list[str]
-    # What each person answered so far, for `with_rights` and `as_seen_by`, which leaves it out.
+    # What each person answered so far, for `as_seen_by`, which leaves it out.
     answersSoFar: NotRequired[list[Answer]]
     approvalsNeeded: int
     status: str

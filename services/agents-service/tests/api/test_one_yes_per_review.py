@@ -147,7 +147,8 @@ async def test_two_people_count_together_only_for_the_same_answer(stack: Stack, 
     assert await review.counted(PRIYA, second, **other) == ("in_review", [LENA])
     assert await review.sent() == []
     shown = await review.seen(PRIYA)
-    assert (shown["approvals"], shown["approvalsNeeded"], shown["viewerApproved"]) == ([LENA], 2, True), shown
+    # The page keeps Approve open for her, so she can still give Lena's answer.
+    assert (shown["approvals"], shown["approvalsNeeded"], shown["viewerApproved"]) == ([LENA], 2, False), shown
     # The console sends one amount by its short name too.
     same = {"amount": 30} if differ == "amounts" else more
     assert await review.counted(PRIYA, first, **same) == ("approved", [LENA, PRIYA])

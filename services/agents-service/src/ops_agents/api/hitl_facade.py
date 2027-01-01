@@ -129,7 +129,7 @@ class ChatReview(TypedDict):
     policy: ReviewPolicy
     slaMinutes: int | None
     approvals: list[str]
-    # What each person answered so far, for `with_rights` and `as_seen_by`, which leaves it out.
+    # What each person answered so far, for `as_seen_by`, which leaves it out.
     answersSoFar: NotRequired[list[Answer]]
     approvalsNeeded: int
     status: str
@@ -1307,11 +1307,10 @@ def with_rights[R: Listed](viewer: Principal, review: R, can_decide: bool) -> R:
     offers nothing the route then refuses: `canDecide` as given (can_decide); Assign and Reassign (POST /reviews/assign)
     for someone who may decide it and decides reviews in the team they act in, by whether it has an assignee; Return
     (a decision of `returned`) only on a publish request, the one kind that takes it. `viewerApproved`: `viewer` is
-    already one of its approvals, or gave another answer than those."""
+    already one of its approvals; who answered otherwise is not, and can still give the same answer."""
     waiting = review.get("status") in ("pending", "in_review")
     assigns = can_decide and waiting and (viewer.team_id or "") in review_teams(viewer)
-    answered = [a["by"] for a in cast(list[Answer], review.get(ANSWERS) or [])]
-    approvals = [*cast(list[object], review.get("approvals") or []), *answered]
+    approvals = cast(list[object], review.get("approvals") or [])
     rights: Json = {
         "canDecide": can_decide,
         "canAssign": assigns and not review.get("assignee"),
