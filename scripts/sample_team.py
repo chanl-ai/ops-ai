@@ -289,6 +289,12 @@ def ensure_people(admin: Session, team: str, people: list[dict[str, Any]], passw
     return sessions
 
 
+def name_from(email: str) -> str:
+    """A person's name read from their address: `noor.haddad@bank.test` is Noor Haddad. Chat greets a person by the
+    first word of their stored name, so the bare address part would be shown whole."""
+    return " ".join(w.capitalize() for w in re.split(r"[._-]+", email.split("@", 1)[0]) if w)
+
+
 def accept_invite(urls: dict[str, str], token: str, email: str, name: str, password: str) -> None:
     """Accepts an invitation: a new person with a name and password; a person who already has an account (a member of
     another team) signs in first and accepts with their own session, as platform-service requires."""
@@ -332,7 +338,7 @@ def ensure_members(admin: Session, team: str, members: list[tuple[str, str]], pa
         if not token:
             say("FAIL", f"member {email}", f"no invitation made: {json.dumps(invited)[:300]}")
             continue
-        accept_invite(admin.urls, token, email, email.split("@", 1)[0], password)
+        accept_invite(admin.urls, token, email, name_from(email), password)
         say("MADE", f"member {email}", role)
 
 
@@ -361,7 +367,7 @@ def join_team(admin: Session, person: Session, team_id: str, role: str) -> None:
         token = (invited.get("invites") or [{}])[0].get("token")
         accepted = httpx.post(
             f"{admin.urls['platform']}/v1/invites/{token}/accept",
-            json={"name": person.name or person.email},
+            json={"name": person.name or name_from(person.email)},
             headers={"Authorization": f"Bearer {person.token}"},
             timeout=30,
         )

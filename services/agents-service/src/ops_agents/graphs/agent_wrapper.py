@@ -69,6 +69,7 @@ from .common import (
     with_apps,
     with_memory,
 )
+from .greetings import only_greets, was_asked
 from .handovers import ADD_NOTE, HAND_OVER, Handovers, HandoverTools, run_with_handovers
 from .handovers import grants as handover_grants
 from .metering import STEP_KEY, turn_ids
@@ -597,6 +598,9 @@ def build(
             )
             for p in state.get("attached_passages") or []
         ]
+        greets = only_greets(message, a.name) and not state.get("attached_files") and not attached
+        # A greeting asks nothing of the bases, unless it may answer what the agent asked.
+        nothing_asked = greets and not was_asked(source)
         ids = turn_ids("agent")
         at = turn_time(state.get("sent_at"))
         req = turn_request(
@@ -630,7 +634,8 @@ def build(
                 knowledge_withdrawn=bool(chosen.get("kb_ids")) and not bases and not attached,
                 # A conversation that named knowledge bases, or attached a file, asked for knowledge; one that named
                 # none gets the agent's passages when they match, and finding none is not a no-answer.
-                knowledge_asked=bool(chosen.get("kb_ids")) or bool(attached),
+                knowledge_asked=(bool(chosen.get("kb_ids")) or bool(attached)) and not nothing_asked,
+                search_text="" if nothing_asked else None,
                 today=today(state.get("time_zone"), at),
                 now_line=open_beside(state.get("open_document"), state.get("chosen_part")),
                 check_reply=ask_again if state.get("chosen_part") else None,

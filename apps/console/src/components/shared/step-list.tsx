@@ -9,7 +9,7 @@ export type StepListState = 'pending' | 'running' | 'done' | 'failed';
 const ICON = {
   pending: <Circle className="size-4 text-muted-foreground" />,
   running: <Loader2 className="size-4 animate-spin text-muted-foreground" />,
-  done: <CheckCircle2 className="size-4 text-success-text" />,
+  done: <CheckCircle2 className="size-4 text-muted-foreground" />,
   failed: <XCircle className="size-4 text-destructive-text" />,
 };
 

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Search by meaning finds pages in small knowledge bases",
+  "description": "A search by meaning also finds a page in a base that sits beside very large ones.",
+  "tag": "fix"
+}

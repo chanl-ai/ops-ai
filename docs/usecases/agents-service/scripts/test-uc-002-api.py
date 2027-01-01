@@ -102,7 +102,7 @@ with (
         widget,
     )
     gated = next((e["call"] for e in events if e["type"] == "tool_end"), {})
-    check("call routed to Fraud Operations", gated.get("gated", {}).get("reviewers") == "Fraud Operations", gated)
+    check("the held call waits for a reviewer", gated.get("gated", {}).get("reviewers") == "a reviewer", gated)
 
     url = f"/chat/threads/{thread['id']}/messages/{events[0]['messageId']}/widgets/{widget['id']}/actions"
     approved = api.post(url, json={"type": "approve"}, headers=TEAM)

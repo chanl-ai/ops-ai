@@ -4,7 +4,7 @@ import { type Query, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { api } from '@/lib/api';
 import { isUnreachable } from '@/lib/api/unreachable';
-import { type Job, type JobKind, type JobSince, JOBS_POLL_SLOW_MS, jobsReadRefused, jobsSince, type JobState, poll } from '@/lib/jobs';
+import { type Job, type JobKind, type JobSince, jobsSince, type JobState, poll } from '@/lib/jobs';
 
 import { usePagedQuery } from './paged-query';
 import { useTeamQuery } from './team-query';
@@ -50,10 +50,6 @@ export const useJobs = (p: JobsListParams, enabled: boolean) =>
 /** One job, for the panel; a job the person may not see is a 404. */
 export const useJob = (id: string | null) =>
   useTeamQuery({ queryKey: [JOBS, 'one', id], queryFn: () => api.jobs.get(id ?? ''), enabled: !!id, refetchInterval: pollShown((job) => [job]) });
-
-/** The acting team's counts, for the sidebar. */
-export const useJobCounts = (enabled: boolean) =>
-  useTeamQuery({ queryKey: [JOBS, 'counts'], queryFn: () => api.jobs.counts(), enabled, refetchInterval: (q) => (jobsReadRefused(q.state.error) ? false : JOBS_POLL_SLOW_MS) });
 
 /** Try again and Stop. Both read the jobs again however they end: an unanswered request may still have acted. */
 export function useJobActions() {

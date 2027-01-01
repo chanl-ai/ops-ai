@@ -1,12 +1,13 @@
 // uc-1310 See a failed job and try it again from one page, ui layer: the Jobs page (/work/jobs).
 // Two teams: James (builder) in Operations and an invited builder in Card Services, with the workspace admin over both.
 // Operations has a workflow, Refund, with one web request to a small https server this script starts, which answers as
-// told: at once, slowly, or with a 500. The numbered checks are the steps a person takes on the page.
+// told: at once, only when released, or with a 500. The numbered checks are the steps a person takes on the page.
 // The reading of a 40-page packet.pdf runs only while GET /v1/jobs names documents-service in `sources`; otherwise the
 // script says so and goes on with the workflow run. Knowledge syncs are not listed yet, and the output says that too.
+// Step 6, the count of failed jobs, is on no screen: the api and sdk layers read it.
 // Screenshots go to evidenceDir('1310', 'screens') and, at both widths, to the knowledge media folder.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,7 +29,6 @@ const B_TEAM = 'team_cards';
 const HOST = 'refunds.harborpine.test';
 const OPERATION = 'send_refund_1310';
 const REPLY_SECRET = 'uc1310-account-4471-9902-not-found';
-const SLOW_MS = 15_000;
 const SHOTS = evidenceDir('1310', 'screens');
 const PAGE_SIZE = 25;
 
@@ -40,14 +40,22 @@ async function refundServer() {
   const ca = join(dir, 'refunds.crt');
   const key = join(dir, 'refunds.key');
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', `/CN=${HOST}`, '-addext', `subjectAltName=DNS:${HOST}`, '-keyout', key, '-out', ca], { stdio: 'ignore' });
-  const state = { mode: 'ok' };
+  const held = [];
+  const state = {
+    mode: 'ok',
+    /** Answers the held requests, and every later one at once. A call is given up after 8 s and tried three times, so release within 20 s of the start. */
+    release() {
+      state.mode = 'ok';
+      for (const send of held.splice(0)) send();
+    },
+  };
   const server = createServer({ key: readFileSync(key), cert: readFileSync(ca) }, (req, res) => {
     const answer = (status, body) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
     if (state.mode === 'fail') return answer(500, { error: REPLY_SECRET });
-    if (state.mode === 'slow') return void setTimeout(() => answer(200, { sent: true }), SLOW_MS);
+    if (state.mode === 'hold') return void held.push(() => answer(200, { sent: true }));
     return answer(200, { sent: true });
   });
   await new Promise((done) => server.listen(0, address, done));
@@ -151,17 +159,6 @@ async function field(page, label) {
   return ((await row.first().textContent()) ?? '').slice(label.length).trim();
 }
 
-/** The sidebar's count of failed and stuck jobs, 0 when it shows none. */
-async function sidebarCount(page, consoleUrl) {
-  current = page;
-  const counted = page.waitForResponse((r) => r.url().includes('/v1/jobs/counts') && r.ok(), { timeout: 60_000 });
-  await page.goto(`${consoleUrl}/work/jobs`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-  await counted;
-  await page.waitForTimeout(500);
-  const badge = page.getByTestId('sidebar-count-work-jobs');
-  return (await badge.count()) ? Number(await badge.first().innerText()) : 0;
-}
-
 const rowIds = async (page) => (await page.locator('[data-testid^="job-row-"]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-testid')))).map((id) => id.slice('job-row-'.length));
 
 /** Stops the process serving `port` (it answers nothing until resumed); returns how to resume it. */
@@ -180,8 +177,9 @@ try {
     async (consoleUrl, stack) => {
       await stack.startWorker();
       mkdirSync(SHOTS, { recursive: true });
-      const james = await as(JAMES);
+      // An invite ends the sign-ins made before it, so James signs in after it.
       await invitePerson(ADMIN, B_MEMBER, 'builder', B_TEAM);
+      const james = await as(JAMES);
       await webRequest(james, refunds);
       const published = await saveAndPublish(james, REFUND);
       if (!published.live) throw new Error(`setup: Refund is not live: ${JSON.stringify(published.asked).slice(0, 300)}`);
@@ -200,33 +198,43 @@ try {
         let failed;
 
         await step('1 a running job shows with its name, team and starter', async () => {
-          refunds.state.mode = 'slow';
+          current = member;
+          // Opened once before the run starts, so the first load of the page takes none of the held run's time.
+          await member.goto(`${consoleUrl}/work/jobs`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+          await member.getByTestId('jobs-since').waitFor({ timeout: 60_000 });
           let reading;
           if (readings) {
             const file = await upload(james, 'packet.pdf', packet(40));
             need(await call('POST', `${documents}/v1/documents/readings`, james, { fileId: file.id, ocr: 'auto' }), 'the reading');
             reading = (await jobsOf()).find((j) => j.kind === 'document_reading');
           }
+          refunds.state.mode = 'hold';
           slow = `agents:${await start(james, REFUND.id, {})}`;
-          current = member;
           await member.goto(`${consoleUrl}/work/jobs`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
           const rows = await Promise.all([slow, ...(reading ? [reading.id] : [])].map(async (id) => {
             const row = member.getByTestId(`job-row-${id}`);
             await row.waitFor({ timeout: 60_000 });
             return { state: await stateIn(row), text: await row.innerText() };
           }));
-          check('1 a running job shows with its name, team and starter', rows.every((r) => ['Waiting', 'Running'].includes(r.state) && r.text.includes('Operations') && r.text.includes('James Richardson')) && rows[0].text.includes('Refund'), rows);
+          check('1 a running job shows with its name, team and starter', ['Waiting', 'Running'].includes(rows[0].state) && rows[0].text.includes('Refund') && rows.every((r) => r.text.includes('Operations') && r.text.includes('James Richardson')), rows);
+          // The reading may have ended by now: 40 pages of text are read in seconds.
+          if (readings) check('1 the reading is listed with its name', !!rows[1]?.text.includes('packet.pdf'), rows);
           check('1 the page says knowledge syncs are not listed', sources.includes('kb') || (await member.getByTestId('jobs-no-knowledge').count()) === 1, sources);
           await shootBothWidths(member, 'knowledge', 'uc-1310-list', async () => void (await member.getByTestId(`job-row-${slow}`).waitFor()));
           await member.setViewportSize({ width: 1440, height: 1000 });
+          refunds.state.release();
         });
 
         await step('2 it becomes done without a reload, with its finish time and time taken', async () => {
-          await openJob(member, consoleUrl, slow);
+          refunds.state.mode = 'hold';
+          const ending = `agents:${await start(james, REFUND.id, {})}`;
+          await openJob(member, consoleUrl, ending);
+          const running = await becomes(member, 'Running', 20);
+          refunds.state.release();
           const done = await becomes(member, 'Done');
           const finished = await field(member, 'Finished');
           const taken = await field(member, 'Time taken');
-          check('2 it becomes done without a reload, with its finish time and time taken', !!done && finished !== '—' && taken !== '—', { done, finished, taken });
+          check('2 it becomes done without a reload, with its finish time and time taken', !!running && !!done && finished !== '—' && taken !== '—', { running, done, finished, taken });
           if (readings) {
             const reading = (await jobsOf()).find((j) => j.kind === 'document_reading');
             await openJob(member, consoleUrl, reading.id);
@@ -235,8 +243,6 @@ try {
             check('2 the reading shows 40 of 40 pages', !!read && progress === '40 of 40 pages', { read, progress });
           }
         });
-
-        const before = await sidebarCount(member, consoleUrl);
 
         await step('3 a run whose web request answers 500 is failed, with a sentence and none of the reply', async () => {
           refunds.state.mode = 'fail';
@@ -250,25 +256,19 @@ try {
           await member.setViewportSize({ width: 1440, height: 1000 });
         });
 
-        const up = await sidebarCount(member, consoleUrl);
-
         await step('4 Try again takes the same run to done, with no second run', async () => {
-          refunds.state.mode = 'slow';
+          refunds.state.mode = 'hold';
           const count = await runs();
           await openJob(member, consoleUrl, failed);
           await sheetOf(member).getByTestId('job-retry').click();
-          const running = await becomes(member, 'Running', 30);
+          const running = await becomes(member, 'Running', 20);
+          refunds.state.release();
           const done = await becomes(member, 'Done');
           check('4 Try again takes the same run to done, with no second run', !!running && !!done && (await runs()) === count, { running, done, before: count, after: await runs() });
         });
 
-        await step('6 the sidebar count goes up by one with the failure and down by one once it is done', async () => {
-          const down = await sidebarCount(member, consoleUrl);
-          check('6 the sidebar count goes up by one with the failure and down by one once it is done', up === before + 1 && down === up - 1, { before, up, down });
-        });
-
         await step('5 Stop asks once, the run is cancelled and Try again is not offered', async () => {
-          refunds.state.mode = 'slow';
+          refunds.state.mode = 'hold';
           const stopped = `agents:${await start(james, REFUND.id, {})}`;
           await openJob(member, consoleUrl, stopped);
           await becomes(member, 'Running', 60);
@@ -276,6 +276,7 @@ try {
           const asked = member.getByRole('dialog').filter({ hasText: 'Stop this job' }).last();
           await asked.getByRole('button', { name: 'Stop job' }).click();
           const cancelled = await becomes(member, 'Cancelled', 30);
+          refunds.state.release();
           const again = await member.getByRole('dialog').filter({ hasText: 'Stop this job' }).getByRole('button', { name: 'Stop job' }).count();
           const retry = await sheetOf(member).getByTestId('job-retry').count();
           check('5 Stop asks once, the run is cancelled and Try again is not offered', !!cancelled && again === 0 && retry === 0, { cancelled, again, retry });
@@ -313,9 +314,16 @@ try {
           await admin.getByRole('option', { name: 'All teams' }).click();
           await admin.getByText('Card Services').first().waitFor({ timeout: 60_000 });
           const first = await rowIds(admin);
+          const asked = (r) => new URL(r.url()).pathname.endsWith('/v1/jobs') && new URL(r.url()).searchParams.get('page') === '2';
+          const reply = admin.waitForResponse(asked, { timeout: 30_000 }).then(async (r) => ({ url: r.url(), status: r.status(), body: await r.text() }), (e) => ({ error: String(e) }));
           await admin.getByRole('button', { name: 'Go to next page' }).click();
-          await until(async () => (await rowIds(admin))[0] !== first[0], 30);
-          const second = await rowIds(admin);
+          // While a page loads the table holds one row that says so and no job.
+          const second = (await until(async () => {
+            const ids = await rowIds(admin);
+            return ids.length && ids[0] !== first[0] ? ids : undefined;
+          }, 30)) ?? [];
+          // The service's own answer says whether an empty page 2 is the list's fault or the screen's.
+          if (!second.length) writeFileSync(join(SHOTS, 'step-8-page-2.json'), JSON.stringify(await reply, null, 2));
           const expected = all.data.map((j) => j.id);
           check('8 the admin sees both teams in one list, newest first, and page 2 repeats nothing', newestFirst && second.length > 0 && !second.some((id) => first.includes(id)) && [...first, ...second].join() === expected.slice(0, first.length + second.length).join(), { newestFirst, first: first.length, second: second.length });
         });

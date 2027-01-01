@@ -12,6 +12,7 @@ const SAM = 's.adeyemi@harborpine.example';
 const NADIA = 'n.petrov@harborpine.example';
 const RUN = Math.random().toString(36).slice(2, 7);
 const WRITE = `freeze_account_${RUN}`;
+const TITLE = `Freeze account ${RUN} for Freezer ${RUN}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const call = async (method, url, headers, body) => {
@@ -85,7 +86,7 @@ await withUiStack(
       const queued = (await maya.locator('main').innerText().catch(() => '')).replace(/\s+/g, ' ');
       const ready = await maya.getByTestId('review-approve').isEnabled().catch(() => false);
       const first = await approve(maya);
-      check('3 Maya sees the held write waiting for her in Human Tasks, approves it, and the write waits for a second person with nothing run', queued.includes(WRITE) && ready && first.status === 200 && (await ran()).length === 0 && /second|1 of 2|another/i.test(first.said), { names: queued.includes(WRITE), ready, status: first.status, said: first.said.slice(0, 300) });
+      check('3 Maya sees the held write waiting for her in Human Tasks, approves it, and the write waits for a second person with nothing run', queued.includes(TITLE) && ready && first.status === 200 && (await ran()).length === 0 && /second|1 of 2|another/i.test(first.said), { names: queued.includes(TITLE), ready, status: first.status, said: first.said.slice(0, 300) });
 
       await maya.reload({ waitUntil: 'domcontentloaded' });
       const again = await approve(maya);

@@ -53,6 +53,8 @@ def main() -> None:
         check("1 a new base has the four defaults", first == DEFAULTS, first)
 
         data(save(searchMode="keyword", rerank=False))
+        # Each short section stays a chunk of its own, so one document gives six.
+        data(k.patch(path, json={"sourceDefaults": {"joinSections": False}}))
         for title, text in (("Loan cases", CASES), ("Branch hours", HOURS)):
             data(k.post(f"{path}/pages", json={"title": title, "text": text}))
         counts = {"unset": len(search(MOSTLY)[1])}

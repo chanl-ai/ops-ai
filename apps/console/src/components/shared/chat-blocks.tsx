@@ -10,6 +10,7 @@ import { Message, MessageAction, MessageActions, MessageContent, MessageResponse
 import { PromptInput, PromptInputButton, PromptInputFooter, PromptInputHeader, PromptInputSubmit, PromptInputTextarea, PromptInputTools } from '@/components/ai-elements/prompt-input';
 import { Shimmer } from '@/components/ai-elements/shimmer';
 import { Tool, ToolContent, ToolHeader, ToolInput, ToolOutput } from '@/components/ai-elements/tool';
+import { chatQuiet } from '@/components/shared/chat-button';
 import { failedCallWords } from '@/lib/failure-words';
 import { cn } from '@/lib/utils';
 
@@ -60,20 +61,23 @@ export function ChatConversation({
 }) {
   return (
     // An answer grows several lines a draw, which a smooth scroll trails: the newest lines would stay below the fold.
-    <Conversation className="min-h-0 flex-1" resize="instant">
+    <Conversation className="flex min-h-0 flex-1 flex-col" resize="instant">
       <ConversationContent className={cn('mx-auto w-full max-w-3xl gap-4 px-4 py-4', className)}>{children}</ConversationContent>
-      <ConversationScrollButton aria-label="Jump to the newest reply" />
+      {/* In a row of its own under the list, so it covers no words. */}
+      <ConversationScrollButton aria-label="Jump to the newest reply" className={cn('static mx-auto my-1 size-7 shrink-0 translate-x-0', chatQuiet)} />
       <FollowNewest replying={replying} waitingOn={waitingOn} />
     </Conversation>
   );
 }
 
-/** One message: a bubble for the person, open text for the agent, with its actions underneath. */
+/** One message: open text for the agent with its actions underneath, a bubble for the person with its actions beside it. */
 export function ChatBubble({ from, children, actions, className }: { from: 'user' | 'assistant'; children: React.ReactNode; actions?: React.ReactNode; className?: string }) {
+  const row = actions && <MessageActions className="opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">{actions}</MessageActions>;
   return (
-    <Message from={from} className={cn(from === 'assistant' && 'max-w-full', className)}>
-      <MessageContent className={cn(from === 'user' && 'whitespace-pre-wrap group-[.is-user]:px-3 group-[.is-user]:py-2', from === 'assistant' && 'w-full')}>{children}</MessageContent>
-      {actions && <MessageActions className={cn('opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100', from === 'user' && 'justify-end')}>{actions}</MessageActions>}
+    <Message from={from} className={cn(from === 'assistant' ? 'max-w-full' : 'flex-row items-center gap-1', className)}>
+      {from === 'user' && row}
+      <MessageContent className={cn(from === 'user' && 'whitespace-pre-wrap group-[.is-user]:ml-0 group-[.is-user]:px-3 group-[.is-user]:py-2', from === 'assistant' && 'w-full')}>{children}</MessageContent>
+      {from === 'assistant' && row}
     </Message>
   );
 }
@@ -81,7 +85,7 @@ export function ChatBubble({ from, children, actions, className }: { from: 'user
 /** An icon action under a message, with a tooltip naming it. */
 export function ChatAction({ label, onClick, active, children }: { label: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
   return (
-    <MessageAction tooltip={label} label={label} onClick={onClick} aria-pressed={active} className={cn('size-7', active && 'bg-accent text-foreground')}>
+    <MessageAction tooltip={label} label={label} onClick={onClick} aria-pressed={active} className={cn('size-7', active ? 'bg-accent text-foreground' : chatQuiet)}>
       {children}
     </MessageAction>
   );
@@ -242,21 +246,22 @@ export function ChatPrompt({
     >
       {header && <PromptInputHeader className="px-3 pt-3">{header}</PromptInputHeader>}
       <PromptInputTextarea ref={box} value={value} onChange={(e) => onChange(e.currentTarget.value)} placeholder={placeholder} autoFocus={autoFocus} aria-label="Message" className={cn('max-h-48', compact ? 'min-h-10 py-2.5' : 'min-h-14')} />
-      <PromptInputFooter>
-        <PromptInputTools className="flex-wrap">{tools}</PromptInputTools>
-        <span className="ml-auto flex items-center gap-2">
+      {/* A container: a tool shows its words only where the box is wide enough to keep the row on one line. */}
+      <PromptInputFooter className="@container">
+        <PromptInputTools className="shrink-0">{tools}</PromptInputTools>
+        <span className="ml-auto flex min-w-0 items-center gap-2">
           {streaming && runningLine && (
-            <span className="text-xs text-muted-foreground" role="status" data-testid="running-line">
+            <span className="min-w-0 truncate text-xs text-muted-foreground" role="status" title={runningLine} data-testid="running-line">
               {runningLine}
             </span>
           )}
           {status}
           {streaming ? (
-            <PromptInputButton ref={stop} variant="default" size="sm" onClick={onStop} aria-label={stopping ? 'Stopping…' : 'Stop'} disabled={stopping} className="gap-1.5 px-2.5">
+            <PromptInputButton ref={stop} variant="default" size="sm" onClick={onStop} aria-label={stopping ? 'Stopping…' : 'Stop'} disabled={stopping} className="h-7 shrink-0 gap-1.5 px-2.5 text-xs">
               <Square className="size-3.5" aria-hidden /> {stopping ? 'Stopping…' : 'Stop'}
             </PromptInputButton>
           ) : (
-            <PromptInputSubmit disabled={!canSubmit} aria-label="Send" />
+            <PromptInputSubmit disabled={!canSubmit} aria-label="Send" className="size-7 shrink-0" />
           )}
         </span>
       </PromptInputFooter>

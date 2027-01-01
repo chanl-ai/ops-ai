@@ -29,6 +29,7 @@ import { startedRun } from '@/lib/chat-run';
 import { toKind } from '@/lib/widgets/kinds';
 import type { ChatMessage, MessageFeedback, ToolCall, WidgetAction } from '@/lib/types/chat';
 import { isLayoutPart, type MessagePart } from '@/lib/types/widgets';
+import { cn } from '@/lib/utils';
 
 import { CitationPopover, SourcesList, type OpenDocument } from './citation-popover';
 import { DocumentCard, DocumentLineInReply, DocumentsInChat } from './document-card';
@@ -91,8 +92,8 @@ export function UserMessage({ message, onEdit, disabled, skill }: { message: Cha
   return (
     <div className="flex flex-col items-end gap-1">
       {message.attachments?.map((a) => (
-        <Link key={a.fileId} href={`/data/files/${encodeURIComponent(a.fileId)}`} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:underline" data-testid="chat-message-attachment">
-          <Paperclip className="size-3" /> {a.name} · {bytes(a.size)}
+        <Link key={a.fileId} href={`/data/files/${encodeURIComponent(a.fileId)}`} className="inline-flex max-w-[85%] items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground underline-offset-2 hover:underline" data-testid="chat-message-attachment">
+          <Paperclip className="size-3 shrink-0" /> <span className="min-w-0 wrap-anywhere">{a.name} · {bytes(a.size)}</span>
         </Link>
       ))}
       <ChatBubble
@@ -238,7 +239,8 @@ export function AssistantMessage({
   const ownAnswer = message.widgets?.find((w) => w.kind === 'approval' && w.askFirst && w.state === 'pending');
   const askedFirst = ownAnswer?.kind === 'approval' ? (ownAnswer.canDecide === false ? 'asker' : 'you') : undefined;
   // What asks the person something, or what the reply wrote, comes first; its tables and charts back that up.
-  const aside = written.length > 0 || !!message.widgets?.some((w) => w.kind === 'form' && isQuestion(w));
+  const asked = !!message.widgets?.some((w) => w.kind === 'form' && isQuestion(w));
+  const aside = written.length > 0 || asked;
   const used = (skills ?? []).filter((s) => s.how !== 'always' && s.matched !== 'Always on');
   const isRecord = (p: MessagePart) => !isLayoutPart(p) && toKind(pickRenderer(p), p.hint).type === 'entity';
   const drawn = (message.parts ?? []).filter((p) => !invites.has(p.id));
@@ -330,9 +332,10 @@ export function AssistantMessage({
         </ChatButton>
       )}
 
-      {/* A reply with no row of actions (it failed, or wrote nothing) still shows where to look. */}
+      {/* A reply with no row of actions (it failed, or wrote nothing) still shows where to look. Not under a question on a
+          phone: nothing hides there without a mouse, so an interview would have this row after every question. */}
       {settled && runTraceHref && (message.error || !message.content) && (
-        <div className={message.error ? undefined : 'opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100'}>
+        <div className={message.error ? undefined : cn('-mt-1 -mb-3 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100', asked && 'max-md:hidden')}>
           <RunTrace href={runTraceHref} />
         </div>
       )}
@@ -444,7 +447,7 @@ export function AssistantMessage({
       )}
 
       {settled && !message.error && message.content && (
-        <div className="flex flex-wrap items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
+        <div className="-mt-1 -mb-3 flex flex-wrap items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
           <ChatAction label="Copy" onClick={() => onCopy(message.content.replace(/\s?\[\^?\d+\]/g, ''))}>
             <Copy className="size-3.5" />
           </ChatAction>

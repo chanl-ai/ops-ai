@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Who decides an earlier workflow's review",
+  "description": "An earlier workflow's review shows its buttons to the people who may decide it, as any other workflow's does.",
+  "tag": "fix"
+}

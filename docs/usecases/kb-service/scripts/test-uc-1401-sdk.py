@@ -29,6 +29,8 @@ CASES = "\n\n".join(
 # so its keyword score is 0.8: over the default answer floor and under 0.9.
 QUESTION = "repayment charge on a loan case in Lisbon"
 KEYWORD = {"searchMode": "keyword", "rerank": False}
+# Each short section stays a chunk of its own, so one document gives four.
+APART = {"sourceDefaults": {"joinSections": False}}
 # What both languages must see: [noAnswer, chunks] with two chunks a document, then with the answer floor raised.
 EXPECTED = [[False, 2], [True, 2]]
 TS_CHECK = """
@@ -37,6 +39,7 @@ import { OpsAI } from '%(sdk)s';
 const services = { kb: '%(kb)s' };
 const ops = new OpsAI({ baseUrl: 'http://127.0.0.1', services, team: 'team_ops', fetch: (...args) => fetch(...args) });
 const base = await ops.knowledge.addBase('Loan guide in TypeScript', { owner: '%(owner)s' });
+await ops.raw.kb.knowledge_bases_update({ path: { kb_id: base.id }, body: %(apart)s });
 await ops.knowledge.addPage(base.id, 'Loan cases', %(text)s);
 const save = (retrieval) => ops.raw.kb.knowledge_bases_update({ path: { kb_id: base.id }, body: { retrieval } });
 const search = async () => {
@@ -59,6 +62,7 @@ def main() -> None:
         team_http = httpx.Client(headers=in_team("team_ops"), timeout=60)
         ops = OpsAI.anonymous("http://127.0.0.1", services={"kb": url}, http=team_http)
         base = ops.knowledge.add_base("Loan guide in Python", owner=OWNER)["id"]
+        ops.raw.kb.knowledge_bases_update(base, APART)
         ops.knowledge.add_page(base, "Loan cases", CASES)
 
         def save(**retrieval: Any) -> Any:
@@ -97,6 +101,7 @@ def main() -> None:
             "text": json.dumps(CASES),
             "question": QUESTION,
             "keyword": json.dumps(KEYWORD),
+            "apart": json.dumps(APART),
         }
         ran = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
         out = json.loads(ran.stdout) if ran.returncode == 0 else {}

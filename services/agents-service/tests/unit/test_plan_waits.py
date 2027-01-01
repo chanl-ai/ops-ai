@@ -21,11 +21,12 @@ from ops_agents.api.auth import Principal
 from ops_agents.api.chat_frames import as_read, seen
 from ops_agents.api.chat_history import history_entry
 from ops_agents.api.chat_threads import AssistantBuilder, MessageDraft
+from ops_agents.api.plan_waits import message_as_seen_by
 from ops_agents.api.widget_sessions import WidgetSession
 from ops_agents.graphs.common import _call_data  # pyright: ignore[reportPrivateUsage]
 from ops_agents.store.graphs import StoredThread
 from ops_agents.store.reviews import DecisionOut
-from ops_contracts.chat import PartEvent
+from ops_contracts.chat import ApprovalWidget, PartEvent
 from ops_service_kit.http import Json
 from ops_service_kit.narrow import json_object
 from tests.conftest import SEED
@@ -193,13 +194,13 @@ VISITOR = WidgetSession(
         ({"ask_first": True}, OTHER, "waiting for the person who asked to approve"),
         ({"reviewers": OPS}, MAYA, "waiting for Operations to approve"),
         ({"reviewers": OPS}, VISITOR, "waiting for a reviewer to approve"),
-        ({"reviewers": "Fraud Operations"}, MAYA, "waiting for a reviewer to approve"),
+        ({"reviewers": "Fraud Operations"}, MAYA, "waiting for Operations to approve"),
         ({"reviewers": OPS, "reviewer_role": "lead"}, MAYA, "waiting for a reviewer to approve"),
         ({"reviewers": OPS, "nested": {"threadId": "t2"}}, MAYA, "waiting for a reviewer to approve"),
     ],
-    ids=["the asker", "asker, read by another", "the team", "a website visitor", "card differs", "a role", "a helper"],
+    ids=["the asker", "asker, read by another", "the team", "a website visitor", "other team", "a role", "a helper"],
 )
-async def test_a_waiting_step_names_only_who_the_check_asks_and_the_task_shows(
+async def test_a_waiting_step_and_its_card_name_only_who_the_check_asks_and_the_task_shows(
     payload: Json, reader: Principal, words: str
 ) -> None:
     async def name(_team: str) -> str:
@@ -217,6 +218,10 @@ async def test_a_waiting_step_names_only_who_the_check_asks_and_the_task_shows(
     [step] = rows(shown.part.wire())
     assert (step["title"], step["state"]) == (f"Send: {words}", "waiting")
     assert "decider" not in step, "what the check reads stays on the server"
+    [card] = (await message_as_seen_by(rt, reader, row, builder.message)).widgets or []
+    who = words.removeprefix("waiting for ").removesuffix(" to approve")
+    assert isinstance(card, ApprovalWidget)
+    assert card.waiting_on == ("your answer" if payload.get("ask_first") else who)
 
 
 def _plan_call(*steps: Json) -> Json:

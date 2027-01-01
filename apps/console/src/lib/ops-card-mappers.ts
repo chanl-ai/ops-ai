@@ -69,7 +69,7 @@ export function taskCard(r: Review): OpsCardSpec {
     ? { text: r.decidedBy ? `${done.word} by ${r.decidedBy}` : done.word, tone: done.tone }
     : r.canDecide
       ? { text: 'Waiting for you', tone: 'warning' }
-      : { text: `Waiting for ${r.policy?.reviewers ?? 'a reviewer'}`, tone: 'neutral' };
+      : { text: `Waiting for ${r.decidingTeam?.name ?? r.policy?.reviewers ?? 'a reviewer'}`, tone: 'neutral' };
   const all = callRows(r);
   const rows = fits(all) ? all : [];
   // The call's own amount stands in for the review's, so one amount is read: the one that is sent.

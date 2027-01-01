@@ -32,7 +32,9 @@ On the demo stack (core bank fake and its module), signed in as James: the edito
 draws the nine nodes with the ports their server types declare and only the server's checks; a parameter the schema
 refuses (entered under All settings, the JSON beside the node's form) flags that node and blocks Save until fixed. Start run in the editor, a test run since the definition is a draft, opens `/workflows/runs/<run>`, queued with
 no step while no worker runs; a worker killed after the tool step and a second that takes over bring it to the review;
-the tool step shows one attempt, its port and output, and the gateway's log holds one get_customer call. With
+the tool step shows one attempt, its port and output, and the gateway's log holds one get_customer call. Maya, the
+approver, opens the task: the customer and the refund total the review step names stand above the buttons as label
+and value, at 1440 and 390, with no raw JSON or record address, and Reject does not claim that the workflow stops. With
 OPS_ENGINE_FAULT_IGNORE_RECORDED=1 the last check fails (2 attempts, 2 calls).
 
 The Workflows list holds both kinds (GET /v1/workflows joins v2 rows on the server, Kind column). New workflow

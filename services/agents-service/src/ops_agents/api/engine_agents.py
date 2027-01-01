@@ -283,7 +283,7 @@ class KernelAgents:
             ids=TurnIds(turn_id=request.turn_id, run_id=request.turn_id),
             bases=Bases(agent.default_kb_ids, agent.all_team_knowledge),
             differ=Differences(
-                search_text=prompt if sep else request.message,
+                search_text=(prompt if sep else request.message) or None,
                 output_schema=request.output_schema,
                 # The agent's own loop, so a step reviews plans (and keeps the loop's limits) as the agent does in chat.
                 loop=agent.loop_settings() if self.agent_loop else LoopSettings(),

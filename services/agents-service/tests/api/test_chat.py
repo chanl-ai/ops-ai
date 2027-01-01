@@ -75,7 +75,7 @@ async def test_a_two_approver_approval_continues_without_signing_in_again(client
     assert widget["state"] == "pending" and widget["fields"][0] == {"label": "Wire", "value": "W-88213"}
     assert not widget.get("stepUp")
     gated = next(e["call"] for e in events if e["type"] == "tool_end")
-    assert gated["gated"]["reviewers"] == "Fraud Operations"
+    assert gated["gated"]["reviewers"] == "a reviewer"
     mid = events[0]["messageId"]
     url = f"/chat/threads/{thread['id']}/messages/{mid}/widgets/{widget['id']}/actions"
 

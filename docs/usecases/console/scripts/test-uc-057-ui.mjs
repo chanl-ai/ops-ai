@@ -8,6 +8,7 @@ const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const agentsUrl = `http://127.0.0.1:${AGENTS_PORT}`;
 const TAG = Math.random().toString(36).slice(2, 6);
 const WRITE = `place_hold_${TAG}`;
+const TITLE = `Place hold ${TAG} for Holds desk ${TAG}`;
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: 'northfield-demo' }) })).json()).data.token;
 const as = (token, team) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': team, 'Content-Type': 'application/json' });
 const json = async (r) => {
@@ -47,7 +48,7 @@ await withUiStack(
     check('the chat write is held for approval', held);
 
     const listed = (await json(await fetch(`${agentsUrl}/reviews?page=1&pageSize=50&view=open`, { headers: as(await tokenFor('m.okafor@harborpine.example'), 'team_ops') }))).data.find((r) => r.origin?.kind === 'chat' && r.origin.threadId === thread);
-    check('the reviews API lists it as a chat hold with its thread', !!listed && listed.title.includes(WRITE), listed ?? null);
+    check('the reviews API lists it as a chat hold with its thread', !!listed && listed.title === TITLE, listed ?? null);
 
     const browser = await chromium.launch();
     try {
@@ -61,7 +62,7 @@ await withUiStack(
       await page.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60_000 });
       // The list of every Human Task with its columns is /reviews/all; /reviews itself is the queue, one task at a time.
       await page.goto(`${consoleUrl}/reviews/all`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-      const row = page.getByRole('row', { name: new RegExp(WRITE) }).first();
+      const row = page.getByRole('row', { name: new RegExp(TITLE) }).first();
       await row.waitFor({ timeout: 120_000 });
       // The source column (`Chat with <agent>`) is hidden by default since lists show five columns; the badge stays.
       check('Reviews shows the hold marked "From chat"', (await row.getByTestId('review-from-chat').count()) === 1);

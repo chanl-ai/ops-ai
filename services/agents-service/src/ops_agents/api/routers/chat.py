@@ -94,7 +94,7 @@ from ...store.leases import LeaseHeldError
 from ...store.outbox import REPORTED
 from ...store.team_defaults import TeamDefaults
 from ...store.tenancy import current_tenant
-from .. import chat_answer, chat_frames, chat_turns, hitl_facade
+from .. import chat_answer, chat_frames, chat_turns, hitl_facade, plan_waits
 from ..agent_calls import agent_team, reply_team
 from ..agent_registry import definition_of, live_agent, pinned_definition, refuse_new_turns, registry
 from ..auth import Principal, caller_of, principal, require_asker, require_chat_change, require_chat_use
@@ -1593,4 +1593,7 @@ async def widget_action(
         m for m in (await messages_of(rt, [thread_id], reader=person_of(me), me=me))[thread_id] if m.id == message_id
     )
     card = next(w for w in decided.widgets or [] if w.id == widget_id)
-    return ok((hitl_facade.card_as_seen_by(me, card, row.team_id) if isinstance(card, ApprovalWidget) else card).wire())
+    if isinstance(card, ApprovalWidget):
+        card = await plan_waits.card_as_seen_by(rt, me, row, card)
+        card = hitl_facade.card_as_seen_by(me, card, row.team_id)
+    return ok(card.wire())

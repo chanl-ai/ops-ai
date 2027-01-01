@@ -195,6 +195,26 @@ def test_a_team_secret_past_the_first_page_is_found_and_not_made_again(monkeypat
     assert posted == []
 
 
+def test_a_member_named_by_address_alone_joins_with_a_readable_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    joined: list[str] = []
+
+    def platform(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/invite"):
+            return httpx.Response(200, json={"data": {"invites": [{"token": "t1"}]}})
+        return httpx.Response(200, json={"data": []})
+
+    def accept(_url: str, *, json: dict[str, Any], **_: object) -> httpx.Response:
+        joined.append(json["name"])
+        return httpx.Response(200, json={"data": {}})
+
+    client = httpx.Client(base_url="http://platform.test", transport=httpx.MockTransport(platform))
+    monkeypatch.setattr(sample_team.Session, "__call__", lambda *_: client)  # pyright: ignore[reportUnknownLambdaType]
+    monkeypatch.setattr(sample_team.httpx, "post", accept)
+    admin = sample_team.Session({"platform": "http://platform.test"}, "token", "admin@bank.test")
+    sample_team.ensure_members(admin, "team_1", [("noor.haddad@bank.test", "viewer")], "not-used")
+    assert joined == ["Noor Haddad"]
+
+
 def test_a_changed_function_is_published_again_and_an_unchanged_one_is_left() -> None:
     """A second run kept the function a team got first, so an edit to the file never reached it."""
     [spec] = json.loads((sample_team.SAMPLE / "lending-tools.json").read_text())["codeModules"]

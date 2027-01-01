@@ -8,11 +8,13 @@ import { missingInputs, type PickedSkill, SkillChip, SkillInputsDialog, SkillMen
 import { KbDot } from '@/components/knowledge/knowledge-meta';
 import { CaretMenu, type MenuRow } from '@/components/shared/caret-menu';
 import { ChatPrompt } from '@/components/shared/chat-blocks';
+import { ChatButton, chatQuiet } from '@/components/shared/chat-button';
 import { AddDocumentsDialog } from '@/components/shared/add-documents-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useFileDetails } from '@/hooks/file-queries';
@@ -213,6 +215,9 @@ export function Composer({
   const box = React.useRef<HTMLDivElement>(null);
   // A chip's remove button leaves with the chip, so focus goes to the message box first.
   const focusText = () => box.current?.querySelector('textarea')?.focus();
+  // What was picked in the narrow box's menu: the focus goes to the text instead of back to the menu's button.
+  const picked = React.useRef<'files' | 'skill' | null>(null);
+  const startSkill = () => setText(text && !/\s$/.test(text) ? `${text} /` : `${text}/`);
   // Words the page starts the message with: put in an empty box, with the caret after them, and nothing sent.
   React.useEffect(() => {
     const field = box.current?.querySelector('textarea');
@@ -300,6 +305,7 @@ export function Composer({
       <AddDocumentsDialog
         open={attaching}
         onOpenChange={setAttaching}
+        onClosedFocus={focusText}
         title="Attach files"
         description="Upload new files, or pick ones already in Files. The agent reads them with this message."
         purpose="chat_attachment"
@@ -317,7 +323,7 @@ export function Composer({
             {files.map((f) => (
               <span key={f.fileId} className="inline-flex h-6 max-w-60 items-center gap-1 rounded-md border bg-muted/40 pr-1 pl-1.5 text-xs" data-testid="chat-attached-file">
                 <Paperclip className="size-3 shrink-0 text-muted-foreground" />
-                <button type="button" className="min-w-0 truncate rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => setPreviewing(f)} aria-label={`Open ${f.name}`} data-testid="chat-attached-file-open">
+                <button type="button" className="min-w-0 truncate rounded-sm hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none" onClick={() => setPreviewing(f)} title={f.name} aria-label={`Open ${f.name}`} data-testid="chat-attached-file-open">
                   {f.name}
                 </button>
                 <Button type="button" variant="ghost" size="icon" className="size-4 rounded-full" onClick={() => (focusText(), setFiles(files.filter((x) => x.fileId !== f.fileId)))} aria-label={`Remove ${f.name}`}>
@@ -340,15 +346,43 @@ export function Composer({
       autoFocus={autoFocus}
       tools={
         <>
+          {canAttach && skillsFor && (
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger asChild>
+                <ChatButton type="button" variant="ghost" className={cn('@lg:hidden', chatQuiet)} aria-label="Add files or a skill" data-testid="chat-more">
+                  <Plus aria-hidden />
+                </ChatButton>
+              </DropdownMenuTrigger>
+              {/* A click bubbles out of the portal to the box, which would focus its text (see connectors-picker.tsx). */}
+              <DropdownMenuContent
+                align="start"
+                onClick={(e) => e.stopPropagation()}
+                onCloseAutoFocus={(e) => {
+                  if (!picked.current) return;
+                  e.preventDefault();
+                  focusText();
+                  if (picked.current === 'files') setAttaching(true);
+                  picked.current = null;
+                }}
+              >
+                <DropdownMenuItem onSelect={() => (picked.current = 'files')} data-testid="chat-more-attach">
+                  <Paperclip aria-hidden /> Attach files
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => ((picked.current = 'skill'), startSkill())} data-testid="chat-more-skills">
+                  <Slash aria-hidden /> Skills
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           {canAttach && (
-            <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => setAttaching(true)} aria-label="Attach files" data-testid="chat-attach">
-              <Paperclip className="size-3.5" /> Attach
-            </Button>
+            <ChatButton type="button" variant="ghost" className={cn(skillsFor && 'hidden @lg:inline-flex', chatQuiet)} onClick={() => setAttaching(true)} aria-label="Attach files" data-testid="chat-attach">
+              <Paperclip aria-hidden /> Attach
+            </ChatButton>
           )}
           {skillsFor && (
-            <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs text-muted-foreground" onClick={() => setText(text && !/\s$/.test(text) ? `${text} /` : `${text}/`)} data-testid="chat-skills" aria-label="Pick a skill">
-              <Slash className="size-3" /> Skills
-            </Button>
+            <ChatButton type="button" variant="ghost" className={cn(canAttach && 'hidden @lg:inline-flex', chatQuiet)} onClick={startSkill} data-testid="chat-skills" aria-label="Pick a skill">
+              <Slash aria-hidden /> Skills
+            </ChatButton>
           )}
           {footer}
         </>

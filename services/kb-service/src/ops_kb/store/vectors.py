@@ -17,6 +17,7 @@ from ops_store.dialect import (
     lock_key,
     upsert,
     vector_distance,
+    vector_index_read,
     vector_search_setup,
 )
 from ops_store.store import Store
@@ -51,6 +52,7 @@ def _search(
     width: int,
     limit: int,
     copies: bool,
+    exact: bool = False,
 ) -> sa.Select[*tuple[Any, ...]]:
     v, u = kb_unit_vectors.alias("v"), UNITS
     units = v.join(u, sa.and_(u.c.tenant_id == v.c.tenant_id, u.c.id == v.c.unit_id, one_team(u, v)))
@@ -66,7 +68,8 @@ def _search(
             v.c.width == sa.literal_column(str(int(width))),
             team_visible(v),
         )
-        .order_by(distance)
+        # The index serves the plain distance only, so an order by a sum reads every unit in scope.
+        .order_by(distance + sa.literal_column("0") if exact else distance)
         .limit(limit * OVERFETCH * COPY_OVERFETCH)
         .subquery("h")
     )
@@ -347,9 +350,19 @@ class PgVectorStore(Store):
     ) -> list[VectorHit]:
         """The units nearest the question's vector within each base's scope, with their piece and similarity (1 is the
         same direction). The scope is in the query, so the nearest units out of scope never take the places. `copies`
-        keeps those of a document whose text another answers with, which a search leaves out."""
-        q = _search(tenant, kb_ids, how, query, model=model, width=width, limit=limit, copies=copies)
+        keeps those of a document whose text another answers with, which a search leaves out. The index can end before
+        it reaches a small base's units, so a search it leaves short is read again without it."""
+
+        def search(*, exact: bool) -> sa.Select[*tuple[Any, ...]]:
+            return _search(
+                tenant, kb_ids, how, query, model=model, width=width, limit=limit, copies=copies, exact=exact
+            )
+
         async with self.tx() as conn:
             for statement in vector_search_setup(conn.dialect.name):
                 await conn.execute(sa.text(statement))
-            return [VectorHit(**piece_of(r), similarity=r["similarity"]) for r in (await conn.execute(q)).mappings()]
+            rows = (await conn.execute(search(exact=False))).mappings().all()
+            index_read = vector_index_read(conn.dialect.name, kb_unit_vectors.name, width)
+            if len(rows) < limit * OVERFETCH and index_read and await conn.scalar(sa.text(index_read)):
+                rows = (await conn.execute(search(exact=True))).mappings().all()
+            return [VectorHit(**piece_of(r), similarity=r["similarity"]) for r in rows]

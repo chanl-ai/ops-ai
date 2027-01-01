@@ -1036,15 +1036,32 @@ def _distance_mssql(e: vector_distance, c: SQLCompiler, **kw: Any) -> str:
 def vector_search_setup(dialect: str) -> list[str]:
     """Statements a transaction runs before a filtered nearest-neighbour search. On PostgreSQL the HNSW index scan goes
     on past its first `ef_search` candidates until the filters (tenant, knowledge base, model) let enough through
-    (pgvector 0.8's iterative scan), so a small tenant among large ones still gets its nearest pieces. The search is
-    planned for its own question each time: a plan kept for any question reads the question's vector from its text
-    again for every row it compares."""
+    (pgvector 0.8's iterative scan). It can still end short: at pgvector's own limit of rows, or among many equal or
+    just deleted vectors, so a search that comes back short asks `vector_index_read`. The search is planned for its
+    own question each time: a plan kept for any question reads the question's vector from its text again for every
+    row it compares."""
     if dialect == "postgresql":
         return [
             "SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true),"
             " set_config('plan_cache_mode', 'force_custom_plan', true)"
         ]
     return []
+
+
+def _vector_index(table: str, width: int) -> str:
+    return f"ix_{table}_hnsw_{int(width)}"
+
+
+def vector_index_read(dialect: str, table: str, width: int) -> str | None:
+    """The query that says whether this transaction has read the table's index of that width, so its nearest rows may
+    not be all there are; None where the database has no such index. It says yes when the server keeps no counts, and
+    may say yes for the connection's transaction before this one: either costs a read and loses no row."""
+    if dialect != "postgresql":
+        return None
+    return (
+        "SELECT NOT current_setting('track_counts')::boolean"
+        f" OR coalesce(pg_stat_get_xact_numscans(to_regclass('{_vector_index(table, width)}')), 0) > 0"
+    )
 
 
 def vector_index_ddl(dialect: str, table: str, column: str, width: int) -> str | None:
@@ -1054,7 +1071,7 @@ def vector_index_ddl(dialect: str, table: str, column: str, width: int) -> str |
     if dialect != "postgresql":
         return None
     return (
-        f"CREATE INDEX IF NOT EXISTS ix_{table}_hnsw_{w} ON {table} "
+        f"CREATE INDEX IF NOT EXISTS {_vector_index(table, w)} ON {table} "
         f"USING hnsw ((({column})::vector({w})) vector_cosine_ops) WHERE width = {w}"
     )
 
@@ -1078,6 +1095,7 @@ __all__ = [
     "upsert",
     "vector_distance",
     "vector_index_ddl",
+    "vector_index_read",
     "vector_search_setup",
     "vector_text",
 ]

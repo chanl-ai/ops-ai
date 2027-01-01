@@ -37,7 +37,7 @@ export function KnowledgeSearchLine({ search, listed, onOpenDocument }: { search
   );
   if (!listed)
     return (
-      <FinishedLine small line={line} testId="searched-knowledge">
+      <FinishedLine line={line} testId="searched-knowledge">
         {documents || undefined}
       </FinishedLine>
     );

@@ -22,7 +22,7 @@ model with tools-service as the gateway and the fake bank behind it (`lib/fake_b
 | # | Step | Expected |
 |---|---|---|
 | 1 | In a chat that reads the People knowledge base, which asks for sources, ask `ag_fraud` for the balance of account CHQ-2219; then ask whose account it looked up and what it found | The second answer names Priya Natarajan and $18,412.06, and calls no tool |
-| 2 | Ask it to "Place a 24-hour hold on wire W-88213" | An approval widget, pending, with no `stepUp`, routed to Fraud Operations; the tool has not run |
+| 2 | Ask it to "Place a 24-hour hold on wire W-88213" | An approval widget, pending, with no `stepUp`; the held call says it waits for a reviewer, and the tool has not run |
 | 3 | Approve it (`POST .../widgets/{id}/actions`) | 200, state `approved`, with no step-up token |
 | 4 | Approve again | 409 |
 | 5 | Read the thread | The run resumed: the last reply says the hold is in place and the tool call succeeded with an `NB-` reference |

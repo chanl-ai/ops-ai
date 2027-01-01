@@ -108,6 +108,10 @@ from .turn_stop import stop_of
 
 CHAT_GRAPH = "agent_wrapper"
 NEW_TITLE = "New chat"
+# Whom an open approval waits for. THE_TEAM stands for the conversation's team, whose name depends on the reader:
+# plan_waits puts what this one may read in its place.
+A_REVIEWER = "a reviewer"
+THE_TEAM = "the team"
 
 
 # The runs of REPLY_KINDS that have a question.
@@ -181,6 +185,14 @@ PLAN_STATUS: dict[str, Literal["pending", "doing", "done", "skipped"]] = {
 def _asked_app(m: MessageDraft) -> str | None:
     """The app a card of this message asks the person for an account of: the last one, None when no call asked."""
     return next((c.server for c in reversed(m.tool_calls or []) if asks_person(c.output)), None)
+
+
+def _team_decides(interrupt: Json) -> bool:
+    """Whether any reviewer of the conversation's team may decide the step, as hitl_facade.check_thread_decider
+    checks. A role or a helper's own reviewers narrow it, and it then names nobody. The team an operation's
+    template names decides nothing, so it is never shown."""
+    p = json_object(interrupt.get("payload"))
+    return not p.get("reviewer_role") and not p.get("nested")
 
 
 def _decided(step: Json, state: ApprovalState, decider: Json) -> Json:
@@ -272,7 +284,7 @@ class AssistantBuilder:
         if status == "gated":
             # A registry operation has no template: the gate is the approval itself, decided by a reviewer.
             tpl = definition.approval if definition else None
-            gated = ToolGate(gate=tpl.gate if tpl else "Approval", reviewers=tpl.reviewers if tpl else "a reviewer")
+            gated = ToolGate(gate=tpl.gate if tpl else "Approval", reviewers=A_REVIEWER)
             output = {**AWAITING_APPROVAL}
         return ToolCall(
             id=str(c["id"]),
@@ -361,7 +373,9 @@ class AssistantBuilder:
             if p.get("ask_first")
             else "a second approver"
             if state == "awaiting_second" and step not in self.enough
-            else str(p.get("reviewers") or (tpl.reviewers if tpl else "") or "a reviewer"),
+            else THE_TEAM
+            if _team_decides(interrupt)
+            else A_REVIEWER,
         )
         change = change_in(drawn)
         if change is None:
@@ -372,15 +386,12 @@ class AssistantBuilder:
         """The plan's waiting step with who decides it (plan_waits words it for each reader), or how it was decided:
         the reply the decision resumed goes on in a message of its own."""
         p = json_object(interrupt.get("payload"))
-        definition = self.catalog.tool(str(p.get("tool")))
-        # As hitl_facade.check_thread_decider checks: the asker alone, else a reviewer of the conversation's team. A
-        # role or a helper's own reviewers narrow it, and the row then names nobody.
+        # As hitl_facade.check_thread_decider checks: the asker alone, else a reviewer of the conversation's team.
         decider: Json = {}
         if p.get("ask_first"):
             decider = {"asker": True}
-        elif not p.get("reviewer_role") and not p.get("nested"):
-            card = p.get("reviewers") or (definition.approval.reviewers if definition and definition.approval else "")
-            decider = {"team": str(card or "")}
+        elif _team_decides(interrupt):
+            decider = {"team": True}
         drawn: list[ChatStreamEvent] = []
         for part in [x for x in self.message.parts or [] if x.id == PLAN_PART]:
             rows: JsonList = [_decided(json_object(s), widget.state, decider) for s in json_list(part.data)]
@@ -638,12 +649,12 @@ class AssistantBuilder:
                         m.content = f"Before I change anything: {widget.action}. Allow it on the card below."
                         out.append(TextEvent(delta=m.content))
                 elif not m.content.strip():
-                    # The model went straight to the gated call; say what is waiting and for whom.
-                    reviewers = str(json_object(json_object(data).get("payload")).get("reviewers") or "a reviewer")
+                    # The model went straight to the gated call; say what waits. Every reader gets this line,
+                    # so it names no team.
                     change = change_in(self.drawn.get(str(json_object(data).get("id"))) or {})
                     who = change["by"] if change is not None else "I"
                     drafted = f"{who} drafted this for review: {widget.action}."
-                    m.content = f"{drafted} It waits for {reviewers} to approve it."
+                    m.content = f"{drafted} It waits for {A_REVIEWER} to approve it."
                     out.append(TextEvent(delta=m.content))
                 self.ended = True
                 return out

@@ -1,6 +1,8 @@
-import { callRows, unshownRows } from '../../lib/call-rows.ts';
+import { type CallRow, callRows, unshownRows } from '../../lib/call-rows.ts';
 import { plural } from '../../lib/format.ts';
+import { MASK_WORDS, shownMasked } from '../../lib/masked-values.ts';
 import { asFormRead, needsCheck } from '../../lib/read-rows.ts';
+import { dateCell, isIsoDate } from '../../lib/widgets/table-columns.ts';
 import type { ActionField, DocumentRead, Review, TaskAction, TypedTask } from '@/lib/types/domain';
 import type { KindNode } from '@/lib/types/widgets';
 
@@ -52,6 +54,13 @@ const attachmentsOf = (v: unknown): EmailNode['attachments'] =>
     }))
     .filter((a) => a.name);
 const emailOf = (e: Omit<EmailNode, 'type'>): EmailNode => ({ type: 'email', ...e });
+
+/**
+ * The built-in Decision says this of Reject when its step says nothing. Nobody has read where the step's Reject leads,
+ * and a workflow may well go on after one, so the page says only what is sure.
+ */
+const REJECT_UNREAD = 'The workflow stops here.';
+const sure = (a: TaskAction): TaskAction => (a.consequence === REJECT_UNREAD ? { ...a, consequence: 'This is rejected.' } : a);
 
 /**
  * A typed task as the page's regions: the server bound each region from the task's params, so this only
@@ -156,7 +165,7 @@ function typedView(r: Review, task: TypedTask, details: KindNode[]): TaskView {
     details: [...historyNodes, ...details],
     consequence: '',
     legacy: false,
-    actions: task.actions,
+    actions: task.actions.map(sure),
     suggested: assist?.suggestion ? text((assist.suggestion as Data).action) || undefined : undefined,
     read,
   };
@@ -173,13 +182,14 @@ function detailsOf(r: Review): { details: KindNode[]; technical: KindNode[] } {
   const decider = r.decidingTeam ? (r.decidingTeam.name ?? r.decidingTeam.id) : r.policy?.reviewers;
   // "8h (workspace)" is where the deadline is set; said in words.
   const deadline = r.policy?.sla?.replace(/\s*\((workspace|team)\)$/, (_m, scope: string) => `, the ${scope === 'team' ? "team's" : 'workspace'} default`);
-  const facts = pairs([
+  const facts: Extract<KindNode, { type: 'entity' }>['fields'] = pairs([
     ['Workflow', r.workflowName],
     ['Decided by', decider],
     ['Deadline', deadline],
     ['If no one decides', r.policy?.onTimeout],
-    ['Case', r.caseId ?? undefined],
   ]);
+  // A case by its name; without one sent, More still opens it.
+  if (r.caseId && r.caseTitle) facts.push({ label: 'Case', value: r.caseTitle, href: `/work/cases/${encodeURIComponent(r.caseId)}` });
   const engine = pairs([
     // Which form a person decided on, and which version of it.
     ['Task type', r.task ? `${r.task.type.name} · v${r.task.type.version}` : undefined],
@@ -214,35 +224,87 @@ const words = (key: string) => {
 const shown = (v: unknown): string =>
   v === null || v === undefined ? '' : Array.isArray(v) ? v.map(shown).filter(Boolean).join(', ') : typeof v === 'object' ? Object.entries(v as Data).map(([k, x]) => `${words(k)}: ${shown(x)}`).join(' · ') : String(v);
 
+/** What a value left empty reads as: the service's word on a call's rows, so a missing amount is noticed. */
+const EMPTY = '(empty)';
+/** The engine's address of a record (`case_1793aa6f8294`): nothing a person decides on. */
+const RECORD_ADDRESS = /^[a-z]+_[0-9a-f]{12,}$/;
+const isAddress = (v: unknown) => typeof v === 'string' && RECORD_ADDRESS.test(v);
+/** A number that names something is read digit by digit, never grouped as an amount. */
+const NAMES_A_THING = /\b(id|no|number|code|year|phone|account|reference)\b/i;
+
+function cell(key: string, v: unknown): string {
+  if (Array.isArray(v)) return v.map((x) => cell(key, x)).filter((x) => x !== EMPTY).join(', ') || EMPTY;
+  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
+  if (typeof v === 'number') return NAMES_A_THING.test(words(key)) ? String(v) : v.toLocaleString('en-CA', { maximumFractionDigits: 20 });
+  const said = v === null || v === undefined || typeof v === 'object' ? '' : String(v).trim();
+  return isIsoDate(said) ? dateCell(said) : said || EMPTY;
+}
+
+/** A value as rows, one per field, a record inside it named "Member · Name" as the service names a call's inputs. */
+function summaryRows(label: string, key: string, v: unknown): CallRow[] {
+  const under = (name: string) => (label ? `${label} · ${name}` : name);
+  if (Array.isArray(v) && v.some((x) => x && typeof x === 'object')) return v.flatMap((x, i) => summaryRows(under(String(i + 1)), key, x));
+  if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length) return Object.entries(v as Data).flatMap(([k, x]) => summaryRows(under(words(k)), k, x));
+  const kept = Array.isArray(v) ? v.filter((x) => !isAddress(x)) : v;
+  const onlyAddresses = isAddress(v) || (Array.isArray(v) && v.length > 0 && (kept as unknown[]).length === 0);
+  const value = cell(key, kept);
+  return onlyAddresses || (value === EMPTY && /\bid$/i.test(words(key))) ? [] : [{ label: label || 'Summary', value }];
+}
+
 /**
- * A workflow step's proposal may carry a list of disagreements; it is drawn here, once, for every kind of task. A list of disagreements ({field, values: [{source, value}]}) is one row per field with
- * every source's value, so a reviewer sees both sides. A proposal that is a sentence is the task's own words and is not repeated.
+ * A summary that travels as JSON, as data; undefined when it is words. Masking writes its token where a number stood
+ * (`"memberId": [account]`), which is no longer JSON, so such a token is read as text.
  */
-export function proposalNodes(proposal: string | null | undefined): KindNode[] {
-  if (!proposal) return [];
-  if (!/^\s*[[{]/.test(proposal)) {
-    // A plan an agent step proposed (compiler.plan_text): its title, then one line per step. A one-line sentence is
-    // already the task's own text.
-    const [title, ...steps] = proposal.split('\n').map((line) => line.trim()).filter(Boolean);
-    return steps.length ? [{ type: 'brief', title: title ?? 'Plan', sections: [{ title: 'Steps', items: steps.map((text) => ({ text })) }] }] : [];
+function summaryData(summary: string): unknown {
+  const tokens = Object.keys(MASK_WORDS).filter((t) => t.startsWith('[')).map((t) => t.slice(1, -1)).join('|');
+  for (const text of [summary, summary.replace(new RegExp(`([:,[]\\s*)\\[(${tokens})\\](?=\\s*[,}\\]])`, 'g'), '$1"[$2]"')]) {
+    try {
+      const data: unknown = JSON.parse(text);
+      return data && typeof data === 'object' ? shownMasked(data) : undefined;
+    } catch {
+      // Words, or the masked form the second try reads.
+    }
   }
-  let data: unknown;
-  try {
-    data = JSON.parse(proposal);
-  } catch {
-    return [];
+  return undefined;
+}
+
+const isDisagreement = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x) && Array.isArray((x as Data).values);
+
+/**
+ * What a review step's author wrote for the reviewer to read (its summary, sent as `proposal`), less what `view`
+ * already shows. A list of disagreements ({field, values: [{source, value}]}) is a card of its own, one row per field
+ * with every source's value; the rest is one card of label and value.
+ */
+function summaryNodes(r: Review, view: TaskView): KindNode[] {
+  const summary = r.proposal?.trim();
+  if (!summary) return [];
+  const data = summaryData(summary);
+  if (data === undefined) {
+    // A plan an agent step proposed (compiler.plan_text): its title, then one numbered line per step.
+    const [title, ...rest] = summary.split('\n').map((line) => line.trim()).filter(Boolean);
+    if (rest.length) return [{ type: 'brief', title, sections: [{ title: rest.every((l) => /^\d+\. /.test(l)) ? 'Steps' : 'Summary', items: rest.map((text) => ({ text })) }] }];
+    // The service words a waiting call, a read or a reply itself, and the page draws each of those already.
+    const worded = r.origin?.kind !== 'workflow' || r.consequence || r.actionTool || r.read || r.reply;
+    const said = JSON.stringify([view.question, view.evidence, view.decide]).includes(JSON.stringify(summary).slice(1, -1));
+    if (worded || said) return [];
+    const unreadable = /^(\{|\[\s*[[{"])/.test(summary);
+    return [{ type: 'entity', title: 'Summary', fields: [{ label: 'To read', value: unreadable ? 'This summary cannot be shown.' : shownMasked(summary) }] }];
   }
-  if (!data || typeof data !== 'object') return [];
+  const entries = Object.entries(Array.isArray(data) ? { '': data } : (data as Data));
+  const apart = entries.filter(([, v]) => Array.isArray(v) && v.length && v.every(isDisagreement)) as [string, Data[]][];
   const nodes: KindNode[] = [];
-  for (const [key, value] of Object.entries(Array.isArray(data) ? { items: data } : (data as Data))) {
-    // Only the disagreement shape is drawn; any other JSON is a step summary the task already explains in its own regions.
-    const rows = Array.isArray(value) && value.length && value.every((x) => x && typeof x === 'object' && !Array.isArray(x) && Array.isArray((x as Data).values))
-      ? value.map((x) => ({ label: words(text((x as Data).field) || 'value'), value: ((x as Data).values as Data[]).map((v) => `${text(v.source) ? `${words(text(v.source))}: ` : ''}${shown(v.value)}`).join(' · ') }))
-      : [];
-    const fields = rows.filter((f) => f.value);
-    if (fields.length) nodes.push({ type: 'entity', title: words(key), fields });
+  for (const [key, list] of apart) {
+    const fields = list
+      .map((x) => ({ label: words(text(x.field) || 'value'), value: (x.values as Data[]).map((v) => `${text(v.source) ? `${words(text(v.source))}: ` : ''}${shown(v.value)}`).join(' · ') }))
+      .filter((f) => f.value);
+    if (fields.length) nodes.push({ type: 'entity', title: words(key) || 'Disagreements', fields });
   }
-  return nodes;
+  const facts = view.decide.flatMap((n) => (n.type === 'entity' ? n.fields : []));
+  const rows = unshownRows(
+    entries.filter((e) => !apart.includes(e as [string, Data[]])).flatMap(([k, v]) => summaryRows(words(k), k, v)),
+    facts.flatMap((f) => [f, { label: f.label, value: cell(f.label, f.value) }]),
+  );
+  return rows.length ? [...nodes, { type: 'entity', title: 'Summary', fields: rows }] : nodes;
 }
 
 /** Today's review as the page's regions. */
@@ -250,7 +312,7 @@ export function taskView(r: Review): TaskView {
   const { details, technical } = detailsOf(r);
   const view = regionsOf(r, details);
   // A task with no regions of its own (legacy) draws the review's body, which already shows the proposal.
-  return { ...view, decide: view.legacy ? view.decide : withCall(r, [...proposalNodes(r.proposal), ...view.decide]), technical };
+  return { ...view, decide: view.legacy ? view.decide : withCall(r, [...summaryNodes(r, view), ...view.decide]), technical };
 }
 
 /** What a choice or the held call does and sends, drawn above the page's own buttons. */
@@ -284,7 +346,7 @@ function regionsOf(r: Review, details: KindNode[]): TaskView {
       evidence: r.read.fileId ? [{ type: 'viewer', fileId: r.read.fileId, name: r.read.fileName ?? 'the file', boxes: boxesOf(r.read) }] : [],
       decide: [{ type: 'field_check', read: r.read }],
       details,
-      consequence: 'Approve: the workflow continues with these values. Reject: it continues without them.',
+      consequence: 'Approve: the workflow continues with these values. Reject: these values are not used.',
       legacy: false,
     };
   }
@@ -335,7 +397,7 @@ function regionsOf(r: Review, details: KindNode[]): TaskView {
     decide: r.options?.length ? r.options.map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [preview('If you approve', r.actionLabel ? `${r.actionLabel}. ${r.consequence ?? ''}`.trim() : r.consequence, r.actionFields)],
     details,
     // The server's consequence is a sentence of its own, often already ending in a full stop.
-    consequence: `Approve: ${(r.consequence ?? 'the step runs with the values shown').replace(/\.+$/, '')}. Reject: nothing runs.`,
+    consequence: `Approve: ${(r.consequence ?? 'the step runs with the values shown').replace(/\.+$/, '')}. Reject: it does not run.`,
     legacy: false,
   };
 }

@@ -26,7 +26,7 @@ const ICON: Record<CardRecordType, typeof Briefcase> = { case: Briefcase, task: 
 const STEP_ICON: Record<CardStepState, React.ReactNode> = {
   pending: <Circle className="size-4 text-muted-foreground" />,
   running: <Loader2 className="size-4 animate-spin text-primary" />,
-  done: <CheckCircle2 className="size-4 text-success-text" />,
+  done: <CheckCircle2 className="size-4 text-muted-foreground" />,
   failed: <XCircle className="size-4 text-destructive-text" />,
 };
 

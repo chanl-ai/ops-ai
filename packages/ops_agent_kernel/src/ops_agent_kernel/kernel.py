@@ -1109,7 +1109,7 @@ def _number_of(passages: list[Passage], s: PastSource) -> int | None:
 async def _retrieve(req: TurnRequest, ports: KernelPorts, state: TurnState) -> list[Passage]:
     """The knowledge block: the bases' own retrieval settings decide how many passages return (kb-service), and
     their answer settings are kept for the end of the turn."""
-    query = (req.search_text or _with_previous_ask(req)).strip()
+    query = (_with_previous_ask(req) if req.search_text is None else req.search_text).strip()
     if not req.kb_ids or not query:
         return []
     found = await ports.knowledge.search(query, req.kb_ids)

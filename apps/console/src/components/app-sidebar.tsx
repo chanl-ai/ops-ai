@@ -33,12 +33,11 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar';
 import { useFlag } from '@/hooks/flag-queries';
-import { useJobCounts } from '@/hooks/jobs-queries';
 import { useNavAllows, useWorkspaceIdentity } from '@/hooks/me-queries';
 import { useBrand, useLookups, useOverview } from '@/hooks/queries';
 import { usePreviewCheck } from '@/hooks/use-preview';
 import { useTeam } from '@/hooks/use-team';
-import { type NavItem, childrenOffered, itemOffered, JOBS_NEEDS, navMatch, rowsOfArea, sidebarBadges, sidebarSections } from '@/lib/nav';
+import { type NavItem, childrenOffered, itemOffered, navMatch, rowsOfArea, sidebarBadges, sidebarSections } from '@/lib/nav';
 import { useAreas } from '@/components/shared/area-switcher';
 import { readOverview } from '@/lib/overview';
 
@@ -106,9 +105,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const areaTabs = useFlag('area_tabs');
   const chats = allows({ area: 'chat', action: 'run' }) === true;
   const sections = sidebarSections(allows);
-  // Jobs counts the failed and stuck ones, asked only for a person the row is offered to.
-  const jobCounts = useJobCounts(JOBS_NEEDS.some((need) => allows(need) === true)).data;
-  const badges = sidebarBadges({ waiting, jobs: jobCounts });
+  const badges = sidebarBadges({ waiting });
 
   // One console page as a sidebar row, with its child pages as sub-rows under a fold. `elsewhere`: another row lights
   // for this address.

@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from usecase_harness import ROOT, check, finish, kb
+from usecase_harness import ROOT, check, finish, in_team, kb
 
 CASES = "\n\n".join(
     f"## Case {n}\n\nAn early repayment charge applies to this loan in case {n}."
@@ -55,6 +55,9 @@ def main() -> None:
             return found.get("noAnswer", found.get("error", False)), len(found.get("passages", []))
 
         base = str(opsai("create", "Loan guide", "--owner", "maya@harborpine.example").get("id"))
+        # Each short section stays a chunk of its own, so one document gives four. The command has no option for it.
+        apart = {"sourceDefaults": {"joinSections": False}}
+        k.patch(f"/v1/knowledge-bases/{base}", json=apart, headers=in_team("team_ops")).raise_for_status()
         source = str(opsai("add-source", "Loan cases feed", "--kb", base).get("id"))
         opsai("push", source, "--name", "cases", "--title", "Loan cases", "--text", CASES)
         opsai("set", base, "--mode", "keyword", "--rerank", "off")

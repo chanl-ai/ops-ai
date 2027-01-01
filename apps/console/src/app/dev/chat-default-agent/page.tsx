@@ -1,15 +1,14 @@
 'use client';
 
 import * as React from 'react';
-import { ArrowLeft, AtSign, Bot } from 'lucide-react';
+import { Bot } from 'lucide-react';
 
 import { AssistantMessage, UserMessage } from '@/components/chat/message-view';
 import { PageLayout } from '@/components/page-layout';
+import { ChatButton } from '@/components/shared/chat-button';
 import { FormField } from '@/components/shared/form-field';
 import { Section } from '@/components/shared/surface';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -54,16 +53,12 @@ function Preview() {
             {!talkingTo && <Badge variant="secondary">Team default</Badge>}
           </div>
           {talkingTo && (
-            <Alert data-testid="handover-banner">
-              <AtSign className="size-4" />
-              <AlertTitle>You are talking to {talkingTo.name}</AlertTitle>
-              <AlertDescription className="flex flex-wrap items-center gap-3">
-                It answers you directly. {fallback.name} picks up again when you go back.
-                <Button size="sm" variant="outline" onClick={() => setTalkingTo(null)} data-testid="handover-back">
-                  <ArrowLeft /> Back to {fallback.name}
-                </Button>
-              </AlertDescription>
-            </Alert>
+            <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground" role="status" data-testid="handover-banner">
+              <span className="min-w-0 wrap-anywhere">You are talking to {talkingTo.name}</span>
+              <ChatButton variant="outline" onClick={() => setTalkingTo(null)} data-testid="handover-back">
+                Back to {fallback.name}
+              </ChatButton>
+            </div>
           )}
           <Section flush bodyClassName="flex flex-col gap-4 p-4">
             {messages.map((m) =>

@@ -3,8 +3,9 @@ from somewhere else and looking healthy, a knowledge-free agent unusable without
 found no passage drawn as the not-found note (a plain or tool answer included), a knowledge search that fails
 through the tool gateway (the turn says the knowledge service is unavailable and the trace shows the failed step),
 a search knowledge refused (never said to be an outage, its reason never shown, and one refused for access
-read as finding nothing, not kept for the rest of the chat, and logged), and a search the turn itself refuses
-(never said to be the knowledge service's failure)."""
+read as finding nothing, not kept for the rest of the chat, and logged), a search the turn itself refuses
+(never said to be the knowledge service's failure), a greeting answered with the not-found message, and a question
+beside a greeting that goes out unsearched."""
 
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from sqlalchemy.pool import StaticPool
 
 from ops_agent_kernel.kernel import KNOWLEDGE_REFUSED, KNOWLEDGE_UNAVAILABLE
 from ops_agent_kernel.testing import Reply, ToolCall
+from ops_agent_kernel.types import BaseAnswer, KnowledgeFound
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.api.agent_registry import registry, spec_from_seed
 from ops_agents.api.app import create_app
@@ -39,6 +41,7 @@ from tests import conftest
 from tests.api.test_action_roles import ADMIN, introspect
 from tests.conftest import SEED, FakeGraphModels, scripted, scripted_model, sse_events, started
 from tests.engine.test_lifecycle_rights import jwks
+from tests.knowledge_fixture import FixtureKnowledge
 
 
 @pytest.fixture
@@ -336,3 +339,91 @@ async def test_only_a_tool_search_that_finished_sends_its_question_as_unanswered
     sent = sa.select(sa.func.count()).where(agents_outbox.c.name == WITHHELD)
     async with rt.db.connect() as c:
         assert (await c.execute(sent)).scalar_one() == events
+
+
+RULE = BaseAnswer(shape="answer_with_citations", withhold_uncited=True, no_answer_message="Not found.")
+
+
+async def told(
+    desk: tuple[AsyncClient, Tools, Runtime], monkeypatch: pytest.MonkeyPatch, *turns: tuple[str, Any]
+) -> tuple[dict[str, Any], list[str], int]:
+    """A chat that names a base which withholds uncited answers and finds nothing. `turns`: what the person says and
+    what the model answers it with, a text or calls. The last reply, the searches it sent out, and the questions the
+    bases were told nobody could answer because of it."""
+    client, _, rt = desk
+    asked: list[str] = []
+    answers: list[Any] = []
+
+    async def search(_: FixtureKnowledge, query: str, kb_ids: list[str]) -> KnowledgeFound:
+        asked.append(query)
+        return KnowledgeFound([], dict.fromkeys(kb_ids, RULE))
+
+    def model(messages: list[Any], offered: list[Any]) -> Any:
+        return answers.pop(0) if offered and answers else scripted(messages, offered)
+
+    async def unanswered() -> int:
+        sent = sa.select(sa.func.count()).where(agents_outbox.c.name == WITHHELD)
+        async with rt.db.connect() as c:
+            return (await c.execute(sent)).scalar_one()
+
+    monkeypatch.setattr(FixtureKnowledge, "search", search)
+    monkeypatch.setattr(conftest, "scripted", model)
+    made = await client.post("/chat/threads", json={"agentId": "ag_fraud", "kbIds": ["kb_people"]}, headers=ADMIN)
+    thread, before = made.json()["data"]["id"], 0
+    for said, answer in turns:
+        asked.clear()
+        answers[:] = [answer]
+        before = await unanswered()
+        sent = await client.post(
+            f"/chat/threads/{thread}/messages",
+            json={"content": said},
+            headers={**ADMIN, "Accept": "text/event-stream"},
+        )
+        assert sent.status_code == 200, sent.text
+    reply = (await client.get(f"/chat/threads/{thread}", headers=ADMIN)).json()["data"]["messages"][-1]
+    return reply, asked, await unanswered() - before
+
+
+WELCOME = "You're welcome, have a good day."
+
+
+@pytest.mark.parametrize("said", ["Hi", "Merci !", "Thanks a lot, bye 👋"])
+async def test_a_greeting_keeps_its_reply_and_is_not_searched(
+    desk: tuple[AsyncClient, Tools, Runtime], monkeypatch: pytest.MonkeyPatch, said: str
+) -> None:
+    reply, asked, unanswered = await told(desk, monkeypatch, (said, WELCOME))
+    assert (reply["content"], reply.get("noAnswer") is True) == (WELCOME, False), reply
+    assert (asked, unanswered) == ([], 0)
+
+
+@pytest.mark.parametrize(
+    ("before", "said"),
+    [
+        ([], "Hi, what is the wire fee?"),
+        ([], "Thanks, and for seniors?"),
+        ([], "Seniors"),
+        ([("Is the canteen open?", "Which site do you mean?")], "Thanks"),
+    ],
+    ids=["question_after_hi", "question_after_thanks", "one_word", "after_a_question"],
+)
+async def test_a_message_that_says_more_than_a_greeting_is_searched(
+    desk: tuple[AsyncClient, Tools, Runtime],
+    monkeypatch: pytest.MonkeyPatch,
+    before: list[tuple[str, Any]],
+    said: str,
+) -> None:
+    reply, asked, unanswered = await told(desk, monkeypatch, *before, (said, WELCOME))
+    assert (reply["content"], reply["noAnswer"]) == (RULE.no_answer_message, True), reply
+    assert len(asked) == 1 and asked[0].endswith(said), asked
+    assert unanswered == 1
+
+
+async def test_a_greeting_whose_agent_searches_is_held_to_the_bases_rule(
+    desk: tuple[AsyncClient, Tools, Runtime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, tools, _ = desk
+    tools.answer = searched()
+    call = Reply(tool_calls=[ToolCall("search_knowledge", {"query": "staff canteen menu"})])
+    reply, _, unanswered = await told(desk, monkeypatch, ("Hi", call))
+    assert tools.calls == ["search_knowledge"]
+    assert (reply["content"], reply["noAnswer"], unanswered) == ("Not found.", True, 1), reply

@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "Reject no longer claims the workflow stops",
+  "description": "A task says it is rejected, and claims a stop only when its step says so. A workflow can go on after Reject.",
+  "tag": "fix"
+}

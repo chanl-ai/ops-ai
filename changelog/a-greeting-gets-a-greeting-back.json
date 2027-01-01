@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-31",
+  "title": "A greeting gets a greeting back",
+  "description": "In a chat with a knowledge base, \"Hi\" or \"Thanks\" gets the agent's own friendly reply, and isn't listed as a question to fix.",
+  "tag": "fix"
+}

@@ -16,12 +16,7 @@ documents-service in `sources`. Step 10, `opsai jobs list --state failed`, belon
 from __future__ import annotations
 
 import json
-import os
-import signal
-import subprocess
 import time
-from collections.abc import Generator
-from contextlib import contextmanager
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -37,7 +32,7 @@ from jobs_stack import (
     publish_workflow,
     start,
 )
-from usecase_harness import KB_PORT, check, data, dev_user, finish, until
+from usecase_harness import KB_PORT, check, data, dev_user, finish, silent, until
 
 
 def packet(pages: int) -> bytes:
@@ -112,26 +107,6 @@ def timed(job: dict[str, Any]) -> bool:
     """The finish time and both ends of the time taken are filled, in order."""
     began, ended = job.get("startedAt"), job.get("finishedAt")
     return bool(began and ended and ended >= began)
-
-
-def listeners(port: int) -> list[int]:
-    out = subprocess.run(["ss", "-ltnpH", f"sport = :{port}"], capture_output=True, text=True, check=True).stdout
-    return sorted({int(part.split(",", 1)[0]) for part in out.split("pid=")[1:]})
-
-
-@contextmanager
-def silent(port: int) -> Generator[None]:
-    """The service on `port` accepts connections and answers nothing until the block ends."""
-    pids = listeners(port)
-    if not pids:
-        raise SystemExit(f"FAIL setup: nothing listens on port {port}")
-    for pid in pids:
-        os.kill(pid, signal.SIGSTOP)
-    try:
-        yield
-    finally:
-        for pid in pids:
-            os.kill(pid, signal.SIGCONT)
 
 
 def steps(

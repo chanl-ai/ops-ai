@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { ExternalLink, FileText, ListTree } from 'lucide-react';
 
-import { ChatButton } from '@/components/shared/chat-button';
+import { ChatButton, chatQuiet } from '@/components/shared/chat-button';
 import { CitationFlags } from '@/components/knowledge/citation-flags';
 import { Badge } from '@/components/ui/badge';
 import { HoverPopover } from '@/components/shared/hover-popover';
@@ -46,7 +46,7 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
       <div className="flex items-start gap-2">
         <FileText className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{citation.title}</p>
+          <p className="text-sm font-medium wrap-anywhere">{citation.title}</p>
           <p className="text-xs text-muted-foreground" data-testid="citation-location">{location}</p>
           <CitationFlags citation={citation} className="mt-1" />
         </div>
@@ -80,6 +80,9 @@ export function CitationPopover({ citation, onOpenDocument, onOpenTrace }: { cit
   );
 }
 
+// A long title wraps inside its pill: the name is what tells one source from another.
+const SOURCE = 'h-auto min-h-7 max-w-full shrink rounded-2xl py-1 text-left font-normal whitespace-normal';
+
 /** The documents an answer cites, listed under it so they can be opened without hunting for the markers. */
 export function SourcesList({ citations, onOpenDocument }: { citations: Citation[]; onOpenDocument: OpenDocument }) {
   const seen = new Set<string>();
@@ -92,23 +95,23 @@ export function SourcesList({ citations, onOpenDocument }: { citations: Citation
         const chip = (
           <>
             <span className="tabular-nums text-primary">{c.n}</span>
-            <span className="truncate">{c.title}</span>
+            <span className="min-w-0 wrap-anywhere">{c.title}</span>
             <CitationFlags citation={c} />
           </>
         );
         const href = fileHref(c);
         return href ? (
-          <ChatButton key={c.documentId} asChild variant="outline" className="max-w-80 rounded-full font-normal">
+          <ChatButton key={c.documentId} asChild variant="outline" className={cn(SOURCE, chatQuiet)}>
             <Link href={href} aria-label={label}>
               {chip}
             </Link>
           </ChatButton>
         ) : opensDocument(c) ? (
-          <ChatButton key={c.documentId} variant="outline" className="max-w-80 rounded-full font-normal" aria-label={label} onClick={() => onOpenDocument(c.documentId, c.page, citedPiece(c))}>
+          <ChatButton key={c.documentId} variant="outline" className={cn(SOURCE, chatQuiet)} aria-label={label} onClick={() => onOpenDocument(c.documentId, c.page, citedPiece(c))}>
             {chip}
           </ChatButton>
         ) : (
-          <Badge key={c.documentId} variant="outline" className="h-6 max-w-80 gap-1 rounded-full px-2 text-xs font-normal">
+          <Badge key={c.documentId} variant="outline" className={cn(SOURCE, 'gap-1 px-2.5 text-xs text-muted-foreground')}>
             {chip}
           </Badge>
         );

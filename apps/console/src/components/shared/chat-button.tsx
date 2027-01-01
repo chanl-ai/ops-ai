@@ -6,6 +6,9 @@ import { cn } from '@/lib/utils';
 
 const SMALL = 'h-7 gap-1 px-2.5 text-xs has-[>svg]:px-2 [&_svg]:size-3.5';
 
+/** What stands beside the reply's words, as its icons and its lines of what was done: muted until pointed at or focused. */
+export const chatQuiet = 'text-muted-foreground hover:text-foreground focus-visible:text-foreground';
+
 /** The look of a chat button, for the part of a pressable card that says what the press does. */
 export const chatButtonLook = cn(buttonVariants({ variant: 'outline', size: 'sm' }), SMALL);
 

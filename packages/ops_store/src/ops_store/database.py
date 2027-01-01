@@ -260,6 +260,11 @@ def connect(dialect: sa.Dialect, cargs: Any, cparams: dict[str, Any], *, timeout
     """Opens one DBAPI connection, retrying an attempt that stalled or was cut off."""
     if dialect.driver == "asyncpg":
         cparams.setdefault("timeout", timeout_s)
+    elif dialect.name == "mssql":
+        import pyodbc  # noqa: PLC0415 - loads the system's ODBC library, which only SQL Server needs
+
+        # A connection starts with fresh session settings. pyodbc reads this once, at the process's first connect.
+        pyodbc.pooling = False
     for attempt in range(1, attempts + 1):
         try:
             return dialect.connect(*cargs, **cparams)

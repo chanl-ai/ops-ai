@@ -46,7 +46,7 @@ export function DocumentCard({ item }: { item: WrittenInReply }) {
         <Icon aria-hidden />
       </ItemMedia>
       <ItemContent className="min-w-0 gap-0">
-        <ItemTitle className="line-clamp-1 w-full wrap-anywhere" title={title}>{title}</ItemTitle>
+        <ItemTitle className="line-clamp-2 w-full wrap-anywhere" title={title}>{title}</ItemTitle>
         <ItemDescription className="line-clamp-1 text-xs tabular-nums">{[NOUN[item.kind], isOpen ? 'Open beside the chat' : item.version ? `Version ${item.version}` : ''].filter(Boolean).join(' · ')}</ItemDescription>
       </ItemContent>
       {!isOpen && <ItemActions className={chatButtonLook}>Open</ItemActions>}
@@ -76,9 +76,9 @@ export function DocumentLineInReply({ item, turnId }: { item: WrittenInReply; tu
   const title = nameOf(item, chat);
   const Icon = deleted ? Trash2 : change?.undone ? Undo2 : Check;
   const icon = item.writing ? (
-    <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden />
+    <Loader2 className="mt-px size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-hidden />
   ) : (
-    <Icon className={deleted || change?.undone ? 'mt-0.5 size-4 shrink-0' : 'mt-0.5 size-4 shrink-0 text-success-text'} aria-hidden />
+    <Icon className="mt-px size-3.5 shrink-0" aria-hidden />
   );
   const version = item.version ? `Version ${item.version}` : '';
   const open = item.id && chat && chat.openId !== item.id && !deleted && (

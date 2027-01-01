@@ -109,12 +109,6 @@ export function createJobsMock(): JobsApi {
           sources: ['agents', 'documents'],
         };
       }),
-    counts: () =>
-      respond((m) => {
-        settle();
-        const mine = tally((m === 'empty' ? [] : jobs).filter((j) => j.teamId === currentTeamId()), (j) => j.state);
-        return { running: mine.running ?? 0, failed: mine.failed ?? 0, stuck: mine.stuck ?? 0, unreachable: [] };
-      }),
     get: (id) => respond(() => held(id)),
     retry: (id) =>
       respond(() => {

@@ -1,7 +1,8 @@
 """How a database on SQL Server waits, by failure mode, on a stand-in for its driver, so no server is needed: the
 holder of a row finds no thread while others wait, a pool sized by name or by settings gets too few, a connection
 opened later has no lock limit, threads outlive their database or go with another one's, a wait that ran out empties
-the pool or reads as a fault, and a save sent again is kept twice. test_waiting_threads.py runs on SQL Server itself."""
+the pool or reads as a fault, and a save sent again is kept twice. One more: a connection starts with fresh session
+settings. test_waiting_threads.py runs on SQL Server itself."""
 
 from __future__ import annotations
 
@@ -39,6 +40,8 @@ class Server:
     def __init__(self) -> None:
         self.row, self.kept, self.state = threading.Lock(), 0, STATES[0]
         self.opened: list[Connection] = []
+        # The driver's pooling setting, at each connect.
+        self.pooled: list[bool] = []
         self.waiting = 0
         # The number the next statement on the row fails with, whatever holds it.
         self.fails: int | None = None
@@ -132,9 +135,10 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Iterator[Server]:
     )
 
     def connect(*_: Any, **__: Any) -> Connection:
+        found.pooled.append(fake.__dict__["pooling"])
         return Connection(found)
 
-    fake.__dict__.update(Cursor=Cursor, Connection=Connection, connect=connect)
+    fake.__dict__.update(Cursor=Cursor, Connection=Connection, connect=connect, pooling=True)
     for name in [m for m in sys.modules if m == "aioodbc" or m.startswith("aioodbc.")]:
         monkeypatch.delitem(sys.modules, name)
     monkeypatch.setitem(sys.modules, "pyodbc", fake)
@@ -188,6 +192,17 @@ async def test_the_holder_finishes_while_every_other_connection_waits(
     async with upgrade.connect():
         assert server.opened[-1].limit_s < 0, "a migration has no limit"
     await upgrade.dispose()
+
+
+@pytest.mark.parametrize("opens", [open_database, create_async_engine], ids=["the_store", "a_migration"])
+async def test_a_connection_starts_with_fresh_session_settings(
+    server: Server, opens: Callable[[str], AsyncEngine]
+) -> None:
+    db = opens(URL)
+    async with db.connect():
+        pass
+    await db.dispose()
+    assert server.pooled == [False], "the driver opens each connection itself"
 
 
 async def test_a_database_closes_its_own_threads_and_no_other_s(server: Server) -> None:

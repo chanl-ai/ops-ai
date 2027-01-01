@@ -1,6 +1,6 @@
 # See a failed job and try it again from one page
 
-Status: draft for review.
+Status: current.
 
 In this example a team member starts work that runs in the background, sees it on one page, finds the run that failed, tries it again and stops one that is still running. Another team sees none of it, and the workspace admin sees both teams in one list.
 
@@ -58,7 +58,7 @@ In this example a team member starts work that runs in the background, sees it o
 | api | `scripts/test-uc-1310-api.py` | Steps 1 to 9 through `GET /v1/jobs` and its routes |
 | sdk | `scripts/test-uc-1310-sdk.py` | Steps 1 to 8 through the Python SDK's `jobs`, with workflow runs |
 | cli | `scripts/test-uc-1310-cli.py` | Steps 3, 4, 5, 7, 8 and 10 through `opsai jobs` |
-| ui | `scripts/test-uc-1310-ui.mjs` | The same steps on the Jobs page |
+| ui | `scripts/test-uc-1310-ui.mjs` | Steps 1 to 5 and 7 to 9 on the Jobs page, without the sync; no screen shows the count of step 6 |
 
 The non-vacuous check is step 7: team B is refused a job that team A left failed and could try again, and the job stays failed with no request sent. It is paired with step 4, where the same call by team A sends the request.
 

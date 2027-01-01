@@ -130,7 +130,7 @@ async def test_an_approval_in_a_handed_over_turn_answers_from_the_agent_handed_t
     assert waiting and before["active_agent"] == "ag_fraud", before.get("reply")
     # Whoever approves reads which agent asked, not which one the chat started on.
     fraud = "Wire Fraud Sentinel"
-    assert await _reviewed(c, thread) == (f"Run place_wire_hold for {fraud}", fraud)
+    assert await _reviewed(c, thread) == (f"Place wire hold for {fraud}", fraud)
     # A pause that does not hold its agent is reviewed without one in the title.
     assert rt.graph_store is not None
     with tenant_scope(TENANT):
@@ -138,7 +138,7 @@ async def test_an_approval_in_a_handed_over_turn_answers_from_the_agent_handed_t
         assert row is not None
         held = {k: v for k, v in cast(dict[str, Any], waiting[0]["payload"]).items() if k != "agent_name"}
         old = await hitl_facade.review_view(rt, row.model_dump(), {**waiting[0], "payload": held}, datetime.now(UTC))
-    assert old["title"] == "Run place_wire_hold", old["title"]
+    assert old["title"] == "Place wire hold", old["title"]
     await _approve(c, thread)
     after, still = await _values(rt, thread)
     assert not still and after["reply"], after.get("reply")

@@ -10,7 +10,6 @@ type Platform = OpsAI['raw']['platform'];
 
 export type Job = Awaited<ReturnType<Platform['jobs_get']>>;
 export type JobsPage = Awaited<ReturnType<Platform['jobs_list']>>;
-export type JobTotals = Awaited<ReturnType<Platform['jobs_counts']>>;
 /** The list's query as the route takes it. */
 export type JobsQuery = NonNullable<NonNullable<Parameters<Platform['jobs_list']>[0]>['query']>;
 export type JobKind = Job['kind'];
@@ -79,7 +78,7 @@ const jobIsMoving = (job: Job): boolean => job.state === 'waiting' || job.state 
 
 /** How often jobs a worker moves are read again; React Query pauses it while the window is hidden. */
 export const JOBS_POLL_FAST_MS = 3_000;
-/** How often what changes rarely is read again: jobs that only wait for a person, and the sidebar's counts. */
+/** How often jobs that only wait for a person are read again. */
 export const JOBS_POLL_SLOW_MS = 30_000;
 
 /** A 403 or 404 is an answer that asking again only repeats. */

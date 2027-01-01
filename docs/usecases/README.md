@@ -512,7 +512,7 @@ malformed registry, 3 nothing ran because the requested layer is not available y
 | uc-1261 | kb-service | A percent in a workbook answers as a percent | api | passing |
 | uc-1262 | kb-service | A filled PDF form is found by a condition on one of its fields | api | passing |
 | uc-1263 | kb-service | An email with an attached price list answers from the attachment and cites the email | api | passing |
-| uc-1310 | knowledge | See a failed job and try it again from one page | api, sdk, cli, ui | draft |
+| uc-1310 | knowledge | See a failed job and try it again from one page | api, sdk, cli, ui | current |
 | uc-1014 | agents-service | Chat gives the conversation the screen, on a laptop and on a phone | ui | draft |
 | uc-agents-8 | agents-service | An agent names its owner, sponsor and data class, and a team can require an owner to publish | api, ui | draft |
 | uc-1401 | kb-service | Set how a search chooses chunks and says nothing answers | api, sdk, cli | current |

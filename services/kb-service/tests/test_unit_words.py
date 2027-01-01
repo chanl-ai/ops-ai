@@ -7,6 +7,7 @@ and two texts that differ are split into the same words, or two forms of one wor
 from __future__ import annotations
 
 import asyncio
+import re
 from collections import Counter
 from collections.abc import Sequence
 from uuid import uuid4
@@ -14,7 +15,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.util import await_only
 
@@ -197,6 +198,53 @@ async def test_a_word_is_of_its_units_team_and_goes_with_the_unit(engine: AsyncE
         assert await c.scalar(left) == 0
 
 
+# Each lock waited for in this database, with who holds it and the statement each side ran last.
+WAITED_FOR = sa.text(
+    "SELECT TOP 5 w.resource_type AS kind, w.request_mode AS wanted, h.request_mode AS held,"
+    " w.request_session_id AS waiter, h.request_session_id AS holder, i.name AS index_name,"
+    " CASE WHEN w.resource_type = 'OBJECT' THEN object_name(CONVERT(int, w.resource_associated_entity_id))"
+    " ELSE object_name(p.object_id) END AS table_name, waits.text AS waiting, holds.text AS holding"
+    " FROM sys.dm_tran_locks w"
+    " LEFT JOIN sys.partitions p"
+    " ON w.resource_type <> 'OBJECT' AND p.hobt_id = w.resource_associated_entity_id"
+    " LEFT JOIN sys.indexes i ON i.object_id = p.object_id AND i.index_id = p.index_id"
+    " LEFT JOIN sys.dm_tran_locks h ON h.resource_type = w.resource_type"
+    " AND h.resource_database_id = w.resource_database_id"
+    " AND h.resource_associated_entity_id = w.resource_associated_entity_id"
+    " AND h.resource_description = w.resource_description"
+    " AND h.request_status = 'GRANTED' AND h.request_session_id <> w.request_session_id"
+    " OUTER APPLY (SELECT TOP 1 t.text FROM sys.dm_exec_requests r"
+    " CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE r.session_id = w.request_session_id) waits"
+    " OUTER APPLY (SELECT TOP 1 t.text FROM sys.dm_exec_connections c"
+    " CROSS APPLY sys.dm_exec_sql_text(c.most_recent_sql_handle) t WHERE c.session_id = h.request_session_id) holds"
+    " WHERE w.resource_database_id = db_id() AND w.request_status IN ('WAIT', 'CONVERT')"
+)
+
+
+def _statement(sql: str | None) -> str:
+    """The start of a statement, without the parameter list the driver puts before it."""
+    found = re.search(r"\b(SELECT|INSERT|UPDATE|DELETE|MERGE)\b.*", " ".join((sql or "").split()))
+    return found.group()[:100] if found else "an unknown statement"
+
+
+async def waited_for(engine: AsyncEngine) -> str:
+    """The locks waited for now, a line each, for the message of a test that waited too long."""
+    if engine.dialect.name != "mssql":
+        return "the locks are read on SQL Server only"
+    try:
+        async with engine.connect() as c:
+            locks = (await c.execute(WAITED_FOR)).mappings().all()
+    except DBAPIError as e:  # the wait is the finding, with or without its lock
+        return f"the locks could not be read: {e.orig}"
+    lines = [
+        f"{x['kind']} lock on {x['table_name']} ({x['index_name'] or 'no index'}): session {x['waiter']} wants"
+        f" {x['wanted']} for {_statement(x['waiting'])} | session {x['holder']} holds {x['held']}, last ran"
+        f" {_statement(x['holding'])}"
+        for x in locks
+    ]
+    return "\n".join(lines or ["no lock is waited for"])
+
+
 async def test_a_large_delete_does_not_lock_the_whole_word_table(engine: AsyncEngine, tenant: str) -> None:
     """Held open before its commit, the delete of a source of 9,000 word rows: with too many of them in one statement,
     SQL Server locks the whole word table, and another team's own rows wait until the delete ends. A new row of that
@@ -221,7 +269,11 @@ async def test_a_large_delete_does_not_lock_the_whole_word_table(engine: AsyncEn
         # Not cancelled when it is late: a cancelled statement waits for its lock all the same, and the delete that
         # holds it would never end. The delete fails first, which frees the row.
         done, _ = await asyncio.wait(writes, timeout=20)
-        assert done, "the other team's write waits for the delete"
+        assert done, (
+            "the other team's write waits for the delete\n"
+            "OBJECT below: the delete locked the whole table. KEY, PAGE or RID: one of the two read rows not its own.\n"
+            f"{await waited_for(engine)}"
+        )
 
     def before_it_commits(_c: object, _cur: object, sql: str, *_: object) -> None:
         if "DELETE FROM kb_sources" in sql:

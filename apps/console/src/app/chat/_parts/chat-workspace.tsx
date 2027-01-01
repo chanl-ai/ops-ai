@@ -27,13 +27,13 @@ import { useThreadActions } from '@/components/chat/use-thread-actions';
 import { DocumentPane } from '@/components/documents/document-pane';
 import { DocumentPanel, useOpenDocument } from '@/components/knowledge/document-panel';
 import { RetrievalTraceView } from '@/components/knowledge/retrieval-trace';
+import { ChatButton } from '@/components/shared/chat-button';
 import { DetailSheet } from '@/components/shared/detail-sheet';
 import { DialogShell } from '@/components/shared/dialog-shell';
 import { EmptyState } from '@/components/shared/empty-state';
 import { FullTitle } from '@/components/shared/full-title';
 import { QueryError } from '@/components/shared/query-states';
 import { SplitView } from '@/components/shared/setting/split-view';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -489,7 +489,7 @@ function ThreadView({
               )}
               <DropdownMenuItem asChild>
                 <Link href={`/build/agents/${t.agentId}`}>
-                  <Bot className="size-4" /> <span className="truncate">{t.agentName} · v{t.agentVersion}</span>
+                  <Bot className="size-4" /> <span className="min-w-0 wrap-anywhere">{t.agentName} · v{t.agentVersion}</span>
                 </Link>
               </DropdownMenuItem>
               {newerVersion && <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{newerVersion}</DropdownMenuLabel>}
@@ -498,7 +498,7 @@ function ThreadView({
                   kbNamesShown && <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">Knowledge: {kbNamesShown}</DropdownMenuLabel>
                 ) : (
                   <DropdownMenuItem onClick={() => setKnowledgeOpen(true)}>
-                    <Database className="size-4" /> <span className="truncate">{kbNamesShown ? `Knowledge: ${kbNamesShown}` : 'Add knowledge'}</span>
+                    <Database className="size-4" /> <span className="min-w-0 wrap-anywhere">{kbNamesShown ? `Knowledge: ${kbNamesShown}` : 'Add knowledge'}</span>
                   </DropdownMenuItem>
                 ))}
               {owner && !t.archived && (
@@ -638,23 +638,19 @@ function ThreadView({
             <DocumentStrip item={items.find((i) => i.id === toOpen) ?? { id: toOpen, revision: 0, writing: false }} onOpen={() => showDocument(toOpen)} />
           )}
           {t.startAgentId && (
-            <Alert className="mb-2" data-testid="handover-notice">
-              <Bot className="size-4" />
-              <AlertTitle>You are talking to {t.agentName}</AlertTitle>
-              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
-                <span>This chat started with {t.startAgentName}. Replies now come from {t.agentName}.</span>
-                {owner && !t.archived && (
-                  <Button size="sm" variant="outline" disabled={streaming} onClick={() => handTo({ id: t.startAgentId!, name: t.startAgentName ?? 'the first agent' }, true)}>
-                    Back to {t.startAgentName}
-                  </Button>
-                )}
-              </AlertDescription>
-            </Alert>
+            <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground" role="status" data-testid="handover-notice">
+              <span className="min-w-0 wrap-anywhere">You are talking to {t.agentName}</span>
+              {owner && !t.archived && (
+                <ChatButton variant="outline" className="h-auto min-h-7 max-w-[60%] shrink-0 py-1 whitespace-normal" disabled={streaming} onClick={() => handTo({ id: t.startAgentId!, name: t.startAgentName ?? 'the first agent' }, true)}>
+                  Back to {t.startAgentName}
+                </ChatButton>
+              )}
+            </div>
           )}
           <Composer
             compact
             draftKey={t.id}
-            placeholder={`Message ${t.agentName}… Type / for a skill or @ to hand the chat to another agent.`}
+            placeholder={`Message ${t.agentName}…${wide && !pane ? ' Type / for a skill or @ to hand the chat to another agent.' : ''}`}
             mentionExcept={t.agentId}
             onMention={(a) => handTo(a)}
             streaming={streaming}
@@ -680,7 +676,9 @@ function ThreadView({
               ) : undefined
             }
           />
-          <p className="mt-1.5 hidden text-center text-xs text-muted-foreground sm:block">Answers can be wrong; check the cited documents. Actions the agent drafts wait for approval.</p>
+          <p className="@container mt-1.5 hidden text-center text-xs text-muted-foreground sm:block">
+            Answers can be wrong; check the cited documents. <span className="hidden @xl:inline">Actions the agent drafts wait for approval.</span>
+          </p>
         </div>
       )}
     </div>

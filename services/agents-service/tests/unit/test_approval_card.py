@@ -48,7 +48,7 @@ def _held(decisions: dict[str, DecisionOut]) -> AssistantBuilder:
 def test_a_held_call_reads_as_waiting_for_its_reviewer_until_decided() -> None:
     waiting = _held({}).message
     assert [c.status for c in waiting.tool_calls or []] == ["waiting"]
-    said = "I drafted this for review: Hold 3250 on CHQ-2219. It waits for Fraud Operations to approve it."
+    said = "I drafted this for review: Hold 3250 on CHQ-2219. It waits for a reviewer to approve it."
     assert waiting.content == said
     decided = DecisionOut(
         thread_id="th_1", decision_id="d1", decision="approved", reason=None, decided_by="m.okafor",

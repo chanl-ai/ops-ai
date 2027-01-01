@@ -20,6 +20,7 @@ const NADIA = 'n.petrov@harborpine.example';
 const WANJIRU = 'w.kamau@harborpine.example';
 const RUN = Math.random().toString(36).slice(2, 7);
 const WRITE = `close_ticket_${RUN}`;
+const TITLE = `Close ticket ${RUN} for Closer ${RUN}`;
 const agents = `http://127.0.0.1:${AGENTS_PORT}`;
 const tools = `http://127.0.0.1:${TOOLS_PORT}`;
 const platform = `http://127.0.0.1:${PLATFORM_PORT}`;
@@ -264,7 +265,7 @@ await withUiStack(
       watch(page, tag, oldErrors);
         const held = (await waitingCard(H, thread))?.approvalId;
         await page.goto(`${consoleUrl}/govern/reviews`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        const row = page.getByRole('row').filter({ hasText: WRITE });
+        const row = page.getByRole('row').filter({ hasText: TITLE });
         await row.first().getByRole('checkbox').click({ timeout: 60_000 });
         await page.getByRole('button', { name: /^Approve/ }).last().waitFor({ timeout: 30_000 });
         const offered = (await page.locator('main').getByRole('button').allInnerTexts()).map(FLAT).filter(Boolean);

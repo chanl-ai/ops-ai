@@ -17,7 +17,8 @@ test('a Human Task offers its decision only while open, to a person who may deci
   assert.equal(taskDecision(review({ status: 'approved', decidedBy: 'Maya Okafor' })), 'decided');
 });
 
-test('a decided task names who decided it, and an amount that needs a step-up is the fact the decision turns on', () => {
+test('an open task names the team that decides it, a decided one who decided it, and an amount that needs a step-up is the fact the decision turns on', () => {
+  assert.equal(taskCard(review({ canDecide: false, decidingTeam: { id: 'team_1', name: 'Card Disputes' } })).status?.text, 'Waiting for Card Disputes');
   assert.equal(taskCard(review({ status: 'approved', decidedBy: 'Maya Okafor' })).status?.text, 'Approved by Maya Okafor');
   const money = taskCard(review({ stepUp: true }));
   const amount = money.body.kind === 'facts' ? money.body.facts.find((f) => f.label === 'Amount') : undefined;

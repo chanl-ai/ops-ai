@@ -92,7 +92,7 @@ export function ChangeStrip({ change }: { change: ReplyChange }) {
   return (
     <div className="flex shrink-0 flex-col gap-1 border-t bg-card px-3 py-2" data-testid="change-strip">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="min-w-0 text-sm wrap-break-word">{change.undone ? 'Chat: undone' : `Chat: ${change.line}`}</p>
+        <p className="min-w-0 text-xs text-muted-foreground wrap-break-word">{change.undone ? 'Chat: undone' : `Chat: ${change.line}`}</p>
         {way.button}
       </div>
       {way.notes}

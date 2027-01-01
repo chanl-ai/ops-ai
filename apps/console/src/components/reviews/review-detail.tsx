@@ -197,11 +197,11 @@ function WorkflowStepBody({ review, edits, onEdit, checks }: { review: Review; e
         <Link href={`/build/workflows/${review.workflowId}`} className="underline underline-offset-2">
           {review.workflowName}
         </Link>
-        {review.caseId && (
+        {review.caseId && review.caseTitle && (
           <>
             {' '}on case{' '}
             <Link href={`/work/cases/${review.caseId}`} className="underline underline-offset-2" data-testid="review-case-link">
-              {review.caseId}
+              {review.caseTitle}
             </Link>
           </>
         )}

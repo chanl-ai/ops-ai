@@ -44,12 +44,13 @@ def model_refusal(result: TurnResult) -> ApiError | None:
 
 def _held(rt: Runtime, grant: ToolGrant) -> Json:
     """A tool the tested agent holds: whether a call pauses for a review (the kernel gates every grant that is not
-    read-only or a workflow) and, from its approval template, at which gate and for whom."""
+    read-only or a workflow) and, from its approval template, at which gate. A test has no conversation, so no team
+    is named as the one that decides."""
     tool = rt.catalog.tool(grant.name)
     tpl = tool.approval if tool else None
     out: Json = {"name": grant.name, "access": grant.access, "pauses": grant.gated}
     if grant.gated:
-        out |= {"gate": tpl.gate if tpl else "Approval", "reviewers": tpl.reviewers if tpl else "a reviewer"}
+        out |= {"gate": tpl.gate if tpl else "Approval", "reviewers": "a reviewer"}
     return out
 
 
@@ -196,7 +197,7 @@ async def defined_turn(
         tpl = tool.approval if tool else None
         out["wouldPause"] = {
             "gate": tpl.gate if tpl else result.interrupt.needed,
-            "reviewers": tpl.reviewers if tpl else "a reviewer",
+            "reviewers": "a reviewer",
             "tool": call.tool,
             "action": card_action(tpl, call.input) or result.interrupt.needed,
             "stepUp": await needs_step_up(rt.graph_deps, call.tool) if rt.graph_deps else False,

@@ -85,8 +85,8 @@ async def log_frame(rt: Runtime, row: StoredThread, run_id: str, frame: ChatStre
 
 async def as_read(rt: Runtime, me: Principal, row: StoredThread, messages: list[MessageDraft]) -> list[MessageDraft]:
     """A conversation's messages as `me` reads them: who may decide each open approval, its values as its task shows
-    them to the reader, whom a waiting plan step waits for, and Ops cards drawn from their records now. The thread
-    read and a streamed reply's last frame both answer through it, so the two never differ."""
+    them to the reader, whom each approval and plan step waits for, and Ops cards drawn from their records now. The
+    thread read and a streamed reply's last frame both answer through it, so the two never differ."""
     for m in messages:
         if any(isinstance(w, ApprovalWidget) and w.state in ("pending", "awaiting_second") for w in m.widgets or []):
             may = await hitl_facade.can_decide(rt, me, row.id)
@@ -130,6 +130,7 @@ async def seen(rt: Runtime, me: Principal, row: StoredThread, frame: ChatStreamE
                 return frame.model_copy(update={"widget": read[-1]})
         if card.state in ("pending", "awaiting_second"):
             card = card.model_copy(update={"can_decide": await hitl_facade.can_decide(rt, me, row.id)})
+            card = await plan_waits.card_as_seen_by(rt, me, row, card)
         return frame.model_copy(update={"widget": hitl_facade.card_as_seen_by(me, card, row.team_id)})
     if isinstance(frame, ToolStartEvent | ToolEndEvent):
         return frame.model_copy(update={"call": seen_by(me, frame.call)})

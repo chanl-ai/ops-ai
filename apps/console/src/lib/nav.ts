@@ -1,6 +1,5 @@
 import type { Icon } from '@tabler/icons-react';
 import type { FlagName } from './types/flags.ts';
-import { plural } from './format.ts';
 import { PERSONAL_SETTINGS, SAMPLE_SETTINGS, SETTINGS_NAV } from './settings-tree.ts';
 import { IconNotes, IconChecklist, IconCpu, IconBooks, IconGauge, IconGavel, IconDatabase, IconFileSearch, IconFileText, IconFolder, IconFolderSearch, IconHeartbeat, IconHistory, IconHome, IconInbox, IconKey, IconLayoutDashboard, IconList, IconListDetails, IconMail, IconMessage, IconMessages, IconPlayerPlay, IconPlugConnected, IconRobot, IconRoute, IconSettings, IconShield, IconShieldCheck, IconShieldLock, IconSparkles, IconStack2, IconTool, IconUserCheck, IconUsers, IconUserShield } from '@tabler/icons-react';
 
@@ -305,10 +304,8 @@ export function sectionFor(pathname: string): { label: string; pages: SectionPag
 }
 
 /** The number beside a sidebar row, with what a screen reader says for it; a row with nothing to count has none. */
-export function sidebarBadges({ waiting, jobs }: { waiting?: number; jobs?: { failed: number; stuck: number } }): Record<string, { count: number; label: string } | undefined> {
-  const failed = jobs ? jobs.failed + jobs.stuck : 0;
+export function sidebarBadges({ waiting }: { waiting?: number }): Record<string, { count: number; label: string } | undefined> {
   return {
     '/work/tasks': waiting ? { count: waiting, label: `${waiting} assigned to you` } : undefined,
-    '/work/jobs': failed ? { count: failed, label: plural(failed, 'failed or stuck job') } : undefined,
   };
 }

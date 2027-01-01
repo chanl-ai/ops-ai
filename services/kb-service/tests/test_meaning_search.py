@@ -39,6 +39,7 @@ from .readings_fake import LocalReadings
 from .test_bases_and_sources import data
 from .test_retrieval import ask
 from .test_search_filters import base, pushed
+from .test_search_reads import grown, recorded
 from .test_sync import file_source, upload
 from .vectors_fake import ConceptEmbedder, concept_vector
 
@@ -247,35 +248,39 @@ async def test_the_two_lanes_have_their_own_floors(stack: Stack) -> None:
 async def test_a_small_base_beside_a_large_one_still_gets_its_nearest_piece(
     stack: Stack, engine: AsyncEngine, tenant: str, database_url: str
 ) -> None:
-    """The HNSW scan stops after its first candidates, before the knowledge base filter: a small base beside a large
-    one of the same tenant got nothing back, reported as a meaning lane that ran."""
+    """The index's scan ends among the equal vectors of a large base before it reaches a small one's, which then gets
+    nothing back; and a search that never read the index must not pay for a second read."""
     _, kb = await stack.base()
-    # Pieces nearer the question than the small base's answer, so the index's first candidates are all the large one's.
-    crowd = [(f"Note {n}", f"{PARAPHRASE}? Note {n}.") for n in range(80)]
-    src = await file_source(stack.client)
-    body = {"name": "Crowd", "owner": "james@harborpine.example", "sourceIds": [src["id"]]}
-    data(await stack.client.post("/v1/knowledge-bases", json=body), 201)
-    await upload(stack.client, src["id"], "crowd.pdf", policy_pdf("Crowd", crowd))
-    assert (await sync_run(stack.client, src["id"]))["status"] == "success"
-    # The HNSW index for the test model's width (the chain makes the environment's), and a planner made to use it with
-    # few candidates, as it does on a large table.
-    async with engine.begin() as c:
-        await c.execute(sa.text(str(vector_index_ddl("postgresql", "kb_unit_vectors", "embedding", 64))))
-    tight = create_async_engine(
-        database_url, connect_args={"server_settings": {"enable_seqscan": "off", "hnsw.ef_search": "5"}}
-    )
-    try:
-        near = PgVectorStore(tight)
-        vector, _ = await stack.embedder.embed([PARAPHRASE], tenant=tenant)
-        model = stack.embedder.model_of_account(tenant)
-        with isolation.tenant_wide("test: the small tenant's search", tenant_id=tenant):
-            how = Search(scopes={kb["id"]: Scope()})
-            rows = await near.nearest(
-                tenant, [kb["id"]], vector[0], model=model, width=stack.embedder.width, limit=8, how=how
+    # Nearer the question than the small base's answer, so the index reads the large one's first.
+    crowd = await base(stack.client, "Crowd", {"searchMode": "meaning"})
+    await grown(engine, tenant, (await pushed(stack.client, [crowd], "Note", f"{PARAPHRASE}?"))["id"])
+    vector, _ = await stack.embedder.embed([PARAPHRASE], tenant=tenant)
+    model = stack.embedder.model_of_account(tenant)
+
+    async def nearest(e: AsyncEngine) -> tuple[list[str], int]:
+        """The texts found, and how many times the vectors were read for them."""
+        with isolation.tenant_wide("test: the small base's search", tenant_id=tenant), recorded(e, "<=>") as reads:
+            rows = await PgVectorStore(e).nearest(
+                tenant, [kb["id"]], vector[0], model=model, width=64, limit=8, how=Search(scopes={kb["id"]: Scope()})
             )
+        return [r["text"] for r in rows], len(reads)
+
+    exact, once = await nearest(engine)
+    assert len(exact) == len(SECTIONS) and "repay all or part" in exact[0] and once == 1, (exact, once)
+    # The HNSW index for the test model's width (the chain makes the environment's), and a planner made to use it.
+    index = str(vector_index_ddl("postgresql", "kb_unit_vectors", "embedding", 64))
+    settings = {"enable_seqscan": "off", "enable_sort": "off"}
+    forced = create_async_engine(database_url, connect_args={"server_settings": settings})
+    try:
+        async with engine.begin() as c:
+            await c.execute(sa.text(index))
+        found, reads = await nearest(forced)
     finally:
-        await tight.dispose()
-    assert rows and "repay all or part" in rows[0]["text"], rows
+        await forced.dispose()
+        # The files that run after this one share the database, and their plans must not depend on this index.
+        async with engine.begin() as c:
+            await c.execute(sa.text("DROP INDEX IF EXISTS ix_kb_unit_vectors_hnsw_64"))
+    assert (found, reads) == (exact, 2)
 
 
 async def test_a_meaning_lane_with_no_candidate_says_so_instead_of_ran(engine: AsyncEngine, tenant: str) -> None:

@@ -9,6 +9,7 @@ import { CircleAlert } from 'lucide-react';
 
 import { FormField } from '@/components/shared/form-field';
 import { LoadingButton } from '@/components/shared/loading-button';
+import { ChatButton } from '@/components/shared/chat-button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -26,16 +27,17 @@ const NUMBERS = ['number', 'money', 'rate'];
 
 /** The one button both frames show: how much is left, and the way into the form. */
 export function ToFillButton({ count, onClick, small }: { count: number; onClick: (e: React.MouseEvent<HTMLButtonElement>) => void; /** In a title row. */ small?: boolean }) {
+  const Press = small ? ChatButton : Button;
   return (
     // Yellow stands for what is missing, here and on the page.
-    <Button variant="outline" size={small ? 'sm' : 'default'} className={small ? 'rounded-full border-warning/40 bg-warning/10 text-warning-text hover:bg-warning/20 hover:text-warning-text' : undefined} aria-label={`${count} left to fill in`} title="Left to fill in" onClick={onClick} data-testid="document-to-fill">
+    <Press variant="outline" className={small ? 'rounded-full border-warning/40 bg-warning/10 text-warning-text hover:bg-warning/20 hover:text-warning-text' : undefined} aria-label={`${count} left to fill in`} title="Left to fill in" onClick={onClick} data-testid="document-to-fill">
       {!small && <CircleAlert aria-hidden />}
       {/* One piece of text: apart, the button's own gap would stand between the number and the word. */}
       <span className="tabular-nums">
         {count}
         <span className={small ? undefined : 'hidden sm:inline'}> left</span>
       </span>
-    </Button>
+    </Press>
   );
 }
 

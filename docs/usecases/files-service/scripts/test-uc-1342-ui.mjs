@@ -5,7 +5,7 @@
 // as a template and New opens with it (steps 21 and 22). He saves it once more over that template, renames it and
 // deletes it (steps 23 to 25). The document is downloaded for Word and for PowerPoint (step 26). At 1440 and 390 wide.
 // Platform sign-in, fake model.
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { check, chromium, consoleSignIn, evidenceDir, FILES_PORT, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
@@ -33,10 +33,11 @@ const noteNextToCover = (root) =>
 await withUiStack(
   async (consoleUrl) => {
     const folder = new URL('../../../../scripts/sample-team/templates/', import.meta.url);
-    const templates = readdirSync(folder).map((name) => JSON.parse(readFileSync(new URL(name, folder), 'utf8')));
+    // The two this walk uses: the list is by name, and the walk starts from the first.
+    const templates = ['loan-proposal.json', 'monthly-report.json'].map((name) => JSON.parse(readFileSync(new URL(name, folder), 'utf8')));
     const loaded = await fetch(`http://127.0.0.1:${FILES_PORT}/v1/files/written/templates/import`, {
       method: 'POST',
-      headers: { ...(await as(PRIYA)), 'content-type': 'application/json' },
+      headers: await as(PRIYA),
       body: JSON.stringify({ templates }),
     });
     if (!loaded.ok) throw new Error(`loading the templates: ${loaded.status}`);

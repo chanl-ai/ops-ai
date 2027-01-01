@@ -19,7 +19,8 @@ so that one long document does not crowd out the rest and a weak match is never 
 
 In this example we will make a base with one document of several loan cases and one of branch hours, change its search
 settings, and ask it the same question before and after. The base searches by keyword with rerank off, so no model
-decides an outcome.
+decides an outcome, and its source defaults keep short sections apart (`joinSections` off), so each loan case is a
+chunk of its own.
 
 ## Stories
 

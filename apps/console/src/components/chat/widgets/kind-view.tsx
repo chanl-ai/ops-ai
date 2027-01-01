@@ -104,7 +104,7 @@ function ActionButtons({ actions, onReply, primaryLast = true }: { actions?: Kin
 const STEP_WORD: Record<StepStateKind, string> = { done: 'Done', active: 'In progress', waiting: 'Waiting', failed: 'Failed', pending: 'Not started', unknown: 'State unknown' };
 
 function StepIcon({ state }: { state: StepStateKind | 'done' | 'active' | 'pending' }) {
-  if (state === 'done') return <Check className="mt-0.5 size-4 shrink-0 text-success-text" aria-label="Done" />;
+  if (state === 'done') return <Check className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="Done" />;
   if (state === 'active') return <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" aria-label="In progress" />;
   if (state === 'waiting') return <Clock className="mt-0.5 size-4 shrink-0 text-warning-text" aria-label="Waiting" />;
   if (state === 'failed') return <CircleX className="mt-0.5 size-4 shrink-0 text-destructive-text" aria-label="Failed" />;
@@ -362,7 +362,7 @@ export function PlanLine({ kind, title, steps: given }: { kind: 'plan' | 'tracke
     <StepsByRuns steps={given as (RunStep & { label: string; detail?: string; word?: string })[]}>
       {(steps) => (
         <div data-kind={kind}>
-          <FinishedLine small keep line={standing(steps)} testId="plan-line">
+          <FinishedLine keep line={standing(steps)} testId="plan-line">
             <div className="flex flex-col gap-1.5 pl-6">
               <p className="text-xs text-muted-foreground">
                 {title ? `${title} · ` : ''}

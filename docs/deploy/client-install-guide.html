@@ -1499,7 +1499,7 @@ no code looks at a role&#39;s name, what a role may do is always what its grid s
 <tr><td>The six built-in roles, seeded per tenant, and the grid behind them</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>A page that shows each role&#39;s grid and why an action is refused</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Example: a workflow start refused for a person without permission, then made by a person who has it</td><td><span class="b b-ok">Built</span> (<a href="https://github.com/chanl-ai/ops-ai/blob/main/examples/workflows/12-roles-refuse-a-start/">12-roles-refuse-a-start</a>)</td></tr>
-<tr><td>Custom roles built from the grid</td><td><span class="b b-plan">Planned</span></td></tr>
+<tr><td>Custom roles built from the grid, without the secrets, egress, Security-team and Owner permissions</td><td><span class="b b-ok">Built</span></td></tr>
 </tbody></table></div>
 <h3 id="security-and-governance-approvals">Approvals</h3>
 <div class="table-wrap"><table>
@@ -2512,7 +2512,7 @@ code. Read the area your use case touches, then start with the <a href="https://
 <tbody>
 <tr><td>Single sign-on over OIDC and SAML, chosen by verified email domain; password sign-in; step-up</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Six built-in roles over a grid of areas and actions, and a page that explains each decision</td><td><span class="b b-ok">Built</span></td></tr>
-<tr><td>Custom roles</td><td><span class="b b-plan">Planned</span></td></tr>
+<tr><td>Custom roles, made from scratch or as a copy of another role</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Teams as the data boundary, enforced in every service&#39;s store layer</td><td><span class="b b-ok">Built</span></td></tr>
 <tr><td>Teams enforced in the database as well</td><td><span class="b b-part">Partial</span> files and documents; the other services in progress</td></tr>
 <tr><td>Tenants enforced in the database</td><td><span class="b b-part">Partial</span> agents and platform tables; the other five services planned</td></tr>

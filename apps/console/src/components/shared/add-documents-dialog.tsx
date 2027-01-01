@@ -39,6 +39,7 @@ export function AddDocumentsDialog({
   uploadTitle = 'Upload new files',
   note,
   askDiscard = false,
+  onClosedFocus,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -64,6 +65,8 @@ export function AddDocumentsDialog({
   note?: React.ReactNode;
   /** Asks before closing once a file was uploaded or picked. */
   askDiscard?: boolean;
+  /** Puts the focus back once the dialog has closed: it opens with no trigger of its own to return to. */
+  onClosedFocus?: () => void;
 }) {
   const limits = useUploadLimits();
   const purposes = (limits.data?.perPurpose ?? []).map((l) => l.purpose);
@@ -119,6 +122,13 @@ export function AddDocumentsDialog({
     <DialogShell
       open={open}
       onOpenChange={close}
+      onCloseAutoFocus={
+        onClosedFocus &&
+        ((e) => {
+          e.preventDefault();
+          onClosedFocus();
+        })
+      }
       size="md"
       title={title}
       description={description}

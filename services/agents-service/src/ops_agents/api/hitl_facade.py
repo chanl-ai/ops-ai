@@ -40,7 +40,7 @@ from ..store.review_sources import ReviewSources
 from ..store.reviews import HELPER, DecisionOut, ReviewStore
 from ..store.timers import TimerStore
 from . import engine_reviews, publish_reviews
-from .agent_input import sent_to_agent
+from .agent_input import is_agent_graph, sent_to_agent
 from .agent_registry import ReviewPolicy, ReviewView, registry
 from .auth import (
     Principal,
@@ -439,9 +439,11 @@ async def _decisions(rt: Runtime, thread_ids: list[str] | None = None) -> dict[s
 
 
 def requester_of(row: Json, payload: ThreadPayload | Json) -> str:
-    """Who asked for the paused step: the person the thread records for a turn sent to an agent, else the one on the
-    interrupt; with neither, the workflow itself (the process principal), which no person can be."""
-    asked = requester_in_record(row) if sent_to_agent(row) else payload.get("requested_by")
+    """Who asked for the paused step: in a chat or a helper agent's turn the person on the interrupt, in any other
+    thread the one it records, who sent the turn or started the workflow, by hand or through an agent; with neither,
+    the workflow itself (the process principal), which no person can be."""
+    on_the_step = is_agent_graph(str(row.get("graph") or "")) and not sent_to_agent(row)
+    asked = payload.get("requested_by") if on_the_step else requester_in_record(row)
     return str(asked or f"workflow:{row.get('graph')}")
 
 
@@ -839,7 +841,9 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
         o["stepUp"] = await _needs_step_up(rt, {"call": o.get("call")})
     subject = str(meta.get("subject") or "")
     if chat and call.get("tool"):
-        title = f"Run {call['tool']} for {agent_name}" if agent_name else f"Run {call['tool']}"
+        # Worded without its inputs: the title is searched for every reader, so it holds none of their values.
+        named = await describe_call(rt, {**call, "input": {}}, currency=None, money_key=None)
+        title = f"{named['label']} for {agent_name}" if agent_name else named["label"]
     elif payload.get("to"):
         title = f"Send reply to {payload.get('to')}"
     elif subject:
@@ -1750,8 +1754,9 @@ async def check_thread_decider(
     requester: str | None = None,
 ) -> None:
     """Who may decide a paused thread step: a reviewer or admin of the thread's team, whatever the writes it decides
-    (`calls`) are, and not who asked for it unless they hold Approvals decide in the thread's team. `requester`: who
-    asked for a step decided before, as its decision recorded it; for a waiting step the thread says."""
+    (`calls`) are, never the workflow itself, and not who asked for it unless they hold Approvals decide in the
+    thread's team. `requester`: who asked for a step decided before, as its decision recorded it; for a waiting step
+    the thread says."""
     del calls
     team = str(row["team_id"])
     if (asker := asker_of(row, payload, requester=requester)) is not None:
@@ -1770,7 +1775,8 @@ async def check_thread_decider(
             role=str(payload.get("reviewer_role")),
             what="this review",
         )
-    require_not_own(approver, [requester or requester_of(row, payload)], team=team, what="this")
+    asked_by = [requester or requester_of(row, payload), f"workflow:{row.get('graph')}"]
+    require_not_own(approver, asked_by, team=team, what="this")
 
 
 async def can_decide(rt: Runtime, approver: Principal, review_id: str) -> bool:

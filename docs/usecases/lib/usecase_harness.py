@@ -274,6 +274,8 @@ def _wait(url: str, proc: subprocess.Popen[bytes], log: Path, timeout: float = 9
 
 
 _EMPTY_PLUGINS = tempfile.mkdtemp(prefix="usecase-plugins-")
+# The process of each service this run started and has not stopped, by its port.
+_SERVED: dict[int, subprocess.Popen[bytes]] = {}
 
 
 def _env() -> dict[str, str]:
@@ -376,9 +378,25 @@ def _serve(
     base = f"http://127.0.0.1:{port}"
     try:
         _wait(f"{base}{health}", proc, log)
+        _SERVED[port] = proc
         yield base
     finally:
+        _SERVED.pop(port, None)
         _stop(proc)
+
+
+@contextmanager
+def silent(port: int) -> Generator[None]:
+    """The service this run started on `port` accepts connections and answers nothing until the block ends. No other
+    program is ever paused: a port this run serves nothing on fails."""
+    proc = _SERVED.get(port)
+    if proc is None:
+        raise SystemExit(f"FAIL setup: this run started no service on port {port}")
+    os.killpg(proc.pid, signal.SIGSTOP)
+    try:
+        yield
+    finally:
+        os.killpg(proc.pid, signal.SIGCONT)
 
 
 # How each running service of this run that sends or takes acting-for tokens signs callers in, by its name.
