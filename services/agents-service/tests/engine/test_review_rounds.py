@@ -1,6 +1,7 @@
 """The approvals of a held write across the rounds of its review, through the worker on both databases, by failure mode:
 each round is approved on its own; a round found again by a retry keeps its approvals; the last approver can send a
-decision again that was not queued; and no approval is kept once the review's time limit has passed."""
+decision again that was not queued; and no approval is kept that came after the review's time limit, whoever
+finds it."""
 
 from __future__ import annotations
 
@@ -12,8 +13,9 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+import sqlalchemy as sa
 from langgraph.checkpoint.memory import InMemorySaver
-from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 
 from ops_agents.activities.catalog import load_catalog
 from ops_agents.api import engine_reviews
@@ -26,7 +28,8 @@ from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.definition import parse
-from ops_engine.store import DefinitionStore, RunStore, WorkQueue
+from ops_engine.store import DefinitionStore, RunStore, WorkQueue, work
+from ops_engine.store.clock import db_now
 from ops_engine.store.tables import engine_runs, engine_work
 from ops_engine.worker import Worker
 from ops_policy import input_hash
@@ -156,6 +159,23 @@ class Case:
         assert run["status"] == "waiting" and run["waiting"]["node"] == "review", run
         return run["waiting"]
 
+    async def answered(self, waiting: dict[str, Any]) -> list[str]:
+        """Who has answered this round of the review."""
+        review = engine_reviews.step_id({"id": self.id}, waiting["payload"])
+        with tenant_scope(self.tenant):
+            given = await ReviewStore(self.db).answers_of([self.id])
+        return [who for who, _ in given.get((self.id, review), [])]
+
+    async def set_limit(self, waiting: dict[str, Any], **values: Any) -> None:
+        """Writes `values` on the queued time limit of this round."""
+        w = engine_work
+        queued = (w.c.run_id == self.id, w.c.kind == "timeout", w.c.status == "queued")
+        with tenant_scope(self.tenant):
+            async with EngineTransactions(self.db).tenant_tx() as c:
+                found = (await c.execute(sa.select(w.c.id, w.c.payload).where(*queued))).all()
+                (row,) = [r.id for r in found if r.payload["interruptId"] == waiting["interruptId"]]
+                await c.execute(w.update().where(w.c.id == row).values(**values))
+
     async def approve(self, waiting: dict[str, Any], person: str) -> list[str] | None:
         call = next(o["call"] for o in waiting["payload"]["options"] if o.get("call"))
         with tenant_scope(self.tenant):
@@ -209,7 +229,9 @@ async def test_a_decision_counts_the_approvals_of_its_own_round(
     assert both["status"] == "approved", both
 
 
-async def test_the_services_worker_opens_each_round_with_no_approvals(engine: AsyncEngine, url: str) -> None:
+async def test_the_services_worker_opens_each_round_with_no_approvals_and_keeps_none_given_too_late(
+    engine: AsyncEngine, url: str
+) -> None:
     case, stop = Case(engine), asyncio.Event()
     serving = asyncio.create_task(serve(Settings(database_url=url, seed_dir=SEED), stop))
     try:
@@ -222,6 +244,20 @@ async def test_the_services_worker_opens_each_round_with_no_approvals(engine: As
         step = next(o["call"]["step"] for o in second["payload"]["options"] if o.get("call"))
         with tenant_scope(case.tenant):
             assert await ReviewStore(engine).approvers(case.id, step) == []
+        # Two approve, and the second's decision is queued after the limit by a process that stops right there.
+        assert await case.approve(second, ANA) == [ANA]
+        assert await case.approve(second, BEN) == [ANA, BEN]
+        limit = {"interruptId": second["interruptId"], "resume": {"decision": "timeout"}, "due": 0.0}
+        await case.set_limit(second, payload=limit)
+        call = next(o["call"] for o in second["payload"]["options"] if o.get("call"))
+        late = {"decision": "approved", "option": "write", "by": BEN, "call": call}
+        row = {"resume": late, "payload": second["payload"], "interruptId": second["interruptId"]}
+        with tenant_scope(case.tenant):
+            queue = WorkQueue(EngineTransactions(engine), owner="api", ttl=60)
+            await queue.enqueue(case.id, "resume", f"late:{case.id}", row)
+        await case.set_limit(second, available_at=0)
+        await case.asked(serving, after=second)
+        assert await case.answered(second) == [ANA]
     finally:
         stop.set()
         await asyncio.wait_for(serving, 30)
@@ -266,15 +302,40 @@ async def test_an_approval_after_the_time_limit_is_refused_and_not_kept(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(engine_reviews, "policy_of", two_people)
-    case, w = Case(engine), engine_work
+    case = Case(engine)
     waiting = await case.start()
     step = next(o["call"]["step"] for o in waiting["payload"]["options"] if o.get("call"))
     limit = {"interruptId": waiting["interruptId"], "resume": {"decision": "timeout"}, "due": 0.0}
+    await case.set_limit(waiting, available_at=0, payload=limit)
     with tenant_scope(case.tenant):
-        async with EngineTransactions(engine).tenant_tx() as c:
-            due = w.update().where(w.c.run_id == case.id, w.c.kind == "timeout").values(available_at=0, payload=limit)
-            assert (await c.execute(due)).rowcount == 1
         with pytest.raises(Conflict) as refused:
             await engine_reviews.decide(case.rt, person(ANA), case.id, decision="write", reason=None)
         assert refused.value.code == "run_not_waiting"
         assert await ReviewStore(engine).approvers(case.id, step) == []
+
+
+async def test_an_approval_queued_as_the_time_limit_falls_due_is_taken_back(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine_reviews, "policy_of", two_people)
+    case = Case(engine)
+    waiting = await case.start()
+    enqueue = WorkQueue.enqueue
+
+    def past_the_limit(conn: AsyncConnection) -> Any:
+        return db_now(conn) + 9 * 3600  # the review's limit is eight hours
+
+    async def enqueue_late(*args: Any, **more: Any) -> tuple[dict[str, Any], bool]:
+        with monkeypatch.context() as clock:
+            clock.setattr(work, "db_now", past_the_limit)
+            return await enqueue(*args, **more)
+
+    with tenant_scope(case.tenant):
+        one = await engine_reviews.decide(case.rt, person(ANA), case.id, decision="write", reason=None)
+        assert one["status"] == "in_review", one
+        monkeypatch.setattr(WorkQueue, "enqueue", enqueue_late)
+        with pytest.raises(Conflict) as refused:
+            await engine_reviews.decide(case.rt, person(BEN), case.id, decision="write", reason=None)
+        assert refused.value.code == "run_not_waiting"
+        assert not [w for w in await case.runs.work(case.id) if w["kind"] == "resume"]
+    assert await case.answered(waiting) == [ANA]

@@ -236,12 +236,21 @@ async def test_the_time_limit_takes_the_timeout_way_and_a_late_event_or_callback
     await drain(w)
     link = (await _run(engine, tenant, run_id))["waiting"]["payload"]["resume"]
     await asyncio.sleep(1.5)
+    # No worker has come to the time limit yet, so the run still reads as waiting.
+    assert await _event(engine, tenant, "team_a", key) == []
+    headers = {"Authorization": f"Bearer {link['token']}"}
+    past_it = await client.post(link["url"], json={"approved": True}, headers=headers)
+    with tenant_scope(tenant):
+        events = await EventLog(engine).run_events(run_id, run_id, 0)
     await drain(w)
     timed_out = await _run(engine, tenant, run_id)
     with tenant_scope(tenant):
         left = await RunStore(EngineTransactions(engine)).waits_for("extraction.finished", key)
     woke = await _event(engine, tenant, "team_a", key)
-    late = await client.post(link["url"], json={"approved": True}, headers={"Authorization": f"Bearer {link['token']}"})
+    late = await client.post(link["url"], json={"approved": True}, headers=headers)
+    assert (past_it.status_code, past_it.json()["error"]["code"]) == (409, "run_not_waiting"), past_it.text
+    ignored = [e.data for e in events if e.type == "resume_ignored"]
+    assert ignored == [{"source": s, "reason": "time_limit"} for s in ("event", "callback")], ignored
     assert (timed_out["status"], timed_out["outcome"]) == ("succeeded", "late"), timed_out
     assert timed_out["output"] == {"waitedFor": "extraction.finished", "key": key, "seconds": 1.0}, timed_out
     assert left == [], "the time limit clears the step's wait row"

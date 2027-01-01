@@ -319,6 +319,19 @@ class WorkQueue:
                 return str(r.status)
         return None
 
+    async def late_answers(self, run_id: str, waiting: Json) -> list[tuple[str, Json]]:
+        """Each answer to the pause `waiting` names that was queued after its time limit fell due, whatever became
+        of its row: its dedupe key and payload. The run still waits there, so none of them was used."""
+        limit = await self.time_limit(run_id, waiting)
+        if limit is None or not limit.passed:
+            return []
+        w = engine_work
+        async with self.tx.tenant_tx() as c:
+            q = sa.select(w.c.dedupe_key, w.c.payload).where(w.c.run_id == run_id, w.c.kind == "resume")
+            found = [(str(r.dedupe_key), cast(Json, r.payload or {})) for r in (await c.execute(q)).all()]
+        here = waiting.get("interruptId")
+        return [(key, p) for key, p in found if p.get("interruptId") == here and limit.before(p)]
+
     async def renew(self, work: Work) -> bool:
         """Extends this worker's claim; False when it has lapsed and another worker took the row."""
         w = engine_work

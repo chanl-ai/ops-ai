@@ -148,6 +148,9 @@ class WorkerHost:
     # Called with the run and a paused step's payload before the run is recorded as waiting. The third argument is
     # None for a step asked now, or when the step was asked, for one a later pass finds still open.
     review_opened: Callable[[RunRow, Json, str | None], Awaitable[None]] | None = None
+    # Called with the run and the payload of an answer that came after its step's time limit, before its row is
+    # taken back: the host takes back what it recorded with that answer.
+    answer_refused: Callable[[RunRow, Json], Awaitable[None]] | None = None
     # The URL and token an outside system resumes a step parked on its work with, from the run and its waiting
     # state; None gives a parked step no callback, so only its event or its time limit wakes it.
     resume_link: Callable[[RunRow, Json, float], dict[str, str]] | None = None
@@ -565,12 +568,8 @@ class Worker:
             if work.kind == "timeout" and (answer := await self.queue.answer(run.id, pause)):
                 # Retry puts a set-aside answer back, and this time limit with it.
                 return "stuck" if answer == "stuck" else ANSWER_FIRST_S
-            if work.kind == "resume" and meant is not None:
-                limit = await self.queue.time_limit(run.id, pause)
-                if limit is not None and limit.before(asked):
-                    # The time limit's own row takes the run on.
-                    log.info("engine_answer_after_time_limit", run=run.id, work=work.id)
-                    return None
+            if await self._refuse_late(run, pause, asked) and work.kind == "resume":
+                return None  # the time limit's own row takes the run on
             if here.get("kind") == "external":
                 # Every way a parked step wakes (event, callback, time limit) clears its wait row here too, so the
                 # time limit's resume leaves none behind.
@@ -616,6 +615,18 @@ class Worker:
         else:
             await self._finished(run, generation, graph, cfg)
         return None
+
+    async def _refuse_late(self, run: RunRow, pause: Json, asked: Json) -> bool:
+        """Takes back every answer to `pause` that came after its time limit, so none reads as its decision;
+        whether `asked`, the payload of the row in hand, is one of them."""
+        late = await self.queue.late_answers(run.id, pause)
+        for key, answer in late:
+            log.info("engine_answer_after_time_limit", run=run.id, key=key)
+            # The host first: a worker that stops in between finds the row again and does both.
+            if self.host.answer_refused is not None:
+                await self.host.answer_refused(run, answer)
+            await self.queue.withdraw(key)
+        return any(answer == asked for _, answer in late)
 
     async def _opened(self, run: RunRow, interrupt: Any, *, asked_at: str | None) -> None:
         if self.host.review_opened is not None:

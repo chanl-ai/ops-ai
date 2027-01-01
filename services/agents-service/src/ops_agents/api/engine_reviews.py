@@ -48,6 +48,7 @@ from .auth import (
 from .deps import Runtime
 from .engine_resume import (
     REQUEST_REVOKED,
+    TOO_LATE,
     TimeLimitPassedError,
     enqueue_resume,
     finishers,
@@ -1697,7 +1698,6 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
 
 
 QUESTION_ANSWERED = "This question already has its answer, and the run went on with it."
-TOO_LATE = "The time limit for this step has passed, so the run goes on without this answer."
 
 
 def _require_same(by: frozenset[Finisher], was: Decision, now: Decision) -> None:
@@ -1802,6 +1802,7 @@ async def decide(
     except TimeLimitPassedError as e:
         if call is not None:
             await ReviewStore(rt.db).withdraw(run_id, review_id, str(call["step"]), approver.email)
+        _refuse_revoked(await _visible(rt, run_id))
         raise Conflict(TOO_LATE, code="run_not_waiting") from e
     if created:
         await runs.update(run_id, status="queued", waiting=None)
@@ -2123,7 +2124,7 @@ async def _check_required_fields(
 async def run_as_team_account(rt: Runtime, me: Principal, review_id: str) -> EngineReview:
     """Run as the team account: the step waiting for a person's own account goes on with the app's team
     account in its place, for someone the roles grid lets use it, on an app that has one. The run is queued; the view
-    of the task is returned as it now stands."""
+    of the task is returned as it now stands. 409 `run_not_waiting` once the step's time limit has passed."""
     run = await _visible(rt, run_of(review_id))
     waiting = WAITING(run.get("waiting") or {})
     paused = PAYLOAD(waiting.get("payload") or {})
@@ -2137,7 +2138,9 @@ async def run_as_team_account(rt: Runtime, me: Principal, review_id: str) -> Eng
             f"{app} has no team login to run as; its person signs in with their own.", code="no_team_account"
         )
     resume: Decision = {"teamAccount": {"by": me.email}}
-    await resumed(
-        rt.db, str(run["id"]), str(run["team_id"]), json_object(dict(waiting)), dict(resume), source="team_account"
-    )
+    run_id, team_id, pause = str(run["id"]), str(run["team_id"]), json_object(dict(waiting))
+    try:
+        await resumed(rt.db, run_id, team_id, pause, dict(resume), source="team_account")
+    except TimeLimitPassedError as e:
+        raise Conflict(TOO_LATE, code="run_not_waiting") from e
     return await view(rt, await _visible(rt, str(run["id"])))

@@ -18,6 +18,7 @@ from httpx import AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from ops_agents.api import engine_reviews
 from ops_agents.api.engine_host import rounds
 from ops_agents.api.engine_resume import enqueue_resume
 from ops_agents.store.engine import EngineTransactions
@@ -614,10 +615,10 @@ async def test_a_rejected_write_asked_again_by_a_redrive_needs_both_approvals_ag
     held = Held(engine, changed(HELD_WRITE, "failed", result="failed"))
 
     async def approve(waiting: dict[str, Any], person: str) -> list[str] | None:
-        call = waiting["payload"]["call"]
+        call, review = waiting["payload"]["call"], engine_reviews.step_id({"id": held.id}, waiting["payload"])
         with tenant_scope(held.tenant):
             return await ReviewStore(engine).approve(
-                held.id, call["step"], person, input_hash(call["input"]), needed=2, team_id=held.team
+                held.id, call["step"], person, input_hash(call["input"]), needed=2, team_id=held.team, review=review
             )
 
     first = (await held.start())["waiting"]
@@ -659,3 +660,41 @@ async def test_a_second_retry_wakes_a_step_whose_child_runs_ended(engine: AsyncE
         await held.runs.retry(held.id)
     after = await held.go_on()
     assert (after["status"], after["outcome"]) == ("succeeded", "answered"), after
+
+
+def asks_in_turn() -> WorkflowDefinition:
+    """The questions `one` and `two`, asked in turn until one of them goes unanswered."""
+    ask = {"type": "ops.flow.ask", "typeVersion": 1, "parameters": {"prompt": "Right?", "timeoutSeconds": HOUR}}
+    end = {"type": "ops.flow.end", "typeVersion": 1, "parameters": {"outcome": "late"}}
+    wires = [("start", "payload", "one"), ("one", "replied", "two"), ("two", "replied", "one")]
+    wires += [(node, "timedOut", "late") for node in ("one", "two")]
+    return parse(
+        {
+            "schemaVersion": 2,
+            "id": "asks_in_turn",
+            "nodes": [
+                {"id": "start", "type": "ops.trigger.request", "typeVersion": 1, "parameters": {}},
+                {"id": "one", **ask},
+                {"id": "two", **ask},
+                {"id": "late", **end},
+            ],
+            "connections": [{"from": {"node": a, "port": p}, "to": {"node": b, "port": "in"}} for a, p, b in wires],
+        }
+    )
+
+
+async def test_a_time_limit_that_passed_refuses_no_answer_to_another_step_or_a_later_pass(engine: AsyncEngine) -> None:
+    held, w = Held(engine, asks_in_turn()), engine_work
+    waiting = (await held.start())["waiting"]
+    for step in (("one", 1), ("two", 1), ("one", 2)):
+        assert (waiting["node"], waiting["iteration"]) == step, waiting
+        assert await held.answer(waiting, {"text": "Yes"})
+        waiting = (await held.go_on())["waiting"]
+        # The limit of the step just answered passes, and no worker comes to it.
+        limits = sa.select(w.c.id, w.c.payload).where(w.c.run_id == held.id, w.c.kind == "timeout")
+        with tenant_scope(held.tenant):
+            async with EngineTransactions(engine).tenant_tx() as c:
+                for row in (await c.execute(limits)).all():
+                    if (row.payload["node"], row.payload["iteration"]) == step:
+                        await c.execute(w.update().where(w.c.id == row.id).values(payload={**row.payload, "due": 0.0}))
+    assert (waiting["node"], waiting["iteration"]) == ("two", 2), waiting

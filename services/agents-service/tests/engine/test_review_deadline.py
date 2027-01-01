@@ -18,7 +18,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from ops_agents.api import engine_reviews
-from ops_agents.api.engine_resume import resumed
+from ops_agents.api.engine_resume import TimeLimitPassedError, resumed
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.definition import parse
@@ -119,7 +119,7 @@ async def test_a_review_past_its_deadline_leaves_on_timeout(engine: AsyncEngine)
     assert (run["status"], run["outcome"]) == ("succeeded", "expired")
 
 
-@pytest.mark.parametrize("decision", ["used", "queued"])
+@pytest.mark.parametrize("decision", ["used", "queued", "queued-by-an-engine-that-wrote-no-moment"])
 async def test_a_person_who_decides_first_wins_over_the_deadline(engine: AsyncEngine, decision: str) -> None:
     tenant, saver = f"t-{uuid4().hex[:8]}", InMemorySaver()
     run_id = await start(engine, tenant)
@@ -132,7 +132,7 @@ async def test_a_person_who_decides_first_wins_over_the_deadline(engine: AsyncEn
     if decision == "used":
         await drain(w)
     await deadline_passes(engine, tenant, run_id)
-    if decision == "queued":
+    if decision != "used":
         # The service stopped between queueing the decision and recording it on the run; the person sends it again.
         t = engine_work
         answer = sa.and_(t.c.run_id == run_id, t.c.kind == "resume")
@@ -140,7 +140,9 @@ async def test_a_person_who_decides_first_wins_over_the_deadline(engine: AsyncEn
             async with EngineTransactions(engine).tenant_tx() as c:
                 payload = (await c.execute(sa.select(t.c.payload).where(answer))).scalar_one()
                 # The deadline is moved to 0, so the decision queued before it is moved too.
-                await c.execute(t.update().where(answer).values(payload={**payload, "due": -1.0}))
+                at = {"due": -1.0} if decision == "queued" else {}
+                payload = {k: v for k, v in payload.items() if k != "due"} | at
+                await c.execute(t.update().where(answer).values(payload=payload))
             await RunStore(EngineTransactions(engine)).update(run_id, status="waiting", waiting=waiting)
             again = await engine_reviews.decide(rt, M, run_id, decision="approved", reason=None)
         assert again["status"] == "approved"
@@ -159,7 +161,8 @@ async def test_an_answer_after_the_deadline_is_refused_and_the_step_times_out(en
     waiting = (await ended(engine, tenant, run_id))["waiting"]
     rt: Any = SimpleNamespace(db=engine, settings=SimpleNamespace(lease_ttl_seconds=6.0))
     with tenant_scope(tenant):
-        assert not await resumed(engine, run_id, "team_a", waiting, {"callback": {}}, source="callback")
+        with pytest.raises(TimeLimitPassedError):
+            await resumed(engine, run_id, "team_a", waiting, {"callback": {}}, source="callback")
         with pytest.raises(Conflict) as refused:
             await engine_reviews.decide(rt, M, run_id, decision="approved", reason=None)
     assert refused.value.code == "run_not_waiting"
@@ -169,14 +172,17 @@ async def test_an_answer_after_the_deadline_is_refused_and_the_step_times_out(en
 
 
 @pytest.mark.parametrize("first", ["deadline", "answer"])
-async def test_an_answer_queued_after_the_deadline_never_goes_before_it(engine: AsyncEngine, first: str) -> None:
+async def test_an_answer_queued_after_the_deadline_never_goes_before_it_and_decides_nothing(
+    engine: AsyncEngine, first: str
+) -> None:
     tenant, saver = f"t-{uuid4().hex[:8]}", InMemorySaver()
     run_id = await start(engine, tenant)
     w = worker(engine, CountingTools(), saver)
     await drain(w)
     await deadline_passes(engine, tenant, run_id)
     waiting = (await ended(engine, tenant, run_id))["waiting"]
-    late = {"resume": {"decision": "approved", "by": "m@x"}, "interruptId": waiting["interruptId"]}
+    late = {"resume": {"decision": "approved", "by": "m@x"}, "payload": waiting["payload"]}
+    late["interruptId"] = waiting["interruptId"]
 
     async def deadline_due(at: float) -> None:
         t = engine_work
@@ -193,3 +199,7 @@ async def test_an_answer_queued_after_the_deadline_never_goes_before_it(engine: 
     await drain(w)
     run = await ended(engine, tenant, run_id)
     assert (run["status"], run["outcome"]) == ("succeeded", "expired")
+    rt: Any = SimpleNamespace(db=engine, settings=SimpleNamespace(lease_ttl_seconds=6.0))
+    with tenant_scope(tenant), pytest.raises(Conflict) as refused:
+        await engine_reviews.decide(rt, M, waiting["payload"]["step_id"], decision="approved", reason=None)
+    assert refused.value.code == "run_not_waiting", "the late answer reads as the step's decision"

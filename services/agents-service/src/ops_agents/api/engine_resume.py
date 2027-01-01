@@ -15,6 +15,7 @@ import binascii
 import hashlib
 import json
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
@@ -46,8 +47,13 @@ def resume_key(run_id: str, waiting: Json) -> str:
 REQUEST_REVOKED = "request_revoked"
 
 
+# What whoever sent an answer after the step's time limit is told (409 run_not_waiting).
+TOO_LATE = "The time limit for this step has passed, so the run goes on without this answer."
+
+
 class TimeLimitPassedError(Exception):
-    """The pause's time limit fell due before this answer, so the run leaves the step by that limit."""
+    """The pause takes no answer any more: its time limit fell due before this one, or the answer it had was taken
+    back, as a late one and one to a revoked request are."""
 
 
 async def limit_passed(db: AsyncEngine, run_id: str, waiting: Json) -> bool:
@@ -62,7 +68,7 @@ async def enqueue_resume(
     db: AsyncEngine, run_id: str, waiting: dict[str, Any], resume: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
     """The pause's one resume row, and whether this call wrote it (False: something resumed it first).
-    TimeLimitPassedError when the pause's time limit fell due first; no answer is left queued then."""
+    TimeLimitPassedError when the pause takes no answer any more; none is left queued then."""
     # The row and the decided review keep no record of writes sent before the pause; the worker reads those from
     # the run's own wait when it resumes.
     payload = {
@@ -80,6 +86,8 @@ async def enqueue_resume(
     row, created = await queue.enqueue(run_id, "resume", resume_key(run_id, waiting), payload)
     if created and limit is not None and limit.before(cast(Json, row["payload"])):
         await queue.withdraw(str(row["dedupe_key"]))
+        raise TimeLimitPassedError(run_id)
+    if row["kind"] != "resume":
         raise TimeLimitPassedError(run_id)
     return row, created
 
@@ -186,20 +194,24 @@ async def resumed(
     db: AsyncEngine, run_id: str, team_id: str, waiting: Json, resume: dict[str, Any], *, source: str
 ) -> bool:
     """Resumes a step parked on outside work (`source`: event or callback): writes the resume row, clears the wait,
-    queues the run and records how it resumed; False when something resumed this pause first or its time limit has
-    passed, which is recorded as ignored. A callback is recorded by the hash of its body, which tells two answers
-    apart without keeping one."""
-    runs = RunStore(EngineTransactions(db))
+    queues the run and records how it resumed; False when something resumed this pause first, and
+    TimeLimitPassedError when its time limit has passed. Either is recorded as ignored, the second with that
+    reason. A callback is recorded by the hash of its body, which tells two answers apart without keeping one."""
+    runs, log = RunStore(EngineTransactions(db)), EventLog(db)
+
+    async def ignored(**why: str) -> None:
+        await log.append(
+            thread_id=run_id, team_id=team_id, run_id=run_id, type_="resume_ignored",
+            node=str(waiting["node"]), data={"source": source, **why},
+        )  # fmt: skip
+
     try:
         _, created = await enqueue_resume(db, run_id, waiting, resume)
     except TimeLimitPassedError:
-        created = False
-    log = EventLog(db)
+        await ignored(reason="time_limit")
+        raise
     if not created:
-        await log.append(
-            thread_id=run_id, team_id=team_id, run_id=run_id, type_="resume_ignored",
-            node=str(waiting["node"]), data={"source": source},
-        )  # fmt: skip
+        await ignored()
         return False
     await runs.unpark(run_id, str(waiting["node"]), int(cast(int, waiting["iteration"])))
     await runs.update(run_id, status="queued", waiting=None)
@@ -245,6 +257,7 @@ async def wake_parked(
         if at is not None and _before(at, cast(Json, waiting.get("payload") or {}).get("after")):
             _log.info("event_older_than_wait", event_name=name, key=key, run_id=run.id)
             continue
-        if await resumed(db, run.id, run.team_id, waiting, {"event": payload}, source="event"):
-            woken.append(run.id)
+        with suppress(TimeLimitPassedError):
+            if await resumed(db, run.id, run.team_id, waiting, {"event": payload}, source="event"):
+                woken.append(run.id)
     return woken

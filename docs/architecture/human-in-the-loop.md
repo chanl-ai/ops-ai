@@ -121,7 +121,7 @@ a pause found again queues none twice (`packages/ops_engine/src/ops_engine/worke
 
 | Setting | What happens |
 |---|---|
-| `slaHours` with `onTimeout: expire` | A `timeout` row keyed by run, step and iteration, due after the deadline (the workspace's `reviewSlaHours` when unset). Due while the review still waits, it resumes the run by the `timeout` port; a review decided first drops it. A decision counts when it was queued before the deadline, by the database's clock, however late a worker comes to either; a later one is refused with 409 `run_not_waiting` |
+| `slaHours` with `onTimeout: expire` | A `timeout` row keyed by run, step and iteration, due after the deadline (the workspace's `reviewSlaHours` when unset). Due while the review still waits, it resumes the run by the `timeout` port; a review decided first drops it. A decision counts when it was queued before the deadline, by the database's clock |
 | `remindEveryHours` | A `remind` row per reminder, keyed by run, step, iteration and count, timed from the review's `openedAt`. Due while the run still waits at the same pause (same interrupt id), it records a `reminded` run event and a `task.reminder` service event (Activity kind `reminder`), queues the next, and never resumes the run; a decided review takes none |
 
 What a reminder does next, an email or a reassignment, is a workflow a team adds for `task.reminder`; none is shipped.
