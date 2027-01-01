@@ -37,6 +37,13 @@ const STEP_ICON: Record<CardStepState, React.ReactNode> = {
  */
 export function OpsCard({ spec, buttons = [], outcome, children, className }: { spec: OpsCardSpec; buttons?: CardButton[]; outcome?: string; children?: React.ReactNode; className?: string }) {
   const Icon = ICON[spec.record.type];
+  // Beside the title a status takes its whole width, so one that names a person by email goes on its own line and wraps.
+  const long = (spec.status?.text.length ?? 0) > 24;
+  const status = spec.status && (
+    <Badge variant="outline" className={cn(long ? 'max-w-full justify-start [overflow-wrap:anywhere] whitespace-normal' : 'whitespace-nowrap', TONE[spec.status.tone])} data-testid="ops-card-status">
+      {spec.status.text}
+    </Badge>
+  );
   return (
     <Card className={cn('gap-3 shadow-none', className)} data-testid="ops-card" data-record={spec.record.type} data-state={outcome ? 'acted' : 'open'}>
       <CardHeader className="gap-1 px-4 pt-4">
@@ -46,13 +53,7 @@ export function OpsCard({ spec, buttons = [], outcome, children, className }: { 
         </div>
         <CardTitle className="text-base leading-snug">{spec.title}</CardTitle>
         {spec.subtitle && <CardDescription>{spec.subtitle}</CardDescription>}
-        {spec.status && (
-          <CardAction>
-            <Badge variant="outline" className={cn('whitespace-nowrap', TONE[spec.status.tone])} data-testid="ops-card-status">
-              {spec.status.text}
-            </Badge>
-          </CardAction>
-        )}
+        {status && (long ? status : <CardAction>{status}</CardAction>)}
       </CardHeader>
       {(spec.body.kind !== 'none' || children) && (
         <CardContent className="flex flex-col gap-3 px-4 pb-0">
@@ -150,8 +151,8 @@ function Body({ body }: { body: CardBody }) {
 function Facts({ facts }: { facts: CardFact[] }) {
   return (
     <dl className="grid grid-cols-[minmax(5.5rem,auto)_1fr] gap-x-4 gap-y-1.5 text-sm" data-testid="ops-card-facts">
-      {facts.map((f) => (
-        <React.Fragment key={f.label}>
+      {facts.map((f, i) => (
+        <React.Fragment key={i}>
           <dt className="text-muted-foreground">{f.label}</dt>
           <dd className={cn('min-w-0 break-words', f.warn && 'font-medium text-warning-text')}>
             {f.href ? (

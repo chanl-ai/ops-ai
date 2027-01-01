@@ -14,7 +14,7 @@ from ops_agent_kernel.types import ToolGrant, TurnRequest, TurnResult
 from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.overrides import limits_for
 from ops_agents.activities.tool_directory import grants_for
-from ops_agents.activities.tools import fill
+from ops_agents.activities.tools import card_action
 from ops_agents.graphs.common import needs_step_up, today
 from ops_agents.graphs.handovers import Handovers, HandoverTools
 from ops_agents.graphs.handovers import grants as handover_grants
@@ -188,12 +188,11 @@ async def defined_turn(
         call = result.interrupt.pending_call
         tool = rt.catalog.tool(call.tool)
         tpl = tool.approval if tool else None
-        values = {k: str(v) for k, v in call.input.items()}
         out["wouldPause"] = {
             "gate": tpl.gate if tpl else result.interrupt.needed,
             "reviewers": tpl.reviewers if tpl else "a reviewer",
             "tool": call.tool,
-            "action": fill(tpl.action, values) if tpl else result.interrupt.needed,
+            "action": card_action(tpl, call.input) or result.interrupt.needed,
             "stepUp": await needs_step_up(rt.graph_deps, call.tool) if rt.graph_deps else False,
         }
     return out

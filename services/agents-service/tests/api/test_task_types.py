@@ -20,7 +20,7 @@ from ops_agents.store.base import metadata
 from ops_agents.store.task_types import TaskTypeStore
 from ops_agents.store.tenancy import tenant_scope
 from ops_engine.store import metadata as engine_metadata
-from ops_service_kit.http import JsonList
+from ops_service_kit.http import Json, JsonList
 from tests.conftest import scripted_model
 from tests.engine.test_lifecycle_rights import ADMIN, BUILDER, VIEWER, person
 
@@ -181,16 +181,21 @@ async def test_a_typed_step_missing_a_param_saves_with_a_warning_never_a_refusal
 
 
 def test_dates_and_numbers_read_as_a_person_reads_them() -> None:
-    """A raw ISO date or float never reaches a task's text or facts (uc-234 step 8)."""
+    """A raw ISO date or float never reaches a task's text or facts (uc-234 step 8), and an id keeps its digits
+    together."""
     record: Any = next(s for s in tt.seeds() if s["id"] == "tool_access_request")
     until = "2027-01-17T13:17:27.879526+00:00"
-    facts: JsonList = [{"label": "Until", "value": until}, {"label": "Calls a day", "value": 1200.0}]
-    bound: Any = tt.bind(
-        record, {"title": "Dispute email asks to use Core banking", "until": until, "facts": facts}, worded
-    )
+    facts: JsonList = [
+        {"label": "Until", "value": until},
+        {"label": "Calls a day", "value": 1200.0},
+        {"label": "Member id", "value": 123456789},
+    ]
+    params: Json = {"title": "Dispute email asks to use Core banking", "until": until, "facts": facts}
+    bound: Any = tt.bind(record, params, worded)
     assert bound["actions"][0]["consequence"] == "The tools can be used until 17 Jan 2027."
     shown_facts = next(r for r in bound["regions"] if r["region"] == "facts")["data"]["facts"]
-    assert [f["value"] for f in shown_facts] == ["17 Jan 2027", "1,200"]
+    assert [f["value"] for f in shown_facts] == ["17 Jan 2027", "1,200", "123456789"]
+    assert tt.fill("Member {person.memberId}", {"person": {"memberId": 123456789}}, worded) == "Member 123456789"
 
 
 def test_the_document_region_reads_boxes_from_an_extract_steps_fields() -> None:

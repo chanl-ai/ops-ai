@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, NotRequired, TypedDict, cast
 
 from ops_access import can
+from ops_agents.activities.tools import input_name
 from ops_contracts.field_values import required_empty
 from ops_engine.definition import ACCOUNT_CONNECTED, Finisher, finished_by
 from ops_engine.store import RUN_PREFIX, DefinitionRow, DefinitionStore, RunStore
@@ -48,10 +49,24 @@ from .deps import Runtime
 from .engine_resume import REQUEST_REVOKED, enqueue_resume, finishers, resumed, withdraw_resume
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
-from .option_inputs import held_calls
+from .option_inputs import held_calls, held_steps
 from .platform_policies import PolicyUnread
+from .review_answers import (
+    ANSWERS,
+    OTHER_VALUES,
+    Answer,
+    Answers,
+    Said,
+    agreed,
+    answer_hash,
+    answers_of,
+    changed_inputs,
+    changed_records,
+    tell,
+    typed_inputs,
+)
 from .review_sla import sla_hours
-from .review_text import describe_call, question, requester, source_file
+from .review_text import CallWords, currency_of, describe_call, question, requester, source_file
 from .task_type_seeds import task_type_store
 from .task_view import TaskReads, typed_task
 from .team_names import deciding_team
@@ -371,6 +386,8 @@ class EngineReview(TypedDict):
     slaMinutes: int | None
     dueAt: str | None
     approvals: list[str]
+    # What each person answered so far, for `as_seen_by`, which leaves it out.
+    answersSoFar: NotRequired[list[Answer]]
     approvalsNeeded: int
     status: str
     createdAt: JsonValue
@@ -460,19 +477,30 @@ def kind_of(payload: ReviewPayload) -> str:
     return CONNECT_KIND if connect_wait(payload) is not None else APPROVAL_KIND
 
 
+async def _started_by(rt: Runtime, run: Json) -> str:
+    """Who or what began the run's work, as `created_by` holds it: the first run's starter for a run that runs
+    started."""
+    by = str(run.get("created_by") or "")
+    above = await starters_of(_runs(rt), by, cast(str | None, run.get("team_id")))
+    return above[-1].created_by if above else by
+
+
+def _person_in(name: object) -> str:
+    """The person a name holds, also when they asked through an agent; any other name as it is."""
+    return person_of(name) or str(name)
+
+
 async def _connect_view(rt: Runtime, run: Json, payload: ReviewPayload) -> ConnectView | None:
     """A connect wait as the task shows it: the app, and the person whose account it waits for (the run's starter)."""
     wait = connect_wait(payload)
     if wait is None:
         return None
-    above = await starters_of(_runs(rt), str(run.get("created_by") or ""), cast(str | None, run.get("team_id")))
-    person = person_of(above[-1].created_by if above else run.get("created_by"))
     return {
         "app": wait["app"],
         "connectionId": wait["connectionId"],
         "appId": wait["appId"],
         "teamAccount": wait["teamAccount"],
-        "person": person,
+        "person": person_of(await _started_by(rt, run)),
     }
 
 
@@ -498,15 +526,6 @@ async def _visible(rt: Runtime, run_id: str) -> Json:
 def _options(payload: ReviewPayload) -> list[str]:
     # `entries` iterates as `payload.get("options") or []` did, so a number there still fails the decision.
     return [str(o.get("name") if isinstance(o, dict) else o) for o in entries(payload.get("options"))]
-
-
-# Each run's approvals by (run, call step), earliest first.
-Approvals = dict[tuple[str, str], list[str]]
-
-
-async def approvals_of(rt: Runtime, run_ids: list[str]) -> Approvals:
-    """The approvals recorded on `run_ids`' calls, in one statement for a whole list."""
-    return await ReviewStore(rt.db).approvers_of(run_ids)
 
 
 def step_id(run: Json, payload: ReviewPayload) -> str:
@@ -535,8 +554,51 @@ def _stored_calls(payload: ReviewPayload) -> list[Json]:
     return [c for c in found if isinstance(c, dict)]
 
 
+def _choice_calls(payload: ReviewPayload) -> Json:
+    """The call each choice sends, by its name, None for one that sends none (compiler's review_open): its own, and
+    the step's for an Approve that names none."""
+    sends: Json = dict.fromkeys(_options(payload))
+    sends.update({str(o.get("name")): o.get("call") for o in _listed_options(payload)})
+    if "approve" in sends and not sends["approve"]:
+        sends["approve"] = payload.get("call")
+    return sends
+
+
+def _own_calls(payload: ReviewPayload, decided: Json | None) -> list[Json]:
+    """The calls a review's own line, rows, amount and preview are of: every call a decision may send, and once a
+    choice is taken only the one it sent, if any. One that declines keeps those it declined."""
+    sends = _choice_calls(payload)
+    may = [c for c in sends.values() if isinstance(c, dict)] if sends else _stored_calls(payload)
+    option = DECISION((decided or {}).get("resume") or {}).get("option")
+    if decided is None or not option:
+        return may
+    if isinstance(sent := sends.get(str(option)), dict):
+        return [sent]
+    return [] if _decided_status(decided) == "approved" else may
+
+
+def _named_choices(payload: ReviewPayload) -> bool:
+    """Whether a choice other than Approve sends a call. What each choice sends then stands under its name, and the
+    review itself says none of it until a choice is taken."""
+    return any(isinstance(c, dict) for name, c in _choice_calls(payload).items() if name != "approve")
+
+
+def _sent(payload: ReviewPayload, decided: Json | None) -> bool:
+    """Whether the decision taken is a choice that sends a call."""
+    option = DECISION((decided or {}).get("resume") or {}).get("option")
+    return isinstance(_choice_calls(payload).get(str(option)), dict)
+
+
 def _calls(payload: ReviewPayload) -> list[ProposedCall]:
     return [CALL(c) for c in _stored_calls(payload)]
+
+
+def _as_proposed(call: object, inputs: Json | None, amount: float | None) -> Json:
+    """The step's own call, which Approve sends as it was proposed: an amount or an input for it is refused by name,
+    as a choice refuses one it does not declare (hitl_facade.option_call)."""
+    from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
+
+    return option_call({"name": "approve", "call": an_object(call, "the step's call")}, inputs, amount, None)
 
 
 def _number(value: object) -> float | None:
@@ -546,10 +608,24 @@ def _number(value: object) -> float | None:
         return None
 
 
+def _account_currency(args: Json, accounts: list[Json]) -> str | None:
+    """The one currency of the accounts the call names by id or number, whatever the input is called
+    (from_account_id, account_number). None when it names none, or one the review did not read."""
+    read = {
+        str(v): str(a.get("currency") or "")
+        for a in accounts
+        for k, v in a.items()
+        if input_name(k) in ("id", "number", "accountid", "accountnumber")
+    }
+    named = [str(v) for k, v in args.items() if input_name(k).endswith(("account", "accountid", "accountnumber"))]
+    found = {read.get(v, "") for v in named}
+    return found.pop() or None if len(found) == 1 else None
+
+
 def typed_fields(draft: object, calls: list[ProposedCall]) -> TypedFields:
     """What a review row shows from its step's summary and proposed calls, for any workflow: the customer (the summary's
-    matched customer, else its record's name), the amount the first call would act on, that call's account currency
-    (none when no account was read), and the proposal as one readable line instead of the summary's raw dict."""
+    matched customer, else its record's name), the amount the first call would act on, its currency (the call's own,
+    else its account's), and the proposal as one readable line instead of the summary's raw dict."""
     d = json_object(draft)
     customer, record = d.get("customer"), d.get("record")
     found = json_object(customer)
@@ -561,7 +637,6 @@ def typed_fields(draft: object, calls: list[ProposedCall]) -> TypedFields:
     if amount is None:
         amount = _number(read.get("amount"))
     accounts = [json_object(a) for a in entries(d.get("accounts")) if isinstance(a, dict)]
-    account = next((a for a in accounts if a.get("id") == args.get("account_id")), accounts[0] if accounts else {})
     if tool := first.get("tool"):
         proposal = f"{tool}: " + ", ".join(f"{k} {v}" for k, v in args.items())
     else:
@@ -569,7 +644,7 @@ def typed_fields(draft: object, calls: list[ProposedCall]) -> TypedFields:
     return {
         "customer": str(name or ""),
         "amount": amount,
-        "currency": str(account["currency"]) if account.get("currency") else None,
+        "currency": currency_of(args) or _account_currency(args, accounts),
         "proposal": proposal,
     }
 
@@ -733,6 +808,23 @@ def _task_words(task: Json, payload: ReviewPayload) -> TaskWords:
     if asked := [str(x) for x in entries(payload.get("requestedBy")) if x]:
         words["customer"] = f"Requested by {', '.join(requester(a) for a in asked)}"
     return words
+
+
+def _own_message(task: Json, held: list[Json], by_task: list[Json]) -> Json:
+    """`task` without a message that is a value of a call the task itself does not say: a reply's text stands with the
+    choice that sends it."""
+
+    def says(calls: list[Json], text: object) -> bool:
+        return any(text in json_object(c.get("input")).values() for c in calls)
+
+    regions = [
+        r
+        for r in cast(list[Json], task["regions"])
+        if r["region"] != "message"
+        or not says(held, text := json_object(r.get("data")).get("text"))
+        or says(by_task, text)
+    ]
+    return {**task, "regions": cast(JsonList, regions)}
 
 
 def _is_box(b: Json) -> bool:
@@ -990,10 +1082,10 @@ def as_decided(payload: ReviewPayload, resume: Decision) -> ReviewPayload:
     if not isinstance(sent, dict):
         return payload
     out = payload.copy()
-    if isinstance(payload.get("call"), dict):
+    chosen = resume.get("option")
+    if not chosen and isinstance(payload.get("call"), dict):
         out["call"] = sent
         return out
-    chosen = resume.get("option")
     out["options"] = [
         o | {"call": sent} if isinstance(o, dict) and o.get("name") == chosen else o
         for o in entries(payload.get("options"))
@@ -1009,13 +1101,13 @@ async def view(
     case_id: str | None = None,
     titles: Titles | None = None,
     reads: TaskReads | None = None,
-    approvals: Approvals | None = None,
+    approvals: Answers | None = None,
     due: dict[str, str] | None = None,
 ) -> EngineReview:
     """A review step of a run as a console `Review`: risk and step-up from the operations its options would call,
     as v1's review_view reads them. `case_id` is the case the run is on and `titles` the workflow's and its
     steps' names (titles_of), each looked up when not given; `reads` what a list of typed tasks reads once
-    (TaskReads), `approvals` its runs' approvals (approvals_of) and `due` its open questions' deadlines
+    (TaskReads), `approvals` what was answered on its runs' reviews (answers_of) and `due` its open questions' deadlines
     (questions_due)."""
     if case_id is None:
         case_id = (await CaseStore(rt.db).cases_of_runs([str(run["id"])])).get(str(run["id"]))
@@ -1024,8 +1116,12 @@ async def view(
     payload = _payload(run, decided)
     options = _options(payload)
     held = _stored_calls(payload)
-    calls = [CALL(c) for c in held]
-    policies = [await policy_of(rt, str(c.get("tool"))) for c in calls if c.get("tool")]
+    policies = [await policy_of(rt, str(c.get("tool"))) for c in held if c.get("tool")]
+    own = _own_calls(payload, decided)
+    calls = [CALL(c) for c in own]
+    # The calls the review's own lines may say: none while each choice has its own to show.
+    apart = _named_choices(payload) and not _sent(payload, decided)
+    plain = [] if apart else own
     two = any(p.approvers > 1 for p in policies)
     step_up = any(p.step_up for p in policies)
     draft = payload.get("draft")
@@ -1047,21 +1143,30 @@ async def view(
         deadline["minutes"] = None
         deadline["dueAt"] = None
     typed = typed_fields(draft, calls)
-    # Each call in words; typed_fields reads the input named amount as the review's amount, so that input is
-    # shown as money in the account's currency.
-    money_key = "amount" if typed["amount"] is not None else None
-    described = [
-        await describe_call(rt, json_object(c), currency=typed["currency"], money_key=money_key) for c in calls
-    ]
+    moves = [(m["amount"], m["currency"]) for m in (typed_fields(draft, [c]) for c in calls)]
+    if apart and calls:
+        # Each choice says what it does; an amount stands for the review only when every one of several moves it.
+        typed["proposal"] = ""
+        if len(moves) == 1 or len(set(moves)) > 1:
+            typed["amount"] = typed["currency"] = None
+
+    async def describe(c: Json) -> CallWords:
+        """A call in words: its input named amount is money, in its own currency or its account's."""
+        said_of = typed_fields(draft, [CALL(c)])
+        money_key = "amount" if said_of["amount"] is not None else None
+        return await describe_call(rt, c, currency=said_of["currency"], money_key=money_key)
+
+    described = [await describe(c) for c in held]
     declared = _listed_options(payload)
     labels = {str(o.get("name")): str(o.get("label") or str(o.get("name")).capitalize()) for o in declared}
     # By the stored call object: an option's call is the one of `held` it is.
     said = {id(c): d for c, d in zip(held, described, strict=True)}
+    told = [said[id(c)] for c in plain]
     inputs_of = {str(o.get("name")): list(entries(o.get("inputs"))) for o in declared}
+    sends = _choice_calls(payload)
 
     def option_view(name: str) -> OptionView:
-        opt_call = next((o.get("call") for o in declared if str(o.get("name")) == name), None)
-        d = said.get(id(opt_call)) if isinstance(opt_call, dict) else None
+        d = said.get(id(sends.get(name)))
         return {
             "name": name,
             "label": labels.get(name, name.capitalize()),
@@ -1071,8 +1176,22 @@ async def view(
             "inputs": inputs_of.get(name, []),
         }
 
-    if approvals is None:
-        approvals = await approvals_of(rt, [str(run["id"])])
+    choices = [option_view(o) for o in options]
+    # What a typed task's buttons say when the step does not word them: each choice's own call.
+    does = {o["name"]: o["consequence"] for o in choices if o["consequence"]}
+    says = {"approve": "The workflow continues.", **does} if _named_choices(payload) else {}
+    # The call the task itself says: none when choices have names to say theirs under, taken or not.
+    by_task = [] if says else plain
+    if decided is not None:
+        # The approvals of the call that was sent, whatever anyone else answered before.
+        answers: list[Answer] = []
+        sent = json_object(json_object(decided.get("resume")).get("approval"))
+        approved_by = [str(who) for who in entries(sent.get("approvers"))]
+    else:
+        if approvals is None:
+            approvals = await answers_of(rt.db, [str(run["id"])])
+        answers = approvals.get((str(run["id"]), step_id(run, payload)), [])
+        approved_by = agreed(answers)
     out: EngineReview = {
         "origin": {"kind": "workflow"},
         "id": step_id(run, payload),
@@ -1092,7 +1211,7 @@ async def view(
         "confidence": None,
         "actionTool": str(call.get("tool") or ""),
         # What approving runs in words; a step that sends no call is named by the step itself.
-        "actionLabel": described[0]["label"] if described else titles["steps"].get(str(payload.get("node"))),
+        "actionLabel": told[0]["label"] if told else titles["steps"].get(str(payload.get("node"))),
         "policy": {
             "id": f"{run['workflow_id']}:{payload.get('node', 'review')}",
             "name": "Human review",
@@ -1105,8 +1224,7 @@ async def view(
         # Minutes left before the deadline, negative once past it; null once decided.
         "slaMinutes": deadline["minutes"] if decided is None else None,
         "dueAt": deadline["dueAt"],
-        # Who approved the step's call so far, as _approve_call records it under the run and the call's step.
-        "approvals": approvals.get((str(run["id"]), str(call.get("step"))), []) if call.get("step") else [],
+        "approvals": approved_by,
         "approvalsNeeded": max((p.approvers for p in policies), default=1),
         "status": "pending",
         "createdAt": run["updated_at"],
@@ -1117,10 +1235,10 @@ async def view(
                 "label": d["label"],
                 "detail": "; ".join(f"{f['label']} {f['value']}" for f in d["fields"]),
             }
-            for d in described
+            for d in told
         ],
         "stepUp": step_up,
-        "options": [option_view(o) for o in options] or None,
+        "options": choices or None,
         "optionsError": None,
         "calls": None,
         "error": None,
@@ -1131,8 +1249,11 @@ async def view(
         "currency": typed["currency"],
         "proposal": typed["proposal"],
     }
-    if task := await typed_task(rt, json_object(payload), run, reads):
-        out["task"] = task
+    if answers:
+        out[ANSWERS] = answers
+    holds = by_task if held else None
+    if task := await typed_task(rt, json_object(payload), describe, run, reads, holds=holds, words=says):
+        out["task"] = task = _own_message(task, held, by_task)
         # Each of these keys is already in `out`, so setting them one by one keeps the reply's key order.
         words = _task_words(task, payload)
         if "title" in words:
@@ -1143,16 +1264,16 @@ async def view(
             out["customer"] = words["customer"]
         # A typed task's actions say what each choice does; listed under Details they read as things already done.
         out["evidence"] = []
-    if described:
-        out["proposal"] = described[0]["sentence"]
+    if told:
+        out["proposal"] = told[0]["sentence"]
         # What approving the step's own call does and sends, for a step without options.
-        out["consequence"] = described[0]["consequence"]
-        out["actionFields"] = described[0]["fields"]
+        out["consequence"] = told[0]["consequence"]
+        out["actionFields"] = told[0]["fields"]
     out["sourceFile"] = source_file(draft, run.get("input"))
     # Asked once the system sheet has named the step ("Let Dispute email use Core banking?").
     out["question"] = question(
         options=[labels.get(o, o.capitalize()) for o in options],
-        first=described[0] if described else None,
+        first=told[0] if told else None,
         customer=typed["customer"],
         title=out["title"],
     )
@@ -1167,7 +1288,11 @@ async def view(
         if read["reason"] is not None:
             out["reason"] = read["reason"]
     if calls and (reply := await reply_preview(rt, str(run["team_id"]), draft, calls[0])) is not None:
-        out["reply"] = reply
+        if not apart:
+            out["reply"] = reply
+        elif reply["cases"]:
+            # Each choice shows its own reply; the cases are the step's, whichever is sent.
+            out["reply"] = {"to": "", "mailbox": None, "subject": "", "body": "", "cases": reply["cases"]}
     if decided is not None:
         resume = decision
         out["status"] = _decided_status(decided)
@@ -1179,7 +1304,17 @@ async def view(
         out["stepUpRef"] = None
     # A review older than typed steps draws through a task type too, from the words built above.
     if "task" not in out and (
-        legacy := await legacy_task(rt, run, json_object(payload), out, live=titles.get("live", NOT_READ), reads=reads)
+        legacy := await legacy_task(
+            rt,
+            run,
+            json_object(payload),
+            out,
+            describe,
+            holds=by_task,
+            words=says,
+            live=titles.get("live", NOT_READ),
+            reads=reads,
+        )
     ):
         out["task"] = legacy
     return out
@@ -1333,7 +1468,7 @@ async def expand(rt: Runtime, rows: list[Listed]) -> list[Listed]:
     named = await titles_by_run(rt, runs)
     payloads = [_payload(r[BUILD][0], r[BUILD][1]) for r in light]
     reads = TaskReads(rt, runs, [str(p.get("step_id")) for p in payloads if p.get("step_id")])
-    approvals = await approvals_of(rt, [str(run["id"]) for run in runs])
+    approvals = await answers_of(rt.db, [str(run["id"]) for run in runs])
     # The ends of the open questions' waits, as all_rows read them: not read again.
     due = {r["id"]: r[BUILD][3] for r in light if r[BUILD][3]}
     built: dict[int, EngineReview] = {}
@@ -1409,14 +1544,15 @@ async def _check_decider(
 ) -> None:
     """Who may decide a run's review: a reviewer or admin of the run's team, whatever the writes it decides (`calls`)
     are, and not who started the run or whom the step names in requestedBy unless they hold Approvals decide in the
-    run's team. Anyone the step names in notDecidedBy is refused whatever their roles, such as whoever saved the
-    version it approves."""
+    run's team. Who started it is the person behind it: by hand, through an agent, or through the runs above it.
+    Anyone the step names in notDecidedBy is refused whatever their roles, such as whoever saved the version it
+    approves."""
     del calls
     # `paused`: the step a decision was recorded on, once the run no longer waits on it.
     if paused is None:
         paused = PAYLOAD(WAITING(run.get("waiting") or {}).get("payload") or {})
     # `entries` iterates as `or []` did: a number in either list still fails the check rather than passing it.
-    barred = {str(x).lower() for x in entries(paused.get("notDecidedBy"))}
+    barred = {_person_in(x).lower() for x in entries(paused.get("notDecidedBy"))}
     if approver.email.lower() in barred:
         raise Forbidden("You are named as not deciding this review; another reviewer must.", code="not_decided_by")
     require_reviews_decide(review_teams(approver), str(run["team_id"]), "this review")
@@ -1424,8 +1560,8 @@ async def _check_decider(
         team = str(run["team_id"])
         can(caller_of(approver), "reviews", "decide", team=team, from_any_team=True, role=str(role), what="this review")
     # Who started the run, and whoever the step names as having asked (an event's requester), under the same policy.
-    asked = [cast(str | None, run["created_by"]), *(str(x) for x in entries(paused.get("requestedBy")))]
-    require_not_own(approver, asked, team=str(run["team_id"]), what="this run's review")
+    asked = [await _started_by(rt, run), *entries(paused.get("requestedBy"))]
+    require_not_own(approver, [_person_in(x) for x in asked], team=str(run["team_id"]), what="this run's review")
 
 
 async def check_decider(rt: Runtime, approver: Principal, review_id: str) -> None:
@@ -1555,10 +1691,20 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
 QUESTION_ANSWERED = "This question already has its answer, and the run went on with it."
 
 
-def _same_words(by: frozenset[Finisher], was: Decision, reason: str | None) -> bool:
-    """Whether a repeated decision gives the same answer: a question's answer is its reason, so other words are
-    another answer. A review's reason explains its decision and does not change it."""
-    return Finisher.LINK not in by or was.get("reason") == reason
+def _require_same(by: frozenset[Finisher], was: Decision, now: Decision) -> None:
+    """Refuses an answer to a decided step that is not the one it was decided with, so nobody is told their values were
+    used when they were not. A question's answer is its reason; a review's reason explains its decision and does not
+    change it."""
+    same = was.get("decision") == now.get("decision") and was.get("option") == now.get("option")
+    if Finisher.LINK in by:
+        if not same or was.get("reason") != now.get("reason"):
+            raise Conflict(QUESTION_ANSWERED, code="already_decided")
+    elif not same:
+        raise Conflict(
+            f"This review was already decided: {was.get('option') or was.get('decision')}.", code="already_decided"
+        )
+    elif answer_hash(cast(Json, was)) != answer_hash(cast(Json, now)):
+        raise Conflict(OTHER_VALUES, code="already_decided")
 
 
 def _refuse_revoked(run: Json) -> None:
@@ -1606,67 +1752,38 @@ async def decide(
             if _elsewhere(by) is not None:
                 raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
             was = DECISION(RESUME_ROW(earlier).get("resume") or {})
-            if decision in (was.get("decision"), was.get("option")) and _same_words(by, was, reason):
-                return await view(rt, run, earlier)
-            if Finisher.LINK in by:
-                raise Conflict(QUESTION_ANSWERED, code="already_decided")
-            raise Conflict(
-                f"This review was already decided: {was.get('option') or was.get('decision')}.", code="already_decided"
-            )
+            now: Decision = {"decision": decision, "reason": reason}
+            if decision in (was.get("decision"), was.get("option")):
+                # A choice taken may be repeated by what it came to (approved) too.
+                taken = str(was.get("option") or decision)
+                try:
+                    now = await _answer(
+                        rt, run, decided, taken, by=approver.email, reason=reason, inputs=inputs, amount=amount
+                    )
+                except ValidationFailed as e:
+                    raise Conflict(OTHER_VALUES, code="already_decided") from e
+            _require_same(by, was, now)
+            return await view(rt, run, earlier)
         raise Conflict("This run is not waiting for a decision.", code="run_not_waiting")
     paused = PAYLOAD(waiting.get("payload") or {})
     by = await _finishers(rt, run, paused)
     _require_decidable(by)
-    edited, inputs = correction(paused, inputs)
-    options = _options(paused)
-    call: Json | None = None
-    if options:
-        if decision not in options:
-            raise ValidationFailed(f"This review is decided with one of: {', '.join(options)}.")
-        # The reject option rejects, as Reject does on a step without options; every other option approves its call.
-        resume: Decision = {"decision": "rejected" if decision == "reject" else "approved", "option": decision}
-        chosen = next((o for o in _listed_options(paused) if o.get("name") == decision), None)
-        if chosen is not None and chosen.get("call"):
-            from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
-
-            call = option_call(json_object(chosen), inputs, amount, reason)
-    else:
-        if decision not in DEFAULT_DECISIONS:
-            raise ValidationFailed("This review is approved or rejected.")
-        resume = {"decision": "approved" if DEFAULT_DECISIONS[decision] == "approve" else "rejected"}
-        if resume.get("decision") == "approved" and (proposed := paused.get("call")):
-            call = dict(an_object(proposed, "the step's call"))
-    await _check_required_fields(rt, run, paused, edited, resume)
-    if paused.get("taskType"):
-        rest = dict(inputs or {})
-        confirmed = rest.pop("confirmed", None)
-        action = await _typed_action(rt, run, paused, str(resume.get("option") or DEFAULT_DECISIONS[decision]))
-        if action.get("requires"):
-            _check_requirement(str(action["requires"]), paused, confirmed, edited)
-            resume["confirmed"] = confirmed
-        if call is None and rest:
-            # A typed action's own inputs (a Reject's assignee) travel to the workflow with the decision.
-            resume["inputs"] = _action_inputs(action, rest)
+    resume = await _answer(rt, run, paused, decision, by=approver.email, reason=reason, inputs=inputs, amount=amount)
+    call = json_object(resume.get("call")) or None
     # An approval is checked against the call it sends; a rejection against every write the step holds.
     await _check_decider(rt, approver, run, [call] if call is not None else held_calls(json_object(paused)))
-    resume["reason"] = reason
-    resume["by"] = approver.email
-    if not isinstance(edited, Nothing) and resume.get("decision") == "approved":
-        resume["edited"] = edited
+    review_id = step_id(run, paused)
     if call is not None:
         # Every review step records when it opened. For one that did not, the run's last change stands in: its round
         # starts with no approvals, keeps those given since, and starts over if the run is recorded as waiting again.
         opened = str(paused.get("openedAt") or run["updated_at"])
-        approval = await _approve_call(
-            rt, approver, run_id, call, step_up_token=step_up_token, team_id=str(run["team_id"]), opened=opened
-        )
+        approval = await _approve_call(rt, approver, run, paused, resume, step_up_token=step_up_token, opened=opened)
         if approval is None:
             waiting_on_more = await view(rt, run)
             waiting_on_more["status"] = "in_review"
             return waiting_on_more
         # A reference to the recorded approvals, never the token: the worker mints the token from them when it calls
         # the gateway, so no token is stored in the queue, the journal or a run's detail.
-        resume["call"] = call
         resume["approval"] = approval
     row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
     if created:
@@ -1678,14 +1795,10 @@ async def decide(
         if created:
             await withdraw_resume(rt.db, str(row["dedupe_key"]))
         if call is not None:
-            await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
+            await ReviewStore(rt.db).withdraw(run_id, review_id, str(call["step"]), approver.email)
     _refuse_revoked(after)
     if not created:
-        was = DECISION(RESUME_ROW(row["payload"]).get("resume") or {})
-        if was.get("decision") != resume.get("decision") or was.get("option") != resume.get("option"):
-            raise Conflict("This review was already decided.", code="already_decided")
-        if not _same_words(by, was, reason):
-            raise Conflict(QUESTION_ANSWERED, code="already_decided")
+        _require_same(by, DECISION(RESUME_ROW(row["payload"]).get("resume") or {}), resume)
         return await view(rt, run, row["payload"])
     await EventLog(rt.db).append(
         thread_id=run_id,
@@ -1701,29 +1814,92 @@ async def decide(
     if case_id is not None:
         # The decision is on the case's timeline too: the case reads as the issue's whole history.
         detail = {"decision": resume.get("decision"), "option": resume.get("option"), "reason": reason}
-        await cases.add_event(case_id, "decision", ref=step_id(run, paused), detail=detail, by=approver.email)
+        await cases.add_event(case_id, "decision", ref=review_id, detail=detail, by=approver.email)
     return await view(rt, run, row["payload"], case_id=case_id or "")
+
+
+async def _answer(
+    rt: Runtime,
+    run: Json,
+    paused: ReviewPayload,
+    decision: str,
+    *,
+    by: str,
+    reason: str | None,
+    inputs: Json | None,
+    amount: float | None,
+) -> Decision:
+    """What the person `by` answers to the step `paused`, checked against what the step takes, as its resume holds
+    it: the choice, the call it sends with their values, their corrections and the values typed for the workflow."""
+    edited, inputs = correction(paused, inputs)
+    options = _options(paused)
+    call: Json | None = None
+    # The key fields a person confirmed are about the read, never a value for the call.
+    given = {k: v for k, v in (inputs or {}).items() if k != "confirmed"}
+    # Beside a step's own call, a typed action's inputs are checked against the action below.
+    typed_in = {} if paused.get("taskType") else given
+    as_proposed = False
+    if options:
+        if decision not in options:
+            raise ValidationFailed(f"This review is decided with one of: {', '.join(options)}.")
+        # The reject option rejects, as Reject does on a step without options; every other option approves its call.
+        resume: Decision = {"decision": "rejected" if decision == "reject" else "approved", "option": decision}
+        chosen = next((o for o in _listed_options(paused) if o.get("name") == decision), None)
+        if chosen is not None and chosen.get("call"):
+            from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
+
+            asks = {str(i.get("name")) for i in entries(chosen.get("inputs")) if isinstance(i, dict)}
+            call = option_call(json_object(chosen), inputs if "confirmed" in asks else given, amount, reason)
+        elif proposed := _choice_calls(paused).get(decision):
+            call, as_proposed = _as_proposed(proposed, typed_in, amount), True
+    else:
+        if decision not in DEFAULT_DECISIONS:
+            raise ValidationFailed("This review is approved or rejected.")
+        resume = {"decision": "approved" if DEFAULT_DECISIONS[decision] == "approve" else "rejected"}
+        if resume.get("decision") == "approved" and (proposed := paused.get("call")):
+            call, as_proposed = _as_proposed(proposed, typed_in, amount), True
+    await _check_required_fields(rt, run, paused, edited, resume)
+    if paused.get("taskType"):
+        rest = dict(inputs or {})
+        confirmed = rest.pop("confirmed", None)
+        action = await _typed_action(rt, run, paused, str(resume.get("option") or DEFAULT_DECISIONS[decision]))
+        if action.get("requires"):
+            _check_requirement(str(action["requires"]), paused, confirmed, edited)
+            resume["confirmed"] = confirmed
+        if rest and (call is None or as_proposed):
+            # A typed action's own inputs (a Reject's assignee) travel to the workflow with the decision.
+            resume["inputs"] = _action_inputs(action, rest)
+    resume["reason"] = reason
+    resume["by"] = by
+    if not isinstance(edited, Nothing) and resume.get("decision") == "approved":
+        resume["edited"] = edited
+    if call is not None:
+        resume["call"] = call
+    return resume
 
 
 async def _approve_call(
     rt: Runtime,
     approver: Principal,
-    run_id: str,
-    call: Json,
+    run: Json,
+    paused: ReviewPayload,
+    resume: Decision,
     *,
     step_up_token: str | None,
-    team_id: str,
     opened: str,
 ) -> Approval | None:
-    """Records `approver`'s approval of `call` in the run's team (`team_id`) and returns the approval reference
-    ({step, inputHash, approvers}) once as many distinct people as its policy names have approved this exact input
-    since the review `opened`; None while more are needed."""
+    """Records `approver`'s answer `resume`, which sends a call, in the run's team and returns the approval reference
+    ({step, inputHash, approvers}) once as many distinct people as the call's policy names have given this same answer
+    since the review `opened`; None while more are needed, with the answer logged for whoever comes next."""
     # Indexed as before: a call missing its tool, input or step fails here rather than approving.
+    call = json_object(resume.get("call"))
     tool = str(call["tool"])
     policy = await policy_of(rt, tool)  # its approving team was checked with the decider (_check_decider)
     if policy.step_up or workspace_step_up(approver):
         require_step_up(rt, approver.email, step_up_token)
     digest = input_hash(call["input"])
+    run_id, team_id, review = str(run["id"]), str(run["team_id"]), step_id(run, paused)
+    answer = answer_hash(cast(Json, resume))
     found = await ReviewStore(rt.db).approve(
         run_id,
         str(call["step"]),
@@ -1732,12 +1908,52 @@ async def _approve_call(
         needed=policy.approvers,
         team_id=team_id,
         asked_at=opened,
+        review=review,
+        answer=answer,
+        others=held_steps(json_object(paused)),
     )
     if found is None:
         raise Forbidden("You already approved this; a second, different person has to approve it.")
     if len(found) < policy.approvers:
+        said = _said(paused, resume)
+        await tell(
+            rt.db,
+            thread_id=run_id,
+            team_id=team_id,
+            run_id=run_id,
+            review=review,
+            by=approver.email,
+            answer=answer,
+            said=said,
+        )
         return None
     return {"step": str(call["step"]), "tool": tool, "inputHash": digest, "approvers": found}
+
+
+def _said(paused: ReviewPayload, resume: Decision) -> Said:
+    """An answer in words: the choice's label, each value of its call or of the read the person changed, and why."""
+    option = resume.get("option")
+    label = next((o.get("label") for o in _listed_options(paused) if o.get("name") == option), None)
+    proposed = _choice_calls(paused).get(str(option)) if option else paused.get("call")
+    changes = changed_inputs(proposed, resume.get("call")) + typed_inputs(json_object(resume.get("inputs")))
+    if "edited" in resume:
+        read = document_read(paused.get("draft"), paused, None)
+        labels = {f["key"]: f["label"] for f in read["schema"]} if read is not None else {}
+        was = _values_of(json_object(paused.get("editable")).get("value"))
+        changes += changed_records(was, _values_of(resume.get("edited")), labels)
+    return {
+        "option": str(label or str(option).capitalize()) if option else None,
+        "changes": changes,
+        "reason": cast(str | None, resume.get("reason")),
+    }
+
+
+def _values_of(editable: JsonValue) -> list[Json]:
+    """The values of each record of a step's editable value: a list of records, or one record's scored fields."""
+    if isinstance(editable, list):
+        return [_record_values(row) or {} for row in editable]
+    fields = json_object(editable).items()
+    return [{k: v.get("value") if isinstance(v, dict) and "value" in v else v for k, v in fields}]
 
 
 async def _typed_action(rt: Runtime, run: Json, paused: ReviewPayload, port: str) -> Json:

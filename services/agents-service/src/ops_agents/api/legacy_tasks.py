@@ -20,7 +20,7 @@ from ops_service_kit.narrow import json_list, json_object
 
 from .deps import Runtime
 from .engine_lifecycle import definitions
-from .task_view import TaskReads, typed_task
+from .task_view import Describe, TaskReads, typed_task, worded
 
 if TYPE_CHECKING:
     from .engine_reviews import EngineReview
@@ -45,13 +45,18 @@ async def legacy_task(
     run: Json,
     payload: Json,
     view: EngineReview,
+    describe: Describe,
     *,
+    holds: list[Json],
+    words: dict[str, str] | None = None,
     live: Any = NOT_READ,
     reads: TaskReads | None = None,
 ) -> Json | None:
     """The task screen for an untyped review, or None when it is typed or decided by options other than approve and
-    reject. `view` is the review as engine_reviews.view built it, whose words the general types reuse; `live` is the
-    version now serving the run's workflow (None for none) when a list read it once for all its runs."""
+    reject. `view` is the review as engine_reviews.view built it, whose words the general types reuse, and
+    `describe` how it words a call; `holds` is the call the task itself says (none when each choice says its own, in
+    `words`); `live` is the version now serving the run's workflow (None for none) when a list read it once for all
+    its runs."""
     if payload.get("taskType"):
         return None
     options = {
@@ -62,8 +67,18 @@ async def legacy_task(
     if live is NOT_READ:
         live = await definitions(rt).serving(str(run["workflow_id"]))
     reads = reads or TaskReads(rt, [run], [str(payload.get("step_id") or "")])
-    ref, params = await _from_live_version(run, payload, live, reads) or _from_shape(payload, view)
-    return await typed_task(rt, {"taskType": ref, "params": params, "step_id": payload.get("step_id")}, run, reads)
+    bound = await _from_live_version(run, payload, live, reads)
+    ref, params = bound or _from_shape(payload, view, holds, words or {})
+    typed: Json = {"taskType": ref, "params": params, "step_id": payload.get("step_id")}
+    # The live version's call is not this review's: only a call the review holds is previewed.
+    say = worded if bound else _as_reviewed
+    return await typed_task(rt, typed, describe, run, reads, holds=holds, words=words, say=say)
+
+
+def _as_reviewed(value: JsonValue, name: str) -> str:
+    """A text from the review as it is there, since it is worded already: a date worded again would read as a second
+    value beside the call's own row."""
+    return value if isinstance(value, str) else worded(value, name)
 
 
 async def _from_live_version(
@@ -81,19 +96,25 @@ async def _from_live_version(
     return ref, cast(Json, params)
 
 
-def _from_shape(payload: Json, view: EngineReview) -> tuple[Json, Json]:
+def _from_shape(payload: Json, view: EngineReview, holds: list[Json], words: dict[str, str]) -> tuple[Json, Json]:
+    """The general type that draws what the review itself says: a write or a reply only when it says that call, a
+    decision between its choices otherwise."""
     title = str(view.get("question") or view.get("title") or "")
     facts: JsonList = cast(JsonList, view.get("actionFields") or []) or [
         {"label": e.get("label"), "value": e.get("detail")} for e in cast(list[Json], view.get("evidence") or [])
     ]
-    decided: Json = {"onApprove": said} if (said := view.get("consequence")) else {}
+    if words:
+        facts = []  # each choice shows its own values
+    # The review's own line may be of another choice than Approve; `words` then says what each one does.
+    said = None if words else view.get("consequence")
+    decided: Json = {"onApprove": said} if said else {}
     if isinstance(read := view.get("read"), dict):
         # A read check by its read (engine_reviews.document_read), wherever the workflow put it in the summary; the
         # console draws the read's fields from the review's own `read`.
         found = read
         params: Json = {"title": title, "document": found.get("fileId"), "fields": cast(JsonValue, found.get("schema"))}
         return {"id": legacy_types()["read"]}, params | decided
-    if isinstance(reply := view.get("reply"), dict):
+    if holds and isinstance(reply := view.get("reply"), dict):
         sent = reply
         params = {
             "title": title,
@@ -101,7 +122,7 @@ def _from_shape(payload: Json, view: EngineReview) -> tuple[Json, Json]:
             "facts": [{"label": "To", "value": sent.get("to")}, {"label": "Subject", "value": sent.get("subject")}],
         }
         return {"id": legacy_types()["reply"]}, params | decided
-    if isinstance(payload.get("call"), dict):
+    if holds and isinstance(payload.get("call"), dict):
         params = {"title": title, "call": payload["call"], "facts": facts}
         return {"id": legacy_types()["write"]}, params | decided
     params = {"title": title, "facts": facts}

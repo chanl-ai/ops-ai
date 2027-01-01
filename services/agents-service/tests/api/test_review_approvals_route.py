@@ -32,8 +32,8 @@ async def test_the_route_lists_only_this_inputs_approvers_and_only_to_a_service(
         await c.run_sync(engine_metadata.create_all)
     with tenant_scope("local"):
         reviews = ReviewStore(engine)
-        await reviews.approve(RUN, "s1", "m.okafor@bank.test", "hash_a", needed=1, team_id=SEED_TEAM)
-        await reviews.approve(RUN, "s1", "a.lindqvist@bank.test", "hash_b", needed=1, team_id=SEED_TEAM)
+        await reviews.approve(RUN, "s1", "m.okafor@bank.test", "hash_a", needed=2, team_id=SEED_TEAM)
+        await reviews.approve(RUN, "s1", "a.lindqvist@bank.test", "hash_b", needed=2, team_id=SEED_TEAM)
     app = create_app(
         Settings(database_url=url, seed_dir=SEED),
         model=scripted_model(),

@@ -149,6 +149,16 @@ class EventLog(RuntimeStore):
         async with self.tx() as c:
             return await rows(c, q, TeamEventOut)
 
+    async def of_type(self, thread_ids: list[str], type_: str) -> list[EventOut]:
+        """The given threads' events of one type, in seq order."""
+        q = (
+            sa.select(*EVENT_COLUMNS)
+            .where(_e.thread_id.in_(thread_ids), _e.type == type_, team_visible(thread_events))
+            .order_by(_e.seq, _e.position)
+        )
+        async with self.tx() as c:
+            return await rows(c, q, EventOut)
+
     async def for_threads(self, thread_ids: list[str]) -> list[EventOut]:
         """Every event of the given threads, in seq order."""
         q = (

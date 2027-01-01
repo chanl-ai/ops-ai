@@ -52,8 +52,13 @@ _ID = re.compile(r"^[a-z][a-z0-9_]{2,63}$")
 _PLACE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*)\}")
 
 Severity = Literal["warning", "error"]
-# How a value placed in a task's text reads; str by default, the API layer passes the reviewer wording.
-Say = Callable[[JsonValue], str]
+# How a value placed in a task's text reads, given the name it is under; as it is by default, the API layer passes the
+# reviewer wording.
+Say = Callable[[JsonValue, str], str]
+
+
+def _as_is(value: JsonValue, _name: str) -> str:
+    return str(value)
 
 
 class TaskTypeRecord(TypedDict, total=False):
@@ -180,7 +185,7 @@ def _at(params: Json, path: str) -> JsonValue:
     return cur
 
 
-def fill(template: JsonValue, params: Json, say: Say = str) -> JsonValue:
+def fill(template: JsonValue, params: Json, say: Say = _as_is) -> JsonValue:
     """A template's value over `params`; None when every path it names is missing. A value placed in a text is worded
     by `say` (a date as a person reads it, not its ISO form); a whole-template value is returned as it is."""
     if not isinstance(template, str):
@@ -191,7 +196,43 @@ def fill(template: JsonValue, params: Json, say: Say = str) -> JsonValue:
     names = _PLACE.findall(template)
     if names and all(_at(params, n) in (None, "") for n in names):
         return None
-    return _PLACE.sub(lambda m: "" if (v := _at(params, m.group(1))) is None else say(v), template)
+
+    def placed(m: re.Match[str]) -> str:
+        path = m.group(1)
+        # An item of a list is under the list's name.
+        name = next((part for part in reversed(path.split(".")) if not part.isdigit()), path)
+        return "" if (value := _at(params, path)) is None else say(value, name)
+
+    return _PLACE.sub(placed, template)
+
+
+def _put(params: Json, path: str, value: JsonValue) -> Json:
+    """`params` with `value` at a dotted path, as `_at` reads it."""
+    head, _, rest = path.partition(".")
+    inner = params.get(head)
+    return {**params, head: _put(inner if isinstance(inner, dict) else {}, rest, value) if rest else value}
+
+
+def with_call(record: Json, params: Json, call: Json | None) -> Json:
+    """`params` with `call` wherever the type's write preview reads its call, so the preview and any text of the type
+    that names a value of it read that call; None takes the preview away."""
+    for region in cast(TaskTypeRecord, record).get("regions") or []:
+        template = cast(Json, region.get("bind") or {}).get("call")
+        if region["region"] == "write_preview" and isinstance(template, str):
+            for path in _PLACE.findall(template):
+                params = _put(params, path, call)
+    return params
+
+
+def with_words(record: Json, params: Json, words: dict[str, str]) -> Json:
+    """`params` with what each action does, by its port, where the type words the action by a param the step left out.
+    The type's fallback line speaks of its usual call, which a choice of this step may not be the one to send."""
+    for action in cast(TaskTypeRecord, record).get("actions") or []:
+        whole = _PLACE.fullmatch(str(action.get("consequence") or ""))
+        said = words.get(str(action["port"]))
+        if whole and said and _at(params, whole.group(1)) in (None, ""):
+            params = _put(params, whole.group(1), said)
+    return params
 
 
 def _fallbacks(record: TaskTypeRecord, params: Json) -> Json:
@@ -232,12 +273,14 @@ def _worded(slot: str, value: JsonValue, say: Say) -> JsonValue:
     """A slot's value as the screen shows it: a text as filled, and each fact's value worded, so no region shows a
     raw date or float. Other values (a file id, fields, a call) are drawn by their region from their own shape."""
     if slot == "facts" and isinstance(value, list):
-        facts: JsonList = [{**f, "value": say(f.get("value"))} if isinstance(f, dict) else f for f in value]
+        facts: JsonList = [
+            {**f, "value": say(f.get("value"), str(f.get("label")))} if isinstance(f, dict) else f for f in value
+        ]
         return facts
     return value
 
 
-def bind(record: Json, params: Json, say: Say = str) -> BoundTask:
+def bind(record: Json, params: Json, say: Say = _as_is) -> BoundTask:
     """What the screen draws: `{regions: [{region, collapsed, data}], actions: [...]}`. A region whose slots all come
     out empty is left out, so a task never shows an empty card. `say` words each value a person reads. `params` is
     what a step or an API caller wrote, read as it always was; params and each region and action stay JSON for the

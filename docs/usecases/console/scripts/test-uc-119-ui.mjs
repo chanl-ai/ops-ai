@@ -15,7 +15,7 @@ const OTHER_PORT = 4622;
 const HOST = `http://127.0.0.1:${HOST_PORT}`;
 const OTHER = `http://127.0.0.1:${OTHER_PORT}`;
 const PASSWORD = 'northfield-demo';
-const HOLD = 'call place_wire_hold {"wireId": "W-1", "hours": 24, "reason": "Unusual payee"}';
+const HOLD = 'call place_wire_hold {"wireId": "W-1", "action": "hold", "hours": 24, "reason": "Unusual payee"}';
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
 const as = (token, team) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': team, 'Content-Type': 'application/json' });
 

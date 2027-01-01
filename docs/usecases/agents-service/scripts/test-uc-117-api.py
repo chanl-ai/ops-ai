@@ -13,7 +13,7 @@ from usecase_harness import dev_user, agents, check, data, finish, sse
 INTRANET = "https://intranet.bank.example"
 JAMES = dev_user("j.richardson@harborpine.example", team="team_ops")
 APPROVER = dev_user("lee@harborpine.example", team="team_ops")
-HOLD = 'call place_wire_hold {"wireId": "W-1", "hours": 24, "reason": "Unusual payee"}'
+HOLD = 'call place_wire_hold {"wireId": "W-1", "action": "hold", "hours": 24, "reason": "Unusual payee"}'
 
 
 def page(token: str) -> dict[str, str]:

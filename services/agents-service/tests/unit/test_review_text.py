@@ -9,18 +9,22 @@ from typing import Any
 
 import pytest
 
+from ops_agents.activities.tool_directory import ToolsUnavailable
 from ops_agents.api.review_text import describe_call, input_rows, question, source_file
 from ops_service_kit.http import Json, JsonList
+from ops_service_kit.narrow import json_object
 
 HOLD: Json = {"tool": "place_hold", "input": {"account_id": "CHQ-2219", "amount": 3250.0, "reason": "NS-2026-GN-01187"}}
 SCHEMA = {"properties": {"accountId": {"type": "string"}, "amount": {"type": "number"}, "reason": {"type": "string"}}}
 
 
 class _Ops:
-    def __init__(self, ops: list[Any]) -> None:
+    def __init__(self, ops: list[Any] | None) -> None:
         self._ops = ops
 
     async def operations(self) -> list[Any]:
+        if self._ops is None:
+            raise ToolsUnavailable("The tools service cannot be reached.")
         return self._ops
 
 
@@ -30,34 +34,65 @@ def _rt(template: Any = None, ops: list[Any] | None = None) -> Any:
     def found(_name: str) -> Any:
         return tool
 
-    return SimpleNamespace(catalog=SimpleNamespace(tool=found), directory=lambda: _Ops(ops or []))
+    return SimpleNamespace(catalog=SimpleNamespace(tool=found), directory=lambda: _Ops(ops))
 
 
+@pytest.mark.parametrize(("read", "account"), [(True, "Account"), (False, "Account id")], ids=["listed", "list down"])
 @pytest.mark.asyncio
-async def test_without_a_card_a_call_is_worded_from_its_schema_with_no_tool_name_key_or_raw_float() -> None:
+async def test_without_a_card_a_call_is_worded_from_its_schema_with_no_tool_name_key_or_raw_float(
+    read: bool, account: str
+) -> None:
     op = SimpleNamespace(
         name="place_hold", input_schema={"properties": {"account_id": {"title": "Account"}}}, description=""
     )
-    said = await describe_call(_rt(ops=[op]), HOLD, currency="CAD", money_key="amount")
-    assert said["sentence"] == "Place hold: account CHQ-2219, amount 3,250.00 CAD, reason NS-2026-GN-01187"
+    said = await describe_call(_rt(ops=[op] if read else None), HOLD, currency="CAD", money_key="amount")
+    sentence = f"Place hold: {account.lower()} CHQ-2219, amount 3,250.00 CAD, reason NS-2026-GN-01187"
+    assert said["sentence"] == sentence and [f["label"] for f in said["fields"]] == [account, "Amount", "Reason"]
     assert "place_hold" not in said["sentence"] and "3250.0" not in said["sentence"] and "_" not in said["sentence"]
 
 
+@pytest.mark.parametrize(
+    ("sent", "amount", "row", "reason"),
+    [
+        ({}, "3,250.00 CAD", "3,250.00 CAD", "NS-2026-GN-01187"),
+        ({"amount": 10.005, "unit_code": "", "reason": ""}, "10.005 CAD", "10.005 CAD unit code (empty)", "(empty)"),
+    ],
+    ids=["whole cents", "a part of a cent and two empty inputs"],
+)
 @pytest.mark.asyncio
-async def test_a_reviewer_card_fills_from_a_call_that_spells_its_keys_differently() -> None:
+async def test_a_reviewer_card_fills_from_a_call_that_spells_its_keys_differently(
+    sent: Json, amount: str, row: str, reason: str
+) -> None:
     card = SimpleNamespace(
         title="Hold {amount} on account {accountId}",
         action="Hold {amount} on {accountId}",
         consequence="The customer cannot withdraw these funds until the hold is released.",
-        fields=[("Account", "{accountId}"), ("Amount", "{amount}")],
+        summary="{reason}",
+        fields=[("Account", "{accountId}"), ("Amount", "{amount} {unitCode}")],
     )
-    said = await describe_call(_rt(card), HOLD, currency="CAD", money_key="amount")
-    assert said["sentence"] == "Hold 3,250.00 CAD on account CHQ-2219"
-    assert said["fields"] == [{"label": "Account", "value": "CHQ-2219"}, {"label": "Amount", "value": "3,250.00 CAD"}]
+    call: Json = {**HOLD, "input": {**json_object(HOLD["input"]), **sent}}
+    said = await describe_call(_rt(card), call, currency="CAD", money_key="amount")
+    assert said["sentence"] == f"Hold {amount} on account CHQ-2219"
+    rows = [(f["label"], f["value"]) for f in said["fields"]]
+    assert rows == [("Account", "CHQ-2219"), ("Amount", row), ("Reason", reason)]
 
 
 @pytest.mark.asyncio
-async def test_a_machine_id_is_left_out_and_the_operations_description_says_what_it_does() -> None:
+async def test_an_input_only_the_title_names_is_a_row() -> None:
+    card = SimpleNamespace(
+        title="Hold {amount} on account {accountId}",
+        action="Hold {amount}",
+        consequence="The customer cannot withdraw these funds until the hold is released.",
+        summary="{reason}",
+        fields=[("Why", "{reason}")],
+    )
+    said = await describe_call(_rt(card), HOLD, currency="CAD", money_key="amount")
+    rows = [(f["label"], f["value"]) for f in said["fields"]]
+    assert rows == [("Why", "NS-2026-GN-01187"), ("Account id", "CHQ-2219"), ("Amount", "3,250.00 CAD")]
+
+
+@pytest.mark.asyncio
+async def test_a_machine_id_is_a_row_not_a_word_and_the_operations_description_says_what_it_does() -> None:
     op = SimpleNamespace(
         name="apply_tool_access", input_schema={}, description="Grants or refuses the access. Internal."
     )
@@ -66,7 +101,8 @@ async def test_a_machine_id_is_left_out_and_the_operations_description_says_what
         "input": {"moduleId": "mod_core_banking", "approvalId": "apr_f150a1", "decision": "approved"},
     }
     said = await describe_call(_rt(ops=[op]), call, currency=None, money_key=None)
-    assert said["fields"] == [{"label": "Decision", "value": "approved"}]
+    assert said["sentence"] == "Apply tool access: decision approved"
+    assert [f["value"] for f in said["fields"]] == ["mod_core_banking", "apr_f150a1", "approved"]
     assert said["consequence"] == "Grants or refuses the access."
 
 

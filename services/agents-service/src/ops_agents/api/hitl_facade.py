@@ -39,7 +39,7 @@ from ..store.review_sources import ReviewSources
 from ..store.reviews import HELPER, DecisionOut, ReviewStore
 from ..store.timers import TimerStore
 from . import engine_reviews, publish_reviews
-from .agent_input import sent_to_agent
+from .agent_input import is_agent_graph, sent_to_agent
 from .agent_registry import ReviewPolicy, ReviewView, registry
 from .auth import (
     Principal,
@@ -53,9 +53,10 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .option_inputs import apply_inputs, held_calls, is_blank
+from .option_inputs import apply_inputs, held_calls, held_steps, is_blank
+from .review_answers import ANSWERS, OTHER_VALUES, Answer, Answers, agreed, answer_hash, answers_of, with_answers
 from .review_sla import sla_hours
-from .review_text import describe_call, operations
+from .review_text import currency_of, describe_call, operations
 from .run_person import requester_in_record
 from .runs import Graph, GraphsUnavailable, config, definition, execute, graph_store, pending, resolve, resolve_rows
 from .team_names import deciding_team
@@ -128,6 +129,8 @@ class ChatReview(TypedDict):
     policy: ReviewPolicy
     slaMinutes: int | None
     approvals: list[str]
+    # What each person answered so far, for `as_seen_by`, which leaves it out.
+    answersSoFar: NotRequired[list[Answer]]
     approvalsNeeded: int
     status: str
     createdAt: JsonValue
@@ -230,10 +233,14 @@ def event_as_seen_in(reader: Principal, row: Json, wire: Json) -> Json:
 def as_seen_by(reader: Principal, review: Listed) -> Listed:
     """A task as `reader` reads it (`sees_real_values`): its real values, or its personal data masked by the same rule
     as a run's page (`ops_pii.masked`), its ids, state and team kept at its top so it still opens, links and sorts; a
-    tool input's own id or status is masked like any other value."""
-    if sees_real_values(reader, review):
-        return review
-    return cast(Listed, masked(review, keep=_TASK_KEEP))
+    tool input's own id or status is masked like any other value. What was answered so far is said in the task's words
+    (review_answers.with_answers)."""
+    real = sees_real_values(reader, review)
+    if ANSWERS in review:
+        task = review.copy()
+        answers = cast(list[Answer], task.pop(ANSWERS))
+        return cast(Listed, with_answers(cast(Json, as_seen_by(reader, task)), answers, real=real))
+    return review if real else cast(Listed, masked(review, keep=_TASK_KEEP))
 
 
 # What an approval card says that is not a customer's data: which card, app and step it is, its state and who decided.
@@ -409,9 +416,11 @@ async def _decisions(rt: Runtime, thread_ids: list[str] | None = None) -> dict[s
 
 
 def requester_of(row: Json, payload: ThreadPayload | Json) -> str:
-    """Who asked for the paused step: the person the thread records for a turn sent to an agent, else the one on the
-    interrupt; with neither, the workflow itself (the process principal), which no person can be."""
-    asked = requester_in_record(row) if sent_to_agent(row) else payload.get("requested_by")
+    """Who asked for the paused step: in a chat or a helper agent's turn the person on the interrupt, in any other
+    thread the one it records, who sent the turn or started the workflow, by hand or through an agent; with neither,
+    the workflow itself (the process principal), which no person can be."""
+    on_the_step = is_agent_graph(str(row.get("graph") or "")) and not sent_to_agent(row)
+    asked = payload.get("requested_by") if on_the_step else requester_in_record(row)
     return str(asked or f"workflow:{row.get('graph')}")
 
 
@@ -758,17 +767,17 @@ async def get_run(rt: Runtime, thread_id: str) -> Json:
 
 
 class Known:
-    """What building reviews reads once for all their threads: each one's SLA deadline, its approvers by (thread,
-    step) and the workflow versions the threads pin, so a list's reads do not grow with its rows."""
+    """What building reviews reads once for all their threads: each one's SLA deadline, what was answered by (thread,
+    step asked) and the workflow versions the threads pin, so a list's reads do not grow with its rows."""
 
     def __init__(
         self,
         due: dict[str, str],
-        approvals: dict[tuple[str, str], list[str]],
+        answers: Answers,
         versions: Mapping[tuple[str, int], WorkflowDefinition],
     ) -> None:
         self.due = due
-        self.approvals = approvals
+        self.answers = answers
         self.versions = versions
 
 
@@ -777,8 +786,8 @@ async def known_for(
 ) -> Known:
     """`Known` for the threads `ids` names, in one statement per kind; `ids` is bounded by the list's rows per
     source."""
-    approvals = await ReviewStore(graph_store(rt).engine).approvers_of(ids)
-    return Known(await _open_sla_due(rt, ids), approvals, versions or {})
+    answers = await answers_of(graph_store(rt).engine, ids)
+    return Known(await _open_sla_due(rt, ids), answers, versions or {})
 
 
 async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, known: Known | None = None) -> ChatReview:
@@ -790,7 +799,6 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
     call = cast(Json, payload.get("call") or {})
     policy = await policy_of(rt, cast(str, call["tool"])) if call.get("tool") and sent_by_tools(payload) else None
     access = policy.access if policy else "unknown"
-    two = bool(policy and policy.approvers > 1)
     due = known.due.get(str(row["id"]))
     chat = _is_chat(row)
     meta = cast(Json, row["meta"])
@@ -804,6 +812,11 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
     for o in options:
         # Per option, so a form asks for the step-up only when the chosen call needs it.
         o["stepUp"] = await _needs_step_up(rt, {"call": o.get("call")})
+    # As many people as the strictest of the step's calls asks for.
+    held = held_calls(cast(Json, payload)) if sent_by_tools(payload) else []
+    needed = max([(await policy_of(rt, str(c["tool"]))).approvers for c in held], default=1)
+    two = needed > 1
+    answers = known.answers.get((str(row["id"]), str(interrupt["id"])), [])
     subject = str(meta.get("subject") or "")
     if chat and call.get("tool"):
         title = f"Run {call['tool']} for {agent_name}"
@@ -816,11 +829,26 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
     # What the proposal would move: the first option's (or the call's) input named amount, as the operation spells it.
     proposals: list[Json] = [dict(cast(Json, o.get("call") or {})) for o in options] + ([call] if call else [])
     amount = _amount_of(proposals)
-    # The currency the call itself names, so its amount reads in it; none is guessed when it names none.
-    currency = _currency_of(proposals)
+    # The currency of the call the amount is read from; none is guessed when it names none.
+    moves = next((p for p in proposals if _amount_of([p]) is not None), None)
+    currency = currency_of(moves.get("input")) if moves is not None else None
     money_key = _money_key(call) if amount is not None else None
     # The step's own call in words, as a workflow review words it (engine_reviews.view): what approving does and sends.
-    described = await describe_call(rt, call, currency=currency, money_key=money_key) if call.get("tool") else None
+    described = (
+        await describe_call(rt, call, currency=currency_of(call.get("input")), money_key=money_key)
+        if call.get("tool")
+        else None
+    )
+    for o in options:
+        # Each choice's own call in the same words, so the reviewer reads what that choice sends.
+        sends = cast(Json, o.get("call") or {})
+        said = (
+            await describe_call(rt, sends, currency=currency_of(sends.get("input")), money_key=_money_key(sends))
+            if sends.get("tool")
+            else None
+        )
+        o["consequence"] = (said["consequence"] or said["sentence"]) if said else None
+        o["fields"] = cast(JsonList, said["fields"]) if said else []
     customer: Json = dict(payload.get("customer") or {})
     origin: Json = {"kind": "chat", "threadId": row["id"], "agentName": agent_name} if chat else {"kind": "workflow"}
     view: ChatReview = {
@@ -849,8 +877,8 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
         },
         # None when the step set no SLA: a row then says so instead of "0m left".
         "slaMinutes": _minutes_until(due, now) if due else None,
-        "approvals": known.approvals.get((str(row["id"]), str(call["step"])), []) if call.get("step") else [],
-        "approvalsNeeded": policy.approvers if policy else 1,
+        "approvals": agreed(answers),
+        "approvalsNeeded": needed,
         "status": "pending",
         "createdAt": row["updated_at"],
         "reasoning": _reasoning(payload),
@@ -866,6 +894,8 @@ async def review_view(rt: Runtime, row: Json, interrupt: Json, now: datetime, kn
         # Who decides it, as check_thread_decider checks: a write's approving team, else the thread's team.
         "decidingTeam": await deciding_team(rt, cast(str | None, row.get("team_id"))),
     }
+    if answers:
+        view[ANSWERS] = answers
     if chat:
         view["approvalId"] = step_name(await drawn_step(rt, interrupt))
     return view
@@ -885,16 +915,6 @@ def _money_key(call: Json) -> str | None:
     """The call's input `_amount_of` reads as its amount, so describe_call shows that one as money."""
     inputs: Json = dict(cast(Json, call.get("input") or {}))
     return next((k for k in inputs if k.replace("_", "").casefold().endswith("amount")), None)
-
-
-def _currency_of(proposals: list[Json]) -> str | None:
-    """The first proposed call input named currency (an ISO code such as EUR), when it is text."""
-    for proposal in proposals:
-        inputs: Json = dict(cast(Json, proposal.get("input") or {}))
-        for key, value in inputs.items():
-            if key.replace("_", "").casefold().endswith("currency") and isinstance(value, str) and value.strip():
-                return value.strip().upper()
-    return None
 
 
 def _reasoning(payload: ThreadPayload | Json) -> list[str]:
@@ -1287,7 +1307,7 @@ def with_rights[R: Listed](viewer: Principal, review: R, can_decide: bool) -> R:
     offers nothing the route then refuses: `canDecide` as given (can_decide); Assign and Reassign (POST /reviews/assign)
     for someone who may decide it and decides reviews in the team they act in, by whether it has an assignee; Return
     (a decision of `returned`) only on a publish request, the one kind that takes it. `viewerApproved`: `viewer` is
-    already one of its approvals."""
+    already one of its approvals; who answered otherwise is not, and can still give the same answer."""
     waiting = review.get("status") in ("pending", "in_review")
     assigns = can_decide and waiting and (viewer.team_id or "") in review_teams(viewer)
     approvals = cast(list[object], review.get("approvals") or [])
@@ -1419,11 +1439,25 @@ async def check_latest(rt: Runtime, thread_id: str, approval_id: str, waiting: l
         raise _changed()
 
 
-def _check_same(recorded: DecisionOut, decision: str) -> None:
-    """A repeat of what a step was decided with passes; another decision is refused with what it was."""
-    option = cast(Json, recorded.review.get("resume") or {}).get("option")
+def _check_same(
+    recorded: DecisionOut, decision: str, inputs: Json | None, amount: float | None, reason: str | None
+) -> None:
+    """A repeat of what a step was decided with passes; another decision is refused with what it was, and the same
+    choice with other values is refused too, so nobody is told theirs were used."""
+    resume = cast(Json, recorded.review.get("resume") or {})
+    option = resume.get("option")
     if recorded.decision != decision and not (option and option == decision):
         raise Conflict(f"This review was already decided: {option or recorded.decision}.", code="already_decided")
+    offered = [o for o in narrow.entries(recorded.review.get("options")) if isinstance(o, dict)]
+    chosen = next((o for o in offered if option and o.get("name") == option), None)
+    if chosen is None or not resume.get("call") or not (decision == option or inputs or amount is not None):
+        return
+    try:
+        same = answer_hash(resume) == answer_hash({**resume, "call": option_call(chosen, inputs, amount, reason)})
+    except ValidationFailed:
+        same = False
+    if not same:
+        raise Conflict(OTHER_VALUES, code="already_decided")
 
 
 async def get_review(rt: Runtime, thread_id: str) -> Review:
@@ -1562,7 +1596,7 @@ async def decide(
         step = cast(Json, waiting[0]["payload"]) if current else cast(Json, recorded.review.get(DECIDED_STEP) or {})
         asked = None if current else cast(str | None, step.get("requester"))
         await check_thread_decider(rt, approver, row, step, [], requester=asked)
-        _check_same(recorded, decision)
+        _check_same(recorded, decision, inputs, amount, reason)
         # "Allow for this chat" on a card approved elsewhere: the choice is kept for this chat too.
         if for_chat and recorded.decision == "approved" and step.get("ask_first") and step.get("tool"):
             await graph_store(rt).allow_tool(thread_id, str(step["tool"]), now=now_iso())
@@ -1617,21 +1651,34 @@ async def decide(
         resume["for_chat"] = True
     if call and option:
         resume["call"] = call
+    approved_by: list[str] = []
     if call and rt.gateway and sent_by_tools(payload):
-        approval = await record_approval(rt, approver, thread_id, step_up_token, call=call)
+        approval = await record_approval(
+            rt,
+            approver,
+            thread_id,
+            step_up_token,
+            call=call,
+            review=str(interrupt["id"]),
+            option=chosen,
+            held=held_steps(cast(Json, payload)),
+            reason=reason,
+        )
         if approval["approvalToken"] is None:
-            approvers = cast(JsonValue, approval["approvers"])
             # Named by the step approved: the other approver may have completed it, and the turn stopped again, by now.
-            counted: Json = {"status": "in_review", "approvals": approvers, "approvalId": interrupt["id"]}
+            counted: Json = {"status": "in_review", "approvalId": interrupt["id"]}
             # Read before the decision is looked up: a thread moves to another step only once this one is decided.
             view = cast(Json, await get_review(rt, thread_id))
             other = (await ReviewStore(store.engine).decisions_of(thread_id)).get(str(interrupt["id"]))
             if other is None:
                 return view | counted
-            _check_same(other, decision)
+            _check_same(other, decision, inputs, amount, reason)
             return _decided(other)
-        resume["approval_token"] = approval["approvalToken"]
-    review = await review_view(rt, row, interrupt, datetime.now(UTC))
+        resume["approval_token"], approved_by = approval["approvalToken"], approval["approvers"]
+    review = cast(Json, await review_view(rt, row, interrupt, datetime.now(UTC)))
+    review.pop(ANSWERS, None)
+    # Those who approved the call that is sent, whatever anyone else answered before.
+    review["approvals"] = cast(JsonList, approved_by)
     # Recorded before the resume: the decision stands even if the resume fails, and a retry resumes once.
     first = await ReviewStore(store.engine).record_decision(
         thread_id,
@@ -1639,13 +1686,13 @@ async def decide(
         decision=recorded_as,
         reason=reason,
         by=approver.email,
-        review=cast(Json, review | {"resume": resume, DECIDED_STEP: _decider_fields(row, cast(Json, payload))}),
+        review={**review, "resume": resume, DECIDED_STEP: _decider_fields(row, cast(Json, payload))},
         step_up_ref=verified_step_up,
     )
     recorded = (await ReviewStore(store.engine).decisions_of(thread_id))[str(interrupt["id"])]
     if not first:
         # Someone decided this step after it was read above. Their decision stands and is being carried out.
-        _check_same(recorded, option or recorded_as)
+        _check_same(recorded, option or recorded_as, inputs, amount, reason)
         raise Conflict("This decision is already being sent.", code="run_active")
     await EventLog(store.engine).append(
         thread_id=thread_id,
@@ -1668,8 +1715,9 @@ async def check_thread_decider(
     requester: str | None = None,
 ) -> None:
     """Who may decide a paused thread step: a reviewer or admin of the thread's team, whatever the writes it decides
-    (`calls`) are, and not who asked for it unless they hold Approvals decide in the thread's team. `requester`: who
-    asked for a step decided before, as its decision recorded it; for a waiting step the thread says."""
+    (`calls`) are, never the workflow itself, and not who asked for it unless they hold Approvals decide in the
+    thread's team. `requester`: who asked for a step decided before, as its decision recorded it; for a waiting step
+    the thread says."""
     del calls
     team = str(row["team_id"])
     if (asker := asker_of(row, payload, requester=requester)) is not None:
@@ -1688,7 +1736,8 @@ async def check_thread_decider(
             role=str(payload.get("reviewer_role")),
             what="this review",
         )
-    require_not_own(approver, [requester or requester_of(row, payload)], team=team, what="this")
+    asked_by = [requester or requester_of(row, payload), f"workflow:{row.get('graph')}"]
+    require_not_own(approver, asked_by, team=team, what="this")
 
 
 async def can_decide(rt: Runtime, approver: Principal, review_id: str) -> bool:

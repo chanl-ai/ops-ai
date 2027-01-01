@@ -35,7 +35,7 @@ from ops_agents.activities.catalog import AgentDefinition
 from ops_agents.activities.gateway import LIVE, TEST, acting_as, current_run_context
 from ops_agents.activities.overrides import limits_for
 from ops_agents.activities.tool_directory import CatalogTools, OperationRef
-from ops_agents.activities.tools import fill
+from ops_agents.activities.tools import card_action
 from ops_agents.domain.accounts import chosen_accounts
 from ops_contracts.chat import EffectiveSettings
 from ops_contracts.skill_run import SkillProgram, SkillRunState
@@ -431,13 +431,12 @@ def build(
         asks = bool(state.get("requested_by")) and asks_person(op, live=turn_environment(state) == LIVE)
         definition = deps.catalog.tool(p["tool"])
         tpl = definition.approval if definition else None
-        values = {k: str(v) for k, v in p["input"].items()}
         decision = interrupt(
             {
                 "kind": "approval",
                 "review_id": f"REV-{p['action_id'][:6].upper()}",
                 "tool": p["tool"],
-                "action": fill(tpl.action, values) if tpl else p["needed"],
+                "action": card_action(tpl, p["input"]) or p["needed"],
                 "input": p["input"],
                 "input_hash": p["input_hash"],
                 "step_up": await needs_step_up(deps, p["tool"]),
