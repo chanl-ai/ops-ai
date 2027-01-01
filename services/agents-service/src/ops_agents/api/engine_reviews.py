@@ -1689,6 +1689,8 @@ async def decide(
             from .hitl_facade import option_call  # noqa: PLC0415 - hitl_facade imports this module
 
             call = option_call(json_object(chosen), inputs, amount, reason)
+        elif proposed := _choice_calls(paused).get(decision):
+            call = dict(an_object(proposed, "the step's call"))
     else:
         if decision not in DEFAULT_DECISIONS:
             raise ValidationFailed("This review is approved or rejected.")

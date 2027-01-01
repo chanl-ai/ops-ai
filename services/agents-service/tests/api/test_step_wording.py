@@ -20,6 +20,7 @@ from ops_agents.store.activity import Activity
 from ops_agents.store.cases import CaseStore
 from ops_agents.store.engine import EngineTransactions
 from ops_agents.store.events import EventLog
+from ops_agents.store.reviews import ReviewStore
 from ops_agents.store.tenancy import tenant_scope, tenant_tx
 from ops_contracts.chat import ApprovalWidget, WidgetEvent
 from ops_engine.journal import StepRow
@@ -296,6 +297,49 @@ async def test_a_decided_review_shows_what_its_choice_sent(
         one = [] if held == "choices" and declined else rows
         assert (review["amount"] is None) == (not one), (name, review["amount"])
         assert [f["value"] for p in previews for f in p["fields"] if f["label"] == "Amount"] == (one if more else [])
+
+
+@pytest.mark.parametrize("listed", ["names", "records"])
+async def test_approving_sends_the_steps_call_when_the_step_lists_its_choices(stack: Stack, listed: str) -> None:  # noqa: F811
+    """Approve has no call of its own beside a choice that has one: the decision records its approval for the step's
+    call and carries that call, as on a step without choices. Reject records nothing."""
+    c, rt = stack
+    token = mint_step_up("maya@harborpine.example", step_up_signer(rt))
+    wire: Json = {
+        "tool": "place_wire_hold",
+        "input": {"wireId": "W-1", "action": "hold", "hours": 4, "reason": "Check"},
+    }
+    plain: list[Any] = ["approve", "reject"] if listed == "names" else [{"name": "approve"}, {"name": "reject"}]
+
+    async def decided(name: str, call: Json, decision: str, **more: Any) -> tuple[Any, dict[str, list[str]], Json]:
+        """The route's answer, the people recorded per call, and the decision the run goes on with."""
+        run = await _waiting_with(
+            stack,
+            await typed_case(stack),
+            f"step_call_{listed}_{name}",
+            {
+                "title": "Hold the funds",
+                "call": {**call, "step": "the_steps"},
+                "options": [{"name": "hold_less", "call": {**LESS, "step": "less"}}, *plain],
+            },
+        )
+        answer = await c.post(f"/reviews/{run}/decision", json={"decision": decision, **more}, headers=REVIEWER)
+        with tenant_scope(TENANT):
+            people = await ReviewStore(rt.db).approvals_by_step(run)
+            rows = [w["payload"] for w in await RunStore(EngineTransactions(rt.db)).work(run) if w["kind"] == "resume"]
+        return answer, people, cast(Json, rows[-1]["resume"]) if rows else {}
+
+    asked, people, sent = await decided("no_sign_in", HOLD, "approve")
+    assert (asked.status_code, asked.json().get("error", {}).get("code")) == (422, "step_up_required"), asked.text
+    assert (people, sent) == ({}, {})
+    answer, people, sent = await decided("sent", HOLD, "approve", stepUpToken=token)
+    assert answer.status_code == 200 and people == {"the_steps": ["maya@harborpine.example"]}, (answer.text, people)
+    approval = cast(Json, sent["approval"])
+    assert sent["call"] == {**HOLD, "step": "the_steps"} and approval["step"] == "the_steps", sent
+    answer, people, sent = await decided("two_people", wire, "approve", stepUpToken=token)
+    assert data(answer)["status"] == "in_review" and (len(people["the_steps"]), sent) == (1, {}), (people, sent)
+    answer, people, sent = await decided("rejected", HOLD, "reject", stepUpToken=token)
+    assert data(answer)["status"] == "rejected" and people == {} and "call" not in sent, (people, sent)
 
 
 async def test_a_task_list_reads_the_directory_once(
