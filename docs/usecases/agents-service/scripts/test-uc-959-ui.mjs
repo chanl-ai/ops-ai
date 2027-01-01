@@ -11,7 +11,7 @@
 // Steps 40 to 44, a plan step that waits for a person, are in uc959_waiting_steps.mjs.
 // Steps 11 to 44 have a window each and wait mostly for a held reply, so they go on side by side. Step 27 kills the
 // service they all use, so it comes last, alone.
-import { approvePublishRequest, asRole, check, chromium, evidenceDir, finish, replyDone, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { approvePublishRequest, asRole, check, chromium, evidenceDir, finish, replyDone, stepFilter, withUiStack } from '@ops-ai/usecase-runner/harness';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CANCEL, FOLLOW, HELP, MESSAGES, READ, STOPPED, WIRE, armed, chatReplies, isGet, isPost, refuseWith, seen, sideBySide, startRelay, waitFor, whole } from '../../lib/chat_replies.mjs';
@@ -21,7 +21,7 @@ import { waitingSteps } from './uc959_waiting_steps.mjs';
 const SHOTS = evidenceDir('uc-959', 'ui');
 mkdirSync(SHOTS, { recursive: true });
 // UC_959_STEPS=waiting runs steps 40 to 44 alone.
-const WAITING_ONLY = process.env.UC_959_STEPS === 'waiting';
+const STEPS = stepFilter('UC_959_STEPS');
 const NOT_STOPPED = 'The reply could not be stopped. Try again.';
 const LOST = 'The connection is lost. Waiting for it to come back…';
 
@@ -452,7 +452,7 @@ await withUiStack(
 
     try {
       await warmUp();
-      if (WAITING_ONLY) return await sideBySide([[['40 to 44', waiting]]]);
+      if (STEPS.given) return STEPS.runs('waiting') ? await sideBySide([[['40 to 44', waiting]]]) : undefined;
       await sideBySide([
         [['6 to 9', readAndStop]],
         [[11, reloaded], [12, stopAfterReload]],

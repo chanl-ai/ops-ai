@@ -5,12 +5,12 @@
 // court order notice PDF and sends it, and the run gets the email input a mailbox email gets and reaches a Human Task;
 // 3 in Files the notice's menu starts a workflow with the file, offering only the intake, whose test email opens with
 // the notice attached; 5 uploading the same PDF again under Chat attachment reuses the stored file. UC466_ONLY takes
-// step numbers as a pattern: 5 runs step 5 alone (its red run without the upload fix), '1|2|3' skips step 5.
+// step numbers: 5 runs step 5 alone (its red run without the upload fix), 1,2,3 skips step 5.
 // Screenshots go to evidenceDir('466', 'uc').
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { AGENTS_PORT, FILES_PORT, PLATFORM_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, withUiStack } from '@ops-ai/usecase-runner/harness';
+import { AGENTS_PORT, FILES_PORT, PLATFORM_PORT, ROOT, check, chromium, consoleSignIn, evidenceDir, finish, stepFilter, withUiStack } from '@ops-ai/usecase-runner/harness';
 
 import { scanMode } from '../../lib/scan_mode.mjs';
 
@@ -23,7 +23,7 @@ const SEED = Object.fromEntries(JSON.parse(readFileSync(join(ROOT, 'services/age
 // The run input an Email received trigger gives every run (ops_engine shapes.EMAIL).
 const EMAIL_KEYS = ['attachments', 'body', 'bodyFile', 'folder', 'from', 'mailbox', 'messageId', 'receivedAt', 'skipped', 'subject'];
 const SHOTS = evidenceDir('466', 'uc');
-const ONLY = process.env.UC466_ONLY;
+const STEPS = stepFilter('UC466_ONLY');
 
 const tokenFor = async (email) => (await (await fetch(`http://127.0.0.1:${PLATFORM_PORT}/v1/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password: PASSWORD }) })).json()).data.token;
 const as = (token) => ({ Authorization: `Bearer ${token}`, 'X-Team-Id': 'team_ops', 'Content-Type': 'application/json' });
@@ -48,7 +48,7 @@ function copies() {
 }
 
 async function step(name, body) {
-  if (ONLY && !new RegExp(`^(${ONLY}) `).test(name)) return;
+  if (!STEPS.runs(name)) return;
   try {
     await body();
   } catch (e) {
@@ -169,7 +169,7 @@ await withUiStack(
 
       await step('5 the same PDF uploaded again under another purpose reuses the stored file', async () => {
         await page.goto(`${consoleUrl}/files`, { waitUntil: 'domcontentloaded', timeout: 120_000 });
-        if (ONLY) {
+        if (STEPS.given) {
           // On its own, the step first stores the notice as an Email attachment, as step 2's upload does.
           const ticket = await json(await fetch(`${files}/v1/files/uploads`, { method: 'POST', headers: james, body: JSON.stringify({ name: 'levy_notice.pdf', size: readFileSync(PDF).length, mime: 'application/pdf', purpose: 'case_attachment' }) }));
           await fetch(`${files}/v1/files/uploads/${ticket.fileId}/content`, { method: 'PUT', headers: { ...james, 'Content-Type': 'application/pdf' }, body: readFileSync(PDF) });
@@ -187,7 +187,7 @@ await withUiStack(
         await shot('upload-again');
         check('5 the same PDF uploaded again under another purpose reuses the stored file', /Already stored in your team · reused/.test(text), { text });
       });
-      check('6 no page errors', errors.length === 0, errors.slice(0, 3));
+      STEPS.noPageErrors(errors, '6 no page errors');
     } finally {
       await browser.close();
     }

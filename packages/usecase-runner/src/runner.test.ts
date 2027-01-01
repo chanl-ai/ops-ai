@@ -654,6 +654,35 @@ test('a check the harness makes for itself prints HOUSE, never counts as the scr
   assert.equal(broken.status, 1);
 });
 
+// A mistyped step name skips every step. The setup check and the check that the page threw nothing still pass on such a
+// run, so together they read as a pass.
+test('a step filter fails on a name no step has, and a run of no step does not count its page-error check', () => {
+  const harness = new URL('./harness.ts', import.meta.url).href;
+  const script = `const h = await import(${JSON.stringify(harness)});
+    const steps = h.stepFilter('UC000_STEPS');
+    h.check('0 setup', true);
+    for (const name of ['1 opens', '3 saves', '3b saves again']) if (steps.runs(name)) h.check(name, true);
+    steps.noPageErrors([]);
+    h.finish();`;
+  const run = (asked: string) => {
+    const done = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env: { ...process.env, UC000_STEPS: asked } });
+    return { status: done.status, lines: done.stdout.trim().split('\n'), stderr: done.stderr };
+  };
+  const mistyped = run('99');
+  assert.deepEqual(mistyped.lines, ['PASS 0 setup', 'HOUSE no page errors', 'FAIL UC000_STEPS names no step of this script: 99 (steps: 1, 3, 3b)'], mistyped.stderr);
+  assert.equal(mistyped.status, 1);
+  const half = run('3, 4');
+  assert.deepEqual(half.lines, ['PASS 0 setup', 'PASS 3 saves', 'PASS no page errors', 'FAIL UC000_STEPS names no step of this script: 4 (steps: 1, 3, 3b)'], half.stderr);
+  assert.equal(half.status, 1);
+  const named = run('3b');
+  assert.deepEqual(named.lines, ['PASS 0 setup', 'PASS 3b saves again', 'PASS no page errors'], named.stderr);
+  assert.equal(named.status, 0);
+  // An empty value is an unset one: every step runs.
+  const empty = run('');
+  assert.deepEqual(empty.lines, ['PASS 0 setup', 'PASS 1 opens', 'PASS 3 saves', 'PASS 3b saves again', 'PASS no page errors'], empty.stderr);
+  assert.equal(empty.status, 0);
+});
+
 // An error page also draws more than 5 KB and a recording of it also fits in 2 MB, so a ui script whose only checks are
 // the harness's screenshot and clip lines would pass on a page that never worked.
 test('the harness\'s screenshot and clip checks print HOUSE, so a script with no check of its own still fails', () => {
