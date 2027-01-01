@@ -44,7 +44,15 @@ from .auth import (
     workspace_step_up,
 )
 from .deps import Runtime
-from .engine_resume import REQUEST_REVOKED, enqueue_resume, finishers, resumed, withdraw_resume
+from .engine_resume import (
+    REQUEST_REVOKED,
+    TimeLimitPassedError,
+    enqueue_resume,
+    finishers,
+    limit_passed,
+    resumed,
+    withdraw_resume,
+)
 from .engine_runs import starters_of
 from .legacy_tasks import NOT_READ, legacy_task
 from .option_inputs import held_calls
@@ -1548,6 +1556,7 @@ def correction(paused: ReviewPayload, inputs: Json | None) -> tuple[JsonValue | 
 
 
 QUESTION_ANSWERED = "This question already has its answer, and the run went on with it."
+TOO_LATE = "The time limit for this step has passed, so the run goes on without this answer."
 
 
 def _same_words(by: frozenset[Finisher], was: Decision, reason: str | None) -> bool:
@@ -1577,7 +1586,8 @@ async def decide(
 ) -> EngineReview:
     """Records the decision as the run's resume work row; a repeat of the same decision returns the review, a
     different one is refused. The person who started the run decides its review only while they hold Approvals decide
-    in the run's team.
+    in the run's team. 409 `run_not_waiting` once the step's time limit has passed, whether or not a worker has come
+    to it.
 
     A decision that approves a write (an option's call, or Approve on a step that `approves` a tool node) follows the
     v1 levy rule (hitl_facade.decide): the reviewer's inputs are validated against the option's declaration, the
@@ -1649,6 +1659,8 @@ async def decide(
     if not isinstance(edited, Nothing) and resume.get("decision") == "approved":
         resume["edited"] = edited
     if call is not None:
+        if await limit_passed(rt.db, run_id, json_object(waiting)):
+            raise Conflict(TOO_LATE, code="run_not_waiting")
         # Every review step records when it opened. For one that did not, the run's last change stands in: its round
         # starts with no approvals, keeps those given since, and starts over if the run is recorded as waiting again.
         opened = str(paused.get("openedAt") or run["updated_at"])
@@ -1663,7 +1675,12 @@ async def decide(
         # the gateway, so no token is stored in the queue, the journal or a run's detail.
         resume["call"] = call
         resume["approval"] = approval
-    row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
+    try:
+        row, created = await enqueue_resume(rt.db, run_id, dict(waiting), dict(resume))
+    except TimeLimitPassedError as e:
+        if call is not None:
+            await ReviewStore(rt.db).withdraw(run_id, str(call["step"]), approver.email)
+        raise Conflict(TOO_LATE, code="run_not_waiting") from e
     if created:
         await runs.update(run_id, status="queued", waiting=None)
     # A revoke that landed since the run was read, whoever queued the decision: a cancelled run is never written

@@ -1,6 +1,6 @@
 """The approvals of a held write across the rounds of its review, through the worker on both databases, by failure mode:
-each round is approved on its own; a round found again by a retry keeps its approvals; and the last approver can send
-a decision again that was not queued."""
+each round is approved on its own; a round found again by a retry keeps its approvals; the last approver can send a
+decision again that was not queued; and no approval is kept once the review's time limit has passed."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from ops_engine.store import DefinitionStore, RunStore, WorkQueue
 from ops_engine.store.tables import engine_runs, engine_work
 from ops_engine.worker import Worker
 from ops_policy import input_hash
-from ops_service_kit.errors import ServiceUnavailable
+from ops_service_kit.errors import Conflict, ServiceUnavailable
 from ops_service_kit.ids import new_id
 from ops_service_kit.settings import Settings
 from ops_store.testing import DATABASES, NO_SQL_SERVER, sql_server_schema
@@ -254,3 +254,21 @@ async def test_the_last_approver_can_approve_again_when_the_decision_was_not_que
         monkeypatch.setattr(engine_reviews, "enqueue_resume", queue)
         review = await engine_reviews.decide(rt, other, case.id, decision="write", reason=None)
     assert review["status"] == "approved", review
+
+
+async def test_an_approval_after_the_time_limit_is_refused_and_not_kept(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(engine_reviews, "policy_of", two_people)
+    case, w = Case(engine), engine_work
+    waiting = await case.start()
+    step = next(o["call"]["step"] for o in waiting["payload"]["options"] if o.get("call"))
+    limit = {"interruptId": waiting["interruptId"], "resume": {"decision": "timeout"}, "due": 0.0}
+    with tenant_scope(case.tenant):
+        async with EngineTransactions(engine).tenant_tx() as c:
+            due = w.update().where(w.c.run_id == case.id, w.c.kind == "timeout").values(available_at=0, payload=limit)
+            assert (await c.execute(due)).rowcount == 1
+        with pytest.raises(Conflict) as refused:
+            await engine_reviews.decide(case.rt, person(ANA), case.id, decision="write", reason=None)
+        assert refused.value.code == "run_not_waiting"
+        assert await ReviewStore(engine).approvers(case.id, step) == []

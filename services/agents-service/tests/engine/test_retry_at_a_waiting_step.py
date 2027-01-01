@@ -322,7 +322,9 @@ async def test_an_answer_given_in_time_wins_over_a_time_limit_that_passed_since(
     run = await held.start()
     assert await held.answer(run["waiting"], given)
     await held.set_aside()
+    # Both are due by now, the answer's row the later of the two: it was put back once.
     await held.set_work("timeout", available_at=0.0)
+    await held.set_work("resume", available_at=1.0)
     with tenant_scope(held.tenant):
         await held.runs.retry(held.id)
     after = await held.go_on()

@@ -553,9 +553,20 @@ class Worker:
                 # A row queued by an engine of another version may carry this for any step, and it answers none.
                 await self._still_waiting(run, generation, waiting, definition, str(snap.created_at))
                 return None
-            if work.kind == "timeout" and (answer := await self.queue.answer(run.id, waiting.id)):
+            pause: Json = {
+                "node": here.get("node"),
+                "iteration": int(cast("str | int | float", here.get("iteration") or 1)),
+                "interruptId": waiting.id,
+            }
+            if work.kind == "timeout" and (answer := await self.queue.answer(run.id, pause)):
                 # Retry puts a set-aside answer back, and this time limit with it.
                 return "stuck" if answer == "stuck" else ANSWER_FIRST_S
+            if work.kind == "resume" and meant is not None:
+                limit = await self.queue.time_limit(run.id, pause)
+                if limit is not None and limit.before(asked):
+                    # The time limit's own row takes the run on.
+                    log.info("engine_answer_after_time_limit", run=run.id, work=work.id)
+                    return None
             if here.get("kind") == "external":
                 # Every way a parked step wakes (event, callback, time limit) clears its wait row here too, so the
                 # time limit's resume leaves none behind.
