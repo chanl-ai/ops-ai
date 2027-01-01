@@ -15,6 +15,7 @@ import binascii
 import hashlib
 import json
 import time
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
@@ -46,10 +47,28 @@ def resume_key(run_id: str, waiting: Json) -> str:
 REQUEST_REVOKED = "request_revoked"
 
 
+# What whoever sent an answer after the step's time limit is told (409 run_not_waiting).
+TOO_LATE = "The time limit for this step has passed, so the run goes on without this answer."
+
+
+class TimeLimitPassedError(Exception):
+    """The pause takes no answer any more: its time limit fell due before this one, or the answer it had was taken
+    back, as a late one and one to a revoked request are."""
+
+
+async def limit_passed(db: AsyncEngine, run_id: str, waiting: Json) -> bool:
+    """Whether the pause's time limit fell due with no answer queued before it, also while no worker has come to it
+    yet."""
+    queue = WorkQueue(EngineTransactions(db), owner="api", ttl=60.0)
+    limit = await queue.time_limit(run_id, waiting)
+    return limit is not None and limit.passed and await queue.answer(run_id, waiting) is None
+
+
 async def enqueue_resume(
     db: AsyncEngine, run_id: str, waiting: dict[str, Any], resume: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
-    """The pause's one resume row, and whether this call wrote it (False: something resumed it first)."""
+    """The pause's one resume row, and whether this call wrote it (False: something resumed it first).
+    TimeLimitPassedError when the pause takes no answer any more; none is left queued then."""
     # The row and the decided review keep no record of writes sent before the pause; the worker reads those from
     # the run's own wait when it resumes.
     payload = {
@@ -60,7 +79,17 @@ async def enqueue_resume(
     }
     # Writing a row claims nothing, so the lease length the queue is built with plays no part here.
     queue = WorkQueue(EngineTransactions(db), owner="api", ttl=60.0)
-    return await queue.enqueue(run_id, "resume", resume_key(run_id, waiting), payload)
+    # Read before the write: a worker may use the limit up in between, and its moment is still needed then.
+    limit = await queue.time_limit(run_id, waiting)
+    if await limit_passed(db, run_id, waiting):
+        raise TimeLimitPassedError(run_id)
+    row, created = await queue.enqueue(run_id, "resume", resume_key(run_id, waiting), payload)
+    if created and limit is not None and limit.before(cast(Json, row["payload"])):
+        await queue.withdraw(str(row["dedupe_key"]))
+        raise TimeLimitPassedError(run_id)
+    if row["kind"] != "resume":
+        raise TimeLimitPassedError(run_id)
+    return row, created
 
 
 async def withdraw_resume(db: AsyncEngine, dedupe_key: str) -> None:
@@ -165,16 +194,24 @@ async def resumed(
     db: AsyncEngine, run_id: str, team_id: str, waiting: Json, resume: dict[str, Any], *, source: str
 ) -> bool:
     """Resumes a step parked on outside work (`source`: event or callback): writes the resume row, clears the wait,
-    queues the run and records how it resumed; False when something resumed this pause first, which is recorded as
-    ignored. A callback is recorded by the hash of its body, which tells two answers apart without keeping one."""
-    runs = RunStore(EngineTransactions(db))
-    _, created = await enqueue_resume(db, run_id, waiting, resume)
-    log = EventLog(db)
-    if not created:
+    queues the run and records how it resumed; False when something resumed this pause first, and
+    TimeLimitPassedError when its time limit has passed. Either is recorded as ignored, the second with that
+    reason. A callback is recorded by the hash of its body, which tells two answers apart without keeping one."""
+    runs, log = RunStore(EngineTransactions(db)), EventLog(db)
+
+    async def ignored(**why: str) -> None:
         await log.append(
             thread_id=run_id, team_id=team_id, run_id=run_id, type_="resume_ignored",
-            node=str(waiting["node"]), data={"source": source},
+            node=str(waiting["node"]), data={"source": source, **why},
         )  # fmt: skip
+
+    try:
+        _, created = await enqueue_resume(db, run_id, waiting, resume)
+    except TimeLimitPassedError:
+        await ignored(reason="time_limit")
+        raise
+    if not created:
+        await ignored()
         return False
     await runs.unpark(run_id, str(waiting["node"]), int(cast(int, waiting["iteration"])))
     await runs.update(run_id, status="queued", waiting=None)
@@ -220,6 +257,7 @@ async def wake_parked(
         if at is not None and _before(at, cast(Json, waiting.get("payload") or {}).get("after")):
             _log.info("event_older_than_wait", event_name=name, key=key, run_id=run.id)
             continue
-        if await resumed(db, run.id, run.team_id, waiting, {"event": payload}, source="event"):
-            woken.append(run.id)
+        with suppress(TimeLimitPassedError):
+            if await resumed(db, run.id, run.team_id, waiting, {"event": payload}, source="event"):
+                woken.append(run.id)
     return woken

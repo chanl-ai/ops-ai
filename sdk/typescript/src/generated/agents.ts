@@ -2763,7 +2763,9 @@ export interface paths {
          *     cancel the run may redrive it; a run neither Failed nor Stuck is refused (409 run_not_redrivable).
          *     With `version: live` the run moves to the live version first: steps of nodes the live version changed (and every
          *     node after one) run again, a write among them reconciled by its key; a workflow with no live version is refused
-         *     (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version).
+         *     (409 not_live), and so is a run whose failed step the live version removed (409 step_not_in_version) or one
+         *     that would do again a step that asked a person or, when it is Stuck, an agent step that finished or any step up
+         *     to where it waits (409 steps_changed).
          *     No request transaction: the masking policy (platform-service) is asked after the write, with none open.
          */
         post: operations["runs_redrive_engine"];

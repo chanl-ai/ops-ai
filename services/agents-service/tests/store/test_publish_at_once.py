@@ -44,7 +44,7 @@ MOST_GAPS = 20
 # held row is let go. A writer that does neither in time is carried on with, so the test ends either way.
 QUEUED_S = 5
 DONE_S = 30
-# A row rewritten this many times has left every freed slot of its page behind it.
+# A row rewritten this many times in one transaction has used up its page and every freed slot before its neighbour.
 MOST_REWRITES = 500
 # The sessions of this database now waiting on a lock another session holds.
 WAITING = {
@@ -203,16 +203,17 @@ async def test_a_publish_beside_another_write_to_the_same_versions_ends_neither_
         await store.go_live(wid, 1)
         if engine.dialect.name == "postgresql":
             # Version 1 is rewritten until the table holds its row after version 2's: a write that takes the rows as
-            # the table holds them then takes version 2 first, and a publish takes version 1 first.
+            # the table holds them then takes version 2 first, and a publish takes version 1 first. In one transaction:
+            # once committed, a rewrite's old copy is freed and the row can stay on its page, before version 2's.
             mine = t.c.workflow_id == wid
-            for _ in range(MOST_REWRITES):
-                async with store.tx.tenant_tx() as c:
+            async with store.tx.tenant_tx() as c:
+                for _ in range(MOST_REWRITES):
                     held = (await c.execute(sa.select(t.c.version).where(mine).order_by(sa.text("ctid")))).scalars()
                     if list(held) == [2, 1]:
                         break
                     await c.execute(t.update().where(mine, t.c.version == 1).values(name=t.c.name))
-            else:
-                pytest.fail("version 1's row was never stored after version 2's, so the two writers could not cross")
+                else:
+                    pytest.fail("version 1's row was never stored after version 2's, so the writers could not cross")
         # The pool's connections are opened first, so neither writer is still connecting when it should be waiting.
         opened = [await engine.connect() for _ in range(4)]
         for connection in opened:

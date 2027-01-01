@@ -329,7 +329,9 @@ async def test_a_redrive_onto_the_live_version_runs_its_fixed_step_and_keeps_the
         )
         rerun = frozenset(changed_since(parse(pinned.definition), newer))
         assert rerun == {"big", "lookup", "small", "review", "failed", "approved", "rejected"}, rerun
-        _, changed = await RunStore(tx).redrive(run_id, onto=Repin(version, newer.digest(), rerun))
+        nodes = frozenset(n.id for n in newer.nodes)
+        onto = Repin(version, newer.digest(), rerun, nodes, newer.wires())
+        _, changed = await RunStore(tx).redrive(run_id, onto=onto)
     assert changed
     await drain(worker(engine, tools, InMemorySaver()))
     with tenant_scope(tenant):
