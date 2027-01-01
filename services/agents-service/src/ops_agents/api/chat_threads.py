@@ -26,7 +26,7 @@ from ops_agent_kernel.ask import NAME as ASK_TOOL
 from ops_agent_kernel.plan import NAME as PLAN_TOOL
 from ops_agent_kernel.search import NAME as SEARCH_TOOL
 from ops_agents.activities.catalog import Catalog
-from ops_agents.activities.tools import fill
+from ops_agents.activities.tools import card_rows, card_words, fill
 from ops_contracts.chat import (
     AgentAskedEvent,
     ApprovalState,
@@ -92,7 +92,7 @@ from .chat_history import PLAN_PART
 from .deps import Runtime
 from .event_log import designed_type
 from .memory import fill_remembered
-from .review_text import call_label, input_rows, tool_titles
+from .review_text import call_label, humanize, input_rows, tool_titles
 from .run_person import person_of_thread
 from .runs import graph_store
 from .tool_access import ToolsUnavailable, policy_of
@@ -290,7 +290,8 @@ class AssistantBuilder:
         definition = self.catalog.tool(str(p.get("tool")))
         tpl = definition.approval if definition else None
         args = json_object(p.get("input"))
-        values = {k: str(v) for k, v in args.items()}
+        label = call_label(self.catalog, {"tool": p.get("tool"), "input": args}, self.titles)
+        words = card_words(tpl, args)
         decision = self.decisions.get(str(interrupt.get("id")))
         step = str(json_object(p.get("call")).get("step"))
         # The recorded decision is checked against the card's states, as the card's own validation did.
@@ -311,24 +312,30 @@ class AssistantBuilder:
         return ApprovalWidget(
             id=approval_widget_id(str(interrupt.get("id"))),
             approval_id=name,
-            title=fill(tpl.title, values) if tpl else self.titles.get(str(p.get("tool"))) or str(p.get("tool")),
+            title=fill(words.title, args)
+            if words
+            else label
+            if tpl
+            else self.titles.get(str(p.get("tool"))) or str(p.get("tool")),
             app=str(p.get("server") or ""),
             tool=str(p.get("tool")),
-            tool_label=call_label(self.catalog, {"tool": p.get("tool"), "input": p.get("input")}, self.titles),
+            tool_label=label,
             as_of=now_iso(),
             review_id=str(p.get("review_id")),
-            action=self._worded(str(p.get("action") or ""), str(p.get("tool"))),
+            # From the same words as the rest of the card, not as stored when the call paused: they may have changed.
+            action=fill(words.action, args)
+            if words
+            else self._worded(str(p.get("needed") or p.get("action") or ""), str(p.get("tool"))),
             # The kernel words the wait with the operation's name; a titled tool reads by its title there too.
-            summary=fill(tpl.summary, values) if tpl else self._worded(str(p.get("needed") or ""), str(p.get("tool"))),
+            summary=fill(words.summary, args)
+            if words
+            else self._worded(str(p.get("needed") or ""), str(p.get("tool"))),
             # Without a template the reviewer sees every input the call will send, exactly as the model wrote it.
-            # A row whose inputs the model left out says nothing, so it is left off rather than shown empty.
-            fields=[
-                LabelValue(label=label, value=value) for label, v in tpl.fields if (value := fill(v, values)).strip()
-            ]
-            if tpl
+            fields=[LabelValue(label=name, value=value) for name, value in card_rows(words, args, humanize)]
+            if words
             else [LabelValue(**row) for row in input_rows(args)],
             risk=tpl.risk if tpl else "high",
-            consequence=tpl.consequence if tpl else None,
+            consequence=words.consequence if words else None,
             step_up=bool(p.get("step_up")) or None,
             ask_first=bool(p.get("ask_first")),
             state=state,

@@ -185,12 +185,19 @@
             "label": "lookup_account"
           },
           {
-            "description": "Place a hold on an outbound wire so funds are not released to the payee. Moves money: every call is reviewed by Fraud Operations before it takes effect.",
+            "description": "Place or release a hold on an outbound wire. Moves money: every call is reviewed by Fraud Operations before it takes effect.",
             "disabled": null,
             "hint": "Payments Hub",
             "id": "place_wire_hold",
             "inputSchema": {
               "properties": {
+                "action": {
+                  "enum": [
+                    "hold",
+                    "release"
+                  ],
+                  "type": "string"
+                },
                 "hours": {
                   "maximum": 72,
                   "minimum": 1,
@@ -206,6 +213,7 @@
               },
               "required": [
                 "wireId",
+                "action",
                 "hours",
                 "reason"
               ],
@@ -600,11 +608,18 @@
       "data": {
         "access": "write",
         "app": null,
-        "approval": "Hold outbound wire {wireId}",
-        "description": "Place a hold on an outbound wire so funds are not released to the payee. Moves money: every call is reviewed by Fraud Operations before it takes effect.",
+        "approval": "Outbound wire {wireId}: {action}",
+        "description": "Place or release a hold on an outbound wire. Moves money: every call is reviewed by Fraud Operations before it takes effect.",
         "id": "place_wire_hold",
         "inputSchema": {
           "properties": {
+            "action": {
+              "enum": [
+                "hold",
+                "release"
+              ],
+              "type": "string"
+            },
             "hours": {
               "maximum": 72,
               "minimum": 1,
@@ -620,6 +635,7 @@
           },
           "required": [
             "wireId",
+            "action",
             "hours",
             "reason"
           ],
@@ -732,11 +748,18 @@
           {
             "access": "write",
             "app": null,
-            "approval": "Hold outbound wire {wireId}",
-            "description": "Place a hold on an outbound wire so funds are not released to the payee. Moves money: every call is reviewed by Fraud Operations before it takes effect.",
+            "approval": "Outbound wire {wireId}: {action}",
+            "description": "Place or release a hold on an outbound wire. Moves money: every call is reviewed by Fraud Operations before it takes effect.",
             "id": "place_wire_hold",
             "inputSchema": {
               "properties": {
+                "action": {
+                  "enum": [
+                    "hold",
+                    "release"
+                  ],
+                  "type": "string"
+                },
                 "hours": {
                   "maximum": 72,
                   "minimum": 1,
@@ -752,6 +775,7 @@
               },
               "required": [
                 "wireId",
+                "action",
                 "hours",
                 "reason"
               ],
@@ -996,11 +1020,18 @@
           {
             "access": "write",
             "app": null,
-            "approval": "Hold outbound wire {wireId}",
-            "description": "Place a hold on an outbound wire so funds are not released to the payee. Moves money: every call is reviewed by Fraud Operations before it takes effect.",
+            "approval": "Outbound wire {wireId}: {action}",
+            "description": "Place or release a hold on an outbound wire. Moves money: every call is reviewed by Fraud Operations before it takes effect.",
             "id": "place_wire_hold",
             "inputSchema": {
               "properties": {
+                "action": {
+                  "enum": [
+                    "hold",
+                    "release"
+                  ],
+                  "type": "string"
+                },
                 "hours": {
                   "maximum": 72,
                   "minimum": 1,
@@ -1016,6 +1047,7 @@
               },
               "required": [
                 "wireId",
+                "action",
                 "hours",
                 "reason"
               ],

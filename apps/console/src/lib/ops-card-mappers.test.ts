@@ -45,3 +45,12 @@ test('a step that proposes data, not a sentence, does not show it as the proposa
   const card = taskCard(review({ proposal: '{"dispute": {"cardholder": "Marcus Bell"}}' }));
   assert.ok(card.body.kind === 'facts' && !card.body.facts.some((f) => f.label === 'Proposed'), JSON.stringify(card.body));
 });
+
+test('the chat card offers Approve only when it shows every value the call sends', () => {
+  const actionFields = [{ label: 'Amount', value: '20,000.00 CAD' }, { label: 'Note', value: '(empty)' }];
+  const card = taskCard(review({ actionFields }));
+  const shown = card.body.kind === 'facts' ? card.body.facts.map((f) => `${f.label}: ${f.value}`) : [];
+  assert.deepEqual(shown.filter((s) => /^(Amount|Note):/.test(s)), ['Amount: 20,000.00 CAD', 'Note: (empty)']);
+  const many = Array.from({ length: 13 }, (_, i) => ({ label: `Line ${i + 1}`, value: 'x' }));
+  assert.equal(taskDecision(review({ actionFields: many })), 'open-only');
+});

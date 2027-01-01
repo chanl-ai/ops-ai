@@ -25,16 +25,16 @@ from .task_type_seeds import task_type_store
 _DATE = re.compile(r"^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$")
 
 
-def worded(value: JsonValue) -> str:
+def worded(value: JsonValue, name: str) -> str:
     """A value as a reviewer reads it in a task: a date as 17 Jan 2027, anything else as the review wording does
-    (review_text.shown: grouped numbers, yes or no, lists joined)."""
+    (review_text.shown: grouped numbers but an id's, by the `name` it is under, yes or no, lists joined)."""
     if isinstance(value, str) and _DATE.match(value):
         try:
             when = datetime.fromisoformat(value.replace("Z", "+00:00"))
         except ValueError:
             return value
         return f"{when.day} {when:%b %Y}"
-    return shown(value, money=False, currency=None)
+    return shown(value, money=False, currency=None, key=name, fact=True)
 
 
 class TaskReads:

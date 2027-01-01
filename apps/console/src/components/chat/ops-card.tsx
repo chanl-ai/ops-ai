@@ -150,8 +150,8 @@ function Body({ body }: { body: CardBody }) {
 function Facts({ facts }: { facts: CardFact[] }) {
   return (
     <dl className="grid grid-cols-[minmax(5.5rem,auto)_1fr] gap-x-4 gap-y-1.5 text-sm" data-testid="ops-card-facts">
-      {facts.map((f) => (
-        <React.Fragment key={f.label}>
+      {facts.map((f, i) => (
+        <React.Fragment key={i}>
           <dt className="text-muted-foreground">{f.label}</dt>
           <dd className={cn('min-w-0 break-words', f.warn && 'font-medium text-warning-text')}>
             {f.href ? (
