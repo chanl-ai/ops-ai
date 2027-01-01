@@ -17,13 +17,14 @@ import httpx
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from ops_files.store.files import FilesStore, service_outbox
+from ops_files.store.files import FilesStore, service_outbox, written_templates
 from ops_files.written_models import MAX_PARTS
 from ops_store import isolation
 from tests import test_api
 from tests.test_api import OPS, Client, _data, _kb, sign_in  # pyright: ignore[reportPrivateUsage]
 from tests.test_written import WRITTEN, create, edit, listed, picture, text
 from tests.test_written_access import _app, _said, _signed_as  # pyright: ignore[reportPrivateUsage]
+from tests.test_written_theme import NEWER, look, store_newer
 
 client = test_api.client
 
@@ -449,6 +450,30 @@ async def test_who_may_save_a_document_as_a_template_and_when_it_is_refused(clie
         assert (await c.delete(f"{WRITTEN}/{doc['id']}", headers=OPS)).status_code == 200
         assert (await _save_as(c, doc["id"], name="Gone", confirm=True)).status_code == 404
         assert len(await _names(c)) == 1
+
+
+async def test_a_template_keeps_a_look_from_a_newer_version(client: Client, engine: AsyncEngine, tenant: str) -> None:
+    async with client() as c:
+        _signed_as(c, tenant, email=ADMIN, role="admin")
+        doc = await create(c, [text("Dear reader.")])
+        assert (await edit(c, doc["id"], [look(textFont="Arial")], base=doc["revision"])).status_code == 200
+        await store_newer(engine, tenant, doc["id"])
+
+        made = await _save_as(c, doc["id"])
+        assert made.status_code == 201, made.text[:300]
+        uid = _data(made)["id"]
+        renamed = await c.patch(f"{TEMPLATES}/{uid}", json={"name": "Ours", "baseVersion": 1}, headers=OPS)
+        assert renamed.status_code == 200, renamed.text[:300]
+        with isolation.scope(tenant, "team_ops"):
+            async with FilesStore(engine).tx() as tx:
+                t = written_templates.c
+                body, small = (await tx.execute(sa.select(t.body, t.preview).where(t.id == uid))).one()
+        assert (body["theme"], small["theme"]) == (NEWER, NEWER)
+
+        # It is listed, read and composed with what is known, so a document can still be made from it.
+        shown = _data(await c.get(TEMPLATES, headers=OPS))["data"][0]["theme"]
+        assert shown == _data(await _one(c, uid))["theme"] and shown["colors"]["brand"] == "7A1F1F"
+        assert (await _document(c, uid))["theme"] == shown
 
 
 async def test_a_document_saved_over_a_template_changes_that_one_only(client: Client, tenant: str) -> None:

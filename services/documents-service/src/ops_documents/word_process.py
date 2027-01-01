@@ -24,7 +24,7 @@ from datetime import date
 from typing import TypedDict
 
 from ops_contracts import pieces as p
-from ops_contracts.theme import DEFAULT_LOOK
+from ops_contracts.theme import DEFAULT_LOOK, answered
 from ops_documents import word
 from ops_service_kit.child_memory import resident
 from ops_service_kit.http import Json, JsonList
@@ -175,7 +175,7 @@ def _slides(drawn: word.Drawn) -> bytes:
     from ops_document_model.slides import slides_of  # noqa: PLC0415
     from ops_office import slides_file  # noqa: PLC0415
 
-    look = DEFAULT_LOOK if drawn.theme is None else p.ThemeLook.model_validate(drawn.theme)
+    look = DEFAULT_LOOK if drawn.theme is None else answered(drawn.theme)
     slides = slides_of(drawn.title, drawn.pieces)
     try:
         return slides_file.build(

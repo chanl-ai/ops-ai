@@ -29,6 +29,7 @@ from openpyxl import load_workbook
 from PIL import Image, ImageCms
 
 from ops_contracts import pieces as p
+from ops_contracts.theme import DEFAULT_LOOK
 from ops_documents import word, word_process, word_running
 from ops_documents.exports import Exports
 from ops_documents.store.exports import ExportRow
@@ -583,6 +584,18 @@ def test_a_drawing_past_its_memory_is_stopped_and_is_given_no_secrets(monkeypatc
     chart = {"kind": "chart", "type": "bar", "categories": ["a"], "series": [{"name": "s", "values": [1]}]}
     with pytest.raises(MemoryError):
         word.build(word.Drawn("Big", 1, p.PIECES.validate_python([chart]), p.PageSettings(), {}))
+
+
+def test_a_look_with_settings_this_version_does_not_know_is_still_drawn() -> None:
+    """While a new version is rolled out, the service that stores documents may already answer more of a look."""
+    look = DEFAULT_LOOK.model_dump(mode="json", by_alias=True)
+    newer = {**look, "headingFont": "Georgia", "sheen": "matte", "colors": {**look["colors"], "glow": "101820"}}
+    words = p.PIECES.validate_python([{"id": "pc_1", "kind": "heading", "level": 1, "text": "Terms"}])
+    drawn = word.Drawn("Offer", 1, words, p.PageSettings(), {}, theme=newer)
+    for made, part in (("docx", "word/styles.xml"), ("pptx", "ppt/slides/slide1.xml")):
+        data = asyncio.run(word_process.draw(drawn, seconds=60, memory=1 << 30, file_format=made))
+        with zipfile.ZipFile(io.BytesIO(data)) as held:
+            assert b"Georgia" in held.read(part), f"{made}: what is known is drawn"
 
 
 def test_a_first_page_of_its_own_is_empty_until_typed_and_kept_out_while_off() -> None:

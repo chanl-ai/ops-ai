@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from pydantic import JsonValue
+from pydantic import JsonValue, ValidationError
 
 from ops_contracts import pieces as p
 
@@ -42,10 +42,28 @@ def _light(colour: str) -> float:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
 
 
+def known(held: Mapping[str, JsonValue]) -> p.ThemeChange:
+    """What this version knows of a stored look. A newer version may have stored settings and values this one does not
+    have, and the item must still open. What a caller sends is not read with this: it is checked and refused."""
+    try:
+        return p.ThemeChange.model_validate(held)
+    except ValidationError as error:
+        unknown = {x["loc"][: 2 if x["loc"][0] == "colors" else 1] for x in error.errors()}
+    left = {name: value for name, value in held.items() if (name,) not in unknown}
+    if isinstance(colours := left.get("colors"), dict):
+        left["colors"] = {name: value for name, value in colours.items() if ("colors", name) not in unknown}
+    return p.ThemeChange.model_validate(left)
+
+
+def answered(whole: Mapping[str, JsonValue]) -> p.ThemeLook:
+    """A whole look as another service answers it, which may be a newer one that says more of it."""
+    return p.ThemeLook.model_validate(whole, extra="ignore")
+
+
 def look(held: Mapping[str, JsonValue]) -> p.ThemeLook:
     """The whole look of an item that holds these settings. A colour that goes with the brand or the text is worked
     out only when that one was changed, so the default settings give the default look exactly."""
-    change = p.ThemeChange.model_validate(held)
+    change = known(held)
     was = DEFAULT_LOOK.colors
     chosen = change.colors or p.ThemeColorsChange()
     brand, text = chosen.brand or was.brand, chosen.text or was.text

@@ -1,0 +1,6 @@
+{
+  "date": "2027-01-01",
+  "title": "Documents open with a look from a newer version",
+  "description": "A document or template whose look has settings this version does not know opens, downloads and keeps them.",
+  "tag": "fix"
+}

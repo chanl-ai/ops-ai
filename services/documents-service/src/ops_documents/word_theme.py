@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pydantic import JsonValue
 
 from ops_contracts import pieces as p
-from ops_contracts.theme import DEFAULT_LOOK
+from ops_contracts.theme import DEFAULT_LOOK, answered
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ _CHOSEN: ContextVar[Theme] = ContextVar("theme")
 
 def choose(look: Mapping[str, JsonValue] | None) -> None:
     """Sets the look of the file about to be made; none is the default one."""
-    _CHOSEN.set(DEFAULT if look is None else _of(p.ThemeLook.model_validate(look)))
+    _CHOSEN.set(DEFAULT if look is None else _of(answered(look)))
 
 
 def chosen() -> Theme:

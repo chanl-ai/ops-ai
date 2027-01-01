@@ -14,7 +14,7 @@ from pydantic import JsonValue
 from ops_access import can
 from ops_contracts import pieces as p
 from ops_contracts.facts import named
-from ops_contracts.theme import look
+from ops_contracts.theme import known, look
 from ops_document_model import templates
 from ops_files.store.templates import Offered, TemplateRow, TemplateStore
 from ops_files.tenant_files import TenantFiles, Who
@@ -105,16 +105,24 @@ def _same_kind(row: TemplateRow, kind: object) -> None:
         raise _refused(templates.TemplateRefused("kind", "a template keeps its kind"))
 
 
-def _offered(template: templates.Template) -> Offered:
-    """A template as a row holds it, with what the list draws worked out once."""
+def _known(theme: JsonValue) -> JsonValue:
+    """A stored look as a template can hold it."""
+    return known(theme).wire() if isinstance(theme, dict) else None
+
+
+def _offered(template: templates.Template, theme: JsonValue = None) -> Offered:
+    """A template as a row holds it, with what the list draws worked out once. `theme` is the look as it was stored,
+    with what this version does not know of it; without one the look is the template's own."""
     small = preview(template.kind, [part.piece for part in template.parts])
     drawn = p.PIECES.validate_python(small)
     labels = {need.name: need.label for need in template.needs}
-    theme = template.theme.model_dump(mode="json", by_alias=True, exclude_none=True) if template.theme else None
+    body = template.model_dump(mode="json", by_alias=True, exclude_none=True, include=set(_BODY))
+    if theme is not None:
+        body["theme"] = theme
     shown: dict[str, JsonValue] = {
         "pieces": cast(JsonValue, small),
         "fieldLabels": {name: labels.get(name, name) for name in named(drawn, p.PageSettings())},
-        "theme": theme,
+        "theme": body.get("theme"),
     }
     return Offered(
         id=template.id,
@@ -123,7 +131,7 @@ def _offered(template: templates.Template) -> Offered:
         name=template.name,
         description=template.description,
         preview=shown,
-        body=template.model_dump(mode="json", by_alias=True, exclude_none=True, include=set(_BODY)),
+        body=body,
     )
 
 
@@ -135,7 +143,7 @@ def _held(row: TemplateRow) -> templates.Template:
         "name": row.name,
         "description": row.description,
     }
-    return templates.checked({**row.body, **columns})
+    return templates.checked({**row.body, "theme": _known(row.body.get("theme")), **columns})
 
 
 class WrittenTemplates:
@@ -225,17 +233,18 @@ class WrittenTemplates:
                 code="literal_values",
                 details=TypedValues(places=taken.typed).model_dump(mode="json", by_alias=True),
             )
-        said = {**taken.body, "name": body.name}
+        theme = taken.body["theme"]
+        said = {**taken.body, "theme": _known(theme), "name": body.name}
         if body.replaces is None:
-            return await self._add(who, {**said, "description": body.description or ""})
+            return await self._add(who, {**said, "description": body.description or ""}, theme)
         row = await self._row(who, body.replaces.id, body.replaces.base_version)
         _same_kind(row, taken.body["kind"])
         said["description"] = row.description if body.description is None else body.description
-        return await self._over(who, _read(said, row.id, row.version + 1))
+        return await self._over(who, _read(said, row.id, row.version + 1), theme)
 
-    async def _add(self, who: Who, body: Mapping[str, JsonValue]) -> TemplateOne:
+    async def _add(self, who: Who, body: Mapping[str, JsonValue], theme: JsonValue = None) -> TemplateOne:
         template = _read(body, f"tpl_{self._files.new_id().removeprefix('fil_')}", 1)
-        if not await self._rows.add(who.team, _offered(template), actor=who.actor, at=self._files.now()):
+        if not await self._rows.add(who.team, _offered(template, theme), actor=who.actor, at=self._files.now()):
             raise await self._name_taken(who, template.name)
         return self._shown(template)
 
@@ -249,13 +258,14 @@ class WrittenTemplates:
 
     async def change(self, who: Who, template_id: str, body: TemplateChange) -> TemplateOne:
         _publisher(who)
-        held = await self._template(who, template_id, body.base_version)
+        row = await self._row(who, template_id, body.base_version)
         said = body.model_dump(include={"name", "description"}, exclude_none=True)
-        return await self._over(who, held.model_copy(update={**said, "version": held.version + 1}))
+        changed = _held(row).model_copy(update={**said, "version": row.version + 1})
+        return await self._over(who, changed, row.body.get("theme"))
 
-    async def _over(self, who: Who, template: templates.Template) -> TemplateOne:
+    async def _over(self, who: Who, template: templates.Template, theme: JsonValue = None) -> TemplateOne:
         """Writes the template over the version before its own."""
-        done = await self._rows.replace(who.team, _offered(template), actor=who.actor, at=self._files.now())
+        done = await self._rows.replace(who.team, _offered(template, theme), actor=who.actor, at=self._files.now())
         if done == "name_taken":
             raise await self._name_taken(who, template.name)
         if done == "moved":

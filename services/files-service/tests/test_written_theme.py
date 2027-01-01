@@ -1,12 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright 2026 chanl-ai
 """The look a written item sets for itself. By failure mode: a setting is not read back, or a setting not sent is
-lost; a free style value is accepted; a stale writer overwrites a newer setting."""
+lost; a free style value is accepted; a stale writer overwrites a newer setting; a look written by a newer version
+keeps the document from opening, or loses there what this version does not know."""
 
 from __future__ import annotations
 
 from typing import Any
 
+import sqlalchemy as sa
+
+from ops_files.store.files import AsyncEngine, FilesStore, written_units
+from ops_store import isolation
 from tests import test_api
 from tests.test_api import OPS, Client, _data  # pyright: ignore[reportPrivateUsage]
 from tests.test_written import WRITTEN, create, edit, edited, read, text
@@ -35,6 +40,33 @@ def look(**theme: Any) -> dict[str, Any]:
 
 
 CLEAR: dict[str, Any] = {"op": "setTheme", "theme": None}
+
+# A stored look with settings, a colour and a font that no version knows yet.
+NEWER: dict[str, Any] = {
+    "sheen": "matte",
+    "headingFont": "Garamond",
+    "textFont": "Arial",
+    "colors": {"brand": "7A1F1F", "glow": "101820"},
+}
+
+
+def _current(doc: str) -> sa.ColumnElement[bool]:
+    t = written_units.c
+    return sa.and_(t.item_id == doc, t.unit_id == "theme", t.to_rev == 0)
+
+
+async def store_newer(engine: AsyncEngine, tenant: str, doc: str) -> None:
+    """Puts NEWER where the document's look is stored, which no route does."""
+    with isolation.scope(tenant, "team_ops"):
+        async with FilesStore(engine).tx() as c:
+            done = await c.execute(sa.update(written_units).where(_current(doc)).values(body=NEWER))
+            assert done.rowcount == 1, "the document has a look to put it over"
+
+
+async def _stored(engine: AsyncEngine, tenant: str, doc: str) -> dict[str, Any]:
+    with isolation.scope(tenant, "team_ops"):
+        async with FilesStore(engine).tx() as c:
+            return (await c.execute(sa.select(written_units.c.body).where(_current(doc)))).scalar_one()
 
 
 async def test_a_theme_is_read_back_whole_with_what_was_not_set_as_it_was(client: Client) -> None:
@@ -127,3 +159,25 @@ async def test_a_setting_that_sets_nothing_on_a_plain_document_saves_nothing(cli
             saved = await edited(c, made["id"], [empty], base=made["revision"])
             assert (saved["revision"], saved["changed"]) == (made["revision"], []), saved
         assert (await read(c, made["id"])).get("theme") is None
+
+
+async def test_a_look_from_a_newer_version_opens_and_keeps_what_this_one_does_not_know(
+    client: Client, engine: AsyncEngine, tenant: str
+) -> None:
+    async with client() as c:
+        made = await create(c, [text("Words")])
+        doc = made["id"]
+        saved = await edited(c, doc, [look(textFont="Arial")], base=made["revision"])
+        await store_newer(engine, tenant, doc)
+
+        theme = (await read(c, doc))["theme"]
+        assert (theme["textFont"], theme["colors"]["brand"]) == ("Arial", "7A1F1F"), "what is known is still drawn"
+        assert theme["headingFont"] == "Cambria" and theme.keys() == DEFAULTS.keys(), theme
+        assert _data(await c.get(WRITTEN, headers=OPS))["data"][0]["theme"] == theme
+
+        set_ = await edited(c, doc, [look(textSize=12, colors={"accent": "112233"})], base=saved["revision"])
+        kept = {**NEWER, "textSize": 12, "colors": {**NEWER["colors"], "accent": "112233"}}
+        assert await _stored(engine, tenant, doc) == kept
+        for unknown in ({"sheen": "matte"}, {"headingFont": "Garamond"}):
+            sent = await edit(c, doc, [look(**unknown)], base=set_["revision"])
+            assert sent.status_code == 422, f"what is sent stays checked: {unknown}"
