@@ -48239,7 +48239,7 @@
     },
     "/v1/agents/{agent_id}/runs": {
       "get": {
-        "description": "The agent's newest threads in the selected team: chats with it and runs of its own `agent:<id>` graph.",
+        "description": "The agent's newest threads in the selected team: chats with it and runs of its own `agent:<id>` graph. The\n`title` is empty for a chat the caller may not open.",
         "operationId": "agents_recent_runs",
         "parameters": [
           {
