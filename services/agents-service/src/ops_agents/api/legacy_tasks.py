@@ -66,7 +66,7 @@ async def legacy_task(
         live = await definitions(rt).serving(str(run["workflow_id"]))
     reads = reads or TaskReads(rt, [run], [str(payload.get("step_id") or "")])
     bound = await _from_live_version(run, payload, live, reads)
-    ref, params = bound or _from_shape(payload, view, holds)
+    ref, params = bound or _from_shape(payload, view)
     typed: Json = {"taskType": ref, "params": params, "step_id": payload.get("step_id")}
     # The live version's call is not this review's: only a call the review holds is previewed.
     say = worded if bound else _as_reviewed
@@ -94,14 +94,18 @@ async def _from_live_version(
     return ref, cast(Json, params)
 
 
-def _from_shape(payload: Json, view: EngineReview, holds: list[Json]) -> tuple[Json, Json]:
+def _from_shape(payload: Json, view: EngineReview) -> tuple[Json, Json]:
     title = str(view.get("question") or view.get("title") or "")
     facts: JsonList = cast(JsonList, view.get("actionFields") or []) or [
         {"label": e.get("label"), "value": e.get("detail")} for e in cast(list[Json], view.get("evidence") or [])
     ]
-    if len(holds) > 1:
-        facts = []  # each choice shows its own call (the review's options)
-    decided: Json = {"onApprove": said} if (said := view.get("consequence")) else {}
+    said = view.get("consequence")
+    sending = {o["name"]: o for o in view.get("options") or [] if o["consequence"]}
+    if len(sending) > 1:
+        # Each choice shows its own call and says what it does (the review's options).
+        facts = []
+        said = sending["approve"]["consequence"] if "approve" in sending else None
+    decided: Json = {"onApprove": said} if said else {}
     if isinstance(read := view.get("read"), dict):
         # A read check by its read (engine_reviews.document_read), wherever the workflow put it in the summary; the
         # console draws the read's fields from the review's own `read`.

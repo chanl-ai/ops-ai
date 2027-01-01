@@ -145,6 +145,8 @@ async def test_a_held_call_is_worded_once_on_its_review(stack: Stack) -> None:  
         "mailbox": "ops@x.example",
     }
     received: Json = {"from": "marcus@x.example", "subject": "Your hold", "body": "Why?"}
+    release: Json = {"wireId": "W-1", "action": "release", "hours": 0, "reason": "Checked"}
+    wire: Json = {"tool": "place_wire_hold", "input": release}
     reply: Json = {"call": {"tool": "send_reply", "input": mail}}
     checked: Json = {"title": "Send it?", "received": received, "reply": "We held the funds."}
     steps: dict[str, Json] = {
@@ -154,6 +156,9 @@ async def test_a_held_call_is_worded_once_on_its_review(stack: Stack) -> None:  
         "reply_check": {**reply, "taskType": {"id": "acknowledgement"}, "params": checked},
         "one_choice": {"options": [{"name": "approve", "call": call}, {"name": "reject"}]},
         "two_choices": {"options": [{"name": "approve", "call": call}, {"name": "reject", "call": other}]},
+        "approve_second": {"call": call, "options": [{"name": "hold_less", "call": other}, {"name": "approve"}]},
+        "reject_first": {"call": call, "options": [{"name": "reject", "call": wire}, {"name": "approve"}]},
+        "no_approve": {"call": wire, "options": [{"name": "hold_less", "call": other}, {"name": "keep"}]},
         "posted": typed,
     }
     replies: dict[str, Any] = {}
@@ -169,6 +174,19 @@ async def test_a_held_call_is_worded_once_on_its_review(stack: Stack) -> None:  
         assert len(rows) == len(given) and {"label": "Amount", "value": "3,250.00 CAD"} in rows, rows
         assert regions["write_preview"]["fields"] == regions.get("facts", {"facts": rows})["facts"] == rows, regions
         assert not any("_" in f["label"] or f["label"] in given for f in rows), rows
+    # Each choice says what it sends, wherever Approve stands; no one amount stands for two that differ.
+    for name, less in (("two_choices", "reject"), ("approve_second", "hold_less")):
+        sends = {o["name"]: [f["value"] for f in o["fields"]] for o in replies[name]["options"]}
+        assert "3,250.00 CAD" in sends["approve"] and "500.00 EUR" in sends[less], (name, sends)
+        assert replies[name]["amount"] is None, (name, replies[name]["amount"])
+    # Approve says what it does itself, not what the choice listed before it does.
+    says = {o["name"]: o["consequence"] for o in replies["reject_first"]["options"]}
+    approve = next(a for a in replies["reject_first"]["task"]["actions"] if a["port"] == "approve")
+    assert approve["consequence"] == says["approve"] != says["reject"], (approve, says)
+    # Who must approve is read from every call the step holds, one that no choice sends too.
+    strict = replies["no_approve"]
+    assert (strict["approvalsNeeded"], strict["policy"]["fourEyes"], strict["risk"]) == (2, True, "high"), strict
+    assert strict["stepUp"] is True, strict
     previews = [r["data"] for r in replies["posted"]["task"]["regions"] if r["region"] == "write_preview"]
     assert [p["fields"] for p in previews] == [replies["untyped"]["actionFields"]], previews
 
@@ -214,6 +232,7 @@ HELD: dict[str, Json] = {
     "choices": {"options": [{"name": "approve", "call": HOLD}, HOLD_LESS, {"name": "keep"}, {"name": "reject"}]},
     "both": {"call": HOLD, "options": [{"name": "approve"}, HOLD_LESS, {"name": "reject"}]},
     "names": {"call": HOLD, "options": ["approve", "reject"]},
+    "pair": {"options": [{"name": "approve", "call": HOLD}, {"name": "reject", "call": LESS}]},
 }
 
 
@@ -230,6 +249,8 @@ HELD: dict[str, Json] = {
         ("both", "hold_less", ["450.00 EUR"]),
         ("names", "approve", ["3,250.00 CAD"]),
         ("names", "reject", ["3,250.00 CAD"]),
+        ("pair", "approve", ["3,250.00 CAD"]),
+        ("pair", "reject", ["500.00 EUR"]),
     ],
 )
 async def test_a_decided_review_shows_what_its_choice_sent(
@@ -266,10 +287,14 @@ async def test_a_decided_review_shows_what_its_choice_sent(
         assert review["status"] == ("rejected" if declined else "approved"), (name, review["status"])
         shown: list[Any] = review.get("actionFields") or []
         assert [f["value"] for f in shown if f["label"] == "Amount"] == rows, (name, shown)
-        assert (review["amount"] is None) == (not rows), (name, review["amount"])
+        if held == "pair" and not more:
+            # Its own rows stand under the choice's name, so the facts do not say them without one.
+            facts = [r["data"] for r in review["task"]["regions"] if r["region"] == "facts"]
+            assert not any("Amount" in json.dumps(f) for f in facts), facts
         previews = [r["data"] for r in review["task"]["regions"] if r["region"] == "write_preview"] if more else []
         # Declined with two calls proposed, each choice shows its own; else the preview is of the one call sent.
         one = [] if held == "choices" and declined else rows
+        assert (review["amount"] is None) == (not one), (name, review["amount"])
         assert [f["value"] for p in previews for f in p["fields"] if f["label"] == "Amount"] == (one if more else [])
 
 

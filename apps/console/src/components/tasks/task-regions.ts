@@ -1,4 +1,4 @@
-import { callRows, rowsOf, unshownRows } from '../../lib/call-rows.ts';
+import { callRows, rowsOf, sends, shownChoices, unshownRows } from '../../lib/call-rows.ts';
 import { plural } from '../../lib/format.ts';
 import { asFormRead, needsCheck } from '../../lib/read-rows.ts';
 import type { ActionField, DocumentRead, Review, TaskAction, TypedTask } from '@/lib/types/domain';
@@ -274,16 +274,17 @@ const emailRows = (n: EmailNode) => [
 
 /** The decision's nodes with every value the waiting call sends: the rows none of them, nor the reply's email, shows are added. */
 function withCall(r: Review, nodes: KindNode[], evidence: KindNode[]): KindNode[] {
-  // Once approved, only the choice taken was sent.
-  const choices = (r.options ?? []).filter((o) => o.fields?.length && (r.status !== 'approved' || !r.option || o.name === r.option));
+  const choices = shownChoices(r).filter(sends);
   // A typed task's choices that send different calls are each shown whole, so it is clear which one sends what.
-  const apart = r.task && choices.length > 1 ? choices.map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [];
+  const apart = r.task && (r.options ?? []).some((o) => sends(o) && o !== choices[0]) ? choices.map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [];
   const decide = [...nodes, ...apart];
   const emails = [...evidence, ...decide].filter((n): n is EmailNode => n.type === 'email' && n.label === REPLY);
   const shown = [...emails.flatMap(emailRows), ...decide.flatMap((n) => (n.type === 'entity' ? n.fields : n.type === 'confirm' ? (n.details ?? []) : []))];
   const held = callRows(r);
   const rows = unshownRows([...held, ...unshownRows(rowsOf(choices.length === 1 ? choices[0].fields : []), held)], shown);
-  return rows.length ? [...decide, preview('What it changes', undefined, rows)] : decide;
+  // Rows that one choice alone sends say which choice it is.
+  const only = choices.length === 1 ? ` · ${choices[0].label ?? choices[0].name}` : '';
+  return rows.length ? [...decide, preview(`What it changes${only}`, undefined, rows)] : decide;
 }
 
 function regionsOf(r: Review, details: KindNode[]): TaskView {
@@ -342,7 +343,7 @@ function regionsOf(r: Review, details: KindNode[]): TaskView {
     question: r.question ?? r.title,
     evidence,
     // Who it is about is already in the page's description line; the decide pane is what each choice does.
-    decide: r.options?.length ? r.options.map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [preview('If you approve', r.actionLabel ? `${r.actionLabel}. ${r.consequence ?? ''}`.trim() : r.consequence, r.actionFields)],
+    decide: r.options?.length ? shownChoices(r).map((o) => preview(o.label ?? o.name, o.consequence, o.fields)) : [preview('If you approve', r.actionLabel ? `${r.actionLabel}. ${r.consequence ?? ''}`.trim() : r.consequence, r.actionFields)],
     details,
     // The server's consequence is a sentence of its own, often already ending in a full stop.
     consequence: `Approve: ${(r.consequence ?? 'the step runs with the values shown').replace(/\.+$/, '')}. Reject: nothing runs.`,

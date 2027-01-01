@@ -547,14 +547,20 @@ def _stored_calls(payload: ReviewPayload) -> list[Json]:
     return [c for c in found if isinstance(c, dict)]
 
 
-def _own_calls(payload: ReviewPayload, decided: Json | None) -> list[Json]:
-    """The calls a review's own line, rows, amount and preview are of: every call a decision may send (compiler's
-    review_open: a choice's own, and the step's for an Approve that names none), and once a choice is taken only the
-    one it sent, if any. One that declines keeps those it declined."""
+def _choice_calls(payload: ReviewPayload) -> Json:
+    """The call each choice sends, by its name, None for one that sends none (compiler's review_open): its own, and
+    the step's for an Approve that names none."""
     sends: Json = dict.fromkeys(_options(payload))
     sends.update({str(o.get("name")): o.get("call") for o in _listed_options(payload)})
     if "approve" in sends and not sends["approve"]:
         sends["approve"] = payload.get("call")
+    return sends
+
+
+def _own_calls(payload: ReviewPayload, decided: Json | None) -> list[Json]:
+    """The calls a review's own line, rows, amount and preview are of: every call a decision may send, and once a
+    choice is taken only the one it sent, if any. One that declines keeps those it declined."""
+    sends = _choice_calls(payload)
     may = [c for c in sends.values() if isinstance(c, dict)] if sends else _stored_calls(payload)
     option = DECISION((decided or {}).get("resume") or {}).get("option")
     if decided is None or not option:
@@ -1090,6 +1096,10 @@ async def view(
         deadline["minutes"] = None
         deadline["dueAt"] = None
     typed = typed_fields(draft, calls)
+    moves = [(m["amount"], m["currency"]) for m in (typed_fields(draft, [c]) for c in calls)]
+    if len({m for m in moves if m[0] is not None}) > 1:
+        # Choices that move different amounts each show their own; the review names no single one.
+        typed["amount"] = typed["currency"] = None
 
     async def describe(c: Json) -> CallWords:
         """A call in words: its input named amount is money, in its own currency or its account's."""
@@ -1104,10 +1114,10 @@ async def view(
     said = {id(c): d for c, d in zip(held, described, strict=True)}
     told = [said[id(c)] for c in own]
     inputs_of = {str(o.get("name")): list(entries(o.get("inputs"))) for o in declared}
+    sends = _choice_calls(payload)
 
     def option_view(name: str) -> OptionView:
-        opt_call = next((o.get("call") for o in declared if str(o.get("name")) == name), None)
-        d = said.get(id(opt_call)) if isinstance(opt_call, dict) else None
+        d = said.get(id(sends.get(name)))
         return {
             "name": name,
             "label": labels.get(name, name.capitalize()),

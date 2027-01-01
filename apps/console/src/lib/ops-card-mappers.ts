@@ -3,7 +3,7 @@ import type { Review } from '@/lib/types/domain';
 import type { DefinitionView, EngineRunDetail } from '@/lib/types/engine';
 import type { CardFact, CardStatus, CardStep, OpsCardRef, OpsCardSpec } from '@/lib/types/ops-card';
 
-import { callRows, type CallRow } from './call-rows.ts';
+import { callRows, type CallRow, sends, shownChoices } from './call-rows.ts';
 import { dateTime, money } from './format.ts';
 
 /**
@@ -72,7 +72,7 @@ export function taskCard(r: Review): OpsCardSpec {
       ? { text: 'Waiting for you', tone: 'warning' }
       : { text: `Waiting for ${r.policy?.reviewers ?? 'a reviewer'}`, tone: 'neutral' };
   // Choices that send different calls are named, since the values of one are not what another sends.
-  const several = r.status !== 'approved' && !!r.actionFields && (r.options ?? []).filter((o) => o.fields?.length).length > 1;
+  const several = !!r.actionFields && shownChoices(r).filter(sends).length > 1;
   const all = several ? [] : callRows(r);
   const rows = fits(all) ? all : [];
   // The call's own amount stands in for the review's, so one amount is read: the one that is sent.

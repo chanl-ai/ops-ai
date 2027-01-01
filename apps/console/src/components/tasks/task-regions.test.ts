@@ -115,13 +115,15 @@ test('a held call shows each input once, on the page and on the chat card, as th
   const replies = JSON.parse(readFileSync(new URL('../../../../../services/agents-service/tests/fixtures/reply-pins-held-call.json', import.meta.url), 'utf8')) as Record<string, Review>;
   const said = (fields: { label: string; value: string }[]) => fields.map((f) => `${f.label}: ${f.value}`).sort();
   for (const [step, review] of Object.entries(replies)) {
-    const preview = review.task!.regions.find((x) => x.region === 'write_preview')?.data.fields as { label: string; value: string }[];
+    const preview = review.task?.regions.find((x) => x.region === 'write_preview')?.data.fields as { label: string; value: string }[];
     const sent = review.actionFields ?? preview;
     const [page, card] = rowsOf(review);
     // The page shows what each choice sends; a card names choices that send different calls, and shows none of them.
     const several = (review.options ?? []).filter((o) => o.fields?.length).length > 1;
     assert.deepEqual([...page].sort(), said(review.options?.flatMap((o) => o.fields ?? []) ?? sent), step);
-    assert.deepEqual([...card].sort(), several ? ['Choices: Approve, Reject'] : said(sent), step);
+    assert.deepEqual([...card].sort(), several ? [`Choices: ${review.options!.map((o) => o.label).join(', ')}`] : said(sent), step);
+    if (['two_choices', 'approve_second'].includes(step))
+      for (const amount of ['Amount: 3,250.00 CAD', 'Amount: 500.00 EUR']) assert.ok(page.includes(amount), `${step} leaves out ${amount}`);
   }
 });
 
@@ -133,6 +135,30 @@ test('a value that is not sent is on neither screen, and a reply whose body has 
   const options = [{ name: 'approve', fields: held.actionFields }, { name: 'keep', fields: [] }];
   const kept = { ...held, status: 'approved', option: 'keep', options, actionFields: undefined, task: { ...task, regions: [] } } as unknown as Review;
   for (const rows of rowsOf(kept)) assert.ok(!rows.some((x) => x.startsWith('Amount')), rows.join());
+  // Once a choice is taken, the page shows what that choice sent, under its name; a declined one that sent nothing
+  // leaves what was proposed.
+  const [lot, little, note] = [['Amount', '3,250.00 CAD'], ['Amount', '500.00 EUR'], ['Note', 'Refused']].map(([label, value]) => [{ label, value }]);
+  const named = [{ name: 'hold_little', label: 'Hold a little', fields: little }, { name: 'hold_lot', label: 'Hold a lot', fields: lot }];
+  const pair = [{ name: 'approve', label: 'Approve', fields: lot }, { name: 'reject', label: 'Reject', fields: note }];
+  const typed = { ...task, regions: [] };
+  const taken: [object, string[], string[]][] = [
+    [{ options: named, status: 'approved', option: 'hold_lot', actionFields: lot }, ['Amount: 3,250.00 CAD'], ['Hold a lot']],
+    [{ task: typed, options: pair, status: 'approved', option: 'approve', actionFields: lot }, ['Amount: 3,250.00 CAD'], ['Approve']],
+    [{ task: typed, options: pair, status: 'rejected', option: 'reject', actionFields: note }, ['Note: Refused'], ['Reject']],
+  ];
+  for (const [r, sent, titles] of taken) {
+    const review = { id: 'r11', title: 'Hold', ...r } as unknown as Review;
+    for (const rows of rowsOf(review)) assert.deepEqual(rows, sent);
+    assert.deepEqual(taskView(review).decide.map((n) => n.type === 'confirm' && n.title), titles);
+  }
+  // Approve's call takes no inputs, so the only rows are Reject's: they stand under Reject.
+  const bare = [{ name: 'approve', label: 'Approve', consequence: 'Releases the hold', fields: [] }, { name: 'reject', label: 'Reject', fields: note }];
+  const waits = taskView({ id: 'r13', title: 'Hold', task: typed, options: bare, status: 'pending' } as unknown as Review).decide;
+  assert.deepEqual(waits.map((n) => n.type === 'confirm' && [n.title, n.details?.length]), [['Approve', 0], ['Reject', 1]]);
+  const alone = taskView({ id: 'r14', title: 'Hold', task: typed, options: [{ name: 'approve', fields: [] }, bare[1]], status: 'pending' } as unknown as Review).decide;
+  assert.deepEqual(alone.map((n) => n.type === 'confirm' && n.title), ['What it changes · Reject']);
+  const declined = { id: 'r12', title: 'Hold', options: [...named, { name: 'reject', label: 'Reject', fields: [] }], status: 'rejected', option: 'reject', actionFields: little };
+  assert.deepEqual(rowsOf(declined as unknown as Review), [['Amount: 500.00 EUR', 'Amount: 3,250.00 CAD'], ['Choices: Hold a little, Hold a lot, Reject']]);
   const body = '<p>Paid</p><p hidden>twice</p>';
   const reply = { to: 'a@x.example', mailbox: null, subject: 'Paid', body, cases: [] };
   const view = taskView({ id: 'r10', title: 'Send', task: { ...task, regions: [] }, reply, actionFields: [{ label: 'Body', value: body }] } as unknown as Review);
