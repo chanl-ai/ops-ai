@@ -40,6 +40,7 @@ from ops_files.written import (
     _parts,  # pyright: ignore[reportPrivateUsage]
     _sourced,  # pyright: ignore[reportPrivateUsage]
     _theme_parts,  # pyright: ignore[reportPrivateUsage]
+    whole,
 )
 from ops_files.written_edits import Edited, _ids  # pyright: ignore[reportPrivateUsage]
 from ops_files.written_models import (
@@ -694,7 +695,7 @@ class WrittenHistory(WrittenItems):
         request = hashlib.sha256(f"restore:{body.version}".encode()).hexdigest()
         base = body.base_revision
         for _ in range(_ATTEMPTS):
-            newest = await self.newest(file_id, maker)
+            newest = whole(await self.newest(file_id, maker))
             row = await self._written(who, file_id, "edit")
             pieces, page, facts = self._content(newest), _page(newest.page), _facts(newest.facts)
             later = await self._rows.later(file_id, maker, base)
@@ -726,7 +727,7 @@ class WrittenHistory(WrittenItems):
                     code="changed_since",
                     details=details.model_dump(mode="json", by_alias=True),
                 )
-            old = await self.numbered(file_id, maker, body.version)
+            old = whole(await self.numbered(file_id, maker, body.version))
             then = Edited(self._content(old), _page(old.page), _facts(old.facts), old.theme)
             done = _restored(Edited(pieces, page, facts, newest.theme), then)
             if not done.changed:
@@ -806,7 +807,7 @@ class WrittenHistory(WrittenItems):
     ) -> WrittenUndone:
         maker = str((await self._written(who, file_id, "edit")).file.maker_id)
         for _ in range(_ATTEMPTS):
-            newest = await self.newest(file_id, maker)
+            newest = whole(await self.newest(file_id, maker))
             row = await self._written(who, file_id, "edit")
             reply = _reply(await self._rows.turn_versions(maker, [turn_id], team=who.team, item_id=file_id))
             if reply is None:

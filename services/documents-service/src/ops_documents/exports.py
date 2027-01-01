@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse
 from pydantic import AfterValidator, Field
 
 from ops_contracts import pieces as p
+from ops_contracts import stored
 from ops_contracts.pieces import ExportFormat
 from ops_document_model.places import ToFill, flat
 from ops_document_model.slide_layouts import Layout, layouts
@@ -386,7 +387,7 @@ class Exports:
             item = await self.files.read_written(tenant, row.team, row.item_id, acting_for=token, version=row.version)
         except FilesRefused as e:
             raise Refused("forbidden", _GONE) from e
-        pieces = p.PIECES.validate_python(item.pieces)
+        pieces = stored.read(item.pieces).pieces
         page = p.PageSettings.model_validate(item.page or {})
         zones = [page.header, page.footer]
         if page.different_first_page:

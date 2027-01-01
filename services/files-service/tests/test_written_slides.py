@@ -3,7 +3,8 @@
 """A deck's slides, through the routes. By failure mode: a part losing its place or a slide its notes on a save; a slide
 stored that its layout cannot draw; a change of layout dropping a part; a deck saved before parts had places refused or
 rewritten; a deck made from a proposal losing its facts, its look or its sensitivity, or showing somebody else's; a
-slide in a layout of a newer version losing it on a save, or one being sent."""
+slide in a layout of a newer version losing it on a save, or one being sent; a deck that holds more than this version
+knows not opening, or a save leaving that out of it."""
 
 from __future__ import annotations
 
@@ -149,18 +150,25 @@ async def test_a_deck_made_from_a_proposal_has_its_facts_and_look_and_is_a_copy(
         assert (await c.post(WRITTEN, json=ask, headers=SECURITY)).status_code == 404
 
 
+async def store_newer(
+    engine: AsyncEngine, tenant: str, doc: str, unit: str, *, ended: bool = False, **more: Any
+) -> None:
+    """Puts `more` on a stored part, as a newer version would and no route does. `ended`: on the row an edit ended."""
+    t = written_units.c
+    row = sa.and_(t.item_id == doc, t.unit_id == unit, t.to_rev != 0 if ended else t.to_rev == 0)
+    with isolation.scope(tenant, "team_ops"):
+        async with FilesStore(engine).tx() as tx:
+            body = (await tx.execute(sa.select(t.body).where(row))).scalar_one()
+            await tx.execute(sa.update(written_units).where(row).values(body={**body, **more}))
+
+
 async def test_a_slide_keeps_a_layout_of_a_newer_version_through_saves_and_none_can_be_sent(
     client: Client, engine: AsyncEngine, tenant: str
 ) -> None:
     async with client() as c:
         made = await create(c, [placed("message", at("points", POINTS)), placed("section")], kind="deck")
         doc, (first, second) = made["id"], made["pieces"]
-        t = written_units.c
-        row = sa.and_(t.item_id == doc, t.unit_id == first["id"], t.to_rev == 0)
-        with isolation.scope(tenant, "team_ops"):
-            async with FilesStore(engine).tx() as tx:
-                body = (await tx.execute(sa.select(t.body).where(row))).scalar_one()
-                await tx.execute(sa.update(written_units).where(row).values(body={**body, "layout": "poster"}))
+        await store_newer(engine, tenant, doc, first["id"], layout="poster")
 
         beside = {"op": "set", "id": second["id"], "notes": "Pause here."}
         saved = await edited(c, doc, [beside], base=made["revision"])
@@ -176,3 +184,52 @@ async def test_a_slide_keeps_a_layout_of_a_newer_version_through_saves_and_none_
         ):
             refused = await edit(c, doc, [sent], base=saved["revision"])
             assert refused.status_code == 422, f"what is sent stays checked: {sent['op']}"
+
+
+async def test_a_deck_with_settings_of_a_newer_version_opens_without_them_and_none_can_be_sent(
+    client: Client, engine: AsyncEngine, tenant: str
+) -> None:
+    async with client() as c:
+        made = await create(c, [placed("twoColumns", at("left", text("Sign"))), placed("section")], kind="deck")
+        doc, (first, second) = made["id"], made["pieces"]
+        await store_newer(engine, tenant, doc, second["id"], sheen="matte")
+        # A text part: its kind and the field with its words have one name.
+        await store_newer(engine, tenant, doc, first["elements"][1]["id"], sheen={"items": ["matte"]})
+        assert (await read(c, doc))["pieces"] == [first, second]
+
+        sent = {"kind": "deck", "title": "Offer", "pieces": [placed("section", sheen="matte")]}
+        refused = await c.post(WRITTEN, json=sent, headers=OPS)
+        assert (refused.status_code, refused.json()["error"]["code"]) == (422, "invalid_piece"), refused.text
+
+
+async def test_no_save_leaves_out_what_a_newer_version_stored(client: Client, engine: AsyncEngine, tenant: str) -> None:
+    async with client() as c:
+        made = await create(c, [placed("message", at("points", POINTS)), placed("section")], kind="deck")
+        doc, (first, second) = made["id"], made["pieces"]
+        notes = {"op": "set", "id": first["id"], "notes": "Pause here."}
+        base = (await edited(c, doc, [notes], base=made["revision"], turn="tu_one"))["revision"]
+
+        def post(path: str, **body: Any) -> Any:
+            return c.post(f"{WRITTEN}/{doc}/{path}", json={"baseRevision": base, **body}, headers=OPS)
+
+        async def refusals(*asked: Any) -> None:
+            for n, answer in enumerate([await x for x in asked]):
+                assert answer.status_code == 422, f"call {n} answered {answer.status_code}: {answer.text[:200]}"
+                error = answer.json()["error"]
+                assert error["code"] == "newer_version", error
+                said = "This deck was made in a newer version, so it can be read here but not changed."
+                assert error["message"] == said, error
+            assert (await read(c, doc))["revision"] == base, "nothing was saved"
+
+        # Only the version to go back to holds more.
+        await store_newer(engine, tenant, doc, first["id"], ended=True, sheen="matte")
+        await refusals(post("restore", version=1))
+
+        await store_newer(engine, tenant, doc, second["id"], sheen="matte")
+        title = {"op": "setTitle", "title": "Other"}
+        await refusals(
+            edit(c, doc, [{**notes, "notes": "Go on."}], base=base),
+            edit(c, doc, [title], base=base),
+            post("restore", version=1),
+            post("turns/tu_one/undo"),
+        )

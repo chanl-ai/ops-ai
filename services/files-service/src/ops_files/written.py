@@ -22,6 +22,7 @@ from pydantic import JsonValue
 
 from ops_access import can
 from ops_contracts import pieces as p
+from ops_contracts import stored
 from ops_contracts.facts import named
 from ops_contracts.field_values import normalise
 from ops_contracts.theme import look
@@ -316,6 +317,17 @@ def _parts(
     ]
 
 
+def whole(revision: RevisionRow) -> RevisionRow:
+    """The revision, for a save that starts from it or brings it back. Refused where a newer version stored more in it
+    than this one reads: the save would lose that, and a slide hidden there would show again."""
+    if not stored.read(revision.parts).whole:
+        raise Unprocessable(
+            f"This {revision.kind} was made in a newer version, so it can be read here but not changed.",
+            code="newer_version",
+        )
+    return revision
+
+
 def _kept(pieces: Sequence[p.Piece]) -> list[dict[str, JsonValue]]:
     """The pieces as they are stored."""
     return [x.model_dump(mode="json", by_alias=True, exclude_none=True) for x in pieces]
@@ -367,7 +379,7 @@ def _started(body: WrittenIn, pieces: list[p.Piece], source: RevisionRow | None)
 
 def _slides(source: RevisionRow) -> list[p.Piece]:
     out: list[p.Piece] = []
-    for slide in as_pieces(source.title, p.PIECES.validate_python(source.parts)):
+    for slide in as_pieces(source.title, stored.read(source.parts).pieces):
         check_slide(slide, f"slide {len(out) + 1}")
         out.append(numbered(slide))
     return out
@@ -722,7 +734,7 @@ class WrittenItems:
         for _ in range(_ATTEMPTS):
             # The newest revision is read before the file's row, so the sensitivity raised from the row is never
             # older than the revision a write follows.
-            newest = await self.newest(file_id, maker)
+            newest = whole(await self.newest(file_id, maker))
             row = await self._written(who, file_id, "edit")
             later = await self._rows.later(file_id, maker, body.base_revision)
             writer = (body.turn_id, body.sitting_id)
@@ -1018,7 +1030,7 @@ class WrittenItems:
 
     @staticmethod
     def _content(revision: RevisionRow) -> list[p.Piece]:
-        return p.PIECES.validate_python(revision.parts)
+        return stored.read(revision.parts).pieces
 
     @staticmethod
     def _stale(
