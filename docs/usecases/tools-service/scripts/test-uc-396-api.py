@@ -4,12 +4,11 @@ a 401, api layer: docs/usecases/tools-service/mcp-sign-in.md. The script plays t
 
 from __future__ import annotations
 
-import json
 from contextlib import ExitStack
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
 from connection_calls import SECURITY, allow_bank, bank_control, call, clean
+from fake_client import fake_client
 from usecase_harness import (
     AGENTS_PORT,
     TOOLS_PORT,
@@ -33,7 +32,6 @@ with ExitStack() as stack:
     clean(gw, "uc396")
     allow_bank(gw, bank)
     server = f"https://{bank['host']}/mcp/screening"
-    address = json.loads(bank["settings"]["OPS_EGRESS_RESOLVE"])[bank["host"]]
 
     # 1. Listing the server's tools with no sign-in is refused, saying it needs sign-in.
     bare = gw.post("/v1/tool-modules/discover", json={"kind": "mcp", "url": server})
@@ -64,7 +62,8 @@ with ExitStack() as stack:
     url = urlsplit(started.get("authorizeUrl", ""))
     asked = {k: v[0] for k, v in parse_qs(url.query).items()}
     check("3 the sign-in names the server as its resource", asked.get("resource") == server, asked)
-    consent = httpx.get(f"https://{address}{url.path}?{url.query}", verify=False, follow_redirects=False)
+    with fake_client(bank["settings"], bank["host"]) as browser:
+        consent = browser.get(f"{url.path}?{url.query}")
     back = {k: v[0] for k, v in parse_qs(urlsplit(consent.headers.get("location", "")).query).items()}
     done = gw.post("/v1/sign-ins/complete", json={"state": back.get("state", ""), "code": back.get("code", "")})
     check("3 the sign-in finishes (200)", done.status_code == 200, done.text[:300])

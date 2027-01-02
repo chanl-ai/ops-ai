@@ -5,10 +5,10 @@ refused setup fails the use case."""
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import httpx
+from fake_client import fake_client
 from usecase_harness import dev_user, approve_tool_review, check, data, every_page, service_headers
 
 SECURITY = dev_user("Nadia Petrov", team="team_security")
@@ -105,9 +105,8 @@ def module(
 
 def bank_control(bank: dict[str, Any], path: str, *, method: str = "GET") -> dict[str, Any]:
     """The stand-in's test controls (token stats, revoking access tokens), reached at its address directly."""
-    address = json.loads(bank["settings"]["OPS_EGRESS_RESOLVE"])[bank["host"]]
-    res = httpx.request(method, f"https://{address}{path}", verify=False, timeout=10)
-    return dict(res.json())
+    with fake_client(bank["settings"], bank["host"], timeout=10) as client:
+        return dict(client.request(method, path).json())
 
 
 def call(

@@ -4,11 +4,11 @@ receiver stands in for the outside system; the call is sent as agents-service se
 
 from __future__ import annotations
 
-import json
 from contextlib import ExitStack
 from typing import Any
 
 import httpx
+from fake_client import fake_client
 from usecase_harness import (
     AGENTS_PORT,
     TOOLS_PORT,
@@ -40,8 +40,7 @@ with ExitStack() as stack:
     gw = stack.enter_context(tools({**bank["settings"], "OPS_AGENTS_URL": f"http://127.0.0.1:{AGENTS_PORT}"}, approval_rules=True))
     # agents-service holds the module's review, which the publish below waits on.
     stack.enter_context(agents(gateway_url=f"http://127.0.0.1:{TOOLS_PORT}"))
-    address = json.loads(bank["settings"]["OPS_EGRESS_RESOLVE"])[bank["host"]]
-    inbox = f"https://{address}/webhooks.json"
+    receiver = stack.enter_context(fake_client(bank["settings"], bank["host"]))
 
     # 1. Before its host is on the egress allow-list, the call does not leave.
     gw.post("/v1/secrets", json={"name": "BANK_API_KEY", "value": "dev-bank-key"})
@@ -57,7 +56,7 @@ with ExitStack() as stack:
 
     # 2. Without its secret the receiver refuses it, and nothing is recorded there.
     no_secret = call(gw, "uc230-1", PAYLOAD)
-    received = httpx.get(inbox, verify=False).json()
+    received = receiver.get("/webhooks.json").json()
     check(
         "2 without LEVY_WEBHOOK_SECRET stored the call fails and the receiver has nothing",
         not no_secret.json()["data"]["ok"] and received == [],
@@ -68,7 +67,7 @@ with ExitStack() as stack:
     gw.post("/v1/secrets", json={"name": "LEVY_WEBHOOK_SECRET", "value": "dev-webhook-secret"})
     sent = call(gw, "uc230-2", PAYLOAD)
     ok = sent.status_code == 200 and sent.json()["data"]["ok"]
-    received = httpx.get(inbox, verify=False).json()
+    received = receiver.get("/webhooks.json").json()
     check("3 the call is allowed and the receiver answers", ok, sent.text[:300])
     check(
         "3 the receiver holds the payload as sent, signed",
@@ -85,7 +84,7 @@ with ExitStack() as stack:
         [r["status"] for r in logged][:2] in (["ok", "error"], ["error", "ok"]),
         [(r["status"], r.get("error")) for r in logged][:3],
     )
-    page = httpx.get(f"https://{address}/webhooks", verify=False)
+    page = receiver.get("/webhooks")
     check(
         "4 the inbox page lists the payload",
         page.status_code == 200 and "NS-2026-GN-01187" in page.text and "levy.processed" in page.text,
@@ -94,7 +93,7 @@ with ExitStack() as stack:
 
     # 5. The same call again (a retried step) is answered from the first result, not sent twice.
     again = call(gw, "uc230-2", PAYLOAD)
-    received_again = httpx.get(inbox, verify=False).json()
+    received_again = receiver.get("/webhooks.json").json()
     check(
         "5 a retried step sends nothing new",
         again.json()["data"].get("replayOf") is not None or len(received_again) == len(received),

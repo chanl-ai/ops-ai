@@ -5,13 +5,12 @@ page does. No model call."""
 
 from __future__ import annotations
 
-import json
 import os
 from contextlib import ExitStack
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
 from connection_calls import allow_bank, at, bank_control, call, clean, connection, module
+from fake_client import fake_client
 from usecase_harness import dev_user, AGENTS_PORT, TOOLS_PORT, agents, check, core_bank, data, finish, tools
 
 CONSOLE = "https://console.bank.test"
@@ -28,7 +27,6 @@ with ExitStack() as stack:
     clean(gw, "uc394")
     allow_bank(gw, bank)
     base = f"https://{bank['host']}"
-    address = json.loads(bank["settings"]["OPS_EGRESS_RESOLVE"])[bank["host"]]
     conn = connection(
         gw,
         "uc394 crm",
@@ -73,7 +71,8 @@ with ExitStack() as stack:
         asked.get("code_challenge_method") == "S256" and asked.get("redirect_uri", "").startswith(CONSOLE),
         asked,
     )
-    consent = httpx.get(f"https://{address}{url.path}?{url.query}", verify=False, follow_redirects=False)
+    with fake_client(bank["settings"], bank["host"]) as browser:
+        consent = browser.get(f"{url.path}?{url.query}")
     back = {k: v[0] for k, v in parse_qs(urlsplit(consent.headers.get("location", "")).query).items()}
     check("2 the system sends the browser back with a code", consent.status_code == 302 and "code" in back, back)
 

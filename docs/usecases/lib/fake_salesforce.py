@@ -48,6 +48,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from fake_bank_https import private_address
+from fake_client import fake_client
 
 from ops_service_kit import harness_containers
 
@@ -1947,14 +1948,16 @@ def salesforce(token_expiry_s: int = 300) -> Generator[dict[str, Any]]:
         address = private_address()
         fake = Salesforce(upstream)
         server, port = _serve(fake.app(), address, cert, key)
+        settings = {
+            "OPS_EGRESS_CA_FILE": str(cert),
+            "OPS_EGRESS_RESOLVE": json.dumps(dict.fromkeys((LOGIN_HOST, *INSTANCES.values()), f"{address}:{port}")),
+        }
         try:
 
             def sign_in(authorize_url: str, username: str) -> dict[str, str]:
                 url = urlsplit(authorize_url)
-                target = f"https://{address}:{port}{url.path}?{url.query}"
-                # Reached by address with the sign-in host named in Host, so the name check cannot pass; tools-service,
-                # which does verify, reaches the same certificate by name through OPS_EGRESS_RESOLVE.
-                with httpx.Client(verify=False, headers={"Host": url.hostname or LOGIN_HOST}, timeout=30) as browser:
+                target = f"{url.path}?{url.query}"
+                with fake_client(settings, url.hostname or LOGIN_HOST, timeout=30) as browser:
                     page = browser.get(target)
                     if page.status_code != 200:
                         return {"error": f"sign-in page {page.status_code}"}
@@ -1963,12 +1966,7 @@ def salesforce(token_expiry_s: int = 300) -> Generator[dict[str, Any]]:
                 return {k: v[0] for k, v in back.items()}
 
             yield {
-                "settings": {
-                    "OPS_EGRESS_CA_FILE": str(cert),
-                    "OPS_EGRESS_RESOLVE": json.dumps(
-                        dict.fromkeys((LOGIN_HOST, *INSTANCES.values()), f"{address}:{port}")
-                    ),
-                },
+                "settings": settings,
                 "hosts": [LOGIN_HOST, *INSTANCES.values()],
                 "sandbox_login": SANDBOX_ISSUER,
                 # Where the Salesforce plugin signs in to each org: its company address (My Domain), one of the
