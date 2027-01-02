@@ -47,6 +47,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from fake_bank_https import private_address
+from fake_client import fake_client
 from fake_salesforce import AUDIENCE, ISSUER_ID, oauth_server, with_username_claim
 from fake_salesforce import _serve as serve_https  # pyright: ignore[reportPrivateUsage]
 
@@ -384,14 +385,22 @@ def multi_auth(token_expiry_s: int = 300) -> Generator[dict[str, Any]]:
             if mtls.started:
                 break
             time.sleep(0.1)
+        settings = {
+            "OPS_EGRESS_CA_FILE": str(cert),
+            "OPS_EGRESS_RESOLVE": json.dumps(
+                {
+                    LOGIN_HOST: f"{address}:{port}",
+                    API_HOST: f"{address}:{port}",
+                    MTLS_HOST: f"{address}:{mtls_port}",
+                }
+            ),
+        }
         try:
 
             def sign_in(authorize_url: str, username: str) -> dict[str, str]:
                 url = urlsplit(authorize_url)
-                target = f"https://{address}:{port}{url.path}?{url.query}"
-                # Reached by address with the sign-in host named in Host; tools-service, which verifies the name,
-                # reaches the same certificate by name through OPS_EGRESS_RESOLVE.
-                with httpx.Client(verify=False, headers={"Host": LOGIN_HOST}, timeout=30) as browser:
+                target = f"{url.path}?{url.query}"
+                with fake_client(settings, LOGIN_HOST, timeout=30) as browser:
                     page = browser.get(target)
                     if page.status_code != 200:
                         return {"error": f"sign-in page {page.status_code}"}
@@ -400,16 +409,7 @@ def multi_auth(token_expiry_s: int = 300) -> Generator[dict[str, Any]]:
                 return {k: v[0] for k, v in back.items()}
 
             yield {
-                "settings": {
-                    "OPS_EGRESS_CA_FILE": str(cert),
-                    "OPS_EGRESS_RESOLVE": json.dumps(
-                        {
-                            LOGIN_HOST: f"{address}:{port}",
-                            API_HOST: f"{address}:{port}",
-                            MTLS_HOST: f"{address}:{mtls_port}",
-                        }
-                    ),
-                },
+                "settings": settings,
                 "hosts": [LOGIN_HOST, API_HOST, MTLS_HOST],
                 "range": f"{address}/32",
                 "api_base": f"https://{API_HOST}",

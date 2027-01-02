@@ -19,6 +19,7 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+from fake_client import fake_client
 from fake_multi_auth import CLIENTS, SECRETS, SITE, digest, multi_auth
 from fake_salesforce import salesforce
 from usecase_harness import in_team, PLUGINS_REPO
@@ -113,6 +114,7 @@ def calls_of(fake: Any, method: str) -> list[dict[str, Any]]:
 
 with ExitStack() as stack:
     m = stack.enter_context(multi_auth())
+    control = stack.enter_context(fake_client(m["settings"], "api.multi.test"))
     fake = m["fake"]
     api, _ = stack.enter_context(platform())
     folders = sorted(str(p) for p in FIELDS.glob("fields_*"))
@@ -238,7 +240,7 @@ with ExitStack() as stack:
     )  # fmt: skip
 
     # 9. S4: James signs in with his own account, which reaches another site: refused, and no token kept for him.
-    httpx.post(f"{m['control']}/site", json={"id": "site-other"}, verify=False, headers={"Host": "api.multi.test"})
+    control.post("/_control/site", json={"id": "site-other"})
     # Who signs in has two answers, so the account is set to Each person signs in for James's own sign-in, then back to
     # the team's login for the call with nobody behind it.
     def who(answer: str) -> None:
@@ -261,9 +263,9 @@ with ExitStack() as stack:
 
     # 10. S4: a lookup naming a site that would change the address fails the team's sign-in and moves nothing; the
     # team admin's next sign-in replaces the site.
-    httpx.post(f"{m['control']}/site", json={"id": "../admin?x=1"}, verify=False, headers={"Host": "api.multi.test"})
+    control.post("/_control/site", json={"id": "../admin?x=1"})
     _, bad = sign_in(gw, m["sign_in"], priya, at("test.fields-sites", sites_id), "priya.team", account="team")
-    httpx.post(f"{m['control']}/site", json={"id": "site-other"}, verify=False, headers={"Host": "api.multi.test"})
+    control.post("/_control/site", json={"id": "site-other"})
     _, moved = sign_in(gw, m["sign_in"], priya, at("test.fields-sites", sites_id), "priya.team", account="team")
     now = call(gw, "fields_sites_get_record", {"id": "rec-1042"})
     check(

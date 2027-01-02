@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from fake_client import fake_client
 from usecase_harness import (
     in_team,
     dev_user,
@@ -72,7 +73,7 @@ SETTLED = ("succeeded", "failed", "cancelled")
 
 @contextmanager
 def core_bank() -> Generator[dict[str, Any]]:
-    """The core-banking fake on https as api.bank.test; yields what tools-service needs and the script's own URL."""
+    """The core-banking fake on https as api.bank.test; yields what tools-service needs to reach it."""
     env = _env() | {"OPS_FAKE_BANK_APP": "core"}
     argv = [
         "uv",
@@ -87,9 +88,7 @@ def core_bank() -> Generator[dict[str, Any]]:
     )
     try:
         assert proc.stdout is not None
-        found = json.loads(proc.stdout.readline())
-        resolved = json.loads(found["settings"]["OPS_EGRESS_RESOLVE"])[found["host"]]
-        yield found | {"url": f"https://{resolved}"}
+        yield json.loads(proc.stdout.readline())
     finally:
         if proc.stdin:
             proc.stdin.close()
@@ -239,7 +238,7 @@ def main() -> None:
                 ),
             }
         ) as gw,
-        httpx.Client(base_url=bank["url"], verify=False, headers=BANK_KEY, timeout=10) as bank_api,
+        fake_client(bank["settings"], bank["host"], headers=BANK_KEY, timeout=10) as bank_api,
     ):
         gw.post("/v1/egress/hosts", json={"value": bank["host"], "note": "uc-210 fake bank"})
         gw.post("/v1/egress/ranges", json={"value": bank["range"], "note": "uc-210 fake bank network"})
